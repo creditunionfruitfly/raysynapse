@@ -25,7 +25,8 @@ struct Storm {
     float top = 9000;           // World Y of its top, above the base.
     float ground = 0;           // World Y that bolts strike.
     float anvil = 0;            // World Y of the top of its anvil. Crawlers run along the underside. 0: along its base.
-    glm::vec2 anvilReach{0};    // Metres from the centre to the far end of the anvil.
+    glm::vec2 anvilReach{0};    // Metres from the middle of its top to the far end of the anvil.
+    glm::vec2 lean{0};          // Metres from the centre to the middle of its top, which stands aside in the wind.
     std::uint32_t seed = 0;
     LightningLook look{};
     // Several storms at once take turns, so that no two of them flash within a second. Number those that flash from 0 and
@@ -55,8 +56,10 @@ struct Storm {
     if (storm.age > .3f && storm.age < .95f && storm.anvil > 2 * storm.radius) { // It takes hours to spread.
         s.anvil = s.ground + sky.clouds.ceiling;
         const float wind = glm::length(sky.clouds.wind), age = std::clamp((storm.age - .25f) / .5f, 0.f, 1.f);
-        if (wind > 0)
+        if (wind > 0) {
             s.anvilReach = sky.clouds.wind * (storm.anvil * (.15f + .85f * age * age * (3 - 2 * age)) / wind);
+            s.lean = sky.clouds.wind * (sky.clouds.shear * std::max(0.f, s.anvil - s.base) / wind);
+        }
     }
     s.count = std::uint32_t(std::ranges::count_if(storms, flashing));
     s.index = std::uint32_t(std::count_if(storms.begin(), storms.begin() + std::ptrdiff_t(number), flashing));
@@ -96,13 +99,21 @@ struct FlashDice {
     }
 };
 [[nodiscard]] inline bool crawlsAbove(const Storm& s) { return s.anvil > s.base && glm::length(s.anvilReach) > 0; }
-// World Y just below the cloud. An anvil is deep where the storm feeds it and thin farther out, as open-sky-cloud-bodies.slang
-// draws it.
+// World Y just below the cloud. An anvil is deep where the storm feeds it, and thinner toward its rim and far out, as
+// stormAnvil() in open-sky-cloud-bodies.slang draws it.
 [[nodiscard]] inline float crawlHeight(const Storm& s, glm::dvec2 at) {
     if (!crawlsAbove(s))
         return s.base - 60;
-    const double out = glm::dot(at - s.centre, glm::normalize(glm::dvec2(s.anvilReach))) / std::max(1.f, s.radius);
-    return float(s.anvil - 850 - 1950 * std::exp(-std::pow(std::max(0., out - .5) / 1.1, 1.5)));
+    // Kilometres, with the numbers called ANVIL_ in open-sky-cloud-shape.slang.
+    const glm::dvec2 reach = glm::dvec2(s.anvilReach) / 1000., way = glm::normalize(reach), d = (at - s.centre - glm::dvec2(s.lean)) / 1000.;
+    const double r = std::max(.1f, s.radius) / 1000., end = glm::length(reach), core = std::clamp(.24e-3 * (s.anvil - s.base), .46 * r, .9 * r);
+    const double root = .92 * r + 2 * (core - .46 * r), ahead = 1.25 * r * r / std::max(2., (end - 3.2 * r) / 3.1);
+    const double x = glm::dot(d, way), y = d.x * way.y - d.y * way.x, down = std::max(0., x), out = std::min(1., down / end);
+    const double wide = std::clamp(1.57 * ahead, root, std::max(root, .5 * end)) * (1 + down / (down + 2.4 * ahead)) * std::sqrt(1 - .9 * std::pow(out, 4));
+    const double inside = std::max(0., std::min(.7 * (end - x), wide - std::abs(y)));
+    const double deep = 2.8 - 1.8 * out * out + 1.2 * std::exp(-glm::dot(d, d) / (.3 * r * r));
+    const double depth = glm::mix(std::min(.9 + .5 * inside, deep), (.25 + .45 * (1 - out)) * (1 + .7 * out), glm::smoothstep(.12, .5, out));
+    return float(s.anvil - 1000 * depth - 150);
 }
 } // namespace detail
 
@@ -118,6 +129,7 @@ inline void validateStorm(const Storm& s) {
     check(s.top, double(s.base) + 1, 200000, "Storm::top must be above Storm::base and at most 200000 metres");
     check(s.ground, -100000, s.base, "Storm::ground must be below Storm::base");
     check(s.anvil, -100000, 200000, "Storm::anvil must be metres within 200000");
+    check(std::abs(s.lean.x) + std::abs(s.lean.y), 0, 200000, "Storm::lean must be metres within 200000");
     check(s.count, 1, 64, "Storm::count must be in [1, 64]");
     check(s.index, 0, double(s.count) - 1, "Storm::index must be below Storm::count");
     validateLightningLook(s.look);
@@ -154,7 +166,7 @@ inline void validateStorm(const Storm& s) {
         // Most of the charge lies low in the cloud and some of it high up.
         f.height = float(s.base + tall * (f.kind == FlashKind::bolt ? .1 + .12 * up : up < .65 ? .08 + .35 * up : .45 + .3 * up));
         if (f.kind == FlashKind::crawler && detail::crawlsAbove(s)) // Where the storm feeds its anvil.
-            f.place = s.centre + glm::normalize(glm::dvec2(s.anvilReach)) * (1.2 * s.radius) + .5 * (f.place - s.centre);
+            f.place = s.centre + glm::dvec2(s.lean) + glm::normalize(glm::dvec2(s.anvilReach)) * (1.2 * s.radius) + .5 * (f.place - s.centre);
         if (f.kind == FlashKind::crawler)
             f.height = detail::crawlHeight(s, f.place);
         f.seed = dice.state;

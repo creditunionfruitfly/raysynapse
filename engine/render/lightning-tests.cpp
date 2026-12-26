@@ -276,7 +276,7 @@ void path() {
         double far = 0;
         float late = 0;
         for (const auto& p : crawler.pieces) {
-            expect(p.to.y > 5500 && p.to.y < 9000, "below the anvil: " + std::to_string(p.to.y));
+            expect(p.to.y > 4500 && p.to.y < 9000, "below the anvil: " + std::to_string(p.to.y));
             far = std::max(far, double(glm::distance(p.to, crawler.pieces[0].from))), late = std::max(late, p.after);
         }
         expect(far > 1500 && far < 14000 && late > .03f && late < .8f, "kilometres long, and it takes time to get there: " + std::to_string(far));
