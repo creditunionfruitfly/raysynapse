@@ -58,6 +58,9 @@ const nameOf = values => parts.map(([part, text]) => {
   assert(part in values, `a new part of the name needs a place in this test: ${part}`);
   return text ? (values[part] ? text : '') : values[part];
 }).join('');
+const inAir = ['fog-inject', 'fog-pages-inject', 'fog-temporal', 'fog-integrate', 'fog-sky-ps', 'volume-light', 'volume-light-pages', 'volume-march',
+  'volume-spark-ps', 'volume-spark-ps4', 'diffuse-seed', 'diffuse-wide', 'diffuse-field', 'diffuse-trace', 'ambient-occlusion-traced',
+  'ambient-occlusion-traced4', 'ambient-occlusion-point-rays', 'ambient-occlusion-point-rays4'];
 const configure = (folder, ...options) => {
   const run = spawnSync('cmake', ['-S', join(project, 'cameras'), '-B', folder, ...options], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
@@ -79,6 +82,7 @@ test('On Windows the build makes each camera that a pipeline can ask for, and no
         return { bare: !!bare, light, pass };
       });
       assert(base.length > 80, `${where}: ${base.length} cameras`);
+      base.others = new Set(lists.plain.filter(f => !f.startsWith('reflect-'))); // The weather brings a trace of its own for wet ground.
       const wanted = (airs, rays) => airs.flatMap(air => (rays ? [false, true] : [false]).flatMap(traced => base
         // An open sky refuses the older atmosphere. Rays need shadow pages as the camera sees them, and shade no record.
         .filter(({ pass }) => !(air && pass.startsWith('atmosphere-')) && (!traced || /(center|compact|hard)-pages-ps$/.test(pass)))
@@ -92,6 +96,11 @@ test('On Windows the build makes each camera that a pipeline can ask for, and no
         assert.deepEqual([...new Set(made)], list, `${where}, ${name}`);
         const own = made.filter(f => /^(sky|weather)-|rays-/.test(f));
         assert.equal(new Set(own).size, own.length, `${where}, ${name}: none twice`);
+        // Fog, fire and the light that bounces stand in the same air. The engine loads these names with the prefix of a camera.
+        for (const air of ['sky-', 'weather-']) {
+          const others = [...new Set(lists[name].filter(f => f.startsWith(air) && f.endsWith('.dxil') && !made.includes(f) && base.others.has(f.slice(air.length))))].sort();
+          assert.deepEqual(others, list.some(f => f.startsWith(air)) ? inAir.map(f => `${air}${f}.dxil`).sort() : [], `${where}, ${name}: what stands in the air`);
+        }
       }
     }
   } finally {

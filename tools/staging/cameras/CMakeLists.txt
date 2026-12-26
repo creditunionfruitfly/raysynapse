@@ -65,7 +65,7 @@ function(list_programs target)
 endfunction()
 # Every group that brings camera programs. The grid and baked light build on those before them.
 set(cameras photometric atmosphere photometric_cutouts atmosphere_cutouts page_filters joint_filtering differential_motion ambient_occlusion
-    indirect_light reflections lobes scatter material)
+    indirect_light reflections lobes scatter material fog volumes)
 set(light diffuse_grid baked_light)
 if(BROWSER)
     set(air fog volumes)
