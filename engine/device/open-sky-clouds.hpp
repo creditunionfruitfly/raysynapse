@@ -21,7 +21,8 @@
 namespace engine::gpu::detail {
 using CloudFrame = render::detail::CloudFrame;
 
-// How large the maps are. Low has no boxes around the camera, which leaves the far map and the volumes of storms.
+// How large the maps are. Low has one coarse box around the camera, because clouds of the far map alone hang down in
+// curtains when they are near.
 struct CloudSizes {
     int boxes = 3;                                 // Around the camera, each twice as wide as the last.
     int columns = 384, heights = 43;               // Of one box. Four heights share a texel and neighbours share one: 1 + 3 n.
@@ -42,7 +43,7 @@ struct CloudSizes {
 [[nodiscard]] inline CloudSizes cloudSizes(render::SkyTier tier) {
     CloudSizes s;
     if (tier == render::SkyTier::low)
-        s.boxes = 0, s.columns = 256, s.heights = 43;
+        s.boxes = 1, s.columns = 256, s.heights = 43, s.box = 30.72, s.known = .75;
     if (tier == render::SkyTier::high)
         s.columns = 512, s.heights = 64, s.box = 16.384;
     return s;

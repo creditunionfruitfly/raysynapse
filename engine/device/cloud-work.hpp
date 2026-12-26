@@ -170,8 +170,8 @@ inline constexpr std::array<SkyProgram, CLOUD_PASSES> programs{{
 inline CloudTier cloudTier(render::SkyTier tier) {
     if (tier == render::SkyTier::high)
         return {2, 1, {200, .8f, 150, 4}, 8, 2};
-    if (tier == render::SkyTier::low) // Only for a camera above the clouds: see `own`.
-        return {8, 4, {160, 1.6f, 90, 3}, 8, 1};
+    if (tier == render::SkyTier::low)
+        return {8, 2, {64, 2, 60, 2}, 16, 1};
     return {4, 1, {160, 1.3f, 90, 3}, 16, 1, 2, 2};
 }
 // Clouds that appear in play gain their density in such steps that their opacity grows evenly. `share`: 0 to 1.
@@ -295,7 +295,7 @@ class CloudWork {
             items[HIGH_AIR] = {"Air around high clouds", SkyShape::flat, SkyFormat::half4, {highAirSize, 1}};
             list.before.push_back(SkyList::pass(HIGH_MAKE_AIR, {{with.sky}, {CLOUD_THROUGH}, {CLOUD_AGAIN}, {with.thin}, {HIGH_AIR}}, {8, 5, 2}));
         }
-        const unsigned side = s.tier == render::SkyTier::low ? 768 : 256;
+        constexpr unsigned side = 256; // Of the picture of the whole sky, for the light, mirrors and small targets.
         if (items[CLOUD_WHOLE].size.x != side) {
             for (unsigned i = 0; i < 3; ++i)
                 items[CLOUD_WHOLE + i] = {"Whole sky with clouds", SkyShape::flat, SkyFormat::half4, {side, side, 1}};
@@ -304,7 +304,7 @@ class CloudWork {
         if (in.drives) {
             const bool other = changed(s, frame), fresh = !begun || (in.cut && other);
             shade(s, with, fresh || began != low.begun);
-            wholeSky(s, frame, with, side, fresh, in.gain);
+            wholeSky(frame, with, side, fresh, in.gain);
             begun = drawn = true;
             ++turn;
         }
@@ -312,19 +312,17 @@ class CloudWork {
         if (!on)
             return;
         const auto share = [&](unsigned i, float t) { return t * in.gain / gains[i]; };
-        const float t = newer == older ? 1.f : float(row) / float(SHARES * pace);
+        const float t = newer == older ? 1.f : float(row) / float(SHARES * PACE);
         whole = {CLOUD_WHOLE + older, CLOUD_WHOLE + newer};
         over = {in.depth, {share(older, 1 - t), share(newer, t), t, 0}, {cloud.drift.x, cloud.drift.y, 0, 0}};
         over.flash = glm::vec4(flashSeen(flash, frame, s.air), 0);
         inWhole = in.gain / gains[newer];
 
-        // The low tier shows the whole sky from below. From above the clouds hide the ground, which that picture cannot.
-        view.above = frame.eye.w > cloud.reach.x - (view.above ? .1f : .05f);
-        if ((s.tier == render::SkyTier::low && !(lows && view.above)) || in.size.x < 256)
+        if (in.size.x < 256)
             return;
         own = true;
         if (highs) {
-            const auto half = highPictureSize(in.size);
+            const auto half = highPictureSize(in.size, s.tier);
             grow(HIGH_SKY, "High clouds", SkyFormat::half4, half);
             list.before.push_back(SkyList::pass(HIGH_PICTURE, {{with.sky}, {with.thin}, {HIGH_AIR}, {HIGH_FIBRES}, {HIGH_CELLS}, {HIGH_WIDE}, {HIGH_OPTICS}, {HIGH_SKY}},
                                                 {(half + 7u) / 8u, 1}));
@@ -357,7 +355,6 @@ class CloudWork {
         unsigned rays = 0; // Frames that its picture holds.
         glm::dvec2 drift{0};
         bool drifted = false;
-        bool above = false; // Its camera is higher than the base of the low clouds.
     };
     // How far the maps of the low clouds are: the noise, the wide maps, the light in them, and then the boxes around the
     // camera, which the picture does not wait for.
@@ -378,7 +375,8 @@ class CloudWork {
         std::uint32_t sky, shape, light, thin, rain;
         bool lows, highs;
     };
-    static constexpr unsigned SHARES = 16;  // Frames that a turn of the maps takes.
+    static constexpr unsigned SHARES = 16;  // Parts of the map of cloud shadow and of the picture of the whole sky.
+    static constexpr unsigned PACE = 2;     // Frames for each part of that picture.
     static constexpr double WRAP = 48;      // Kilometres after which the map of cloud shadow repeats.
     static constexpr float FADE = 1 / 30.f; // Of the boxes in each frame.
 
@@ -518,7 +516,7 @@ class CloudWork {
             while (low.box < CloudSchedule::startSteps) {
                 low.schedule.start(cloud, low.box++, tasks);
                 run(shape);
-                if (!once && !tasks.empty()) // The low tier has no boxes.
+                if (!once && !tasks.empty()) // Tiers with fewer boxes have empty steps.
                     break;
             }
             if (once)
@@ -528,7 +526,9 @@ class CloudWork {
             const auto way = glm::vec2(frame.forward.x, frame.forward.z);
             low.schedule.frame(cloud, tasks, frame.forward.w > 0 ? glm::vec2(0) : way);
             run(shape);
-            blocks = CloudDepths::due(turn, cloudTier(s.tier).blocks);
+            // On the low tier the light volume and the picture of the whole sky take turns.
+            if (s.tier != render::SkyTier::low || row % PACE != 0)
+                blocks = CloudDepths::due(lit++, cloudTier(s.tier).blocks);
         }
         if (blocks.empty())
             return;
@@ -597,24 +597,21 @@ class CloudWork {
         list.before.push_back(SkyList::pass(CLOUD_SHADOW_HEAD, {{list.add(h)}, {CLOUD_SKYLIGHT}, {CLOUD_SHADOW}}, {1, 1, 1}));
     }
     // The next rows of the picture of the whole sky, or all of them. A few rays take as long as the longest one of them, so
-    // where the picture only lights things and fills mirrors, every second frame has rows, with longer steps. What lies
-    // farther than their range fills two of its texels above the horizon.
-    void wholeSky(const render::OpenSky& s, SkyFrame frame, const Shared& with, unsigned side, bool fresh, float gain) {
-        const bool shown = s.tier == render::SkyTier::low;
-        if (const unsigned wanted = shown ? 1 : 2; pace != wanted)
-            row = row / pace * wanted, pace = wanted;
+    // only every second frame has rows, with long steps. What lies farther than their range fills two of its texels above
+    // the horizon.
+    void wholeSky(SkyFrame frame, const Shared& with, unsigned side, bool fresh, float gain) {
         if (fresh) {
             older = newer = 0, next = 1;
             row = 0;
             gains.fill(gain);
-        } else if (row >= SHARES * pace) {
+        } else if (row == SHARES * PACE) {
             older = newer, newer = next, next = 3 - older - newer;
             row = 0;
         }
         const unsigned to = fresh ? newer : next, rows = side / SHARES;
         if (!fresh && row == 0)
             gains[next] = gain;
-        if (!fresh && row % pace != 0) {
+        if (!fresh && row % PACE != 0) {
             ++row;
             return;
         }
@@ -625,7 +622,7 @@ class CloudWork {
             items[CLOUD_STRIP] = {"High clouds in work", SkyShape::flat, SkyFormat::half4, {side, rows, 1}};
         const glm::uvec3 groups{side / 8, rows / 8, 1};
         const std::uint32_t result = CLOUD_WHOLE + to, strip = both ? CLOUD_STRIP : CLOUD_NOTHING;
-        for (unsigned i = fresh ? 0 : row / pace, end = fresh ? SHARES : i + 1; i < end; ++i) {
+        for (unsigned i = fresh ? 0 : row / PACE, end = fresh ? SHARES : i + 1; i < end; ++i) {
             if (with.highs) {
                 const HighWork work{{i * rows, side, both ? 0 : i * rows, both ? 0 : 1}, {}, {0, 0, 0, gains[to] / gain}};
                 list.before.push_back(SkyList::pass(HIGH_WHOLE, {{sky}, {with.thin}, {HIGH_AIR}, {HIGH_FIBRES}, {HIGH_CELLS}, {HIGH_WIDE}, {HIGH_OPTICS}, {list.add(work)},
@@ -635,7 +632,7 @@ class CloudWork {
                 auto l = lamp;
                 l.trace = {side, side, 0, 0};
                 l.part.x = float(i * rows);
-                l.march = shown ? glm::vec4(48, 1.3f, 90, 2) : glm::vec4(64, 2, 45, 2);
+                l.march = {64, 2, 45, 2};
                 list.before.push_back(SkyList::pass(CLOUD_MAKE_WHOLE, {{sky}, {with.shape}, {CLOUD_NOISE}, {CLOUD_NEAR}, {CLOUD_FAR}, {CLOUD_HIGH}, {list.add(l)}, {CLOUD_DEPTHS},
                                                                        {CLOUD_THROUGH}, {CLOUD_AGAIN}, {CLOUD_SKYLIGHT}, {CLOUD_SHADOW}, {HIGH_OPTICS}, {with.rain}, {strip}, {result}}, groups));
             }
@@ -708,8 +705,9 @@ class CloudWork {
     } seen;
     render::SkyTier shown = render::SkyTier::off;
     std::array<float, 3> gains{1, 1, 1}; // Exposure of the three pictures of the whole sky.
-    unsigned older = 0, newer = 0, next = 1, row = 0, turn = 0, idle = 0;
-    unsigned pace = 1; // Frames for each share of the picture of the whole sky. `row` counts frames of its turn.
+    unsigned older = 0, newer = 0, next = 1, turn = 0, idle = 0;
+    unsigned row = 0; // Frames in the turn of the picture of the whole sky.
+    unsigned lit = 0; // Frames that renewed a part of the light volume.
     bool begun = false; // Shadow and whole sky are there.
     bool drawn = false; // Clouds have been in a picture.
     bool first = true;  // Nobody has seen a picture yet.

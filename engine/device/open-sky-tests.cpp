@@ -667,7 +667,7 @@ void clouds() {
             step(0, {1920, 1080});
             peak = std::max(peak, memory());
         }
-        expect(work.clouds.own == (tier != render::SkyTier::low), "the low tier has no picture of its own");
+        expect(work.clouds.own && work.clouds.marched, "each tier has clouds of its own for a view");
         near(density(), 120, 1e-3, "clouds behind a cut are all there");
         const unsigned limit = tier == render::SkyTier::low ? 70 : tier == render::SkyTier::medium ? 117 : 225; // Wanted: 45, 110 and 220.
         // The air alone takes 8 MB.
@@ -677,28 +677,26 @@ void clouds() {
     const auto strips = [&] { return std::ranges::count_if(work.clouds.list.before, [](const auto& p) { return p.program == CLOUD_MAKE_WHOLE; }); };
     step(0, {1920, 1080}, true);
     step(0, {1920, 1080}, true);
-    expect(strips() == 1, "a cut at the same place keeps the whole sky");
+    expect(strips() <= 1, "a cut at the same place keeps the whole sky"); // Every second frame has rows.
     camera.eye.y = 9000;
     step(0, {1920, 1080}, true);
     expect(strips() == 16, "a cut to another height does not");
     camera.eye.y = 2;
     step(0, {1920, 1080}, true);
-    // Another tier in play keeps the clouds. On the low one a camera above them has a picture of its own.
+    // Another tier in play keeps the clouds, below them and above.
     for (const auto tier : {render::SkyTier::low, render::SkyTier::high, render::SkyTier::low}) {
         sky.tier = tier, sky.highClouds = {};
         for (int i = 0; i < 20; ++i) {
             step(0, {1920, 1080});
-            expect(work.clouds.on, "a change of tier keeps the low clouds");
+            expect(work.clouds.on && work.clouds.own && work.clouds.marched, "a change of tier keeps the low clouds");
         }
         expect(!work.clouds.coming, "and its boxes follow soon");
     }
-    expect(!work.clouds.own, "from below the low tier shows the whole sky");
     camera.eye.y = 3000;
     step(0, {1920, 1080});
-    expect(work.clouds.own && work.clouds.marched, "from above it has clouds of its own");
+    expect(work.clouds.own && work.clouds.marched, "also from above");
     camera.eye.y = 2;
     step(0, {1920, 1080});
-    expect(!work.clouds.own, "and below them the whole sky again");
     sky.tier = render::SkyTier::medium;
     // Both pictures of the whole sky together show it once, and every row of one is made once in a turn.
     step(0, {1280, 720}, true);
