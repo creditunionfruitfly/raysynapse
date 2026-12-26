@@ -40,6 +40,8 @@ Median of the path on the graphics card in ms at High, before and after in the s
 
 **A view of nothing but bodies** has one round on both players, because nothing hides a body yet.
 
+**Animated models in a browser** still draw from simpler versions. The number of triangles from which clusters pay there [was measured again](engineering/virtual-characters.md#clusters-or-simpler-versions), with these changes and [the right clock](#time-a-browser-without-its-waits). It falls from 1,200,000 to 350,000 and has no effect yet.
+
 **What it costs.** Adding up what a model may need happens once when it loads, about 0.4 ms for each 100,000 triangles.
 
 **Checks.** `kit-check --clusters` opens three doors in three frames and brings the camera round from the side in three frames, once with every look and three times with a browser that looks in two of three frames. One of the three pictures comes from a frame that did not look. All must be the same byte for byte. The tests of the lists take 2,240 random views of 40 random models and compare what they take with what the processor expects.

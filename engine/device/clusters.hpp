@@ -835,10 +835,10 @@ class Worth {
   public:
     // Triangles that the detail levels of the bodies in view have, and the frames with less than seven tenths of that
     // until clusters end. Only a check sets other numbers.
-    // In a browser clusters gain less, and near `from` they were slower. Until that is settled bodies keep their detail
-    // levels there, and only a check sets `chooses`.
+    // Both numbers come from one graphics card, by the recipe in docs/engineering/virtual-characters.md. In a browser bodies
+    // keep their detail levels until the rule is proven there as well, and only a check sets `chooses`.
 #ifdef __EMSCRIPTEN__
-    static inline std::uint64_t from = 1'200'000;
+    static inline std::uint64_t from = 350'000;
     static inline bool chooses = false;
 #else
     static inline std::uint64_t from = 450'000;

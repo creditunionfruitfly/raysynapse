@@ -8,7 +8,7 @@
 
 ### Browser times
 
-**The browser times on this page prove nothing, in either direction.** They came from a clock that also [counted waits of the browser](../progress.md#time-a-browser-without-its-waits). They stay here as a record of what was run, and they are being measured again. That goes for N in the browser as well, and for both limits that were judged by them. The times on Direct3D 12 are right.
+**The browser times on this page prove nothing, in either direction.** They came from a clock that also [counted waits of the browser](../progress.md#time-a-browser-without-its-waits). They stay here as a record of what was run, and they are being measured again. That goes for both limits that were judged by them as well. [N in the browser](#clusters-or-simpler-versions) is new and right, and so are the times on Direct3D 12.
 
 **The short answer**
 
@@ -588,25 +588,26 @@ Else the simpler versions draw, and `reason` says so. Clusters end after 60 fram
 
 | Stars | Triangles in view | Direct3D 12, simpler versions | Clusters | Browser, simpler versions | Clusters |
 |---|---|---|---|---|---|
-| 1 of 82,000 | 81,920 | 0.44 | 0.53 | 0.65 | 1.02 |
-| 2 | 163,840 | 0.49 | 0.55 | 0.71 | 1.04 |
-| 4 | 327,680 | 0.57 | 0.60 | 0.78 | 1.07 |
-| 8 | 655,360 | 0.70 | 0.66 | 0.90 | 1.16 |
-| 16 | 1,310,720 | 0.96 | 0.72 | 1.17 | 1.24 |
-| 24 | 1,966,080 | 1.14 | 0.78 | 1.66 | 1.34 |
-| 1 of 328,000 | 327,680 | 0.54 | 0.53 | 0.78 | 1.03 |
-| 2 | 655,360 | 0.70 | 0.56 | 0.93 | 1.07 |
-| 4 | 1,310,720 | 1.04 | 0.61 | 1.46 | 1.07 |
-| 8 | 2,293,758 | 1.28 | 0.67 | 1.99 | 1.16 |
-| 16 | 3,112,944 | 1.55 | 0.74 | 2.41 | 1.25 |
+| 1 of 82,000 | 81,920 | 0.44 | 0.53 | 0.43 | 0.47 |
+| 2 | 163,840 | 0.49 | 0.55 | 0.47 | 0.50 |
+| 4 | 327,680 | 0.57 | 0.60 | 0.55 | 0.55 |
+| 8 | 655,360 | 0.70 | 0.66 | 0.68 | 0.61 |
+| 16 | 1,310,720 | 0.96 | 0.72 | 1.12 | 0.69 |
+| 24 | 1,966,080 | 1.14 | 0.78 | 1.43 | 0.77 |
+| 1 of 328,000 | 327,680 | 0.54 | 0.53 | 0.53 | 0.48 |
+| 2 | 655,360 | 0.70 | 0.56 | 0.70 | 0.50 |
+| 4 | 1,310,720 | 1.04 | 0.61 | 1.23 | 0.56 |
+| 8 | 2,293,758 | 1.28 | 0.67 | 1.77 | 0.63 |
+| 16 | 3,112,944 | 1.55 | 0.74 | 2.15 | 0.85 |
 
 | | Clusters cost | and save for each million triangles | Zero at | N |
 |---|---|---|---|---|
 | Direct3D 12 | 0.100 ms | 0.292 ms | 343,000 | **450,000** |
-| Browser | 0.471 ms | 0.504 ms | 935,000 | **1,200,000** |
+| Browser | 0.122 ms | 0.473 ms | 258,000 | **350,000** |
 
-- The browser rows with 1 and 2 stars of 328,000 are from a second run, because the halves of the first were more than 5% apart. That the second would replace them was settled before it ran. The first run gave 1,150,000. The halves of the row with 1 star are 6% apart in the second run too.
-- **The points do not lie on one line.** In the browser 16 stars of 82,000 are 0.08 ms slower from clusters and 4 of 328,000 are 0.39 ms faster, with the same triangles in view. So near N the rule picks the slower path for some groups.
+- **The browser columns are from 26 December 2026**, by the same recipe, with [the right clock](../progress.md#time-a-browser-without-its-waits) and without [the empty steps](../progress.md#leave-out-empty-steps-of-virtual-geometry-in-a-browser). The old clock had given 0.471 ms, 0.504 ms and an N of 1,200,000.
+- The browser row with 16 stars of 82,000 is from a second run, because two halves of the first were 1.15 and 0.95 ms. That the second would replace it was settled before it ran. With the first one the line crosses zero at 269,000, which gives the same N.
+- **The points do not lie on one line.** In the browser 16 stars of 82,000 are 0.43 ms faster from clusters and 4 of 328,000 are 0.67 ms faster, with the same triangles in view. So near N the rule can pick the slower path for some groups.
 
 **Limits**, proposals of 25 December 2026, written down before the times as well. The owner has the last word.
 
@@ -647,7 +648,7 @@ RTX 4090, 1920 × 1080, whole frame on the graphics card, median in ms of both h
 | Town, 24 near | 4.67 / 4.61 | 4.42 / 5.00 | | 3.85 / 3.83 | Clusters, −18%, not firm |
 | Town, 24 far | 4.62 / 4.61 | 4.33 | | 3.95 | Clusters, one half only |
 
-- **The browser table came from [the old clock](#browser-times).**
+- **The browser table came from [the old clock](#browser-times)** and from the N of that time, 1,200,000.
 - "Not firm" stands where two halves are more than 5% apart.
 - **Two rows were measured again** on 26 December 2026, on Direct3D 12 with the final posing. Town, 24 near: 3.61 / 3.61 with every triangle, 2.95 / 2.96 with simpler versions and 2.11 / 2.11 with the rule, so −29%, and 42% less than with every triangle. Town, 12 near: 2.27 / 2.28, 2.00 / 2.00 and 1.59 / 1.59.
 - **In the browser rows 9 to 20 GB of the card were in use**, and 1.6 GB before them. That was the page itself, see [below](#a-page-that-kept-its-memory). So the browser rows are not beyond doubt.
