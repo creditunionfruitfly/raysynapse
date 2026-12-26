@@ -249,6 +249,8 @@ struct Check {
             low.rain = now("cloud-rain"), low.seed = unsigned(s("seed", 7));
             if (s("storm"))
                 low.storms[0] = {.x = now("storm-x", 0), .z = now("storm-z", -20000), .radius = now("storm", 0), .age = now("storm-age", .5f), .flashes = s("flashes")};
+            if (const int from = int(s("joins")); from > 0 && k >= from) // Another storm comes in frame `joins`.
+                low.storms[1] = {.x = s("joins-x", 14000), .z = s("joins-z", -24000), .radius = 4000, .age = .5f};
             sky.lightning.bolts = s("bolts", sky.lightning.bolts), sky.lightning.crawlers = s("crawlers", sky.lightning.crawlers);
             auto& high = sky.highClouds;
             high.cirrus = now("cirrus"), high.ripples = now("ripples"), high.veil = now("veil"), high.crystals = now("crystals", high.crystals);

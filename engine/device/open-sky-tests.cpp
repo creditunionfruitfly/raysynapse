@@ -9,6 +9,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <string>
 
@@ -497,7 +498,7 @@ void cloudMaps() {
             step(false);
         expect(share() == 1, called + "and they stay");
         sky.clouds.thickness = 3200;
-        for (int i = 0; i < 20; ++i)
+        for (int i = 0; i < 35; ++i) // The boxes fade out first.
             step(false);
         wait("when the clouds grow tall");
         sky.clouds.cover = .5f;
@@ -516,6 +517,32 @@ void cloudMaps() {
         step(true);
         expect(share() < .5, called + "and the next one keeps them: " + std::to_string(share()));
     }
+}
+
+// A browser may refuse a program that binds more than these, and no graphics card here would tell.
+void bindings() {
+    using namespace gpu::detail;
+    unsigned most = 0;
+    for (const auto& program : clouds::programs) {
+        const std::string name = std::string(program.name) + ": ";
+        unsigned textures = 0, images = 0, buffers = 0, blocks = 0, uses = 0;
+        std::set<int> numbers;
+        std::set<std::pair<char, int>> registers;
+        for (const auto& b : program.binds) {
+            const bool sampler = b.kind == SkyBind::smooth || b.kind == SkyBind::wrap, writes = b.kind == SkyBind::writes, block = b.kind == SkyBind::constants;
+            if (!sampler)
+                ++(block ? blocks : b.shape == SkyShape::numbers ? buffers : writes ? images : textures);
+            uses += !sampler;
+            expect(numbers.insert(b.at).second, name + "a number for each binding: " + std::to_string(b.at));
+            expect(registers.insert({sampler ? 's' : block ? 'b' : writes ? 'u' : 't', b.slot}).second, name + "a register for each binding: " + std::to_string(b.slot));
+            expect(b.slot < (sampler ? 2 : block ? 4 : writes ? skyWrites : skyReads), name + "a register that Direct3D 12 has: " + std::to_string(b.slot));
+        }
+        expect(textures <= 16, name + "sampled textures, 16 at most: " + std::to_string(textures));
+        expect(images <= 4 && buffers <= 8 && blocks <= 12, name + "storage textures, storage buffers and blocks of constants");
+        expect(uses <= SkyPass{}.uses.size(), name + "room for all of them in a pass: " + std::to_string(uses));
+        most = std::max(most, textures);
+    }
+    expect(most > 8, "the count sees the textures of the march: " + std::to_string(most));
 }
 
 // The passes of the clouds: every list must be one that both devices can run.
@@ -581,6 +608,17 @@ void clouds() {
         return -1.f;
     };
     expect(density() > 0 && density() < 1, "clouds that come in play begin thin");
+    // Frames from turn to turn of a group of rays, from the constants of the march. 0 without it.
+    const auto turns = [&] {
+        for (const auto& p : work.clouds.list.after)
+            if (p.program == CLOUD_MARCH) {
+                CloudLamp l;
+                std::memcpy(&l, work.clouds.list.constants.data() + p.uses[6].id, sizeof(l));
+                return l.block.z;
+            }
+        return 0.f;
+    };
+    expect(turns() == 1, "every ray works while clouds come");
     for (int i = 0; i < 30; ++i)
         step(0, {1920, 1080});
     const float half = density();
@@ -588,6 +626,16 @@ void clouds() {
     for (int i = 0; i < 40; ++i)
         step(0, {1920, 1080});
     near(density(), 120, 1e-3, "after a second they are all there");
+    expect(turns() == 1, "but the boxes fade in for two seconds");
+    for (int i = 0; i < 60; ++i)
+        step(0, {1920, 1080});
+    expect(turns() == 2, "then half of the rays do");
+    step(0, {1600, 900});
+    expect(turns() == 1, "all of them in a picture of another size");
+    step(0, {1600, 900});
+    expect(turns() == 2, "and half again behind it");
+    step(0, {1600, 900}, true);
+    expect(turns() == 1, "all of them behind a cut");
     for (int i = 0; i < 120; ++i) {
         step(0, {1920, 1080});
         if (i > 60)
@@ -597,6 +645,24 @@ void clouds() {
         expect(work.clouds.on && work.clouds.own && work.clouds.high == CLOUD_NOTHING, "low clouds alone");
     }
     expect(most <= 16, "a small share of the maps in each frame: " + std::to_string(most));
+    // The light in clouds keeps up with the sun, whether it goes, races or jumps.
+    {
+        const auto calm = sky;
+        const auto blocks = [&](float degrees, bool cut = false) {
+            sky.sun = glm::vec3(glm::rotate(glm::mat4(1), glm::radians(degrees), {0, 0, 1}) * glm::vec4(sky.sun, 0));
+            step(0, {1920, 1080}, cut);
+            return std::ranges::count_if(work.clouds.list.before, [](const auto& p) { return p.program == CLOUD_MAKE_DEPTHS; });
+        };
+        expect(blocks(0) == 1 && blocks(.005f) == 1 && blocks(0) == 1, "one block for a usual day");
+        int all = 0;
+        for (int i = 0; i < 30; ++i)
+            all += int(blocks(.1f));
+        expect(all >= 90 && all <= 110, "a turn while a fast sun goes on by a degree and a half: " + std::to_string(all));
+        expect(blocks(20) == 12 && blocks(0) == 12 && blocks(0) == 12 && blocks(0) == 12 && blocks(0) == 1, "all in four frames after a jump");
+        expect(blocks(20, true) == CloudDepths::blocks && blocks(0) == 1, "and at once behind a cut");
+        sky = calm;
+        step(0, {1920, 1080}, true);
+    }
     // Lightning reaches the constants of the march, the picture and the list of lines, and is gone after a second.
     {
         const auto calm = sky;
@@ -662,17 +728,17 @@ void clouds() {
             step(0, {1920, 1080});
             peak = std::max(peak, memory());
         }
-        expect(work.clouds.own == (tier != render::SkyTier::low), "the low tier has no picture of its own");
+        expect(work.clouds.own && work.clouds.marched, "each tier has clouds of its own for a view");
         near(density(), 120, 1e-3, "clouds behind a cut are all there");
-        const unsigned limit = tier == render::SkyTier::low ? 70 : tier == render::SkyTier::medium ? 117 : 225; // Wanted: 45, 110 and 220.
-        // The air alone takes 8 MB.
-        expect(peak < (limit - 8) * MB, "megabytes of a tier with everything: " + std::to_string(peak / MB + 8) + " of " + std::to_string(limit));
+        const unsigned limit = tier == render::SkyTier::low ? 47 : tier == render::SkyTier::medium ? 110 : 200;
+        // The air alone takes 8.4 MB, and the milky way one at night.
+        expect(peak < (limit - 9.5) * 1e6, "megabytes of a tier with everything: " + std::to_string(peak / 1e6 + 9.5) + " of " + std::to_string(limit));
     }
     // A cut to another place draws the whole sky again, one at the same place does not.
     const auto strips = [&] { return std::ranges::count_if(work.clouds.list.before, [](const auto& p) { return p.program == CLOUD_MAKE_WHOLE; }); };
     step(0, {1920, 1080}, true);
     step(0, {1920, 1080}, true);
-    expect(strips() == 1, "a cut at the same place keeps the whole sky");
+    expect(strips() <= 1, "a cut at the same place keeps the whole sky"); // Every second frame has rows.
     camera.eye.y = 9000;
     step(0, {1920, 1080}, true);
     expect(strips() == 16, "a cut to another height does not");
@@ -745,36 +811,63 @@ void clouds() {
         draw(1, false);
         turn(.7f);
         draw(0, false);
-        expect(passes == each && share() == each, "without a cut the light follows in turns");
+        const auto followed = share();
+        expect(passes >= each && passes < 48 && followed == passes, "without a cut the light follows in turns: " + std::to_string(passes));
         draw(1, true);
-        expect(passes == 0 && share() == each, "a cut of another view leaves it to the window");
+        expect(passes == 0 && share() == followed, "a cut of another view leaves it to the window");
         for (int i = each; i < 48; i += each)
             draw(0, false);
         expect(share() == 48, "and it is whole after a turn: " + std::to_string(share()));
     }
-    // Another tier in play keeps the clouds. On the low one a camera above them has a picture of its own.
+    // Another tier in play keeps the clouds, below them and above.
     for (const auto tier : {render::SkyTier::low, render::SkyTier::high, render::SkyTier::low}) {
         sky.tier = tier, sky.highClouds = {};
         for (int i = 0; i < 20; ++i) {
             step(0, {1920, 1080});
-            expect(work.clouds.on, "a change of tier keeps the low clouds");
+            expect(work.clouds.on && work.clouds.own && work.clouds.marched, "a change of tier keeps the low clouds");
         }
         expect(!work.clouds.coming, "and its boxes follow soon");
     }
-    expect(!work.clouds.own, "from below the low tier shows the whole sky");
     camera.eye.y = 3000;
     step(0, {1920, 1080});
-    expect(work.clouds.own && work.clouds.marched, "from above it has clouds of its own");
+    expect(work.clouds.own && work.clouds.marched, "also from above");
     camera.eye.y = 2;
     step(0, {1920, 1080});
-    expect(!work.clouds.own, "and below them the whole sky again");
     sky.tier = render::SkyTier::medium;
-    // Both pictures of the whole sky together show it once.
+    // Both pictures of the whole sky together show it once, and every row of one is made once in a turn.
+    step(0, {1280, 720}, true);
+    std::map<float, int> rows;
     for (int i = 0; i < 40; ++i) {
         step(0, {1280, 720});
+        expect(strips() <= 1, "at most one share of the whole sky in a frame");
+        for (const auto& p : work.clouds.list.before)
+            if (p.program == CLOUD_MAKE_WHOLE && i < 32) {
+                CloudLamp l;
+                std::memcpy(&l, work.clouds.list.constants.data() + p.uses[6].id, sizeof(l));
+                ++rows[l.part.x];
+            }
+        if (i == 31)
+            expect(rows.size() == 16 && std::ranges::all_of(rows, [](const auto& r) { return r.second == 1; }), "all of it in 32 frames");
         const auto w = work.clouds.over.whole;
         near(w.x + w.y, 1, 1e-5, "shares of the whole sky");
         near(w.y, w.z, 1e-5, "its light and what it leaves fade together");
+    }
+    // A storm has layers of its own, which go a minute after it. The other clouds stay.
+    {
+        sky.clouds.cover = .4f;
+        for (int i = 0; i < 200; ++i)
+            step(0, {1280, 720});
+        const auto stormy = memory();
+        sky.clouds.storms = {};
+        for (int i = 0; i < 3500; ++i)
+            step(0, {1280, 720});
+        expect(memory() == stormy, "the layers of a storm wait for the next one");
+        for (int i = 0; i < 400; ++i) {
+            step(0, {1280, 720});
+            expect(work.clouds.on, "clouds stay while the layers of a storm go");
+        }
+        const auto size = cloudSizes(sky.tier);
+        expect(stormy - memory() == 4ull * size.columns * size.columns * (size.layers(true) - size.layers(false)), "and go when none comes");
     }
     sky.clouds = {}, sky.highClouds = {};
     for (int i = 0; i < 200; ++i)
@@ -1046,6 +1139,7 @@ int main() {
     packing();
     slices();
     track();
+    bindings();
     cloudMaps();
     clouds();
     if (!failures)

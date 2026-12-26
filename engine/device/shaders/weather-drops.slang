@@ -74,22 +74,23 @@ float dropWrap(float v,float size) { return v-size*floor(v/size+.5); } // Into [
 
 float3 dropSeen(float3 p,float3 eye,float3 x,float3 y,float3 z) { p-=eye; return float3(dot(p,x),dot(p,y),dot(p,z)); }
 
-// The mean light that comes from behind a place in the picture.
-float3 dropBehind(float2 uv) {
+// The light that a drop at a place in the picture sends on from behind it. `way`: from the eye to it.
+float3 dropBehind(float2 uv,float3 way) {
     float2 q=clamp(uv*float2(DROP_ACROSS,DROP_DOWN)-.5,0.,float2(DROP_ACROSS,DROP_DOWN)-1.);
     uint2 a=uint2(q), b=min(a+1u,uint2(DROP_ACROSS,DROP_DOWN)-1u);
     float2 f=q-float2(a);
-    return lerp(lerp(behind[a.x+DROP_ACROSS*a.y].rgb,behind[b.x+DROP_ACROSS*a.y].rgb,f.x),
-                lerp(behind[a.x+DROP_ACROSS*b.y].rgb,behind[b.x+DROP_ACROSS*b.y].rgb,f.x),f.y);
+    float4 seen=lerp(lerp(behind[a.x+DROP_ACROSS*a.y],behind[b.x+DROP_ACROSS*a.y],f.x),
+                     lerp(behind[a.x+DROP_ACROSS*b.y],behind[b.x+DROP_ACROSS*b.y],f.x),f.y);
+    return seen.rgb+seen.w*dropAround(way);
 }
 
 // The light of a drop or a flake, exposed. `seen` is its place in the space of the camera.
 float3 dropLight(float3 p,float3 seen,bool flake) {
     float2 uv=float2(.5+.5*seen.x/(seen.z*drops.right.w),.5-.5*seen.y/(seen.z*drops.up.w));
-    float3 way=normalize(p-drops.eye.xyz), around=dropBehind(uv), light;
-    // A drop gathers the light of nearly the whole half of the world behind it, a flake that of all around it.
+    float3 way=normalize(p-drops.eye.xyz), around=dropBehind(uv,way), light;
+    // A drop is a lens, see csBehind, and loses six per cent. A flake sends on the light of all around it.
     if(flake) light=.225*(around+dropAround(-way))+.45*dropAround(float3(0,1,0));
-    else light=.47*(around+dropAround(way));
+    else light=.94*around;
     light+=dropLights(p,way,uv*drops.screen.xy,seen.z,flake?.5:.75);
     return min(light*drops.clock.z,60000.);
 }
@@ -103,9 +104,9 @@ void csVeil(uint3 id:SV_DispatchThreadID) {
     float stretch=veilRay(uv,ray), up=dot(ray,drops.axis.xyz);
     float away=veilRadius(id.z)/sqrt(max(.04,1.-up*up)), half=.5*(VEIL_EDGE[id.z+1u]-VEIL_EDGE[id.z]);
     bool flake=drops.snow.y>.5;
-    float3 around=dropBehind(uv), light;
+    float3 around=dropBehind(uv,ray), light;
     if(flake) light=.225*(around+dropAround(-ray))+.45*dropAround(float3(0,1,0));
-    else light=.47*(around+dropAround(ray));
+    else light=.94*around;
     float open=0.;
     [unroll] for(uint k=0u;k<2u;++k) {
         float3 p=drops.eye.xyz+ray*(away+(k==0u?-.45:.45)*half);
@@ -244,22 +245,25 @@ void csDrops(uint3 id:SV_DispatchThreadID) {
 [[vk::binding(23,0)]] Texture2D<float4> scenePicture : register(t10);
 [[vk::binding(21,0)]] RWStructuredBuffer<float4> behindOut : register(u0);
 
-// Each cell takes 64 places of the picture around it. A lamp in the picture lights the drops by itself, so here it counts
-// for no more than a few times its surroundings.
+// A drop bends light toward the eye by twice the turn at its surface: little through its middle and 80 degrees at its rim.
+// Half of its face looks more than 25 degrees past what is right behind it. So a drop before a dark house is as bright as
+// the street around, sky and all. 64 places over that face, evenly. Those outside the picture count in w, for dropAround.
+// A lamp in the picture lights the drops by itself, so here it counts for no more than a few times its surroundings.
 [numthreads(1,1,1)]
 void csBehind(uint3 id:SV_DispatchThreadID) {
-    float3 sum=0;
-    float weight=0.;
+    float2 ndc=float2(2.,-2.)*(float2(id.xy)+.5)/float2(DROP_ACROSS,DROP_DOWN)+float2(-1.,1.);
+    float3 ray=normalize(float3(ndc*float2(drops.right.w,drops.up.w),1.)), u=normalize(cross(ray,float3(0,1,0))), v=cross(u,ray);
+    float4 sum=0;
+    float missed=0.;
     [loop] for(uint i=0u;i<64u;++i) {
-        float2 o=(float2(i%8u,i/8u)-3.5)*.42;
-        float2 uv=(float2(id.xy)+.5+o)/float2(DROP_ACROSS,DROP_DOWN);
-        if(any(uv<=0.) || any(uv>=1.)) continue;
-        float3 c=scenePicture.Load(int3(int2(uv*drops.screen.xy),0)).rgb;
-        float w=exp(-.35*dot(o,o))/(1.+.5*max(c.r,max(c.g,c.b)));
-        sum+=c*w;
-        weight+=w;
+        float face=(float(i)+.5)/64., turn=2.*(asin(sqrt(face))-asin(sqrt(face)/1.33)), at=2.3999632*float(i);
+        float3 d=ray*cos(turn)+(u*cos(at)+v*sin(at))*sin(turn);
+        float2 to=d.xy/(max(.01,d.z)*float2(drops.right.w,drops.up.w));
+        if(d.z<=.01 || any(abs(to)>=1.)) { missed+=1./64.; continue; }
+        float3 c=scenePicture.Load(int3(int2((.5+float2(.5,-.5)*to)*drops.screen.xy),0)).rgb;
+        sum+=float4(c,1.)/(1.+.5*max(c.r,max(c.g,c.b)));
     }
-    behindOut[id.x+DROP_ACROSS*id.y]=float4(sum/max(1e-6,weight),0.);
+    behindOut[id.x+DROP_ACROSS*id.y]=float4(sum.rgb*((1.-missed)/max(1e-6,sum.w)),missed);
 }
 
 #elif defined(DROPS_DRAW)

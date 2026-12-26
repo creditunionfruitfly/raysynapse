@@ -27,7 +27,10 @@ const measured = {
   snow: `${still} cover=40`, 'snow without': `${still}`,
   played: `${still} rain=20 wind=4 wind-z=1 time=99 step=.05 frames=21`, sought: `${still} rain=20 wind=4 wind-z=1`,
   dry: 'width=640 height=360 closed=0 sun=35 lamps=1 fog=1 frames=8', 'dry without': 'width=640 height=360 closed=0 sun=35 lamps=1 fog=1 frames=8 noweather=1',
-  // Rays for wet ground are saved in the same program that serves dry floors.
+  // A shader of the game that changes nothing gets wet as the material without one does.
+  own: 'width=640 height=360 closed=0 sun=35 clouds=.4 rain=10 wet=1 puddles=.4 step=0 frames=8 own=1', 'own without': 'width=640 height=360 closed=0 sun=35 clouds=.4 rain=10 wet=1 puddles=.4 step=0 frames=8',
+  'own dry': 'width=640 height=360 closed=0 sun=35 clouds=.4 step=0 frames=8 own=1',
+  // Games with weather trace reflections with a program of their own, on dry floors too.
   ...Object.fromEntries([0, 1, 2].flatMap((quality) => ['', ' without'].map((without) => [`floor ${quality}${without}`, `width=640 height=360 closed=0 sun=35 x=55 y=2 z=21.5 yaw=0 pitch=-14 frames=8 mirror-quality=${quality}${without && ' noweather=1'}`]))),
   sky: 'width=960 height=540 step=0 temporal=0 mirrors=0 ao=0 bloom=0 closed=0 sun=50 time=100 frames=2 rain=20 splashes=0',
   'sky without': 'width=960 height=540 step=0 temporal=0 mirrors=0 ao=0 bloom=0 closed=0 sun=50 time=100 frames=2 rain=20 splashes=0 detail=0',
@@ -130,6 +133,9 @@ async function check(player, out) {
   want(dry.most === 0, 'dry weather changes no pixel', dry.most);
   const floors = [0, 1, 2].map((quality) => pair(`floor ${quality}`).most);
   want(floors.every((most) => most === 0), 'nor one of a dry polished floor at any quality of its reflections', ...floors);
+  const own = pair('own');
+  want(own.most <= 1 && own.mean < .001, 'surfaces with a shader of the game get as wet as those without', own.most, own.mean);
+  want(compare(made.own, made['own dry'], [0, .6, 1, 1]).mean > 1, 'and that shows on the ground', compare(made.own, made['own dry'], [0, .6, 1, 1]).mean);
   const sky = pair('sky', [.4, .05, .55, .25]), dark = pair('sky', [.645, .495, .71, .525]);
   want(dark.share > 0 && sky.share < .2 * dark.share, 'rain shows five times less against the sky than against something dark', sky.share, dark.share);
   noon.forEach(([rain, lux], i) => {

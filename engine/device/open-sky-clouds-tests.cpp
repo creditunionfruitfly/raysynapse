@@ -206,7 +206,7 @@ void tiles() {
     using namespace gpu::detail;
     const auto medium = cloudSizes(render::SkyTier::medium), low = cloudSizes(render::SkyTier::low);
     near(double(medium.columns) * medium.columns * medium.layers(false) * 4 / 1e6, 24.8, .1, "megabytes of the boxes on medium");
-    expect(low.layers(false) == 0 && low.layers(true) == 14, "low has no boxes, only room for storms");
+    expect(low.layers(false) == 14 && low.layers(true) == 28, "low has one box, and room for storms");
     auto s = day(.3f);
     s.clouds.storms[1] = {.x = 9000, .z = 9000, .radius = 4000};
     const auto f = cloudFrame(s, {5000, 60, -9000}, medium, {});

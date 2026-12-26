@@ -1350,9 +1350,9 @@ export type ReflectionTechnique = 'automatic' | 'screen' | 'off' | 'planar';
 export type Sampling = 'single' | 'temporal' | 'progressive';
 /**
  * How much work the sky may take. Every tier shows the same sky and lights the scene with it. low
- * clouds come from one picture of the whole sky that is renewed over many frames medium clouds are
- * worked out for each view, at a quarter of its pixels across and down high finer clouds and
- * light, for a fast graphics card
+ * clouds are worked out for each view, at an eighth of its pixels across and down, with long steps
+ * medium clouds are worked out for each view, at a quarter of its pixels across and down high
+ * finer clouds and light, for a fast graphics card
  */
 export type SkyTier = 'off' | 'low' | 'medium' | 'high';
 /** When a view settles, record which coverage observations feed the finer history. */

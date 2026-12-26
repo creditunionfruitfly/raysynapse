@@ -157,22 +157,22 @@ The sky draws rain in the distance. [Rain, snow and wet ground](rain-and-snow.md
 
 | Tier | Clouds | GPU time at 1080p | Memory at 1080p |
 |---|---|---|---|
-| `low` | One picture of the whole sky, renewed over many frames. For phones and small laptops | TBD | TBD |
-| `medium` | Worked out for each view, at a quarter of its pixels across and down | TBD | TBD |
-| `high` | More pixels, more steps, finer light. For a fast graphics card | TBD | TBD |
+| `low` | Worked out for each view, at an eighth of its pixels across and down, with long steps. For phones and small laptops | TBD | 43 MB, 46 with a storm |
+| `medium` | Worked out for each view, at a quarter of its pixels across and down | TBD | 99 MB, 107 with a storm |
+| `high` | More pixels, more steps, finer light. For a fast graphics card | TBD | 175 MB, 197 with a storm |
 
-A clear sky costs the air alone: TBD ms and TBD MB. Clouds take memory when you first ask for them. They are made over some frames without a stop, and `openSkyState().cloudsComing` is true until they show. Until then the sky is clear, and then they grow in over about a second. To start under clouds, keep drawing behind your loading screen while `cloudsComing` is true. Then set `ViewInput::cut` for the first frame that players see, and the clouds stand at once. A storm needs a larger map than fair weather. The first frame after a [camera cut](cameras.md) does more work than the next.
+A clear sky costs the air alone: TBD ms and 8 MB, or 9 at night. Clouds take memory when you first ask for them. They are made over some frames without a stop, and `openSkyState().cloudsComing` is true until they show. Until then the sky is clear, and then they grow in over about a second. To start under clouds, keep drawing behind your loading screen while `cloudsComing` is true. Then set `ViewInput::cut` for the first frame that players see, and the clouds stand at once. A storm needs a larger map than fair weather, and gives the memory back a minute after it. The first frame after a [camera cut](cameras.md) does more work than the next.
 
 On the processor the sky takes TBD ms a frame. Reading `openSkyState().bytes` tells the memory of your own setup.
 
 ## Limits
 
-- **Every tier draws the same sky.** On `low`, clouds are softer, follow a change more slowly, do not light up in a flash and cannot be flown through. The game reads what ran in `openSkyState().tier`, and why in `reason`.
+- **Every tier draws the same sky.** On `low`, clouds are coarser, and their edges show steps when you look closely. A picture less than 256 pixels wide, and what a mirror shows of the sky, have softer clouds that follow a change over half a second. The game reads what ran in `openSkyState().tier`, and why in `reason`.
 - **If a device cannot make the clouds,** the sky with sun, moon, stars and air still draws.
 - **Up to four storms.** Fair weather fills the rest of the sky by itself.
 - **Glass, fire and particles** show in front of a cloud that hangs before them.
 - **One sky for all views of a frame.** A second camera high above the first gets the light of the first.
-- **Cloud shadows** reach 24 km from the camera.
+- **Cloud shadows** reach 24 km from the camera. Farther away the ground is evenly lit.
 - **Seen from above,** a small cloud behind a curtain of rain looks as if it hung in front of it.
 - **Clouds are not solid.** They stop no bullet and no ray of your own.
 - **The stars are invented.** They turn as the real ones do, but players will find no constellation in them.

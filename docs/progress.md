@@ -2,6 +2,37 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Do no work that a view does not show
+
+26 December 2026 · [Sun shadows](sun-shadows.md), [Loading](loading.md#limits), [Cutaways](cutaways.md) · Direct3D 12 · RTX 4090, processor with 24 threads
+
+**Outcome.** Three things take less time, and no picture changes. A view with `Effects::shadows` off no longer looks at every object that could cast one. The UASTC textures of a new `Pipeline` are transcoded on up to 16 threads. A changed `DrawStyle::cutaway` or `DrawStyle::layers` no longer draws the shadows of an object with a surface shader again.
+
+**Time.**
+
+| What | Before | After |
+|---|---:|---:|
+| 24 megapixels from UASTC to BC7 | 294 ms | 42 ms |
+| Processor, a small target without shadows in a scene of about 5,400 objects, five views | 2.1 to 2.5 ms | 1.2 to 1.6 ms |
+
+**Checks.** `kit-check --views` has a new setup in which a window with cascades stands beside a target without shadows, 126 pictures in all. `--marks` covers the cutaways, 108 pictures. Every picture is the same byte for byte before and after, except in the two setups with light probes. There 35 pictures differ by one step of 255 in at most 489 pixels. Two runs of the unchanged version differ in 35 pictures too, by the same step in at most 168 pixels. The unit tests compare the table of a view without shadows with the one that a full build writes, follow a caster that moves while nobody looks, and take textures in any order, with little room and with a broken one among them.
+
+**Looked at and left.** The pass over all casters takes 0.12 µs for each object, half a millisecond for 4,096. It could be quicker, but it is subtle and the graphics card set the pace wherever it was measured.
+
+**Not drawn.** The browser. Two of the three changes are in code that both backends share, and their unit tests run without a device. Transcoding in a browser stays as it was.
+
+## Write surface shaders in TypeScript
+
+26 December 2026 · [Surface shaders](shaders.md#use-it-in-typescript), [recipes](typescript-recipes.md#water-that-shows-its-ground) · Chromium WebGPU · MacBook Air M5 · [How it works](engineering/how-it-works.md#your-own-shaders)
+
+**Outcome.** A game in TypeScript can have surfaces of its own, with all that a C++ game can do in them. `npx raysynapse shaders` compiles them into one file, and a material names one. Before this the package had no way to compile a shader. One copy of a model can have its own numbers, in C++ too.
+
+**Checks.** The command makes the programs that the C++ build makes: 41 of 41 are the same, for a shader that cuts holes and for one that moves vertices, looks behind itself and keeps lobes. A page test on the graphics card reads the colours of drawn surfaces: a name on a material, numbers for one copy, a hole, moved vertices, the scene behind, a painted picture that stays through a change of quality, glass, ground with layers, and the levels Low, Medium and High. A fresh project installs the package, gets the line of a mistake and bundles the result. In a new game the loaded, animated robot drew with a shader, and `shot` compiled a changed one by itself.
+
+**Size and time.** One shader is 37 to 38 kB for the player, compressed, and three together 53 kB. The compiler is a download of 62 MB for the developer, once. Three shaders with 42 programs took 12 s on a busy computer, and 1 s when nothing had changed.
+
+**Open.** Safari and Firefox were not tried with own shaders. On Windows only CI runs the command.
+
 ## Fewer rays on wet ground
 
 26 December 2026 · [Rain and snow on the player](rain-and-snow.md#cost) · Chromium WebGPU · MacBook Air M5
@@ -82,17 +113,6 @@ The drops of 10 mm/h took 0.35, 0.63, 0.90 and 1.43 ms in four runs, and those o
 **Snow in the light.** Red against blue is 0.90 in the open sun and 0.34 to 0.37 in the shade of a street under a blue sky. Under a closed deck it is 0.76, which comes from the deck.
 
 **On Direct3D 12** a Windows runner drew a wet street in rain and a misty one on its processor, without a message of the debug layer. Against the browser 99.3% of the pixels of the wet street and 99.99% of the misty one agree within one step of 255. The largest differences are 22 and 26 steps, in single pixels at edges. Rain and snow below the open sky lost the device in the clouds, before anything of the weather ran. No graphics card has drawn it on Windows.
-## Write surface shaders in TypeScript
-
-26 December 2026 · [Surface shaders](shaders.md#use-it-in-typescript), [recipes](typescript-recipes.md#water-that-shows-its-ground) · Chromium WebGPU · MacBook Air M5 · [How it works](engineering/how-it-works.md#your-own-shaders)
-
-**Outcome.** A game in TypeScript can have surfaces of its own, with all that a C++ game can do in them. `npx raysynapse shaders` compiles them into one file, and a material names one. Before this the package had no way to compile a shader. One copy of a model can have its own numbers, in C++ too.
-
-**Checks.** The command makes the programs that the C++ build makes: 41 of 41 are the same, for a shader that cuts holes and for one that moves vertices, looks behind itself and keeps lobes. A page test on the graphics card reads the colours of drawn surfaces: a name on a material, numbers for one copy, a hole, moved vertices, the scene behind, a painted picture that stays through a change of quality, glass, ground with layers, and the levels Low, Medium and High. A fresh project installs the package, gets the line of a mistake and bundles the result. In a new game the loaded, animated robot drew with a shader, and `shot` compiled a changed one by itself.
-
-**Size and time.** One shader is 37 to 38 kB for the player, compressed, and three together 53 kB. The compiler is a download of 62 MB for the developer, once. Three shaders with 42 programs took 12 s on a busy computer, and 1 s when nothing had changed.
-
-**Open.** Safari and Firefox were not tried with own shaders. On Windows only CI runs the command.
 
 ## Keep glass and cloth under your own shader
 
