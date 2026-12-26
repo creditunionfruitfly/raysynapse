@@ -171,7 +171,7 @@ One triangle covers the screen on the far plane, after the opaque draws. Its dep
 
 **Nothing that draws surfaces gets a new input.** Every photometric program already reads the fog buffer, the environment atlas and the four light values of the probes. The open sky writes into those three: the air between the camera and surfaces out to 200 km, a map of the shadow of clouds, and the light of the sky with its clouds. Glass, hair, terrain and your own shaders follow by themselves.
 
-**Air.** Light is worked out at 610, 540 and 450 nm and turned into the colours of the scene once, at the end. One small table holds how much of a beam reaches a height, a second one light that the air scatters more than once, and a third one the whole sky from the camera. The first two are made again only when the air changes. Haze is set by how far one can see.
+**Air.** Light is worked out at 610, 540 and 450 nm and turned into the colours of the scene once, at the end, as a camera set to daylight would. The matrix also takes out a small steady lack of green that three wavelengths leave, so sunlit clouds and snow are white. One small table holds how much of a beam reaches a height, a second one light that the air scatters more than once, and a third one the whole sky from the camera. The first two are made again only when the air changes. Haze is set by how far one can see.
 
 **Low clouds.** Maps around the camera say how far the next cloud is, so a ray crosses empty air in a few steps. Inside a cloud it takes short ones. Each cloud grows and dissolves by itself. A volume around the camera holds how much light reaches each place in the clouds. The picture is traced at a part of the pixels and completed from the frames before, moved by the drift.
 
