@@ -145,17 +145,22 @@ export function checkClusters(dir, web) {
     }
   }
   // A door that opens or a fast turn leaves no hole, whether the frame before looked for hidden pieces or not. Direct3D 12
-  // always looks. The last three frames open one door each and a browser goes without a look in one of three.
+  // always looks. The last three frames open one door each and a browser goes without a look in one of three. Two runs of
+  // the turn that look in every frame differ by 1 of 255 in some 50 pixels, so there that much may stay.
   for (const name of ['doors', 'turn']) {
     const shots = [0, 1, 2].map((i) => `${name}-rest-${i}`), rested = shots.filter((shot) => states[shot].rested);
     for (const shot of shots) {
       const apart = pixels(shot, name, 0), { skipped } = states[shot];
       console.log(`${shot} ${skipped} frames without a second look, ${line(apart)} of the pixels differ`);
       if (web ? skipped < 5 : skipped) failures.push(`${shot} went without a second look ${skipped} times`);
-      if (apart.most) failures.push(`${shot} is not the picture with every look: ${line(apart)}`);
+      if (apart.most > (name === 'turn' ? 1 : 0)) failures.push(`${shot} is not the picture with every look: ${line(apart)}`);
     }
     if (web && rested.length !== 1) failures.push(`${name}: ${rested.length} pictures of three come from a frame without a second look`);
   }
+  // A view that rests must not go on resting after a cut, nor after a quick turn to where much is hidden.
+  for (const name of ['jump', 'swing'])
+    if (web && (states[name].skipped < 8 || states[name].skippedLater))
+      failures.push(`${name} went without a second look ${states[name].skipped} times, ${states[name].skippedLater} of them in its new place`);
   // Nothing is hidden in `far`. The others stand in the same place, but their pieces come and go. Without a look a frame
   // would ask for hidden pieces too, and what shows would wait a second for their room.
   if (web && !states.far.skipped) failures.push('far looked for hidden pieces in every frame');

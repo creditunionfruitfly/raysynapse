@@ -103,8 +103,12 @@ class ClusterPass {
             auto& from = eyes.at(tag.slot);
             from.last = told.emplace_back(counts);
             if (tag.looked)
-                from.second.saw(counts[clusters::PICTURE], tag.pixels);
+                from.second.saw(counts[clusters::PICTURE], tag.pixels, tag.cuts);
+            else
+                from.second.drew(counts[clusters::PICTURE], tag.pixels, tag.cuts);
         }
+        if (seen.cut)
+            eye.second.forget();
         store.turn(clusters::PACE);
         askBytes = store.askBytes();
         if (askBytes)
@@ -231,6 +235,7 @@ class ClusterPass {
         unsigned slot = 0;
         std::array<bool, gpu::clusters::TURNS> ran{};
         bool looked = false; // Again, for what an older depth hid.
+        unsigned cuts = 0; // Of the view so far.
         std::uint64_t pixels = 0;
     };
     struct Source { // Of one turn, in `waiting`.
@@ -316,6 +321,7 @@ class ClusterPass {
             encoder.CopyBufferToBuffer(counters, 4ull * clusters::Room::counters(), to, sizeof(Counts), askBytes);
         now.slot = slot;
         now.looked = fresh && again();
+        now.cuts = eyes.at(slot).second.cuts();
         for (unsigned t = 0; t < clusters::TURNS; ++t)
             now.ran[t] = t == clusters::PICTURE || turns[t].seedBytes;
     }

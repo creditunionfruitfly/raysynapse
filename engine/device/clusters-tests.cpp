@@ -992,16 +992,33 @@ void second() {
     };
     expect(looks(40).size() == 40, "a view looks until it knows more");
     last[LATER_CLUSTERS] = 5000, last[DRAWN_FROM] = 900, last[DRAWN_TAIL] = 1900;
-    view.saw(last, 1920 * 1080);
+    view.saw(last, 1920 * 1080, view.cuts());
     expect(looks(40).size() == 40, "and while something is hidden");
     last[DRAWN_TAIL] = 5800;
-    view.saw(last, 1920 * 1080);
+    view.saw(last, 1920 * 1080, view.cuts());
     const auto found = looks(1 + 2 * int(Second::rest));
     expect(found.size() == 5 && found[1] == int(Second::rest) - 1 && found[2] == int(Second::rest), "what the second round draws was not hidden, so the view rests, and looks in two frames that follow each other");
     expect(looks(40, true).size() == 40, "while pieces stream it looks in every frame, or hidden ones take their room");
     last[LATER_RECORDS] = 1000;
-    view.saw(last, 1920 * 1080);
+    view.saw(last, 1920 * 1080, view.cuts());
     expect(looks(40).size() == 40, "something hidden wakes it");
+    last[LATER_RECORDS] = 0;
+    view.saw(last, 1920 * 1080, view.cuts());
+    expect(looks(4).size() == 1, "it rests again");
+    const unsigned before = view.cuts();
+    view.forget();
+    view.saw(last, 1920 * 1080, before);
+    expect(looks(40).size() == 40, "and looks after a cut until it knows the new place, whatever a frame before it says");
+    view.saw(last, 1920 * 1080, view.cuts());
+    expect(looks(4).size() == 1, "then it rests there");
+    last[DRAWN_TAIL] += 2000;
+    view.drew(last, 1920 * 1080, view.cuts());
+    expect(looks(4).empty(), "also where a little more is drawn");
+    last[DRAWN_TAIL] += 100;
+    view.drew(last, 1920 * 1080, before);
+    expect(looks(4).empty(), "or a frame before the cut drew more");
+    view.drew(last, 1920 * 1080, view.cuts());
+    expect(looks(40).size() == 40, "much more wakes it before the next look");
 }
 
 void room() {

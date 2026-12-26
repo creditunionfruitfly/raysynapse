@@ -25,8 +25,10 @@ struct Check {
         float error = 1;     // Stage::detail.
         bool reveal = false; // A wall in front of everything goes away in the last frame.
         bool doors = false;  // A wall in three parts, of which one goes away in each of the last three frames.
-        bool turns = false;  // The camera stands to the side, where one row hides the other, until the last three frames bring it round.
+        bool turns = false;  // The camera stands to the side, where one row hides the other, until the last eight frames bring it round.
         int rests = 0;       // From this frame on a browser looks for hidden pieces in two of three, whatever that finds.
+        bool jumps = false;  // From above, where nothing hides anything, the camera cuts to a wall that hides it all.
+        bool swings = false; // The camera looks away from such a wall, at four rings side by side, and turns to it in ten frames.
         bool smoke = false;  // Glass before smoke, which Pipeline::setVolumes draws in between with programs of its own.
         bool skin = false;   // Skin on the crowns and a clear coat on the rings, with the blur of skin.
         bool air = false;    // Probes, fog, ambient occlusion and a glossy ground that reflects.
@@ -135,6 +137,8 @@ struct Check {
                                           glm::vec3(.8f)));
             (void)place->cutaway(thing, look.opens);
         }
+        for (int i = 0; look.swings && i < 4; ++i)
+            (void)place->spawn(ring, glm::translate(glm::mat4(1), {2.4f * float(i) - 3.6f, .5f, 16}));
         if (look.board)
             (void)place->spawn(load("board", look.board - 1), glm::rotate(glm::translate(glm::mat4(1), {.2f, .3f, 1.8f}), .5f, {0, 1, 0}));
         walls.clear();
@@ -143,7 +147,7 @@ struct Check {
             place->materials(sheet)[0].shader = 0, place->materials(sheet)[0].doubleSided = true;
             (void)place->spawn(sheet, glm::rotate(glm::translate(glm::mat4(1), {0, 1.5f, 3}), 1.5707963f, {1, 0, 0}));
         }
-        if (look.reveal)
+        if (look.reveal || look.jumps || look.swings)
             walls = {place->spawn(load("plate"), glm::rotate(glm::translate(glm::mat4(1), {0, 1.5f, 3}), 1.5707963f, {1, 0, 0}))};
         for (int i = 0; look.doors && i < 3; ++i) // The plate is wide. Each covers a third and the next one stands before it.
             walls.push_back(place->spawn(load("plate"), glm::scale(glm::rotate(glm::translate(glm::mat4(1), {.8f * float(i - 1), 1.5f, 3 + .01f * float(i)}), 1.5707963f, {1, 0, 0}),
@@ -191,7 +195,7 @@ struct Check {
             e.ambientOcclusion.enabled = true;
             e.indirect = e.reflections = 1;
         }
-        if (!walls.empty() && i + int(walls.size()) == 40)
+        if (!walls.empty() && !look.jumps && !look.swings && i + int(walls.size()) == 40)
             (void)place->remove(walls.back()), walls.pop_back();
         static const float usual = gpu::clusters::Second::least;
         gpu::clusters::Second::least = !look.rests ? usual : i < look.rests ? -1e30f : 1e30f;
@@ -201,12 +205,19 @@ struct Check {
         const gpu::Volume fire{.lower = {.2f, 0, -5.8f}, .upper = {1.8f, 2.4f, -4.2f}, .sources = std::span(&burner, 1)};
         if (look.smoke)
             pipeline->setVolumes(std::span(&fire, 1), 1. / 30);
-        const float along = look.moves ? .02f * float(i - 40) : 0.f, side = look.turns ? 2.f * float(std::clamp(39 - i, 0, 3)) : 0.f;
-        const glm::vec3 eye = look.far && i >= look.near ? glm::vec3(3, 9, 26) : glm::vec3(along + side, 1.7f, 4.5f + along);
-        render::ViewInput view{.camera = {eye, glm::normalize(glm::vec3(0, .6f, -6) - eye), .8f, float(width) / height, .05f, 200},
+        // Faster by 0.2 m in each frame. A sudden step would count as a cut, and after one nothing is held back.
+        const float round = float(std::clamp(i - 31, 0, 8));
+        const float along = look.moves ? .02f * float(i - 40) : 0.f, side = look.turns ? 7.2f - .1f * round * (round + 1) : 0.f;
+        const bool above = look.jumps && i < JUMP;
+        const glm::vec3 eye = above ? glm::vec3(0, 30, -14) : look.far && i >= look.near ? glm::vec3(3, 9, 26) : glm::vec3(along + side, 1.7f, 4.5f + along);
+        // At most 18 degrees in a frame. More would count as a cut.
+        const int left = look.swings ? SWING - std::clamp(i + 1 - JUMP, 0, SWING) : 0;
+        const auto there = glm::normalize(glm::vec3(0, .6f, -6) - eye);
+        const auto ahead = left ? glm::angleAxis(glm::pi<float>() * float(left) / float(SWING), glm::vec3(0, 1, 0)) * there : there;
+        render::ViewInput view{.camera = {eye, ahead, .8f, float(width) / height, .05f, 200},
                                .width = width, .height = height, .time = 2.5f + (look.moves ? float(i) / 60 : 0.f),
                                .sampling = render::Sampling::temporal};
-        view.cut = i == 0 || i == look.near;
+        view.cut = i == 0 || i == look.near || (look.jumps && i == JUMP);
         if (look.cuts)
             return pipeline->draw(view, l, e, Cuts(place->policy()));
         if (look.sheet)
@@ -237,7 +248,7 @@ struct Check {
              << R"(","reason":")" << s.reason << R"(","draws":)" << s.draws << R"(,"used":)" << s.used << R"(,"working":)" << s.working
              << R"(,"coarser":)" << s.coarser << R"(,"coarserShadows":)" << s.coarserShadows << R"(,"triangles":)" << s.triangles
              << R"(,"waiting":)" << s.waiting << R"(,"failed":)" << s.failed << R"(,"error":")" << s.error << '"' << R"(,"smoke":)" << pipeline->volumeState().drawn << R"(,"missing":)" << s.missing << R"(,"full":)" << (s.full ? "true" : "false")
-             << R"(,"skipped":)" << gpu::clusters::Second::skipped << R"(,"rested":)" << (rested ? "true" : "false") << '}';
+             << R"(,"skipped":)" << gpu::clusters::Second::skipped << R"(,"skippedLater":)" << gpu::clusters::Second::skipped - atJump << R"(,"rested":)" << (rested ? "true" : "false") << '}';
         const auto& images = place->images();
         text.seekp(-1, std::ios::end); // Before the bracket.
         text << R"(,"images":{"images":)" << images.images << R"(,"waiting":)" << images.waiting << R"(,"failed":)" << images.failed << R"(,"used":)" << images.used
@@ -265,6 +276,10 @@ struct Check {
             other.full = true;
             shot(name + "-full", other);
         }
+        shot("jump", {.jumps = true});
+        shots.back().frames = JUMP + 10;
+        shot("swing", {.swings = true});
+        shots.back().frames = JUMP + SWING + 6;
         for (int i = 0; i < 3; ++i) { // One of the three ends with a frame that does not look.
             shot("doors-rest-" + std::to_string(i), {.doors = true, .rests = 20 + i});
             shot("turn-rest-" + std::to_string(i), {.turns = true, .rests = 20 + i});
@@ -307,7 +322,7 @@ struct Check {
     bool draw(std::size_t shot) {
         auto& s = shots.at(shot);
         if (!drawn)
-            s.begin();
+            s.begin(), late = 0;
         if (drawn && drawn % 10 == 0 && drawn <= 10 * s.look.reloads) {
             for (const auto model : models_)
                 (void)place->unload(model);
@@ -318,26 +333,36 @@ struct Check {
         const auto skipped = gpu::clusters::Second::skipped;
         frame(s.look, drawn++);
         rested = gpu::clusters::Second::skipped != skipped;
+        if (drawn <= JUMP + (s.look.swings ? SWING : 0))
+            atJump = gpu::clusters::Second::skipped;
         note(s.state, s.look.target || s.look.beside == 2);
         if (s.name == "late-2" && drawn == 1 && pipeline->virtualGeometry().technique != gpu::GeometryTechnique::clusters)
             drawn = 0;
-        if (drawn < s.frames || arrives(s))
+        if (const bool more = arrives(s); more || drawn < s.frames)
             return true;
         drawn = 0;
         return false;
     }
-    // Whether a shot that reads files goes on until all is there, which takes as long as the disk or the server needs. It
-    // ends at the same place of the jitter as one that has everything from the start.
-    [[nodiscard]] bool arrives(const Shot& s) const {
+    // Whether a shot that reads files goes on until all is there, which takes as long as the disk or the server needs, and
+    // until the frames before that have left the picture. It ends at the same place of the jitter as one that has everything
+    // from the start.
+    [[nodiscard]] bool arrives(const Shot& s) {
         static constexpr int MOST = 12000; // Frames. Reads of 4 ms each take about a thousand.
         const bool pieces = s.look.streams == 1 || s.look.streams == 3, images = s.look.board == 2 || s.look.board == 4;
         const unsigned waiting = (pieces ? pipeline->virtualGeometry().waiting : 0) + (images ? place->images().waiting : 0);
         if ((pieces || images) && waiting && drawn >= MOST)
             throw std::runtime_error(s.name + ": " + std::to_string(waiting) + " parts are still on their way after " + std::to_string(MOST) + " frames");
-        return (pieces || images) && (waiting || (drawn - s.frames) % int(render::ViewInput{}.period));
+        const auto here = pipeline->virtualGeometry().used + place->images().used;
+        if (std::exchange(used, here) != here || waiting)
+            late = drawn;
+        return (pieces || images) && (drawn - late < 64 || (drawn - s.frames) % int(render::ViewInput{}.period));
     }
     int drawn = 0, turn = 0;
+    int late = 0; // The last frame of a shot in which something came, went or was still missing.
+    std::uint64_t used = 0; // Bytes of pieces and images.
     bool rested = false; // The last frame did not look for hidden pieces.
+    static constexpr int JUMP = 32, SWING = 10; // Frames before the cut of Look::jumps or the turn of Look::swings, and those of the turn.
+    unsigned atJump = 0; // Frames without a look up to there.
     std::string loaded = "null";
     std::string describe() const {
         std::ostringstream text;

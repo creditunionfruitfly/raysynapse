@@ -955,16 +955,29 @@ class Second {
         skipped += rested > 1;
         return rested < 2;
     }
-    // After a frame that had a depth to compare with.
-    void saw(std::span<const unsigned> last, std::uint64_t pixels) {
+    // What a frame that had a depth to compare with found. It may come back after a cut, so it brings the cuts() of its frame.
+    void saw(std::span<const unsigned> last, std::uint64_t pixels, unsigned of) {
+        if (of != cut)
+            return;
         const float back = float(last[LATER_CLUSTERS]) + float(GROUP) * float(last[LATER_RECORDS]), shown = float(last[DRAWN_TAIL] - last[DRAWN_FROM]);
         held = (back - shown) / float(pixels);
+        drawn = float(last[DRAWN_TAIL]);
     }
+    // What a frame without that drew. Where it is so much more than after the last look that a look would pay, some of it may
+    // stand behind something: a quick turn to a wall does not wait for the next look.
+    void drew(std::span<const unsigned> last, std::uint64_t pixels, unsigned of) {
+        if (of == cut && float(last[DRAWN_TAIL]) - drawn >= least * float(pixels))
+            held = 3e38f;
+    }
+    // After a cut. What the frames before it hid says nothing about the new place.
+    void forget() { held = 3e38f, ++cut; }
+    [[nodiscard]] unsigned cuts() const { return cut; }
 
   private:
     static constexpr unsigned GROUP = 8; // About as many clusters of a group are drawn.
     float held = 3e38f; // Clusters for each pixel that were hidden in the last look. Before it a view looks.
-    unsigned rested = 0;
+    float drawn = 0; // Clusters, in the last look.
+    unsigned rested = 0, cut = 0;
 };
 
 class Lists;
