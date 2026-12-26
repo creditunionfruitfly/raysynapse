@@ -263,7 +263,7 @@ void tiles() {
         }
     }
     std::size_t different = 0;
-    for (const auto& [key, places] : seen)
+    for (const auto& [tile, places] : seen)
         different += places.size();
     expect(different == std::size_t(written), "no tile twice at the start");
     expect(written == 36 + 2 * 144 + 3 * 144, "all tiles at the start: " + std::to_string(written));
