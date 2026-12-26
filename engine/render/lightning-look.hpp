@@ -7,7 +7,9 @@ namespace engine::render {
 // The defaults are what common flashes do in nature. All of it is taste, none of it costs more or less.
 struct LightningLook {
     glm::vec3 color{1};      // Times the blueish white of a real flash, linear sRGB. [0, 10] each.
-    float strength = 1;      // Of all its light. Give players a way to lower it. 0: none at all. [0, 10].
+    // Of all its light. 1 is as bright beside OpenSky::sunlight as in nature. A game that makes its nights brighter than
+    // real ones raises it with them. Give players a way to lower it. 0: none at all. [0, 1e6].
+    float strength = 1;
     // What kinds there are. The other flashes stay inside the cloud and light it up.
     float bolts = .25f;      // Share that strikes the ground. [0, 1].
     float crawlers = .08f;   // Share that runs along the underside of the cloud, for kilometres. [0, 1].
@@ -34,7 +36,7 @@ inline void validateLightningLook(const LightningLook& l) {
     };
     for (int i = 0; i < 3; ++i)
         check(l.color[i], 0, 10, "LightningLook::color must be in [0, 10] in each channel");
-    check(l.strength, 0, 10, "LightningLook::strength must be in [0, 10]");
+    check(l.strength, 0, 1e6, "LightningLook::strength must be in [0, 1000000]");
     check(l.bolts, 0, 1, "LightningLook::bolts must be in [0, 1]");
     check(l.crawlers, 0, 1, "LightningLook::crawlers must be in [0, 1]");
     check(l.forks, 0, 1, "LightningLook::forks must be in [0, 1]");

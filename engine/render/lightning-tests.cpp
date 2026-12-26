@@ -45,7 +45,7 @@ void settings() {
     rejects("Storm::ground", [](auto& s) { s.ground = 5000; });
     rejects("Storm::anvil", [](auto& s) { s.anvil = 1e6; });
     rejects("LightningLook::color", [](auto& s) { s.look.color.g = -1; });
-    rejects("LightningLook::strength", [](auto& s) { s.look.strength = 11; });
+    rejects("LightningLook::strength", [](auto& s) { s.look.strength = 2e6f; });
     rejects("LightningLook::bolts", [](auto& s) { s.look.bolts = 2; });
     rejects("LightningLook::crawlers", [](auto& s) { s.look.crawlers = -1; });
     rejects("LightningLook::forks", [](auto& s) { s.look.forks = 2; });
