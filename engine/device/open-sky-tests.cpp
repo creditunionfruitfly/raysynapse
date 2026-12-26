@@ -319,6 +319,9 @@ void packing() {
     const float some = faintest(74, 1280, 720, SkyTier::medium);
     expect(some > .2f && some < .9f && faintest(100, 960, 540, SkyTier::high) == 0, "fewer in a small one and none in a tiny one");
     expect(faintest(40, 1920, 1080, SkyTier::low) == 0, "none on the low tier");
+    view.orthographic = true; // Its size is one in metres, and all its pixels look the same way.
+    expect(faintest(40, 1920, 1080, SkyTier::high) == 0, "none in a parallel view, however small");
+    view.orthographic = false;
     near(v.eye.w, 1, 1e-6, "height above the sea");
     expect(v.previousEye.w == 0 && glm::vec3(v.previousForward) == view.forward, "a first frame has no history");
     near(v.clock.z, 70000 % 65536, 0, "the frame number wraps");
