@@ -11,6 +11,7 @@
 #include <glm/ext/matrix_transform.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <exception>
 #include <filesystem>
@@ -97,6 +98,20 @@ void detection() {
     gpu::Quality quality;
     quality.shaders = {"toon", "wave"};
     require(gpu::detail::movingShaders(dir, quality) == std::vector<uint8_t>{0, 1}, "wave moves, toon does not");
+    // Clusters have camera programs of their own, and others with baked light.
+#ifdef __EMSCRIPTEN__
+    const std::array programs{"material-wave-cluster-page-vs.wgsl", "material-wave-cluster-scene-vs.wgsl", "baked-material-wave-cluster-scene-vs.wgsl"};
+#else
+    const std::array programs{"material-wave-cluster-page-vs.dxil", "material-wave-cluster-scene-vs.dxil", "baked-material-wave-cluster-scene-vs.dxil"};
+#endif
+    for (const auto* program : programs) {
+        quality.bakedLight = program == programs.back();
+        require(gpu::detail::movingShaders(dir, quality) == std::vector<uint8_t>{0, 1}, "clusters need every program");
+        std::ofstream(dir / program) << "";
+    }
+    require(gpu::detail::movingShaders(dir, quality) == std::vector<uint8_t>{0, 2}, "wave moves clusters with baked light");
+    quality.bakedLight = false;
+    require(gpu::detail::movingShaders(dir, quality) == std::vector<uint8_t>{0, 2}, "wave moves clusters");
     quality.shaders = {"toon"};
     require(gpu::detail::movingShaders(dir, quality).empty(), "no moving shader means no motion state");
     quality.computeBend = true;

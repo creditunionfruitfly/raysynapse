@@ -1314,7 +1314,7 @@ std::unique_ptr<bakedcheck::Check> bakedWall;
 std::string bakedText;
 extern "C" EMSCRIPTEN_KEEPALIVE int drawBaked(int shot) try {
     if (!bakedWall)
-        bakedWall = std::make_unique<bakedcheck::Check>("/shaders", false);
+        bakedWall = std::make_unique<bakedcheck::Check>("/shaders", "/clusters", false);
     bakedWall->draw(std::size_t(shot));
     return 1;
 } catch (const std::exception& e) {
@@ -1323,7 +1323,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int drawBaked(int shot) try {
 }
 extern "C" EMSCRIPTEN_KEEPALIVE const char* bakedLog() {
     if (!bakedWall)
-        bakedWall = std::make_unique<bakedcheck::Check>("/shaders", false);
+        bakedWall = std::make_unique<bakedcheck::Check>("/shaders", "/clusters", false);
     bakedText = bakedWall->describe();
     return bakedText.c_str();
 }
@@ -2309,7 +2309,7 @@ int main(int argc, char** argv) try {
         return 0;
     }
     if (baked) {
-        bakedcheck::Check check(root / "shaders", debug);
+        bakedcheck::Check check(root / "shaders", root / "clusters", debug);
         for (std::size_t i = 0; i < check.shots.size(); ++i) {
             check.draw(i);
             check.pipeline->capture(out / (check.shots[i].name + ".png"));

@@ -274,11 +274,12 @@ struct TransportStates {
             const auto add = [&](const std::string& own, const std::string& other) {
                 pairs.emplace_back(Shader(dir / (own + ".dxil")), Shader(dir / (other + ".dxil")));
             };
-            add("physical-scene-vs", "cluster-scene-vs");
+            const std::string camera = quality.bakedLight ? "baked-" : "";
+            add(camera + "physical-scene-vs", camera + "cluster-scene-vs");
             add("page-vs", "cluster-page-vs");
             for (const auto& name : quality.shaders)
-                if (detail::movesClusters(dir, name)) {
-                    add(detail::materialVertexProgram(name, "scene"), detail::materialVertexProgram(name, "cluster-scene"));
+                if (detail::movesClusters(dir, name, quality.bakedLight)) {
+                    add(camera + detail::materialVertexProgram(name, "scene"), camera + detail::materialVertexProgram(name, "cluster-scene"));
                     add(detail::materialVertexProgram(name, "page"), detail::materialVertexProgram(name, "cluster-page"));
                 }
         }

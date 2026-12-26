@@ -326,9 +326,11 @@ Fog reports improvements and regressions against the record for each backend, oc
 
 ## Baked static light
 
-`kit-check <new folder> --baked [--debug]` draws 38 shots of [baked static light](../../docs/baked-light.md) from [baked.hpp](baked.hpp). `node examples/kit-check/check.mjs --baked <folder>` compares them with known values through [baked.mjs](baked.mjs). In the browser use `--baked --web <player folder> <new folder>`.
+`kit-check <new folder> --baked [--debug]` draws 53 shots of [baked static light](../../docs/baked-light.md) from [baked.hpp](baked.hpp). `node examples/kit-check/check.mjs --baked <folder>` compares them with known values through [baked.mjs](baked.mjs). In the browser use `--baked --web <player folder> <new folder>`.
 
 Each white patch on a wall carries a known bounce, sky share and lamp shares, from its vertices, its draw or both. The patches cover stock, metal, lobed and host materials, a host vertex program, a GPU pose and vertices past the end of the stream. The wall repeats with shadow pages, 4× samples, ambient occlusion, the fog programs, a thin mesh and the atmosphere. Lamp shots compare with the sum of single-lamp shots. Six shots let the host material take a part or all of its bounce away. Others check a mirrored floor, an environment, live edits, appended meshes and six refusals.
+
+The wall comes once more with 2,048 triangles a patch and [virtual geometry](../../docs/virtual-geometry.md). Patches with values for their vertices must keep their triangles, and the state must count them. All others must come from clusters, show the same known values and, under lamps, be the picture of every triangle within 1 of 255. One patch gets values during the game and loses them again.
 
 Build with `-DKIT_CHECK_COST=ON` and run `kit-check --baked-cost` for the indicative D3D12 cost.
 
@@ -406,6 +408,7 @@ The folder for the pictures must be new. `PLAYWRIGHT_PATH` names Playwright when
 - on Windows a shadow from rays does not follow a new pose in the same frame, or no rays draw
 - on Windows the memory for the first pieces of a body comes in one frame, or a view waits longer for them after a cut
 - shape keys, a see-through body or missing matrices do not fall back to the same picture, or do not say why
+- with [baked light](../../docs/baked-light.md) any of this goes wrong for bodies on a baked ground, the light of a body stays behind while it walks from a dark room into the open, or outlines, cutaways, lobes, a host shader, one that keeps cloth or looks behind its surface, contact shadows, a mirror or a second view change a body more than they change its triangles
 - joints that are one frame old go unseen. That is the control.
 
 `LIMIT NOT MET` is not a failure. It names shots in which single pixels differ by more than 3 of 255 at next to no error. [The plan](../../docs/engineering/virtual-characters.md#bodies-in-the-camera) has the numbers and the reason.

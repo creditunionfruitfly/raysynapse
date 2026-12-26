@@ -2,6 +2,142 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Clusters for models with baked values, stopped
+
+26 December 2026 · [Baked static light](baked-light.md), [Virtual geometry](virtual-geometry.md) · A drawing on the processor, no renderer · Rendering P4.5
+
+**Outcome.** Models with baked values for their vertices keep their detail levels. Two ways to draw them from clusters did not meet the limits, which stood before the trial: at least as close to every triangle as detail levels at 5, 15 and 45 m, with at most as many triangles, and with even light at most 5% more triangles than clusters without values. The number of triangles stood in for time. No time was taken.
+
+A flat wall of 8 by 4 m and 80,000 triangles has a hard shadow edge across it. Each cell has the triangles and the share of 8 by 8 blocks that differ from every triangle by more than 2 of 255.
+
+| Way | 5 m | 15 m | 45 m |
+|---|---:|---:|---:|
+| Detail levels | 1,249, 9.73% | 1,249, 14.06% | 1,249, 15.28% |
+| Clusters of today | 6,949, 4.72% | 77, 42.19% | 77, 44.44% |
+| The size of a triangle counts as error | 80,000, 0.00% | 29,310, 5.08% | 2,493, 15.28% |
+| Light error for each copy and group, the smallest factor that is as close | 39,128, 0.00% | 14,575, 6.84% | 2,493, 15.28% |
+
+**Light error.** For each group and copy it is the light that lands wrong on a simplified triangle, over the length of that triangle, and never less than that of the groups below. With even light it adds no triangle. One factor weighs it against the shape. Of 441 factors from 0.01 to 0.8 none meets both limits at any distance. With at most 1,249 triangles it comes to 14.45% at 15 m and 19.44% at 45 m. A group has about 2,000 triangles, and 1,000 once it is simplified. The whole wall as a detail level has 1,249, so clusters cannot follow the edge at that size.
+
+**The limit at 5 m** is not met by clusters of today either, with even light too: their shape alone asks for 6,949 triangles.
+
+**On relief** clusters of today are already as close as detail levels or closer at all three distances, with two to four times as many triangles. On a rough wall at 15 m it is 7.23 against 10.35%, with 18,465 against 4,998. That misses the limit on triangles and says nothing about time: 24 [bodies](#clusters-beside-baked-light) close up drew faster from clusters than from detail levels on Windows. Nobody has timed a still model with baked values.
+
+**Cost of the light error.** One byte for each group, 78 for this wall and copy. 4 ms a copy for each 100,000 triangles, after 5 to 12 seconds once for the mesh, in plain JavaScript on a busy computer.
+
+**What is known for a second try.** A corner of a simplified triangle takes its value by walking along the mesh from the vertex it came from. A wall of 1 cm that is bright on one side then leaks into 0.47% of the blocks at 5 m, where detail levels leak into 1.40%, and into none at 15 and 45 m. The nearest place alone leaks into 12 to 87%.
+
+## Clusters beside baked light
+
+26 December 2026 · [Virtual geometry](virtual-geometry.md) with [baked light](baked-light.md) · D3D12 and Chromium WebGPU on an RTX 4090 · 960 × 540
+
+**Outcome.** One setting no longer turns virtual geometry off for a whole game. Characters, copies with one baked value and models without baked light of their own draw from clusters. A model with values for its vertices keeps its triangles until clusters can carry them, and the state counts it.
+
+**Characters whose light changes in every frame** walk out of a dark room under two lamps, one with baked shadows. The table has the share of blocks of 8 × 8 pixels that differ by more than 2 of 255 from every triangle, and the most.
+
+| Shot, Direct3D 12 | Clusters | Simpler versions |
+|---|---:|---:|
+| One body | 0.00%, 1.2 | 0.00%, 1.1 |
+| Twelve bodies | 0.00%, 1.4 | 0.01%, 2.3 |
+| Four samples | 0.00%, 1.6 | 0.00%, 1.2 |
+| Outline on one of three | 0.01%, 2.1 | 0.11%, 5.3 |
+| Host material, one that looks behind its surface, cutaway, contact shadows, lobes, second view | 0.00%, 1.2 | 0.00%, 1.2 |
+| Host materials: one keeps its cloth, one could move the body | 0.00%, 1.4 | 0.00%, 1.4 |
+| Mirror | 0.00%, 1.6 | 0.00%, 1.1 |
+| Star beside a baked stump | **0.25%**, 5.8 | 0.16%, 5.8 |
+
+A browser has the same shares. A body whose shader could move its vertices comes from triangles there as well, as it does without baked light, and the state says so.
+
+**One limit is not met.** The star strays further than its simpler versions. Baked light is not the cause. This is the count of blocks that only clusters get wrong:
+
+| The star at one pixel of error | Nothing baked | Baked light |
+|---|---:|---:|
+| One frame of its own, without a history | 3 | 3 |
+| Light held still, with a history | 2 | 3 |
+| Light that rises in every frame, with a history | 5 (the sun), 6 in a browser | 7 |
+
+In a browser the star also misses this limit under a rising sun with nothing baked: 0.19% of the blocks against 0.12% with its simpler versions. The largest difference is 7.2 in both. On Windows it is 0.19% against 0.14%, which the limit allows.
+
+At next to no error no block differs. A history lags behind light that rises, and a little further where clusters have simplified the surface: by 11.1 codes against 8.9 in one of these blocks. Over the whole body the two differ by 0.01 codes on average. The largest difference is the same with simpler versions, 5.8. The check reports the miss and has two limits of its own for this: without a history baked light adds no block, and where it rises at most two to those of a rising sun.
+
+**Known values.** A wall of patches with known bounce, sky and lamp shares comes from clusters with one value for each draw, for no values and for neutral ones, with one and four samples and with a host vertex shader. Under lamps it is the picture of every triangle within 1 of 255. A patch that gets values during the game goes back to triangles at once, and to clusters when it loses them.
+
+**Off paths.** All 511 shader files of the Windows player and all 919 shaders and models of the browser build are the same bytes as without this work. So are 38 pictures of baked light and 128 of hidden objects. Pictures that come from clusters are not the same bytes twice in a row, before this work either: 15 to 18 of 48 differ between two runs of the old player, nearly all by 1 or 2 of 255 in a few bytes. The new player differs from the old one by as much.
+
+**Time, Direct3D 12.** 24 bodies of 327,680 triangles, the first row 3 m away, 1920 × 1080, two rounds with every way twice and in turns, medians in ms:
+
+| | Whole frame | With baked light | Scene pass | With baked light |
+|---|---:|---:|---:|---:|
+| Simpler versions | 1.76 | 2.05 | 0.61 | 0.90 |
+| Clusters | 0.80 | 0.92 | 0.40 | 0.52 |
+
+Baked light with its two lamps adds 0.12 ms to clusters and 0.29 ms to simpler versions, within the limit. The rule that gives bodies to clusters from 450,000 triangles in view stays right in this row: with baked light they still take less than half the time. No smaller group was timed, and no browser.
+
+**Broken on purpose.** Clusters without the neutral values, without the lamp shares, without the refusal of values for vertices, and blind to edits: each fails the wall. The first and the third also fail the bodies, with 9.5 to 17.4% and 8.5 to 8.7% of the blocks apart.
+
+**A check that failed by chance.** `bodies.mjs` counts the programs that a browser compiles for each shot. The browser goes on compiling for a player that has closed, and those counted for the next shot: 23 to 30 for the same picture. The page now waits until all are there. A body alone makes 30, the same as without clusters, and 54 with them.
+
+**What ships elsewhere.** Unreal Engine 5.9 keeps baked light for Nanite surfaces in lightmaps and has a view that shows their lightmap UVs. Its bake reads the fallback mesh, a coarse version of the model, as [the technical details](https://dev.epicgames.com/documentation/en-us/unreal-engine/nanite-technical-details) say. [The overview](https://dev.epicgames.com/documentation/en-us/unreal-engine/nanite-virtualized-geometry-in-unreal-engine) advises to leave lightmap UVs out where nothing is baked, because one more UV channel is much data on a dense mesh, and it lists forward rendering and MSAA as not supported. The page on [GPU Lightmass](https://dev.epicgames.com/documentation/en-us/unreal-engine/gpu-lightmass-global-illumination-in-unreal-engine) does not name Nanite. We found nothing about baked light on animated Nanite meshes. This comes from its documents alone. We did not measure it.
+
+## Release alpha 11
+
+26 December 2026 · Adoption P0.1 · [v0.1.0-alpha.11](https://github.com/georgevibing/raysynapse/releases/tag/v0.1.0-alpha.11) · [Release checklist](releases.md#maintain-a-release)
+
+| Check on the release commit `8831a24` | Result |
+| --- | --- |
+| The C++ core, all Node tests, the examples, lint and boundary on a MacBook Air M5 | Pass |
+| The unpacked source archive: the portable suite | 95 tests pass |
+| `packaging/candidate.mjs` on macOS | All 15 steps pass, vcpkg and Conan |
+| `packaging/candidate.mjs` on Windows | All 19 steps pass, vcpkg and Conan, with the modules and the device. The first draw reached an RTX 4090 |
+| The site and its tests | Pass |
+| The packaged viewer in Chromium on the M5, and without WebGPU | Opens a model. Explains itself after 160 KB |
+| The npm file: installed, compiled and bundled, with a surface shader of its own | Pass. CI on Linux built the same file to the byte |
+| Page tests of that file on the graphics card | 85 of 85 pass |
+| The TypeScript example with that file in Chromium and in Playwright's WebKit | Plays without an error |
+| CI on the branch and on the tag | Pass on both. The parked check on Linux without a graphics card does not count |
+| The six published files, downloaded again | The same to the byte as the tested ones. npm serves the same file as `latest` |
+
+**Kit-check in Chromium on the M5.** 29 modes ran, the bodies player and the memory check among them. 25 pass. `--fog`, `--occlusion` and `--reflections` have the misses of alpha 10 and no other, and every picture of the three is the same to the byte. `--lobes` needs reference pictures from Windows, so its pictures were compared with those of alpha 10. 149 of 448 differ, and two wanted changes explain all of them. The robot there now has [simpler versions](lod.md#animated-models-on-a-stage), and its shell is of rough glass, which [no longer moves](shaders.md#look-behind-the-surface) what lies behind it. With the robot and the one shader of alpha 10 put back, no picture differs by more than one step of 255. `--views` missed once by one step of 255 in 1,081 pixels under light probes and passed when it ran again.
+
+**`--painted` crashed, and the test was at fault.** It ended in four of five runs with an access outside the memory, in the shot that adds 300 materials while it runs. The test kept a reference to a material, added others, which moves the list, and then wrote through the reference. The same lines are in alpha 10 and had luck there. With the reference looked up each time twelve of twelve runs pass. Built with AddressSanitizer, `--painted`, `--edits`, `--views` and `--kept` touch no memory that they should not, and the old test stops at that write. The mended test is on `main` and not in the source archive of this release.
+
+**On Direct3D 12 with the debug layer**, on an RTX 4090, 33 modes drew 22,884 pictures without a message from it. 29 pass. `--fog`, `--reflections`, `--occlusion` and `--temporal` have the misses of alpha 10 and no other. Physics Yard and Toy Town each played twice without a message. Physics Yard takes as long as before, 3.2 ms for a frame. Toy Town went from 2.1 to 2.55 ms, because at High it now draws [ray-traced shadows](ray-traced-shadows.md) and has 18 birds more. These ran on `95ecd75`, which has the same engine but for the version.
+
+**A first Conan run on Windows stopped at a long path.** A test font of HarfBuzz unpacks to a path of 262 characters in a build folder with a longer name, and Windows allows 259. From a shorter folder all steps pass. In the usual Conan folder the same file has 253 characters with a user name of 20, so a much longer one would fail. To do: unpack HarfBuzz without its `test` folder in the recipe.
+
+**Not tried.** Surface shaders from TypeScript in Safari and Firefox, and phones.
+
+## Shape keys count as motion on the graphics card
+
+26 December 2026 · [Bodies posed on the graphics card](stage.md#pose-crowds-on-the-gpu), [stage test](../examples/stage-check/README.md) · Windows Direct3D 12 and Chromium WebGPU · RTX 4090
+
+**Outcome.** A shape that only shape keys move, as in a face, now has its motion. The renderer took the last place of a vertex from the joints of the last frame and the shape of this one, so smoothing over frames and motion blur never saw a shape move. Bodies that changed their shape now take the last place from the vertices that the last frame posed. All others keep their way, and their pictures. With temporal reconstruction shapes had their motion before, except in a frame in which another body arrives. That gap is closed too, and a unit test covers it.
+
+**How it came up.** `shown-again` of the stage test compares a frame posed on the graphics card with the same one posed on the processor. It failed from ff30dcbf of 24 December, and nobody saw it for two days: the test needs a graphics card, so CI never runs it. With that commit smoothing took the exact motion of thin things, and a fault that was always there came over the limit of the test. The limit is still 1 step of 255.
+
+| Check | Before | Now |
+|---|---:|---:|
+| `shown-again`, the largest difference of a colour value, three kinds of shadow | up to 80 | none |
+| Motion of the same frame against the processor | up to 0.10 pixel off | the same to the last bit |
+| A shape key that moves an edge by up to 9.3 pixels a frame, close to the camera: the largest difference of a colour value | up to 124 | none |
+| Its motion against the processor | not measured | the same to the last bit |
+| Its smoothed picture against the unsmoothed one of the same pose, mean difference: one sun map, shadow pages, sun cascades | 0.123, 0.162, 0.161 | 0.115, 0.155, 0.155 |
+
+The gain in the smoothed picture is small in this scene. Its body has one colour, so only the edges can show a trail. A face with a texture has not been tried. With one sun map the largest single difference rose from 126 to 149, the same as with the pose from the processor.
+
+**Checks.** The new shots cover the frame in which a shape starts, five to ten pixels of movement, the frame after it stopped, and a body that was hidden and comes back while its shape moves. They pass on both players with the debug layer silent. Without the change all of them and `shown-again` fail on both. 171 of 186 pictures on each player are the same byte for byte as before. The 15 others are the four new shots and `shown-again`, each in three kinds of shadow, and they differ only on bodies whose shape key moves. The motion check and the test of [bodies](../examples/kit-check/README.md) pass on both players too. A few pictures of that test differ by one to seven pixels between two runs of one engine, with this change or without it.
+
+**Cost.** 24 bodies of 16,384 triangles (a changing shape key) or 71,680 (joints only), 4 m away at 1920 × 1080 and High, medians of alternating runs.
+
+| Every frame | Graphics card before | Now | Processor before | Now |
+|---|---:|---:|---:|---:|
+| The shape key of each body changes | 1.30 ms | 1.30 ms | 8.8 ms | 8.8 ms |
+| Only joints move | 0.71 ms | 0.71 ms | 0.36 ms | 0.34 ms |
+
+The 8.8 ms are the old price of 24 shapes at once: the processor works out every new vertex and sends it.
+
+**What is left.** For one frame only the joints count when the shared vertices outgrow their buffer, after a failed frame, and when a body changes its shape for the first time in the frame in which more of it is drawn.
+
 ## Do no work that a view does not show
 
 26 December 2026 · [Sun shadows](sun-shadows.md), [Loading](loading.md#limits), [Cutaways](cutaways.md) · Direct3D 12 · RTX 4090, processor with 24 threads
@@ -300,7 +436,7 @@ Other programs used the processor in these rounds. In the calmest one, before th
 
 - Our first version closed a command list whose images a refused edit had already destroyed. The debug layer said so. The list is now dropped, and a test fails without that.
 - A cached shadow keeps the old outline when vertices move and the edit does not list their draws. It was so before. The guide now says it.
-- The [stage test](../examples/stage-check/README.md) fails on `shown-again`: a character that comes back is drawn differently on the graphics card and on the processor. It fails the same way without this change. The last run on record that passed is from 22 December. The test needs a graphics card, so CI never runs it and nobody saw it. Open.
+- The [stage test](../examples/stage-check/README.md) fails on `shown-again`: a character that comes back is drawn differently on the graphics card and on the processor. It fails the same way without this change. The last run on record that passed is from 22 December. The test needs a graphics card, so CI never runs it and nobody saw it. [Repaired since](#shape-keys-count-as-motion-on-the-graphics-card).
 
 **Dropped rows.** Two other programs used the card without our lock from 02:20 to 02:36, so nothing measured from 02:26 to 02:29 counts. In the repeat a profile and one round of the unchanged engine began with the card at 99 to 100% and do not count either. Rows were chosen by the clock and the card's load alone.
 
