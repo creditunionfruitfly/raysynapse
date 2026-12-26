@@ -175,6 +175,14 @@ export const TARGETS = Object.freeze({
     web: {make: "typescript-web", player: "out/typescript/player", server: "site"},
     nativeHint: "The TypeScript package draws in browsers. For Windows start from the C++ starter with ./dev new.",
   },
+  lamps: {
+    title: "Lamp shadow times",
+    summary: "Measures what the shadows of lamps cost on this computer at Low, Medium and High",
+    aliases: ["lamp-times"],
+    guide: "examples/kit-check/README.md",
+    web: {make: "kit-check-web", player: "out/kit-check-web/player", server: "site", query: ["lamps=cost"]},
+    nativeHint: "The page measures in the browser. On Windows build kit-check with -DKIT_CHECK_COST=ON and run it with --lamps-cost.",
+  },
 });
 
 const COMMANDS = ["start", "new", "list", "doctor", "help"];

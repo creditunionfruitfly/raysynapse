@@ -104,7 +104,7 @@ kit-check out/scan --dense-wide                                          # near-
 kit-check out/scan --dense-wide-cost                                     # the same four turns, and a camera that draws both far maps every frame
 node dense-web.mjs out/web/player out/scan out/contact-web --contact --clusters # the same times in a browser
 node dense-web.mjs out/web/player out/scan out/wide-web --wide --clusters    # the far maps in a browser: times, and both pictures of each path's first view
-node dense-web.mjs out/web/player out/town out/town-web                  # the same pictures in a browser, or --time [--medium] [--reverse] [--flow]
+node dense-web.mjs out/web/player out/town out/town-web                  # the same pictures in a browser, or --time [--medium] [--reverse] [--flow] [--quick]
 kit-check out/stream --dense-travel                                      # each path at 60 frames a second, with packs that stream
 node dense-web.mjs out/web/player out/stream out/stream-web --travel     # the same in a browser
 node dense-unreal.mjs "C:/Program Files/Epic Games/UE_5.9" out/town      # Nanite, unreal-*.png and its times
@@ -119,7 +119,7 @@ node dense-compare.mjs out/town unreal-film unreal-every-film            # how m
 
 `ours-*.png` come from detail levels, `clusters-*.png` from [virtual geometry](../../../docs/virtual-geometry.md) and `full-*.png` from every triangle. The browser needs a player built with Emscripten and `PLAYWRIGHT_PATH`.
 
-`--time` in a browser prints the time of the processor and of the graphics card for each path. Add `--flow` for the time from one frame to the next at full load, which is what a player gets. The way that is faster on the card is not always the one with more frames, because the script and the browser take time too.
+`--time` in a browser prints the time of the processor and of the graphics card for each path. Add `--flow` for the time from one frame to the next at full load, which is what a player gets. The way that is faster on the card is not always the one with more frames, because the script and the browser take time too. `--quick` draws only a few frames, to see whether all of it works before a long run. Its times mean nothing.
 
 For the travel, copy `scene.txt` of the scan to `out/stream` and import each of its models there with `node engine/animation/model.mjs out/scan/wall.glb out/stream/wall.pack --stream`. The room is a quarter of all pieces. The players print the longest frame, the memory in use, how many pieces were waiting and how many failed. They write `travel-*.png` after each cut.
 

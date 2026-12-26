@@ -146,7 +146,7 @@ relay-models: ## Generate Relay's editable Blender keys and compile both rigs
 	node examples/relay/build.mjs "$(BUILD)/relay-models"
 
 ##@ Browser players. Activate Emscripten first, or use make start
-.PHONY: game-web crossing-web orbit-web district-web sound-walk-web physics-yard-web toy-town-web hills-web fires-web coal-web relay-web viewer-web starter-web particle-lab-web site
+.PHONY: game-web crossing-web orbit-web district-web sound-walk-web physics-yard-web toy-town-web hills-web fires-web coal-web relay-web viewer-web starter-web particle-lab-web kit-check-web site
 game-web: station ## Pack Night Line and build the WebGPU game into BUILD/game-web/player
 	$(call build,game-web,examples/game,"-DSTATION_PACK:FILEPATH=$(station_pack)",emcmake)
 
@@ -191,6 +191,9 @@ typescript-web: npm ## Build the TypeScript example with that package
 
 particle-lab-web: ## Build the particle editor with Emscripten and Slang
 	$(call build,particle-lab,examples/particle-lab,,emcmake)
+
+kit-check-web: ## Build the renderer's checks for WebGPU. ./dev lamps opens the times of lamp shadows
+	$(call build,kit-check-web,examples/kit-check,,emcmake)
 
 site: coal-web particle-lab-web game-web orbit-web viewer-web starter-web district-web sound-walk-web physics-yard-web toy-town-web ## Build the WebGPU games, Studio, flights and searchable documentation
 	$(call build,worlds-web,examples/worlds,,emcmake)
