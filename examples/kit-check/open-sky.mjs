@@ -90,13 +90,17 @@ function marks({ width, height, data }) {
 }
 // A grey roof under a grey deck has few colours. So the light of its parts is compared with that of the land far away, which no
 // bounced light reaches: the land behind the roof and near it is as bright, and the roof from below and its posts, which the
-// land lights, a little darker. Where a part gets no light it is black. The numbers are shares of what the screen shows.
+// land lights, a little darker. Where a part gets no light it is black. A part is left, top, right and bottom in a picture of
+// 480 by 270, and the least and most that it may have of the brightness that the screen shows of the far land.
 const parts = {
   'the roof from below': [180, 70, 300, 98, .7, 1.05], 'a post': [60, 80, 74, 230, .7, 1.05],
-  'the land behind the roof': [180, 146, 300, 184, .85, 1.1], 'the land near the roof': [180, 190, 300, 262, .8, 1.1],
+  'the land 40 m away': [180, 144, 300, 148, .85, 1.1], 'the land 25 m away': [180, 149, 300, 156, .85, 1.1],
+  'the land 15 m away': [180, 158, 300, 168, .85, 1.1], 'the land 10 m away': [180, 172, 300, 184, .85, 1.1],
+  'the land near the roof': [180, 190, 300, 262, .8, 1.1],
 };
 const even = ({ width, data }) => {
-  const light = ([left, top, right, bottom]) => {
+  const light = (place) => {
+    const [left, top, right, bottom] = place.slice(0, 4).map((at) => at * width / 480);
     let sum = 0;
     for (let y = top; y < bottom; ++y) for (let x = left; x < right; ++x) sum += luma(data.subarray(4 * (y * width + x)));
     return sum / (right - left) / (bottom - top);
