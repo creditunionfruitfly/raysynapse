@@ -2,6 +2,34 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Release alpha 11
+
+26 December 2026 · Adoption P0.1 · [v0.1.0-alpha.11](https://github.com/georgevibing/raysynapse/releases/tag/v0.1.0-alpha.11) · [Release checklist](releases.md#maintain-a-release)
+
+| Check on the release commit `8831a24` | Result |
+| --- | --- |
+| The C++ core, all Node tests, the examples, lint and boundary on a MacBook Air M5 | Pass |
+| The unpacked source archive: the portable suite | 95 tests pass |
+| `packaging/candidate.mjs` on macOS | All 15 steps pass, vcpkg and Conan |
+| `packaging/candidate.mjs` on Windows | All 19 steps pass, vcpkg and Conan, with the modules and the device. The first draw reached an RTX 4090 |
+| The site and its tests | Pass |
+| The packaged viewer in Chromium on the M5, and without WebGPU | Opens a model. Explains itself after 160 KB |
+| The npm file: installed, compiled and bundled, with a surface shader of its own | Pass. CI on Linux built the same file to the byte |
+| Page tests of that file on the graphics card | 85 of 85 pass |
+| The TypeScript example with that file in Chromium and in Playwright's WebKit | Plays without an error |
+| CI on the branch and on the tag | Pass on both. The parked check on Linux without a graphics card does not count |
+| The six published files, downloaded again | The same to the byte as the tested ones. npm serves the same file as `latest` |
+
+**Kit-check in Chromium on the M5.** 29 modes ran, the bodies player and the memory check among them. 25 pass. `--fog`, `--occlusion` and `--reflections` have the misses of alpha 10 and no other, and every picture of the three is the same to the byte. `--lobes` needs reference pictures from Windows, so its pictures were compared with those of alpha 10. 149 of 448 differ, and two wanted changes explain all of them. The robot there now has [simpler versions](lod.md#animated-models-on-a-stage), and its shell is of rough glass, which [no longer moves](shaders.md#look-behind-the-surface) what lies behind it. With the robot and the one shader of alpha 10 put back, no picture differs by more than one step of 255. `--views` missed once by one step of 255 in 1,081 pixels under light probes and passed when it ran again.
+
+**`--painted` crashed, and the test was at fault.** It ended in four of five runs with an access outside the memory, in the shot that adds 300 materials while it runs. The test kept a reference to a material, added others, which moves the list, and then wrote through the reference. The same lines are in alpha 10 and had luck there. With the reference looked up each time twelve of twelve runs pass. Built with AddressSanitizer, `--painted`, `--edits`, `--views` and `--kept` touch no memory that they should not, and the old test stops at that write. The mended test is on `main` and not in the source archive of this release.
+
+**On Direct3D 12 with the debug layer**, on an RTX 4090, 33 modes drew 22,884 pictures without a message from it. 29 pass. `--fog`, `--reflections`, `--occlusion` and `--temporal` have the misses of alpha 10 and no other. Physics Yard and Toy Town each played twice without a message. Physics Yard takes as long as before, 3.2 ms for a frame. Toy Town went from 2.1 to 2.55 ms, because at High it now draws [ray-traced shadows](ray-traced-shadows.md) and has 18 birds more. These ran on `95ecd75`, which has the same engine but for the version.
+
+**A first Conan run on Windows stopped at a long path.** A test font of HarfBuzz unpacks to a path of 262 characters in a build folder with a longer name, and Windows allows 259. From a shorter folder all steps pass. In the usual Conan folder the same file has 253 characters with a user name of 20, so a much longer one would fail. To do: unpack HarfBuzz without its `test` folder in the recipe.
+
+**Not tried.** Surface shaders from TypeScript in Safari and Firefox, and phones.
+
 ## Shape keys count as motion on the graphics card
 
 26 December 2026 · [Bodies posed on the graphics card](stage.md#pose-crowds-on-the-gpu), [stage test](../examples/stage-check/README.md) · Windows Direct3D 12 and Chromium WebGPU · RTX 4090
