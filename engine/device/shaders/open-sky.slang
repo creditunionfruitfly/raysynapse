@@ -43,6 +43,9 @@ struct SkyFrame {
     float4 cloudColor; // Scale of the light of clouds that comes straight from sun or moon. w: contrast of their shade.
     float4 cloudShade; // Scale of the light of the sky in them. w: brightness of their rim before the sun.
     float4 optics;     // Brightness of rings around sun and moon, of the rainbow.
+    float4 starLook;   // Light of faint stars beside that of bright ones, size of all, strength of their colours, of their wings.
+    float4 galaxyLook; // Scale of the light of the milky way. w: its contrast.
+    float4 nightLook;  // Of its red gas, of the glow close around sun and moon, darkening of the sun's edge, shooting stars in an hour.
 };
 // The programs of the camera have their own constants in the first group, so there the sky has the second.
 #ifdef SKY_SECOND
@@ -113,7 +116,7 @@ float phaseWide(float c,float g) {
 float phaseHaze(float c) {
     float4 s=sky.droplets;
     float wide=phaseWide(c,s.y)*(1.+s.z*c*c)/(1.+s.z*(1.+2.*s.y*s.y)/3.);
-    return lerp(phaseWide(c,s.x),wide,s.w);
+    return phaseWide(c,s.x)*(1.-s.w)*sky.nightLook.y+wide*s.w;
 }
 
 // The light that is left of a beam from outside the air, by height and direction.
@@ -176,7 +179,8 @@ float3 viewMoon(float red,float blue) { return float3(red,pow(max(1e-30,red),.73
 float3 skyLight(Texture2D<float4> view,Texture2D<float4> haze,SamplerState around,float3 d,float h) {
     float2 uv=viewPlace(d,h);
     float4 a=view.SampleLevel(around,uv,0), b=haze.SampleLevel(around,uv,0);
-    float3 light=a.rgb+b.rgb*phaseHaze(dot(d,sky.sun.xyz));
+    float3 light=a.rgb;
+    [branch] if(any(b.rgb>0.)) light+=b.rgb*phaseHaze(dot(d,sky.sun.xyz)); // Not at night.
     if(sky.moonLight.g>0.) light+=viewMoon(a.a,b.a)*phaseHaze(dot(d,sky.moon.xyz));
     return light;
 }

@@ -18,6 +18,16 @@ struct SkyLook {
     float nightLight = 1;        // Of the air itself, which glows faintly without a moon. For the moon see OpenSky::moonlight. [0, 1e6].
     float galaxy = 1;            // Of the milky way beside the stars. OpenSky::stars scales both. [0, 10000].
     float twinkle = 1;           // How much stars flicker. 0 holds them still, as in space. [0, 2].
+    float faintStars = 1;        // Light of the faint stars beside that of the bright ones. 0 leaves some hundred bright ones. [0, 10].
+    float starSize = 1;          // Width of all stars, 1 is a spot of 1.4 pixels. Their light grows with their area. [.5, 4].
+    float starGlow = 1;          // The faint wings of light around bright stars, which a lens and an eye add. 0 draws points. [0, 10].
+    float starColor = 1;         // Strength of the colours of stars. 0 makes all of them white. [0, 3].
+    glm::vec3 galaxyColor{1};    // Scales the light of the milky way. [0, 8] each.
+    float galaxyContrast = 1;    // Of the milky way: more makes its dust darker and its clouds of stars brighter. [0, 3].
+    float nebulae = 1;           // Brightness of the red gas in it. [0, 10].
+
+    float aureole = 1;           // Brightness of the glow that haze makes close around sun and moon. [0, 10].
+    float sunEdge = 1;           // How much darker the disc of the sun is at its edge. 0 is an even disc. [0, 4].
 
     glm::vec3 airTint{1};        // Scales the light of the air in front of surfaces and clouds. Fades where they meet the sky. [0, 8] each.
     float airReach = 1;          // How much farther one sees surfaces through the same air. 2 is twice as far. [.05, 20].
@@ -45,6 +55,15 @@ inline void validateSkyLook(const SkyLook& l) {
     check(l.nightLight, 0, 1e6f, "SkyLook::nightLight must be in [0, 1e6]");
     check(l.galaxy, 0, 10000, "SkyLook::galaxy must be in [0, 10000]");
     check(l.twinkle, 0, 2, "SkyLook::twinkle must be in [0, 2]");
+    check(l.faintStars, 0, 10, "SkyLook::faintStars must be in [0, 10]");
+    check(l.starSize, .5f, 4, "SkyLook::starSize must be in [0.5, 4]");
+    check(l.starGlow, 0, 10, "SkyLook::starGlow must be in [0, 10]");
+    check(l.starColor, 0, 3, "SkyLook::starColor must be in [0, 3]");
+    color(l.galaxyColor, "SkyLook::galaxyColor must be in [0, 8] in each channel");
+    check(l.galaxyContrast, 0, 3, "SkyLook::galaxyContrast must be in [0, 3]");
+    check(l.nebulae, 0, 10, "SkyLook::nebulae must be in [0, 10]");
+    check(l.aureole, 0, 10, "SkyLook::aureole must be in [0, 10]");
+    check(l.sunEdge, 0, 4, "SkyLook::sunEdge must be in [0, 4]");
     color(l.airTint, "SkyLook::airTint must be in [0, 8] in each channel");
     check(l.airReach, .05f, 20, "SkyLook::airReach must be in [0.05, 20]");
     color(l.cloudColor, "SkyLook::cloudColor must be in [0, 8] in each channel");

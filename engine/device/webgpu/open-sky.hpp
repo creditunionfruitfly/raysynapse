@@ -42,7 +42,7 @@ class OpenSkyPass {
         kinds.view = programs.kind({constant(0), filter(1), picture(3), picture(4), writes(8), writes(9)});
         kinds.galaxy = programs.kind({constant(0), writes(8, TextureViewDimension::e2D, TextureFormat::RGBA8Unorm)});
         kinds.air = programs.kind({constant(0), filter(1), picture(3), picture(4), constant(7), data(8, true)});
-        kinds.whole = programs.kind({constant(0), filter(1), filter(2), picture(3), picture(4), picture(5), constant(6, true), picture(7), writes(8, faces)});
+        kinds.whole = programs.kind({constant(0), filter(1), filter(2), picture(3), picture(4), picture(5), constant(6, true), picture(7), writes(8, faces), picture(9)});
         kinds.smaller = programs.kind({picture(3, faces), writes(8, faces)});
         kinds.tile = programs.kind({constant(1, true), filter(2), picture(3, cube), writes(8)});
         kinds.table = programs.kind({constant(1, true), writes(8)});
@@ -75,7 +75,7 @@ class OpenSkyPass {
         for (auto& each : again)
             each = table(gpu::detail::skyAgainSize, "Sky, repeated scattering");
         galaxy = none = texture({1, 1, 1}, 1, "No milky way").CreateView();
-        night = false;
+        galaxySize = {};
         view = table(gpu::detail::skyViewSize, "Sky from the camera");
         haze = table(gpu::detail::skyViewSize, "Sky, haze from the camera");
         const auto sphere = texture({gpu::detail::skyCube, gpu::detail::skyCube, 6}, gpu::detail::skyCubeLevels, "Whole sky");
@@ -111,7 +111,7 @@ class OpenSkyPass {
         // The picture on the far plane, where nothing wrote depth. The stars are added to it.
         constexpr ShaderStage FS = ShaderStage::Fragment, BOTH = ShaderStage::Fragment | ShaderStage::Vertex;
         const std::array sees{constant(0, false, BOTH), filter(1, BOTH), filter(2, FS), picture(3, TextureViewDimension::e2D, BOTH),
-                              picture(4, TextureViewDimension::e2D, FS), picture(5, TextureViewDimension::e2D, FS), picture(6, TextureViewDimension::e2D, FS),
+                              picture(4, TextureViewDimension::e2D, FS), picture(5, TextureViewDimension::e2D, FS), picture(6, TextureViewDimension::e2D, BOTH),
                               picture(7, TextureViewDimension::e2D, FS), picture(8, TextureViewDimension::e2D, FS), constant(9, false, FS)};
         overs = buffer(BufferUsage::Uniform | BufferUsage::CopyDst, sizeof(gpu::detail::CloudOver), "Clouds over a view");
         const BindGroupLayoutDescriptor schema{.entryCount = sees.size(), .entries = sees.data()};
@@ -207,14 +207,15 @@ class OpenSkyPass {
             run(runs.again, programs.group(kinds.again, {place(0, frames), smoothly, place(3, through), place(4, last), place(8, again[newest])}),
                 gpu::detail::skyAgainGroups);
         }
-        if (now.strips && !night) { // It gets dark for the first time.
-            galaxy = texture({gpu::detail::skyGalaxySize.x, gpu::detail::skyGalaxySize.y, 1}, 1, "Milky way", wgpu::TextureUsage::None, wgpu::TextureFormat::RGBA8Unorm).CreateView();
-            night = true;
+        if (now.strips && galaxySize != now.galaxy) { // It gets dark for the first time, or the quality is another.
+            bytes -= 4ull * galaxySize.x * galaxySize.y;
+            galaxySize = now.galaxy;
+            galaxy = texture({galaxySize.x, galaxySize.y, 1}, 1, "Milky way", wgpu::TextureUsage::None, wgpu::TextureFormat::RGBA8Unorm).CreateView();
             group = seen(none, none);
         }
         if (now.strips)
             run(runs.galaxy, programs.group(kinds.galaxy, {place(0, frames), place(8, galaxy)}),
-                cells({gpu::detail::skyGalaxySize.x, now.strips * gpu::detail::skyGalaxyStrip}));
+                cells({galaxySize.x, now.strips * gpu::detail::skyGalaxyStrip}));
         run(runs.view, programs.group(kinds.view, {place(0, frames), smoothly, place(3, through), place(4, again[newest]), place(8, view), place(9, haze)}),
             cells(gpu::detail::skyViewSize));
         const auto& clouds = work.clouds;
@@ -248,7 +249,7 @@ class OpenSkyPass {
             const auto edge = gpu::detail::skyCube;
             const wgpu::BindGroupEntry rest{.binding = 6, .buffer = steps, .size = sizeof(gpu::detail::SkyLightStep)};
             step(runs.whole, programs.group(kinds.whole, {place(0, frames), smoothly, turning, place(3, view), place(4, haze), place(5, through), rest,
-                                                          place(7, clouds.on ? graph.view(clouds.whole[1]) : none), place(8, levels[0])}),
+                                                          place(7, clouds.on ? graph.view(clouds.whole[1]) : none), place(8, levels[0]), place(9, galaxy)}),
                  REST, {edge / 8, edge / 8, 6});
             for (unsigned level = 1; level < gpu::detail::skyCubeLevels; ++level)
                 run(runs.smaller, programs.group(kinds.smaller, {place(3, levels[level - 1]), place(8, levels[level])}),
@@ -288,7 +289,7 @@ class OpenSkyPass {
         pass.Draw(3, 1, reversed ? 3 : 0);
         if (work.stars) {
             pass.SetPipeline(stars[samples == 4]);
-            pass.Draw(6, work.stars, reversed ? 6 : 0);
+            pass.Draw(3, work.stars, reversed ? 3 : 0);
         }
         if (clouds.on && !own) {
             pass.SetPipeline(wholes[samples == 4]);
@@ -459,7 +460,7 @@ class OpenSkyPass {
     std::uint64_t bytes = 0;
     unsigned tile = 0, newest = 0;
     bool blank = false; // The atlases have no table yet.
-    bool night = false; // The milky way has its texture.
+    glm::uvec2 galaxySize{0}; // Texels of the milky way, once it has its texture.
 };
 
 } // namespace engine::webgpu

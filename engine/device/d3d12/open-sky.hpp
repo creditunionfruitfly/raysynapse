@@ -229,15 +229,21 @@ class OpenSkyPass {
             first = false;
         }
         if (now.strips) {
-            if (!galaxy) { // It gets dark for the first time. No list has used these two tables yet.
-                galaxy = texture(context, detail::skyGalaxySize, 1, 1, L"Milky way", DXGI_FORMAT_R8G8B8A8_UNORM);
+            if (galaxySize != now.galaxy) { // It gets dark for the first time. No list has used these tables yet.
+                if (galaxy)
+                    context.drain(); // Or the quality is another, and a submitted frame may still read the old picture.
+                bytes -= 4ull * galaxySize.x * galaxySize.y;
+                galaxySize = now.galaxy;
+                galaxy = texture(context, galaxySize, 1, 1, L"Milky way", DXGI_FORMAT_R8G8B8A8_UNORM);
                 auto& gpu = *context.gpu.Get();
                 gpu.CreateUnorderedAccessView(galaxy.Get(), nullptr, nullptr, heap.cpu(GALAXY * PER_TABLE + SRVS));
                 gpu.CreateShaderResourceView(galaxy.Get(), nullptr, heap.cpu(NIGHT * PER_TABLE + 3));
+                for (UINT i = 0; i < WHOLES; ++i)
+                    gpu.CreateShaderResourceView(galaxy.Get(), nullptr, heap.cpu((WHOLE + WHOLES + i) * PER_TABLE + 4));
                 graph.give(detail::CLOUD_GALAXY, galaxy.Get());
             }
             turn({galaxy.Get()}, READS, WRITES);
-            run(runs.galaxy, GALAXY, cells({detail::skyGalaxySize.x, now.strips * detail::skyGalaxyStrip}));
+            run(runs.galaxy, GALAXY, cells({galaxySize.x, now.strips * detail::skyGalaxyStrip}));
             turn({galaxy.Get()}, WRITES, READS);
         }
         turn({view.Get(), haze.Get()}, READS, WRITES);
@@ -264,7 +270,7 @@ class OpenSkyPass {
             constexpr auto edge = detail::skyCube;
             with(true);
             turnLevel(0, READS, WRITES);
-            const UINT at = clouds.on ? WHOLE_CLOUDS + clouds.whole[1] - detail::CLOUD_WHOLE : WHOLE;
+            const UINT at = WHOLE + (galaxy ? WHOLES : 0) + (clouds.on ? 1 + clouds.whole[1] - detail::CLOUD_WHOLE : 0);
             if (clouds.on)
                 follow(context, clouds.whole[1]);
             step(runs.whole, at, REST, {edge / 8, edge / 8, 6});
@@ -345,7 +351,7 @@ class OpenSkyPass {
         list.DrawInstanced(3, 1, 0, 0);
         if (work.stars) {
             list.SetPipelineState(stars[samples == 4].Get());
-            list.DrawInstanced(6, work.stars, 0, 0);
+            list.DrawInstanced(3, work.stars, 0, 0);
         }
         if (clouds.on && !own) {
             layer(list, frame, 0, reversed, graph.seen(context, {clouds.whole[0], clouds.whole[1]}));
@@ -479,7 +485,8 @@ class OpenSkyPass {
     }
     // Descriptor tables, one for each use of a program. Two where a program reads one of the two textures in `again`.
     static constexpr UINT THROUGH = 0, AGAIN = 1, AGAIN_FIRST = AGAIN + 2, VIEW = AGAIN_FIRST + 1, FAR_AIR = VIEW + 2, GALAXY = FAR_AIR + 2,
-                          WHOLE = GALAXY + 1, WHOLE_CLOUDS = WHOLE + 1, SMALLER = WHOLE_CLOUDS + 3, TILE = SMALLER + detail::skyCubeLevels - 1, LOBES = TILE + 3,
+                          // Without clouds and with each of their three pictures, before there is a milky way and after.
+                          WHOLES = 4, WHOLE = GALAXY + 1, SMALLER = WHOLE + 2 * WHOLES, TILE = SMALLER + detail::skyCubeLevels - 1, LOBES = TILE + 3,
                           BLEND = LOBES + 1, SHINE = BLEND + 9, DAY = SHINE + 1, NIGHT = DAY + 1, TABLES = NIGHT + 1;
     static constexpr UINT SRVS = 6, UAVS = 2, PER_TABLE = SRVS + UAVS;
     static constexpr UINT64 STEP = 256, STEPS = (sizeof(detail::SkyFrame) + 255) / 256 * 256, // Where the steps begin.
@@ -506,7 +513,8 @@ class OpenSkyPass {
         if (known)
             context.drain(); // A submitted frame may still read the old descriptor.
         known = &now;
-        context.gpu->CreateShaderResourceView(&now, nullptr, heap.cpu((WHOLE_CLOUDS + picture - detail::CLOUD_WHOLE) * PER_TABLE + 3));
+        for (const UINT night : {0u, WHOLES})
+            context.gpu->CreateShaderResourceView(&now, nullptr, heap.cpu((WHOLE + night + 1 + picture - detail::CLOUD_WHOLE) * PER_TABLE + 3));
     }
 
     // Nothing here is ever made again, so each table is written once. Only that of the far air follows its volume.
@@ -611,6 +619,7 @@ class OpenSkyPass {
     std::unordered_map<const void*, Descriptors> depths;
     Descriptors heap;
     Resource through, view, haze, whole, shown, galaxy, lobes, distant;
+    glm::uvec2 galaxySize{0}; // Texels of the milky way, once it has its texture.
     std::array<Resource, 2> again; // Each comes from the other.
     std::array<Resource, 3> atlases;
     Resource volume; // The one in the tables of the far air. Held, so that a new one never has its address.

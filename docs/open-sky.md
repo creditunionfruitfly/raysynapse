@@ -79,13 +79,19 @@ Heights are metres above `air.seaLevel`. Clouds grow, thin out or close up when 
 | A deep blue night | `look.nightVision = .8f`, `look.nightColor = {.4f, 1, 1.45f}` |
 | A night without a moon that players can see in | `look.nightLight = 3`, `look.galaxy = 3` |
 | Stars that stand still | `look.twinkle = 0` |
+| A carpet of small stars, or only the bright ones | `look.faintStars = 3`, or 0 |
+| Larger stars, more colour in them, a wider glow around the bright ones | `look.starSize`, `look.starColor`, `look.starGlow` |
+| A milky way as in a long exposure | `look.galaxy = 5`, `look.galaxyContrast = 1.3` for darker dust, `look.galaxyColor`, `look.nebulae` for its red gas |
+| A shooting star now and then | `sky.shootingStars = 30`, how many fall in an hour |
+| A wide glow around the sun, or a tight one | `look.aureole` above or below 1 |
+| A sun like an even disc, or like a ball | `look.sunEdge = 0`, or 2 |
 | Distance in another colour, or farther away | `look.airTint`, `look.airReach = 2` |
 | Clouds in another colour | `look.cloudColor` for the light of the sun in them, `look.cloudShade` for the dark side |
 | Flat clouds or dramatic ones | `look.cloudContrast` below or above 1, `look.silver` for bright rims |
 | Shapes in a closed grey layer | `look.cloudContrast` near .5: above 1 flattens it |
 | Faint or strong halos and rainbows | `look.halo`, `look.rainbow` |
 
-`sky.sunColor` and `sky.moonColor` tint the two lights.
+`sky.sunColor` and `sky.moonColor` tint the two lights. The sky ends where your lens begins: for a sun that dazzles, add the [bloom](finish.md#bloom-pyramid) of the camera, .06 as in the starter.
 
 ### Start from a finished sky
 
@@ -160,7 +166,7 @@ The sky draws rain in the distance. [Rain, snow and wet ground](rain-and-snow.md
 
 | Tier | Clouds | GPU time at 1080p | Memory at 1080p |
 |---|---|---|---|
-| Any | None, a clear sky | TBD | 8 MB, 9 at night |
+| Any | None, a clear sky | TBD | 8 MB. At night 10, 13 or 17 by tier |
 | `low` | Worked out for each view, at an eighth of its pixels across and down, with long steps. For phones and small laptops | TBD | 43 MB, 46 with a storm |
 | `medium` | Worked out for each view, at a quarter of its pixels across and down | TBD | 99 MB, 107 with a storm |
 | `high` | More pixels, more steps, every ray in every frame. For a fast graphics card | TBD | 175 MB, 197 with a storm |
@@ -178,7 +184,8 @@ On the processor the sky takes TBD ms a frame. `openSkyState().bytes` is the mem
 - **One sky for all views of a frame.** A second camera high above the first gets the light of the first.
 - **Cloud shadows** reach 24 km from the camera. Farther away the ground is evenly lit.
 - **Clouds are not solid.** They stop no bullet and no ray of your own.
-- **The stars are invented.** They turn as the real ones do, but players will find no constellation in them.
+- **The stars are invented.** They turn as the real ones do, but players will find no constellation in them. The milky way has its real shape. Water and mirrors show its glow and the brightest stars.
+- **Sunlight on far water** ignores the mountain in front of the sun once it lies beyond the reach of your [shadow maps](sun-shadows.md).
 - **Parallel cameras** see the sky in one direction only, so it looks like one colour.
 - **Photometric raster only.** `Quality::sky`, `Quality::atmosphere` and `Quality::tracing` are refused by name. To paint your own sky, use [a picture](sky.md).
 

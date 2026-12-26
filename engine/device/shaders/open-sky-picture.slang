@@ -65,18 +65,23 @@ struct SkyResult {
     float4 motion:SV_Target1;
 };
 SkyResult psOpenSky(SkyVarying i) {
-    float3 d=normalize(i.direction);
-    float pixel=max(1e-6,max(length(ddx(d)),length(ddy(d))));
+    float3 d=normalize(i.direction), dx=ddx(d), dy=ddy(d);
+    float pixel=max(1e-6,max(length(dx),length(dy)));
     float h=max(sky.eye.w,.0005);
     float2 uv=(i.position.xy-sky.jitter.xy)*sky.screen.zw;
     float4 veil=highRead(highSky,smooth,uv,over.used.xy);
     // The tables hold light that is exposed already.
     float3 light=skyLight(view,haze,around,d,h);
     float3 discs=sunDisc(through,smooth,d,h,pixel)+moonDisc(through,smooth,d,h,pixel), behind=0;
-    [branch] if(sky.stars[1].w>0.) {
+    [branch] if(max(sky.stars[0].w,max(sky.stars[1].w,sky.stars[2].w))>0.) {
         float3 clear=nightClear(through,smooth,d,h);
         light+=nightAir(clear,d,h)*sky.clock.w;
-        if(dot(d,sky.moon.xyz)<cos(sky.moon.w)) behind=milkyWay(galaxy,smooth,clear,d,h); // The moon hides it.
+        if(dot(d,sky.moon.xyz)<cos(sky.moon.w) && skyGround(h,d.y)<=0.) { // The moon hides it.
+            float3 m=starMap(d); float band;
+            behind=milkyWay(galaxy,smooth,clear,m,band);
+            float3 front=starMap(normalize(float3(frame.vp.x.w,frame.vp.y.w,frame.vp.z.w)+1e-20));
+            discs+=clear*starCarpet(m,front,sqrt(dot(dx,dx)*dot(dy,dy)),band);
+        }
     }
     float3 own=0;
     [branch] if(sky.own[0].w>0.) { own=skyOwn(discs*(sky.clock.w*highSharp(1.-veil.a))); discs=0; } // They keep their colour at night.

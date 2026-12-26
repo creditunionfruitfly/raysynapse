@@ -199,6 +199,9 @@ A flash lights its surroundings as a line and not as a point: four straight stre
 
 
 **Night and taste.** `SkyLook` changes the parts before the light of the sky is gathered, so the picture, the light on the scene, reflections, fog and distance agree. With every number neutral the picture is the real sky. A real night without a moon is grey in a long exposure, and the sky under a full moon is as blue as by day. It is also a million times darker than a day, and any lamp of a game would blind the camera beside it. So the skies of the starter make their nights 3000 times brighter, more and more while the sun goes from 4 to 14 degrees below the horizon.
+
+**Stars.** Their number grows three times with each magnitude, as in the real sky. The brightest 12,000, or 30,000 at the highest quality, are drawn one by one as small spots that keep their sum of light while they move over the pixels. Fainter ones down to the tenth magnitude have no vertices: the picture of the sky finds the one or two that can touch a pixel in a grid around the earth, so their cost does not depend on their number. The milky way is drawn once, over several frames, when the first night begins. A list of 43 soft spots places its known star clouds, dark clouds and red nebulae, noise gives them their edges, and dust reddens what shines through it. Water and mirrors read a small cube of the sky, so it carries the milky way and the 64 brightest stars as wide spots.
+
 ## Distance fog and a flashlight
 
 Guide: [Distance fog and a flashlight](../forward.md).
