@@ -7,6 +7,7 @@
 #include "baked.hpp"
 #include <algorithm>
 #include <engine/render/append.hpp>
+#include <engine/render/thin.hpp>
 #include <utility>
 
 namespace raycheck {
@@ -30,10 +31,33 @@ struct Check {
     };
     struct Setup {
         bool reserved = true, four = false, lamp = false, grown = false, glass = false, cut = false, round = false;
-        bool flipped = false, joined = false, shaped = false, mirror = false;
+        bool flipped = false, joined = false, shaped = false, mirror = false, wired = false, unstaged = false;
+        int with = 0; // One of `others` below, or 0.
         bool operator==(const Setup&) const = default;
     };
     enum Way { bare, maps, rays };
+    // What a game may reserve beside rays. Each pair draws with other camera programs, and all of them have to read rays.
+    struct Other {
+        const char* name;
+        void (*reserve)(gpu::Quality&);
+    };
+    static constexpr Other others[]{
+        {"", nullptr},
+        {"grid", [](gpu::Quality& q) { q.diffuseGrid = true, q.shaders = {"plain", "cut"}; }},
+        {"baked", [](gpu::Quality& q) { q.bakedLight = true, q.shaders = {"plain", "cut"}; }},
+        {"occlusion", [](gpu::Quality& q) { q.ambientOcclusion = true, q.shaders = {"plain"}; }},
+        {"occlusion-grid", [](gpu::Quality& q) { q.ambientOcclusion = q.diffuseGrid = true, q.shaders = {"plain"}; }},
+        {"occlusion-baked", [](gpu::Quality& q) { q.ambientOcclusion = q.bakedLight = true, q.shaders = {"plain"}; }},
+        {"reflections", [](gpu::Quality& q) { q.screenReflections = true, q.shaders = {"plain", "cut"}; }},
+        {"skin", [](gpu::Quality& q) { q.lobes = q.scatterBlur = true; }},
+        {"skin-grid", [](gpu::Quality& q) { q.lobes = q.scatterBlur = q.diffuseGrid = true; }},
+        {"skin-baked", [](gpu::Quality& q) { q.lobes = q.scatterBlur = q.bakedLight = true; }},
+        {"compact", [](gpu::Quality& q) { q.pageFilter = gpu::PageFilter::compact; }},
+        {"hard", [](gpu::Quality& q) { q.pageFilter = gpu::PageFilter::hard; }},
+        {"cutouts", [](gpu::Quality& q) { q.sampleCutouts = true, q.sceneSamples = 4; }},
+        {"panels", [](gpu::Quality& q) { q.indirectSurfaces = true; }},
+        {"switch", [](gpu::Quality& q) { q.alternateRaster = gpu::RasterProfile{4, 512}; }},
+    };
     std::vector<Shot> shots;
     std::vector<Read> reads;
     std::vector<std::array<std::string, 3>> equal;
@@ -41,13 +65,14 @@ struct Check {
     std::filesystem::path shaders;
     bool debug;
     std::string canvas;
-    render::Scene scene, grown, glazed, holed, round, flipped, joined, shaped, pond;
+    render::Scene scene, grown, glazed, holed, round, flipped, joined, shaped, pond, wires;
     render::Scene* shown = nullptr;
     std::unique_ptr<gpu::Pipeline> pipeline;
     Setup current;
     unsigned turned = 0;
     static constexpr float softness = .03f, lampSize = .12f;
     static constexpr glm::vec3 lampAt{.3f, 2.4f, .4f};
+    static constexpr glm::vec3 wireAt[]{{-2.75f, .06f, -.3f}, {.2f, .5f, 1.4f}};
     glm::vec3 lampPlace = lampAt;
     float lampRadius = lampSize, lampRange = 12;
     gpu::ReflectionPlane water{{0, 0, 2}, {0, 1, 0}, {1, 0, 0}, {6, 2}, .5f};
@@ -94,6 +119,19 @@ struct Check {
             (void)b.mesh(b.geometry(render::plane(12, 4)), still, flat({0, 0, 2}));
             (void)b.mesh(b.geometry(render::box(2, 1.2f, .4f)), white, at({0, .6f, -1}));
             pond = b.finish();
+        }
+        {
+            // Wires of four millimetres, one of them behind a box as the lamp sees it.
+            render::MeshBuilder b;
+            const auto white = b.material({.name = "White", .base = {.5f, .5f, .5f, 1}, .roughness = 1});
+            const auto wire = b.geometry(render::cylinder(.002f, .002f, .24f, 8, 1, true));
+            (void)b.mesh(b.geometry(render::plane(14, 10)), white, flat({0, 0, 0}));
+            (void)b.mesh(b.geometry(render::box(.5f, .6f, .4f)), white, at({-2.2f, .3f, -.2f}));
+            for (const auto p : wireAt)
+                (void)b.mesh(wire, white, glm::rotate(at(p), glm::half_pi<float>(), {1, 0, 0}));
+            wires = b.finish();
+            if (!render::deriveThinFeatures(wires))
+                throw std::logic_error("The wires are not thin");
         }
         {
             render::MeshBuilder b;
@@ -179,11 +217,21 @@ struct Check {
         return {eye, glm::normalize(glm::vec3(0, .2f, 0) - eye), .9f, float(width) / height, .1f, 40};
     }
 
+    // The programs of a game that has the maps and never asked for the cameras that read rays.
+    std::filesystem::path withoutRays() const {
+        const auto folder = shaders.parent_path() / "shaders-without-rays";
+        std::filesystem::remove_all(folder);
+        std::filesystem::create_directory(folder);
+        for (const auto& file : std::filesystem::directory_iterator(shaders))
+            if (const auto name = file.path().filename(); name.string().find("rays-") == std::string::npos)
+                std::filesystem::create_hard_link(file.path(), folder / name);
+        return folder;
+    }
     void use(const Setup& setup) {
         if (pipeline && setup == current)
             return;
         pipeline.reset(); // One pipeline per window.
-        shown = setup.grown ? &grown : setup.glass ? &glazed : setup.cut ? &holed : setup.round ? &round : setup.flipped ? &flipped : setup.joined ? &joined : setup.shaped ? &shaped : setup.mirror ? &pond : &scene;
+        shown = setup.grown ? &grown : setup.glass ? &glazed : setup.cut ? &holed : setup.round ? &round : setup.flipped ? &flipped : setup.joined ? &joined : setup.shaped ? &shaped : setup.mirror ? &pond : setup.wired ? &wires : &scene;
         gpu::Quality q{.shadowResolution = 256, .photometric = true};
         q.rayShadows = setup.reserved;
         q.lobes = setup.glass;
@@ -195,7 +243,9 @@ struct Check {
             q.reflectionPlanes = {&water, 1};
         }
         q.shadowPages = 24;
-        gpu::Config c{.width = width, .height = height, .shaderDirectory = shaders, .debug = debug, .repeatable = true};
+        if (setup.with)
+            others[setup.with].reserve(q);
+        gpu::Config c{.width = width, .height = height, .shaderDirectory = setup.unstaged ? withoutRays() : shaders, .debug = debug, .repeatable = true};
         c.canvas = canvas;
         pipeline = std::make_unique<gpu::Pipeline>(*shown, c, q);
         current = setup;
@@ -450,6 +500,21 @@ struct Check {
         shots.push_back({"mirror-maps", [this] { lampPlace = {.4f, 2.4f, 2}; render({.lamp = true, .mirror = true}, maps, 4); lampPlace = lampAt; }});
         shots.push_back({"mirror", [this] { lampPlace = {.4f, 2.4f, 2}; render({.lamp = true, .mirror = true}, rays, 4); lampPlace = lampAt; }});
         alike("mirror", "mirror-maps", {{-.7f, -.4f, -.8f}, {0, -.6f, -.8f}, {.6f, -.8f, -.8f}}, low(), .04f, "a box in a mirror under a lamp");
+        // Rays beside everything that has camera programs of its own. The floor behind the box, and in the sun.
+        for (int with = 1; with < int(std::size(others)); ++with) {
+            const std::string name = std::string("with-") + others[with].name;
+            shots.push_back({name + "-open", [this, with] { render({.with = with}, bare); }});
+            shots.push_back({name, [this, with] { render({.with = with}, rays); }});
+            const auto at = [](glm::vec3 p) { return above().project(p).value().uv * glm::vec2(width, height); };
+            reads.push_back({name, at({-2.62f, 0, -.25f}), 0, .02f, "behind a box", name + "-open"});
+            reads.push_back({name, at({-1.5f, 0, 1.2f}), 1, .06f, "in the sun", name + "-open"});
+        }
+        // A thin wire writes no depth either.
+        shots.push_back({"wired-open", [this] { render({.lamp = true, .wired = true}, bare); }});
+        shots.push_back({"wired-maps", [this] { render({.lamp = true, .wired = true}, maps); }});
+        shots.push_back({"wired", [this] { render({.lamp = true, .wired = true}, rays); }});
+        reads.push_back({"wired", above().project(wireAt[0]).value().uv * glm::vec2(width, height), 0, .04f, "a wire in the shade of a lamp", "wired-open"});
+        alike("wired", "wired-maps", {wireAt[1]}, above(), .06f, "a wire under a lamp");
         // The floor inside a lamp, where nothing stands between them.
         const auto inside = [this](Way way) {
             lampPlace = {.3f, .1f, 1.2f}, lampRadius = .25f;
@@ -521,6 +586,19 @@ struct Check {
         (void)render::appendStatic(after, more());
         compare("grown", "grown-open", after);
         shots.push_back({"grown-open", [this] { render({.grown = true}, bare); }});
+        // The pipeline refuses rays without their cameras. The game asks again without rays and plays on with the maps.
+        shots.push_back({"unstaged", [this] {
+            bool refused = false;
+            try {
+                render({.unstaged = true}, rays);
+            } catch (const std::exception& e) {
+                refused = std::string_view(e.what()).find("Call engine_stage_ray_shadows") != std::string_view::npos;
+            }
+            if (!refused)
+                throw std::runtime_error("Rays without their cameras were not refused by name");
+            render({.reserved = false, .unstaged = true}, maps);
+        }});
+        equal.push_back({"unstaged", "maps", "0"});
 #endif
         shots.push_back({"refused", [this] { refuse(); render({}, maps); }});
     }
@@ -537,7 +615,7 @@ struct Check {
             std::string message = "accepted";
             try {
                 run();
-            } catch (const std::invalid_argument& e) {
+            } catch (const std::exception& e) {
                 message = e.what();
             }
             text += std::string(text.size() > 1 ? "," : "") + R"({"case":")" + name + R"(","expected":")" + expected + R"(","message":")" + message + "\"}";
@@ -554,13 +632,19 @@ struct Check {
         attempt("too many rays", "in [1, 256]", [&] { with({.enabled = true, .rays = 257}); });
         attempt("numbers of a disabled effect", "accepted", [&] { with({.enabled = false, .lamps = 9, .rays = 0}); });
         pipeline.reset();
+        auto folder = shaders;
         const auto make = [&](gpu::Quality q) {
-            gpu::Config small{.width = 64, .height = 64, .shaderDirectory = shaders, .repeatable = true};
+            gpu::Config small{.width = 64, .height = 64, .shaderDirectory = folder, .repeatable = true};
             small.canvas = canvas;
             gpu::Pipeline p(scene, small, q);
         };
         attempt("forward", "Quality::photometric", [&] { make({.rayShadows = true}); });
         attempt("traced frames", "Tracing::automatic", [&] { make({.tracing = gpu::Tracing::automatic, .photometric = true, .rayShadows = true}); });
+#ifndef __EMSCRIPTEN__
+        folder = withoutRays();
+        attempt("cameras that are not staged", "engine_stage_ray_shadows", [&] { make({.photometric = true, .shadowPages = 8, .rayShadows = true}); });
+        std::filesystem::remove_all(folder);
+#endif
         refusals = text + "]";
     }
 

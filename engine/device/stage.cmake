@@ -20,7 +20,7 @@ function(engine_stage_shaders target shaders)
         list(APPEND files ${extra})
     endif()
     foreach(file IN LISTS files)
-        foreach(kind IN ITEMS GRID BAKED)
+        foreach(kind IN ITEMS GRID BAKED RAYS)
             get_property(recipe GLOBAL PROPERTY "ENGINE_${kind}_${file}")
             get_property(prebuilt GLOBAL PROPERTY "ENGINE_${kind}_PREBUILT_${file}")
             if(recipe OR prebuilt)
@@ -55,6 +55,29 @@ function(engine_stage_shaders target shaders)
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${files} "$<TARGET_FILE_DIR:${target}>/shaders"
             VERBATIM)
     endif()
+    get_property(traced TARGET ${target} PROPERTY ENGINE_RAY_GROUPS SET)
+    if(traced)
+        _engine_stage_ray_cameras(${target})
+    endif()
+endfunction()
+
+# Second programs for the cameras staged on this target since the last call, grid and baked ones too. They read rays.
+function(_engine_stage_ray_cameras target)
+    get_target_property(cameras ${target} ENGINE_RAYS_CAMERAS)
+    get_target_property(made ${target} ENGINE_RAYS_MADE)
+    if(made)
+        list(REMOVE_ITEM cameras ${made})
+    endif()
+    if(NOT cameras)
+        return()
+    endif()
+    list(REMOVE_DUPLICATES cameras)
+    set_property(TARGET ${target} APPEND PROPERTY ENGINE_RAYS_MADE ${cameras})
+    get_target_property(count ${target} ENGINE_RAY_GROUPS)
+    math(EXPR count "${count} + 1")
+    set_property(TARGET ${target} PROPERTY ENGINE_RAY_GROUPS ${count})
+    _engine_camera_variants(RAYS ${target}-ray-cameras-${count} rays- -DRAY_SHADOWS=1 ${cameras})
+    engine_stage_shaders(${target} ${target}-ray-cameras-${count})
 endfunction()
 
 function(engine_stage_indirect_light target)
@@ -92,7 +115,7 @@ function(engine_stage_photometric target)
 endfunction()
 
 # Stock SDK cameras are precompiled. Source builds and application materials
-# use the original camera's Slang flags and include dependencies. KIND is GRID or BAKED.
+# use the original camera's Slang flags and include dependencies. KIND is GRID, BAKED or RAYS.
 function(_engine_camera_variants kind group prefix define)
     set(cameras ${ARGN})
     list(REMOVE_DUPLICATES cameras)
@@ -217,9 +240,12 @@ function(engine_stage_contact_shadows target)
     engine_stage_shaders(${target} engine-contact-shadow-shaders)
 endfunction()
 
-# Effects::rayShadows. Pair with Quality::rayShadows. Stages nothing for a browser. See docs/ray-traced-shadows.md.
+# Effects::rayShadows. Pair with Quality::rayShadows. Stages nothing for a browser. Builds a second version of each
+# camera program with shadow pages, of those staged before and of those that follow. See docs/ray-traced-shadows.md.
 function(engine_stage_ray_shadows target)
-    if(NOT EMSCRIPTEN)
+    get_property(staged TARGET ${target} PROPERTY ENGINE_RAY_GROUPS SET)
+    if(NOT EMSCRIPTEN AND NOT staged)
+        set_property(TARGET ${target} PROPERTY ENGINE_RAY_GROUPS 0)
         engine_stage_shaders(${target} engine-ray-shadow-shaders)
     endif()
 endfunction()
