@@ -68,7 +68,7 @@ struct SkyClouds {
     float rolls = 0;        // A layer of cells at 0, of long rolls along the wind at 1. [0, 1].
     float ragged = .5f;     // How torn their old side is. [0, 1].
     float shear = .25f;     // Metres that a tower leans with the wind for each metre up. [0, 2].
-    float rain = 0;         // Millimetres an hour below the thick parts of a layer. [0, 300].
+    float rain = 0;         // Millimetres an hour below the thick parts of a layer and clouds over 1 km wide. [0, 300].
     float snow = 0;         // Share of it that falls as snow, below storms too. [0, 1].
     // The wind at their height, metres a second. It turns streets, leaning towers and anvils. It moves nothing: that is
     // OpenSky::driftX and driftZ.

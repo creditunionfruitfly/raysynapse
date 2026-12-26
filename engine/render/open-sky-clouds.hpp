@@ -189,7 +189,7 @@ struct CloudReader {
 
     struct Puff { glm::vec3 head, foot; float headSize, footSize, soft; };
     // What stands in the column: the highest and lowest point, and how much of it has not dissolved.
-    struct Column { float top = -1e3f, base = 1e3f, solid = 0; };
+    struct Column { float top = -1e3f, base = 1e3f, solid = 0, wet = 0; };
     using Dice = glm::uvec3;
 
     [[nodiscard]] Dice dice(glm::ivec2 cell, std::uint32_t salt) const {
@@ -337,10 +337,16 @@ struct CloudReader {
         }
         return true;
     }
+    // What a heap lets fall, as a share of SkyClouds::rain: cloudHeapRain.
+    [[nodiscard]] static float heapRain(const Heap& h) {
+        const float age = (float(h.since) + h.part) / float(h.life);
+        return ease(.55f, .95f, h.radius) * ease(.15f, .35f, age) * (1 - ease(.75f, .95f, age));
+    }
     void heap(Column& o, glm::vec2 air, int level, glm::ivec2 cell) const {
         const auto h = heapOf(level, cell);
         if (h.radius <= 0 || glm::length(air - h.centre) > 3 * h.radius + cloud.habit.w * h.high)
             return;
+        o.wet = std::max(o.wet, heapRain(h) * ease(.85f, .3f, glm::length(air - h.centre) / h.radius));
         const glm::ivec2 w = h.whole;
         const glm::vec2 centre = h.centre;
         const float radius = h.radius, high = h.high, fall = h.fall, part = h.part;
@@ -516,9 +522,8 @@ struct CloudReader {
             here = {o.solid, o.base * 1000, o.top * 1000, 0};
         if (clear.x > 0 && clear.y > clear.x)
             here.clearFrom = clear.x * 1000, here.clearTo = clear.y * 1000;
-        if (cloud.rain.x > 0 && s.y > 0)
-            here.rain = cloud.rain.x * ease(.45f, .8f, s.y / cloud.sheet.z);
-        here.rain = std::max(here.rain, stormRain(air));
+        const float layer = s.y > 0 ? ease(.45f, .8f, s.y / cloud.sheet.z) : 0.f;
+        here.rain = std::max(cloud.rain.x * std::max(o.wet, layer), stormRain(air));
         return here;
     }
 };
