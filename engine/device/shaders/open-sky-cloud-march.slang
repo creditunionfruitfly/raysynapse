@@ -265,7 +265,7 @@ CloudRay cloudTrace(float h,float2 eye,float3 d,float2 span,float foot,int steps
             float glow=cloudGlow(look,own,all,slope,abs(tilt),beyond.w);
             // The look of a game, see render::SkyLook. A real sky takes none of these ways, so no bit of it changes.
             [branch] if(any(sky.cloudColor.rgb!=1.)) beam*=sky.cloudColor.rgb;
-            [branch] if(sky.cloudColor.w!=1.) glow*=pow(clamp(glow/cloudGlow(look,.5,all,1.,abs(tilt),1.),1e-4,1.),sky.cloudColor.w-1.);
+            [branch] if(sky.cloudColor.w!=1.) glow*=pow(clamp(glow/cloudGlow(look,.5,all,1.,abs(tilt),beyond.w),1e-4,1.),sky.cloudColor.w-1.);
             source=CLOUD_AUREOLE*beam*glow;
             behind=beam*beyond.w;
             // Droplets take nothing away, so even light stays even, in a crease as on a billow.

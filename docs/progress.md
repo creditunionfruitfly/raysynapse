@@ -354,6 +354,8 @@ Nothing trails. In a still view the edges of what the asphalt mirrors flicker mo
 
 The last row counts pixels of 640 × 360 without the temporal resolve that are more than 20 codes away from the same place at rest, after 67 frames at 3 m/s. A low deck had 67 and has 3. Level ground shows no ring at 250 metres, where rays begin to end at the land of their own pixel, with 10 and with 40 mm/h.
 
+**Bright clouds in a closed deck.** With `look.cloudContrast` far below 1, single clouds under a thick deck glowed almost as if the sun reached them. The contrast compared them with a cloud in full light, so it also lifted the shadow that other clouds cast. Now it compares with a cloud in the same shadow. A contrast of 1 takes neither way.
+
 **Time on the graphics card** at 1920 × 1080 with the open sky at medium, on a street that fills the view. Each number is the middle of 7 turns with the same view on a dry day, with the middle half of them in brackets. Other programs were running, with a load of 4 to 16.
 
 | More than on a dry day | Damp | Rain, 10 mm/h | Downpour, 50 mm/h | Snow, 3 mm/h |
