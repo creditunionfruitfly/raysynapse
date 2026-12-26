@@ -168,6 +168,8 @@ Clouds take memory when you first ask for them. They are made over some frames w
 
 On the processor the sky takes TBD ms a frame. `openSkyState().bytes` is the memory of your own setup.
 
+On Windows the sky builds one more variant of each camera program that you stage, also of those for [ray-traced shadows](ray-traced-shadows.md).
+
 ## Limits
 
 - **Every tier draws the same sky.** On `low`, clouds are coarser, and their edges show steps when you look closely. A picture less than 256 pixels wide, and what a mirror shows of the sky, have softer clouds that follow a change over half a second, without lightning. The game reads what ran in `openSkyState().tier`, and why in `reason`.
