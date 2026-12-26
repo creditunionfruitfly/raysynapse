@@ -235,7 +235,7 @@ CloudRay cloudTrace(float h,float2 eye,float3 d,float2 span,float foot,int steps
             // farther before the volume takes over.
             float reach=.5*cloudDepthsWidth(q);
             float4 beyond=cloudDepths(depths,q+sun*(at+reach)+aside), around=cloudDepths(depths,q);
-            float own=deep+last*reach+beyond.x, all=max(own,around.x+around.y);
+            float own=deep+last*reach+beyond.x, all=max(own,around.y), rest=max(0.,around.y-around.x);
             float up=saturate((q.y-l.x)/(l.y-l.x));
             float tilt=clamp(((sky.ground.w+h)*sun.y+s*c)/(sky.ground.w+q.y),-1.,1.);
             float3 beam=lamp.power.rgb*skyBeam(through,smooth,q.y,tilt,lamp.toLight.w);
@@ -253,7 +253,7 @@ CloudRay cloudTrace(float h,float2 eye,float3 d,float2 span,float foot,int steps
             float3 even=lerp(skylightAt(8,up),skylightAt(0,up)*lerp(lerp(sent.w*falls,1.,around.z),1.,cloud.rain.w),around.z);
             // Under a low sun the horizon is far brighter on its side. That light comes in by what lies in its way on both
             // sides, and goes on forward.
-            even+=around.z*skylightAt(18,up)*((around.y-own)/(own+around.y+11.8)+.5*c);
+            even+=around.z*skylightAt(18,up)*((rest-own)/(own+rest+11.8)+.5*c);
             [branch] if(any(sky.cloudShade.rgb!=1.)) even*=sky.cloudShade.rgb;
             source+=even;
             light+=w*source;
