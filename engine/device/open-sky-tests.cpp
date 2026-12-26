@@ -568,6 +568,17 @@ void clouds() {
         return -1.f;
     };
     expect(density() > 0 && density() < 1, "clouds that come in play begin thin");
+    // Frames from turn to turn of a group of rays, from the constants of the march. 0 without it.
+    const auto turns = [&] {
+        for (const auto& p : work.clouds.list.after)
+            if (p.program == CLOUD_MARCH) {
+                CloudLamp l;
+                std::memcpy(&l, work.clouds.list.constants.data() + p.uses[6].id, sizeof(l));
+                return l.block.z;
+            }
+        return 0.f;
+    };
+    expect(turns() == 1, "every ray works while clouds come");
     for (int i = 0; i < 30; ++i)
         step(0, {1920, 1080});
     const float half = density();
@@ -575,6 +586,13 @@ void clouds() {
     for (int i = 0; i < 40; ++i)
         step(0, {1920, 1080});
     near(density(), 120, 1e-3, "after a second they are all there");
+    expect(turns() == 2, "then half of the rays do");
+    step(0, {1600, 900});
+    expect(turns() == 1, "all of them in a picture of another size");
+    step(0, {1600, 900});
+    expect(turns() == 2, "and half again behind it");
+    step(0, {1600, 900}, true);
+    expect(turns() == 1, "all of them behind a cut");
     for (int i = 0; i < 120; ++i) {
         step(0, {1920, 1080});
         if (i > 60)

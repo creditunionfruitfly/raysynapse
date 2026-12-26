@@ -21,7 +21,7 @@ struct CloudLamp {
     float4 toLight;   // Unit, toward the sun, or toward the moon while it gives more light. w: radius of its disc.
     float4 power;     // Its illuminance above the air.
     float4 place[3];  // Light volume, one level each. xy: add to the air frame for the texels of the level. z: its width.
-    float4 block;     // First texel x and y of the block of columns in work, then nothing, then its level.
+    float4 block;     // First texel x and y of the block of columns in work. z: frames from turn to turn of a group of rays. w: level of the block.
     float4 shadow;    // Map of cloud shadow. xy: add to the air frame for its texels. z: its width. w: height of its plane.
     float4 part;      // First row of the map in work, texels across, x and z of the camera in the air frame.
     float4 march;     // Longest step count, factor on the length of a step, range in kilometres, live steps to the light.

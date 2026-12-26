@@ -49,6 +49,9 @@ struct CloudTier {
     float kept;       // CloudLamp::rebuilt.w once history is there.
     unsigned blocks;  // Of the light volume in each frame.
     unsigned tall = 1; // How many times a place is as high as it is wide. Half the memory for 2.
+    // Frames from turn to turn of a group of 8 x 8 rays. Groups wait only where the picture that lasts knows every cloud.
+    // With 1 every ray works in every frame.
+    unsigned turns = 1;
 
     // Places of a view: CloudLamp::rebuilt.xy.
     glm::uvec2 places(glm::uvec2 view) const { return (view + glm::uvec2(rebuilt, rebuilt * tall) - 1u) / glm::uvec2(rebuilt, rebuilt * tall); }

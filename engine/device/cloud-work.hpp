@@ -19,7 +19,7 @@ struct CloudLamp {
     glm::vec4 toLight{0};              // Unit, toward the sun or the moon. w: radius of its disc.
     glm::vec4 power{0};                // Its illuminance above the air.
     std::array<glm::vec4, 3> place{};  // Light volume, one level each.
-    glm::vec4 block{0};                // The block of it that this pass renews.
+    glm::vec4 block{0};                // The block of it that this pass renews. z: frames from turn to turn of a group of rays.
     glm::vec4 shadow{0};               // Map of cloud shadow: kilometres to add to the air frame, its width, height of its plane.
     glm::vec4 part{0};                 // First row that this frame renews, texels across, middle of the maps in the air frame.
     glm::vec4 march{0};                // Longest step count, factor on a step, range in kilometres, live steps to the light.
@@ -119,7 +119,8 @@ inline constexpr std::array whole{SKY, CLOUD, SMOOTH, WRAP, NOISE, BOXES, COLUMN
 inline constexpr std::array cover{SKY, LAMP, SkyBinding{12, exact, 7}, out(flat, single)};
 inline constexpr std::array coverMany{SKY, LAMP, SkyBinding{12, many, 7}, out(flat, single)};
 inline constexpr std::array march{SKY, CLOUD, SMOOTH, WRAP, NOISE, BOXES, COLUMNS, KINDS, LAMP, DEPTHS, THROUGH, AGAIN, SKYLIGHT,
-                                  SkyBinding{15, exact, 10}, SHADE, BOWS, RAIN, out(flat, half4), out(flat, half4, 31, 1)};
+                                  SkyBinding{15, exact, 10}, SHADE, BOWS, RAIN, SkyBinding{20, bits, 14}, SkyBinding{21, reads, 15},
+                                  out(flat, half4), out(flat, half4, 31, 1)};
 inline constexpr std::array shafts{SKY, CLOUD, SMOOTH, LAMP, THROUGH, AGAIN, SKYLIGHT, SHADE, out(flat, half4)};
 inline constexpr std::array around{SKY, CLOUD, LAMP, SkyBinding{11, reads, 6}, SkyBinding{12, reads, 7}, out(flat, half4), out(flat, bits4, 31, 1)};
 inline constexpr std::array rebuild{SKY, CLOUD, LAMP, SkyBinding{11, reads, 6}, SkyBinding{12, reads, 7}, SkyBinding{13, bits, 8},
@@ -171,7 +172,7 @@ inline CloudTier cloudTier(render::SkyTier tier) {
         return {2, 1, {200, .8f, 150, 4}, 8, 2};
     if (tier == render::SkyTier::low) // Only for a camera above the clouds: see `own`.
         return {8, 4, {160, 1.6f, 90, 3}, 8, 1};
-    return {4, 1, {160, 1.3f, 90, 3}, 16, 1, 2};
+    return {4, 1, {160, 1.3f, 90, 3}, 16, 1, 2, 2};
 }
 // Clouds that appear in play gain their density in such steps that their opacity grows evenly. `share`: 0 to 1.
 inline float cloudGrown(float share, float steps) { return share >= 1 ? 1.f : std::exp2(steps * (share - 1)); }
@@ -666,6 +667,8 @@ class CloudWork {
         l.trace = {traces, cloudRay(tier, view.frames)};
         l.rebuilt = {kept, tier.rebuilt, view.rays > 0 ? tier.kept : 0.f};
         l.march = tier.march;
+        // Rays that take turns leave clouds behind that appear or fade within a second.
+        l.block.z = view.rays > 0 && low.grown >= 1 ? float(tier.turns) : 1.f;
         const auto light = list.add(l);
         const std::uint32_t now = view.frames & 1, last = 1 - now;
         const glm::uvec3 traced{(traces + 7u) / 8u, 1};
@@ -674,7 +677,7 @@ class CloudWork {
         shafts = CLOUD_SHAFTS, over.used.z = float(wide.x), over.used.w = float(wide.y);
         list.after.push_back(SkyList::pass(in.many ? CLOUD_COVER_MANY : CLOUD_MAKE_COVER, {{with.sky}, {light}, {CLOUD_DEPTH}, {CLOUD_COVER}}, traced));
         list.after.push_back(SkyList::pass(CLOUD_MARCH, {{with.sky}, {with.shape}, {CLOUD_NOISE}, {CLOUD_NEAR}, {CLOUD_FAR}, {CLOUD_HIGH}, {light}, {CLOUD_DEPTHS}, {CLOUD_THROUGH},
-                                                         {CLOUD_AGAIN}, {CLOUD_SKYLIGHT}, {CLOUD_COVER}, {CLOUD_SHADOW}, {HIGH_OPTICS}, {with.rain}, {trace}, {places}}, traced));
+                                                         {CLOUD_AGAIN}, {CLOUD_SKYLIGHT}, {CLOUD_COVER}, {CLOUD_SHADOW}, {HIGH_OPTICS}, {with.rain}, {base + last}, {spots}, {trace}, {places}}, traced));
         list.after.push_back(SkyList::pass(CLOUD_MAKE_AROUND, {{with.sky}, {with.shape}, {light}, {trace}, {places}, {spots}, {CLOUD_AROUND}}, traced));
         list.after.push_back(SkyList::pass(CLOUD_REBUILD, {{with.sky}, {with.shape}, {light}, {trace}, {places}, {base + last}, {CLOUD_AROUND}, {spots}, {base + now}},
                                            {(kept + 7u) / 8u, 1}));
