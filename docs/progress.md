@@ -356,6 +356,8 @@ The last row counts pixels of 640 × 360 without the temporal resolve that are m
 
 **Bright clouds in a closed deck.** With `look.cloudContrast` far below 1, single clouds under a thick deck glowed almost as if the sun reached them. The contrast compared them with a cloud in full light, so it also lifted the shadow that other clouds cast. Now it compares with a cloud in the same shadow. A contrast of 1 takes neither way.
 
+**Dry lines at the foot of boxes.** In rain every box, crate and bin stood in a pale line, as if it floated. The map of shelter has a soft edge, and its middle lay on the outline of the box, so the ground at the foot was half dry. A first cure moved the edge below everything that shelters. It also narrowed the dry strip in the lee of houses and was dropped. Now only what is lower than about two metres has an edge 9 cm further in. At low, medium and high the line is gone in the starter and in the street of the weather check. The strips below an awning, beside a car and in the lee of houses look as before, without wind and with 5 m/s. The mask reads 48 heights a texel instead of 16. It is only drawn when the scene near the camera or the lean of the rain changes. The cost of that was not measured.
+
 **Time on the graphics card** at 1920 × 1080 with the open sky at medium, on a street that fills the view. Each number is the middle of 7 turns with the same view on a dry day, with the middle half of them in brackets. Other programs were running, with a load of 4 to 16.
 
 | More than on a dry day | Damp | Rain, 10 mm/h | Downpour, 50 mm/h | Snow, 3 mm/h |

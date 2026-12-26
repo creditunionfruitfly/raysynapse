@@ -64,6 +64,12 @@ float shelterMask(Shelter s,float2 q) {
     }
     return lerp(lerp(v.x,v.y,f.x),lerp(v.z,v.w,f.x),f.y);
 }
+// 1 for a house or a roof, 0 for a box, a car or a bench. `above`: metres over SHELTER_LEVEL.
+float shelterTall(float above) { return saturate(2.*above-2.5); }
+// How wet the ground is where a share of its surroundings within `reach` metres is open and what stands there is low. Rain
+// wets it right up to the foot of a box, and drops from the edge of a bench spread there. So the middle of the edge lies 9
+// centimetres below what shelters, or every box would stand in a pale line as if it floated.
+float shelterFoot(float open,float reach) { return smoothstep(.5-.114/reach,.5,open); }
 // The same for a surface. Wind stirs what falls, so the edge is wider the more it blows and the higher the roof above, up
 // to two metres. `lift` metres keep a surface from sheltering itself, and `face` is the way that it looks.
 float shelterOpen(Shelter s,float3 p,float lift,float3 face) {
@@ -90,6 +96,8 @@ float shelterOpen(Shelter s,float3 p,float lift,float3 face) {
             sum+=shelterTap(s,q+float2(cos(a),sin(a))*(reach*sqrt((float(k)+.5)*.125)),p.y+lift,1e4)*.125;
         }
     }
-    return lerp(1.,smoothstep(0.,1.,sum),border);
+    float all=smoothstep(0.,1.,sum);
+    if(face.y>=.5) all=lerp(shelterFoot(sum,reach/(s.scale*n)),all,shelterTall(above));
+    return lerp(1.,all,border);
 }
 #endif
