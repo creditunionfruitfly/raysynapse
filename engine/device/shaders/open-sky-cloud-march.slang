@@ -496,7 +496,7 @@ void csCloudMarch(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint membe
     RainRay falls=rainNone();
     [branch] if(wet.span.y>wet.span.x) falls=rainTrace(h,eye,d,wet,foot,min(far*stretch,land));
     // Nothing is seen of a cloud behind land or behind dense rain.
-    span=min(far*stretch,land)<span.x || (falls.left<.01 && !falls.behind) ? float2(0,-1) : float2(span.x,min(span.y,land));
+    span=min(far*stretch,land)<span.x || (falls.left<=0. && !falls.behind) ? float2(0,-1) : float2(span.x,min(span.y,land));
     if(span.y>span.x) span.x=min(span.y,max(span.x,rayClear(id.xy,d,group.xy)));
     uint mixed=id.x*1664525u+id.y*22695477u+1013904223u; mixed=(mixed^mixed>>15u)*2246822519u; airTurn=float((mixed^mixed>>13u)>>8u)/16777216.;
     CloudRay o=cloudTrace(h,eye,d,span,foot,int(lamp.march.x),falls);
