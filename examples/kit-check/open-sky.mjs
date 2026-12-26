@@ -18,7 +18,7 @@
 //     card. Every picture must show something, and the debug layer of Windows must have nothing to say. Takes 25 minutes
 //   node open-sky.mjs --rooms <folder of the players> <new folder>
 //     measures `rooms` with the graphics card of a Windows computer, where the grid on surfaces can trace rays
-//   node open-sky.mjs --rays <folder of the players> <new folder>
+//   node open-sky.mjs --rays <folder of the players> <new folder> [--software]
 //     compares ray-traced shadows of the sun with shadow maps while clouds pass, with a card that traces rays
 // Needs Playwright. Set PLAYWRIGHT_PATH if it is installed elsewhere.
 import assert from 'node:assert/strict';
@@ -299,9 +299,10 @@ async function roomsOf(look) {
     for (const [view, at] of Object.entries(views)) order.push({ way, name, view, settings: `${yard} rooms=1 ${how} ${skies[name]} ${at} fov=30 channel=1` });
   const seen = await look(order.map(({ settings }) => settings)), at = (way, name, view) => seen[order.findIndex((o) => o.way === way && o.name === name && o.view === view)];
   const light = (...key) => at(...key).light, sunOn = (name) => light('none', name, 'land') - light('none', name, 'under the roof'); // No sun gets under it.
-  let good = true;
+  let good = true, rows = 0;
   const say = (way, name, view, text, right) => {
     good &&= right;
+    ++rows;
     console.log(`rooms, ${way.padEnd(16)} ${name.padEnd(6)} ${view.padEnd(14)} ${light(way, name, view).toFixed(4)}, clear ${light(way, 'clear', view).toFixed(4)}: ${text}${right ? '' : '  LIMIT NOT MET'}`);
   };
   for (const way of Object.keys(bounces).slice(1)) {
@@ -309,20 +310,28 @@ async function roomsOf(look) {
       console.log(`rooms, ${way.padEnd(16)} not here, this device takes the grid without`);
       continue;
     }
+    const before = rows;
     for (const name of ['closed', 'storm']) for (const view of ['room', 'roof', 'under the roof']) {
       if (at(way, 'clear', 'land').bounce === 3) {
-        const follows = light(way, name, view) / light(way, 'clear', view) / (light(way, name, 'land') / light(way, 'clear', 'land'));
-        say(way, name, view, `${follows.toFixed(2)} of what the land outside keeps`, (name === 'storm' && view === 'room') || (follows > 1 / 1.6 && follows < 1.6));
+        const now = light(way, name, view), even = light(way, 'clear', view) * light(way, name, 'land') / light(way, 'clear', 'land'), follows = now / even;
+        say(way, name, view, `${follows.toFixed(2)} of what the land outside keeps`, (name === 'storm' && view === 'room') || (now > even / 1.6 - step(now) && now < even * 1.6 + step(now)));
         continue;
       }
       const added = (sky) => light(way, sky, view) - light('none', sky, view), sun = Math.max(0, sunOn(name) / sunOn('clear'));
       if (added('clear') < .005) continue; // Nothing bounces there.
       const kept = added(name) / added('clear');
-      say(way, name, view, `it adds ${added(name).toFixed(4)}, ${kept.toFixed(2)} of clear, and the land has ${sun.toFixed(2)} of the sun`, Math.abs(kept - sun) < .1);
+      say(way, name, view, `it adds ${added(name).toFixed(4)}, ${kept.toFixed(2)} of clear, and the land has ${sun.toFixed(2)} of the sun`, Math.abs(kept - sun) < Math.max(.1, step(light(way, name, view)) / added('clear')));
+    }
+    if (rows === before) {
+      good = false;
+      console.log(`rooms, ${way.padEnd(16)} adds no light anywhere  LIMIT NOT MET`);
     }
   }
+  console.log(`rooms: ${good ? 'all right' : 'NOT RIGHT'}, ${rows} rows, the grid was made ${at('grid with rays', 'clear', 'land').bounce === 2 ? 'with' : 'without'} rays`);
   return good;
 }
+// Probes do not repeat to the byte with Direct3D 12, so the mean of a picture may be off by one step of 255 as a screen shows it.
+const step = (light) => { const shown = Math.max(0, light) ** (1 / 2.2) + 1 / 255; return shown ** 2.2 - Math.max(0, light); };
 const settled = 90; // Frames. Probes need about 60 after the camera jumps.
 // The mean of a picture that `channel` drew.
 function green(png) {
@@ -346,32 +355,37 @@ const roomsIn = (page) => roomsOf(async (all) => {
   return seen;
 });
 // The same with a player of Windows, where the grid on surfaces can trace rays.
-const onCard = (players, out, name) => async (all) => {
+const onCard = (players, out, name, software) => async (all) => {
   mkdirSync(out, { recursive: true });
   const list = join(out, `${name}.txt`), folder = join(out, name);
   writeFileSync(list, all.map((settings, i) => `${i} | ${settings}${/frames=/.test(settings) ? '' : ` frames=${settled}`}\n`).join(''));
-  const { status, stderr } = spawnSync(resolve(players, 'open-sky-player', 'kit-check-open-sky.exe'), [folder, list], { encoding: 'utf8', windowsHide: true });
-  assert.equal(status, 0, stderr);
+  const minutes = software ? 5 : 15, began = Date.now(), { status, stderr } = spawnSync(resolve(players, 'open-sky-player', 'kit-check-open-sky.exe'), [folder, list, ...(software ? ['--software'] : [])], { encoding: 'utf8', windowsHide: true, timeout: minutes * 60000 });
+  assert.equal(status, 0, stderr || `Nothing came within ${minutes} minutes`);
+  console.log(`${name}: ${all.length} pictures in ${Math.round((Date.now() - began) / 1000)} s`);
   const states = readFileSync(join(folder, 'states.txt'), 'utf8').trim().split('\n').map((line) => JSON.parse(line.slice(line.indexOf(' '))));
   return all.map((_, i) => ({ light: green(readFileSync(join(folder, `${i}.png`))), ...states[i] }));
 };
 // Rays and shadow maps say what objects hide of the sun, and clouds shade what is left of it either way. So land looks the
 // same with both while clouds pass over it, and the shade below a roof does not get darker twice.
-async function raysOf(look) {
-  const places = { 'open land': 'x=0 z=20 y=2 pitch=-90', 'under the roof': 'x=40 z=-40 y=2 pitch=-90' }, order = [];
-  for (const [place, at] of Object.entries(places)) for (let drift = 0; drift < 4000; drift += 500) for (const rays of [0, 1])
-    order.push({ place, drift, rays, settings: `${yard} rooms=1 ${skies.broken} ${at} fov=30 channel=1 drift=${drift} drift-step=5 rays=${rays} frames=40` });
-  const seen = await look(order.map(({ settings }) => settings)), open = [];
-  let good = true;
-  for (let i = 0; i < order.length; i += 2) {
-    const [maps, rays] = [seen[i], seen[i + 1]], right = rays.rays && !maps.rays && Math.abs(rays.light / maps.light - 1) < .03;
+// The processor instead of a card gets one pair, and need not trace.
+async function raysOf(look, software) {
+  const places = { 'open land': 'x=0 z=20 y=2 pitch=-90', 'under the roof': 'x=40 z=-40 y=2 pitch=-90' }, pairs = [], sky = software ? skies.broken.replace('tier=2', 'tier=1') : skies.broken;
+  for (const [place, at] of Object.entries(places)) for (let drift = 0; drift < 4000; drift += 500)
+    pairs.push({ place, drift, settings: `${yard} rooms=1 ${sky} ${at} fov=30 channel=1 drift=${drift} drift-step=5 frames=${software ? 6 : 40}` });
+  if (software) pairs.splice(0, pairs.length, pairs[1]);
+  const ways = pairs.map(({ settings }) => settings), seen = await look([...ways.map((way) => `${way} rays=0`), ...ways.map((way) => `${way} rays=1`)]), open = [];
+  let good = true, most = 0;
+  pairs.forEach(({ place, drift }, i) => {
+    const maps = seen[i], rays = seen[i + pairs.length], apart = Math.abs(rays.light / maps.light - 1), right = (rays.rays || software) && !maps.rays && apart < .03;
     good &&= right;
-    if (order[i].place === 'open land') open.push(rays.light);
-    console.log(`rays, ${order[i].place.padEnd(14)} drift ${String(order[i].drift).padEnd(4)} maps ${maps.light.toFixed(4)}, rays ${rays.light.toFixed(4)}${rays.rays ? '' : ', but no rays were drawn'}${right ? '' : '  LIMIT NOT MET'}`);
-  }
-  const range = Math.max(...open) / Math.min(...open);
-  console.log(`rays, open land gets up to ${range.toFixed(2)} times its least light while clouds pass${range > 1.5 ? '' : '  LIMIT NOT MET'}`);
-  return good && range > 1.5;
+    most = Math.max(most, apart);
+    if (place === 'open land') open.push(rays.light);
+    console.log(`rays, ${place.padEnd(14)} drift ${String(drift).padEnd(4)} maps ${maps.light.toFixed(4)}, rays ${rays.light.toFixed(4)}${rays.rays ? '' : ', but no rays were drawn'}${right ? '' : '  LIMIT NOT MET'}`);
+  });
+  const range = Math.max(...open) / Math.min(...open), passed = software || range > 1.5;
+  if (!software) console.log(`rays, open land gets up to ${range.toFixed(2)} times its least light while clouds pass${passed ? '' : '  LIMIT NOT MET'}`);
+  console.log(`rays: ${good && passed ? 'all right' : 'NOT RIGHT'}, ${pairs.length} pairs, ${(100 * most).toFixed(1)}% apart at most, ${seen.slice(pairs.length).filter((one) => one.rays).length} drawn with rays`);
+  return good && passed;
 }
 
 // Nothing of the sun, the moon or the blue sky comes through a deck three kilometres thick, on any tier. The deck is the same
@@ -425,7 +439,7 @@ else if (way === '--light' && rest.length > 0) {
   try { await deckOf(visitor); } finally { await close?.(); }
 } else if (way === '--windows' && rest.length >= 2) await onWindows(...rest);
 else if (way === '--rooms' && rest.length === 2) assert(await roomsOf(onCard(...rest, 'rooms')), 'Light that bounces does not follow the clouds');
-else if (way === '--rays' && rest.length === 2) assert(await raysOf(onCard(...rest, 'rays')), 'Ray-traced shadows and clouds do not go together');
+else if (way === '--rays' && (rest.length === 2 || rest[2] === '--software')) assert(await raysOf(onCard(rest[0], rest[1], 'rays', rest[2]), rest[2]), 'Ray-traced shadows and clouds do not go together');
 else if (way === '--web' && rest.length > 2) {
   const [player, out, ...names] = rest;
   mkdirSync(out);
@@ -438,6 +452,6 @@ else if (way === '--web' && rest.length > 2) {
   });
   assert.equal(bad.length, 0, bad.join(', '));
 } else {
-  console.error('Usage: node open-sky.mjs --off <player> <player of the engine before> <new folder> | --web <player> <new folder> <name>... | --light <player> [<name>...] | --deck <player> | --windows <folder of the players> <new folder> [<name>...] | --rooms <folder of the players> <new folder> | --rays <folder of the players> <new folder>');
+  console.error('Usage: node open-sky.mjs --off <player> <player of the engine before> <new folder> | --web <player> <new folder> <name>... | --light <player> [<name>...] | --deck <player> | --windows <folder of the players> <new folder> [<name>...] | --rooms <folder of the players> <new folder> | --rays <folder of the players> <new folder> [--software]');
   process.exitCode = 2;
 }

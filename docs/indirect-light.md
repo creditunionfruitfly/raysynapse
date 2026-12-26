@@ -134,7 +134,7 @@ Use `setIndirectSurfaces({})` to empty the list. An empty list, zero radius or z
 
 The grid reservation adds 4 MiB for surface data, 12 MiB for triangle trees and 16 MiB for probes beside the light list. More than 512 draws take 12 MiB more for each further 512. `pipeline.diffuseBytes()` reports the renderer’s allocation and peak acceleration payload without driver overhead. See the [timing procedure](../examples/kit-check/README.md#time-the-room). Prepare the pipeline during loading, especially in Chromium. Light points add 6.5 bytes per pixel, 13.5 MB at 1920 × 1080.
 
-A still scene costs no update once its light has settled. Moving clouds in an [open sky](open-sky.md) keep it working. On a fast desktop card the grid takes [about a millisecond](progress.md#light-a-level-from-probes) of each frame and the probes two thirds of it.
+A still scene costs no update once its light has settled. Moving clouds of an [open sky](open-sky.md) keep it busy. On a fast desktop card the grid takes [about a millisecond](progress.md#light-a-level-from-probes) of a frame and the probes two thirds.
 
 On a MacBook Air, probes [hold 60 frames a second](progress.md#time-bounce-light-again-on-a-macbook-air) at Medium and High. [Colour history](lighting-motion.md#cost) costs extra. Check [detailed places](progress.md#light-a-place-full-of-detailed-models), [room and level costs](progress.md#indirect-light-at-level-scale) and [panel measurements](engineering/measurements.md#indirect-light-68).
 
@@ -144,7 +144,7 @@ Keep `indirectGrid² × source rectangles × all rectangles ≤ 256` per active 
 
 ## Limits
 
-**Probes alone miss small contact.** A ball or a table leg casts no soft shadow, because the probes stand 0.75 m apart. Turn on [traced contact shadows](ambient-occlusion.md#contact-shadows-for-probes) to add them, and [body shade](body-shade.md) for characters. A change of light takes up to half a second to settle. Probes see `Quality::diffuseDraws` draws, and no animated character.
+**Probes alone miss small contact.** A ball or a table leg casts no soft shadow, because the probes stand 0.75 m apart. Turn on [traced contact shadows](ambient-occlusion.md#contact-shadows-for-probes) to add them, and [body shade](body-shade.md) for characters. A change of light, or the first clouds, take up to half a second to settle. Probes see `Quality::diffuseDraws` draws, and no animated character.
 
 **Some draws read the probes at every pixel**, with the same light at a higher cost: blended surfaces, mirrored views and some cut-outs. So does a whole view with layer inspection, `Effects::jointFiltering` or, on Direct3D 12, no shadow pages. Light points soften narrow corners.
 
