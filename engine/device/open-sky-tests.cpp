@@ -9,6 +9,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <string>
 
@@ -551,6 +552,32 @@ void cloudMaps() {
     }
 }
 
+// A browser may refuse a program that binds more than these, and no graphics card here would tell.
+void bindings() {
+    using namespace gpu::detail;
+    unsigned most = 0;
+    for (const auto& program : clouds::programs) {
+        const std::string name = std::string(program.name) + ": ";
+        unsigned textures = 0, images = 0, buffers = 0, blocks = 0, uses = 0;
+        std::set<int> numbers;
+        std::set<std::pair<char, int>> registers;
+        for (const auto& b : program.binds) {
+            const bool sampler = b.kind == SkyBind::smooth || b.kind == SkyBind::wrap, writes = b.kind == SkyBind::writes, block = b.kind == SkyBind::constants;
+            if (!sampler)
+                ++(block ? blocks : b.shape == SkyShape::numbers ? buffers : writes ? images : textures);
+            uses += !sampler;
+            expect(numbers.insert(b.at).second, name + "a number for each binding: " + std::to_string(b.at));
+            expect(registers.insert({sampler ? 's' : block ? 'b' : writes ? 'u' : 't', b.slot}).second, name + "a register for each binding: " + std::to_string(b.slot));
+            expect(b.slot < (sampler ? 2 : block ? 4 : writes ? skyWrites : skyReads), name + "a register that Direct3D 12 has: " + std::to_string(b.slot));
+        }
+        expect(textures <= 16, name + "sampled textures, 16 at most: " + std::to_string(textures));
+        expect(images <= 4 && buffers <= 8 && blocks <= 12, name + "storage textures, storage buffers and blocks of constants");
+        expect(uses <= SkyPass{}.uses.size(), name + "room for all of them in a pass: " + std::to_string(uses));
+        most = std::max(most, textures);
+    }
+    expect(most > 8, "the count sees the textures of the march: " + std::to_string(most));
+}
+
 // The passes of the clouds: every list must be one that both devices can run.
 void clouds() {
     using namespace gpu::detail;
@@ -736,9 +763,9 @@ void clouds() {
         }
         expect(work.clouds.own && work.clouds.marched, "each tier has clouds of its own for a view");
         near(density(), 120, 1e-3, "clouds behind a cut are all there");
-        const unsigned limit = tier == render::SkyTier::low ? 70 : tier == render::SkyTier::medium ? 117 : 225; // Wanted: 45, 110 and 220.
-        // The air alone takes 8 MB.
-        expect(peak < (limit - 8) * MB, "megabytes of a tier with everything: " + std::to_string(peak / MB + 8) + " of " + std::to_string(limit));
+        const unsigned limit = tier == render::SkyTier::low ? 47 : tier == render::SkyTier::medium ? 110 : 200;
+        // The air alone takes 8.4 MB, and the milky way one at night.
+        expect(peak < (limit - 9.5) * 1e6, "megabytes of a tier with everything: " + std::to_string(peak / 1e6 + 9.5) + " of " + std::to_string(limit));
     }
     // A cut to another place draws the whole sky again, one at the same place does not.
     const auto strips = [&] { return std::ranges::count_if(work.clouds.list.before, [](const auto& p) { return p.program == CLOUD_MAKE_WHOLE; }); };
@@ -796,8 +823,15 @@ void clouds() {
     auto turned = vp;
     for (int i = 0; i < 4; ++i)
         turned[i].z = vp[i].w - vp[i].z;
-    for (const auto& m : {vp, turned}) {
+    const auto flat = glm::orthoRH_ZO(-9.f, 9.f, -6.f, 6.f, .1f, 5000.f) * glm::lookAt(glm::vec3(3, 4, 5), glm::vec3(2, 4, -5), glm::vec3(0, 1, 0));
+    auto flatTurned = flat;
+    for (int i = 0; i < 4; ++i)
+        flatTurned[i].z = flat[i].w - flat[i].z;
+    bool ahead = false;
+    for (const auto& m : {vp, turned, flat, flatTurned}) {
         const auto k = cloudDepth(m, {3, 4, 5}, forward);
+        ahead = !ahead;
+        expect((k.x > .5f * k.z) == ahead, "the shaders can tell whether an empty pixel is 1 or 0");
         for (const float d : {.5f, 20.f, 900.f}) {
             const auto c = m * glm::vec4(glm::vec3(3, 4, 5) + d * forward, 1);
             const float z = c.z / c.w;
@@ -1022,6 +1056,7 @@ int main() {
     packing();
     slices();
     track();
+    bindings();
     cloudMaps();
     clouds();
     if (!failures)
