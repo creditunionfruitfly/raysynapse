@@ -94,6 +94,10 @@ float cloudFlash(float3 q,float fold) {
 #endif
 
 // The light volume: x own depth toward the light, y own depth away from it, z cloudOpen, w what other clouds leave.
+// A byte holds each. The steps of a depth grow with it, from .12 to .63 at 96, where no light is left, and they grow
+// slowly enough that a mix of two texels is still nearly the mix of their depths.
+float4 depthsPack(float4 v) { return float4((sqrt(225.+66.*min(v.xy,96.))-15.)/66.,v.z,sqrt(v.w)); }
+float4 depthsRead(float4 v) { return float4(v.xy*(30.+66.*v.xy),v.z,v.w*v.w); }
 float3 depthsPlace(float3 air,int level,out float edge) {
     float wide=lamp.place[level].z;
     float2 off=abs(air.xz-lamp.part.zw)/wide;
@@ -108,7 +112,7 @@ float4 cloudDepths(Texture3D<float4> depths,float3 p) {
     [loop] for(int k=0;k<DEPTHS_LEVELS;++k) {
         float edge; float3 at=depthsPlace(q,k,edge);
         if(k==DEPTHS_LEVELS-1) edge=1.;
-        if(edge>0.) sum+=left*edge*depths.SampleLevel(wrap,at,0);
+        if(edge>0.) sum+=left*edge*depthsRead(depths.SampleLevel(wrap,at,0));
         left*=1.-edge;
         if(left<=0.) break;
     }
@@ -228,7 +232,7 @@ void csCloudSky(uint member:SV_GroupIndex) {
 #endif
 
 #ifdef DEPTHS
-[[vk::binding(30,0)]] [format("rgba16f")] WTexture3D<float4> depthsOut : register(u0);
+[[vk::binding(30,0)]] [format("rgba8")] WTexture3D<float4> depthsOut : register(u0);
 // One group makes two columns of a block, and every texel of them has a thread of its own: a thread that walked a whole
 // column would take as long as the pass, and most of the graphics card would wait for it.
 groupshared float columnOwn[2][DEPTHS_HIGH];
@@ -267,7 +271,7 @@ void csCloudDepths(uint3 id:SV_DispatchThreadID,uint3 member:SV_GroupThreadID) {
         if(y>l.y+.05 || other>12.) break;
         [branch] if(s>free.x) { float clear; other+=cloudCoarse(float3(p.x+way.x*s,y,p.z+way.z*s),clear)*CLOUD_TURNED*(b-a); free.x=s+.9*clear; }
     }
-    depthsOut.Store(int3(int2(lamp.block.xy)+int2(id.xy),int(id.z)+level*DEPTHS_HIGH),float4(min(own,6e4),min(away,6e4),cloudOpen(sum-down,down),exp(-other)));
+    depthsOut.Store(int3(int2(lamp.block.xy)+int2(id.xy),int(id.z)+level*DEPTHS_HIGH),depthsPack(float4(own,away,cloudOpen(sum-down,down),exp(-other))));
 }
 #endif
 
