@@ -2255,7 +2255,7 @@ export interface SkyClouds {
      */
     shear: number;
     /**
-     * Millimetres an hour below the thick parts of a layer. [0, 300].
+     * Millimetres an hour below the thick parts of a layer and clouds over 1 km wide. [0, 300].
      * @defaultValue 0
      */
     rain: number;
