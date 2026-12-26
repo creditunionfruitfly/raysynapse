@@ -1199,7 +1199,7 @@ fn gone(p: vec3<f32>) -> f32 {
                 if (linear)
                     name += "linear-";
                 name += view.samples == 4 ? "resolve4-ps" : "resolve-ps";
-                return reconstruction && quality.openSky ? shader(shaderDirectory, ("open-sky-" + name).c_str()) : load(name);
+                return quality.openSky ? shader(shaderDirectory, ("open-sky-" + name).c_str()) : load(name);
             };
             view.post = pipeline({pipelineLayout({view.postLayout}), resolve, post(false), targets,
                                   "vsResolve", "psResolve", true});

@@ -555,6 +555,12 @@ Outline outline(float2 position,int2 pixel,float4 mv) {
 #include "field-resolve.slang"
 #endif
 
+#ifdef OPEN_SKY
+// A clear sky is so even that the steps of an 8-bit display show as bands. Half a step of a pattern that stays where it is
+// hides them. The history never sees it.
+float stepPattern(float2 at) { return frac(52.9829189*frac(dot(floor(at),float2(.06711056,.00583715))))-.5; }
+#endif
+
 Resolved psResolve(float4 position:SV_Position) {
 #ifdef WEB
     // A quad at an odd edge has pixels beyond it. They stand for the edge. See neighbours.
@@ -833,12 +839,20 @@ Resolved psResolve(float4 position:SV_Position) {
         } else {
             [branch] if(frame.finishBloom.z>0. && frame.finishBloom.x>0.)
                 exposed+=opticalBloom(pixel,bloomCenter)*(frame.finishBloom.x*.25/bloomExposureScale);
+#ifdef OPEN_SKY
+            // The output pass maps the colours, so this is about half a step of its result.
+            float light=dot(exposed,float3(.2126,.7152,.0722));
+            exposed*=1.+stepPattern(position.xy)*.0086/max(sqrt(light/(1.+light)),.05);
+#endif
             o.display=float4(exposed,luminance);
         }
     }
 #else
     if(frame.finishBloom.z<=0.) {
         o.display=float4(toDisplay(value*frame.ambientExposure.w),1);
+#ifdef OPEN_SKY
+        o.display.rgb+=stepPattern(position.xy)/255.;
+#endif
     } else {
         float3 exposed=max(0,value*frame.ambientExposure.w);
         int debugMode=int(frame.finishBloom.y+.5);
@@ -848,6 +862,9 @@ Resolved psResolve(float4 position:SV_Position) {
             [branch] if(frame.finishBloom.x>0.)
                 exposed+=opticalBloom(pixel,bloomCenter)*(frame.finishBloom.x*.25);
             o.display=float4(toFinishedDisplay(exposed,frame.finishTone),1);
+#ifdef OPEN_SKY
+            o.display.rgb+=stepPattern(position.xy)/255.;
+#endif
         }
     }
 #endif

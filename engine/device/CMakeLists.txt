@@ -652,12 +652,15 @@ engine_open_shader(over-whole open-sky-over psCloudsWhole fragment -DPHOTOMETRIC
 engine_open_shader(over-plane open-sky-over psCloudsPlane fragment -DPHOTOMETRIC=1 -DPLANE=1)
 engine_open_shader(over-near open-sky-over psCloudsNear fragment -DPHOTOMETRIC=1 -DNEAR=1)
 engine_open_shader(over-near-many open-sky-over psCloudsNear fragment -DPHOTOMETRIC=1 -DNEAR=1 -DDEPTH_SAMPLES=4)
-# The temporal resolve that does not follow the history of an even sky.
+# The resolve that hides the steps of 8 bits in an even sky, and with temporal scaling does not follow its history.
 foreach(linear IN ITEMS "" linear-)
-    set(flags -DPHOTOMETRIC=1 -DRECONSTRUCTION=1 -DOPEN_SKY=1)
+    set(plain -DPHOTOMETRIC=1 -DOPEN_SKY=1)
     if(linear)
-        list(APPEND flags -DLINEAR_OUTPUT=1)
+        list(APPEND plain -DLINEAR_OUTPUT=1)
     endif()
+    set(flags ${plain} -DRECONSTRUCTION=1)
+    engine_open_shader(${linear}resolve-ps resolve psResolve fragment ${plain})
+    engine_open_shader(${linear}resolve4-ps resolve psResolve fragment ${plain} -DFOUR_SAMPLES=1)
     engine_open_shader(temporal-${linear}resolve-ps resolve psResolve fragment ${flags})
     engine_open_shader(temporal-${linear}resolve4-ps resolve psResolve fragment ${flags} -DFOUR_SAMPLES=1)
 endforeach()

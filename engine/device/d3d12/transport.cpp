@@ -772,9 +772,9 @@ struct TransportStates {
             prefix = "temporal-";
         }
         screen = signature(*ctx.gpu.Get(), chosen, std::span(samplers).first(samplerCount));
-        // With an open sky another program spares the history of an even sky.
+        // With an open sky another program hides the steps of 8 bits and spares the history of an even sky.
         const auto resolved = [&](const std::string& name) {
-            return !prefix.empty() && quality.openSky ? dir / ("open-sky-" + prefix + name + "-ps.dxil") : pixel(prefix + name);
+            return quality.openSky ? dir / ("open-sky-" + prefix + name + "-ps.dxil") : pixel(prefix + name);
         };
         auto post = resolved(samples == 4 ? "resolve4" : "resolve");
         if (program)
