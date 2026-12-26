@@ -2,6 +2,30 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## A black strip on land 400 km wide
+
+27 December 2026 · [Contact in probe light](ambient-occlusion.md#contact-shadows-for-probes) · `kit-check-open-sky` · Direct3D 12 on the processor of a Windows runner (WARP)
+
+**Outcome.** The shot `bounce` showed the land black from 9 to 50 m away, with Direct3D 12 on the processor alone. The land was one square of two triangles, 400 km wide, and from 8.6 m on its depth put it at least 10 cm too low. Traced contact starts its rays at that depth, so they met the land from below and found no light. The engine stays as it is. The land of this shot now has pieces of 6 km. Not measured on a graphics card.
+
+**How it was found.** The strip came from the second frame on, only with `OcclusionQuality::traced`, and also without a sky. It was gone with a near distance of 1 m and with reversed depth. A small scene then drew the height of the floor as its depth has it, with a near distance of 0.1 m and at 480 × 270. The picture showed heights from -100 to 140 mm.
+
+| Floor | To 8 m | 10 to 40 m | From 52 m |
+|---|---:|---:|---:|
+| 60 m and 1 km | 0 mm | 0 mm | 0 mm |
+| 10 km | 0 mm | 0 mm | 0 to 2 mm |
+| 100 km | 0 mm | 0 mm | 17 to 19 mm |
+| 400 km | 0 mm | -100 mm or lower | -87 mm or lower |
+| 400 km in 64 × 64 pieces | 0 mm | 0 mm | 2 mm |
+| 400 km, near distance 1 m | 0 mm | 0 mm | 0 to 2 mm |
+| 400 km, reversed depth | 0 mm | 0 mm | 0 mm |
+
+**Tried and dropped.** Rays that may leave the surface they start under, as far as they start above it. That is 5 cm at 30 m, and the strip stayed. A way out of 10 cm and more would let light through thin things.
+
+**Limit.** Build ground that reaches over 100 km from pieces when `traced` contact stands on it.
+
+**So that it stays away.** `open-sky.mjs` compares the light of the land under the roof in four strips, from 10 to 40 m away, in a picture of any size. One strip had hidden in the mean of the whole.
+
 ## Storms as bright as they are thick, and no lines at sunset
 
 26 December 2026 · [Open sky](open-sky.md) · [How it works](engineering/how-it-works.md) · Chromium WebGPU · MacBook Air M5
