@@ -34,6 +34,10 @@ All 20 motion frames per backend matched byte for byte. The worst vector error w
 
 Four probe edit images and 35 views varied on each backend, including on repeats of the original build. The view differences were at most one code value. The probe edits passed the existing mean limit of 0.05 on a 255 scale. Individual pixels can differ more. These are correctness checks only.
 
+## Compile both water recipes together
+
+26 December 2026 · Adoption P0.1 · The [water surface](recipes/clear-water.md) and [swimming](recipes/float-and-swim.md) recipes both declared `Lake` in `31b4b93e`. Each compiled alone, but including both in the recipe player caused a redefinition. The surface example now declares `LakeSurface`. Its model is still named `Lake`. MSVC and Emscripten both rejected the original pair and compiled the two updated snippets together.
+
 ## Ray-traced shadows cost only the games that have them
 
 26 December 2026 · [Ray-traced shadows](ray-traced-shadows.md), [how it works](engineering/how-it-works.md) · Direct3D 12 on an RTX 4090 at 1920 × 1080
