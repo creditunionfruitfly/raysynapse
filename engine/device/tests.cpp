@@ -703,6 +703,12 @@ void cameraVersions() {
     require(parts([](auto&, auto&) {}, false, false, false, false, true) == PART_PROBES, "Probe light");
     require(parts([](auto&, auto&) {}, false, false, false, false, false, true) == (PART_WEATHER | PART_AIR), "Wet or snowy ground");
     require(parts([](auto&, auto&) {}, false, false, false, false, false, false, true) == PART_AIR, "The air of an open sky");
+    for (const bool sky : {false, true})
+        for (const bool weather : {false, true}) {
+            const auto asked = parts([](auto&, auto&) {}, true, true, true, true, true, weather, sky || weather);
+            require((asked & ~(PART_ALL | wholeAir(sky, weather))) == 0 && (sky || weather || wholeAir(sky, weather) == 0),
+                    "The whole program holds the air and the weather that a frame can ask for, and in a game without them neither");
+        }
     require((PART_ALL & PART_AIR) == 0 && (surfaceParts(PART_AIR) & PART_AIR) && (layerParts(PART_AIR, 10) & PART_AIR), "A game without a sky never has its air");
     require((PART_ALL & PART_WEATHER) == 0 && (surfaceParts(PART_WEATHER) & PART_WEATHER) && (layerParts(PART_WEATHER, 10) & PART_WEATHER),
             "A dry frame never has the weather, and a wet one shows it in reflections and layers");

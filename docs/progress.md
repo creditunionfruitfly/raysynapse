@@ -2,6 +2,31 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Storms as bright as they are thick, and no lines at sunset
+
+26 December 2026 · [Open sky](open-sky.md) · [How it works](engineering/how-it-works.md) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** The lit towers of a storm come within half a stop of light traced along paths through the same cloud, where they were up to a stop too dark. They are now a little too warm, and the part of the anvil just behind a lit tower is a quarter stop too bright and shows soft patches. Dark clouds in front of a low sun no longer carry fine level lines. Walls of a storm in shade beside lit towers stay up to 1.2 stops too dark and too blue, which is [parked](roadmap.md#parked-issues).
+
+Two views of one storm, sun 30 degrees high, against 96 traced paths a place. Stops, and red against blue where it says so.
+
+| Place | Storm at 38 km, before | After | Storm at 19 km, before | After |
+|---|---:|---:|---:|---:|
+| Lit tower | -0.76 | -0.23 | -0.74 | -0.10 |
+| Lit head | -0.48 | -0.16 | -0.42 | 0.02 |
+| Red against blue on the lit tower, traced 1.26 and 1.08 | 1.12 | 1.33 | 1.08 | 1.22 |
+| Pits between heads | -0.65 to -0.80 | -0.18 to -0.26 | -0.93 to -1.78 | -0.33 to -1.23 |
+| Anvil behind the tower | -0.68 | -0.16 | -0.63 | 0.26 |
+| Walls in shade | -0.99 to -1.16 | -0.58 to -1.04 | -1.22 and -1.32 | -1.17 and -1.05 |
+
+**Why storms were dark.** The volume of light looked 1.6 km into a cloud and stored depths up to 96. A storm holds many times that, so its walls counted as thin. In the coarse part of the volume a lit face also mixed with the clear air before it, which halved its depth. The volume now stores the depth of the whole line, which is the same on both sides of a lit face, up to 480, and looks on for as long as the cloud does. Fair and golden skies change by 0.07 of 255 on average, single pixels at edges by up to 7. Tall heaps under a sun 2 and 12 degrees high change by 0.35. The time of the volume did not change: 0.58 and 0.75 ms before, 0.56 and 0.60 after, in a storm at 1920 × 1080.
+
+**Lines at sunset.** The air before a cloud lies partly in the shade of others, and each ray looked at that shade in 16 places. Under a sun 1.4 degrees high such shade lies in level sheets, and each look drew the edge of one across the cloud. The disc of the sun blurs these edges over 100 metres and more. The looks now spread over that height, there are 64 of them under a low sun, and each ray moves them by less than the gap between them. In a turn of 6 degrees a second, over 60 frames at 1920 × 1080, lines fell from 1.68 to 0.59 of 255 at `medium` and from 1.79 to 0.75 at `low`. What changes from frame to frame in the same patch of cloud fell from 0.57 to 0.48 and from 0.50 to 0.44. The cost was not measured on a quiet machine: with other programs running, all passes of the clouds at `medium` took between 0.04 ms less and 0.47 ms more in three pairs.
+
+**Tried and dropped.** Looks placed at random for each ray: the lines were a little weaker still, but clouds before a sun 7 degrees high showed grain. Light from lit walls near by, for the walls in shade: several ways to work it out from what the volume holds, each fitted to those very walls. The best brings all five within 0.4 stops, yet makes three of them 0.28 to 0.34 too red and heaps under a low sun up to 0.15 stops worse.
+
+**Not drawn.** Direct3D 12. The programs compile to HLSL.
+
 ## Four flaws in the picture of the sky
 
 26 December 2026 · [Open sky](open-sky.md) · Chromium WebGPU · MacBook Air M5
@@ -20,6 +45,88 @@ The second row gives the mean step between rows, in codes, at even and at odd ro
 **Tried first.** The pattern in the temporal resolve alone. A game with an output pass shows its history through that pass and never saw it.
 
 **So that they stay away.** The shot `turning` of `kit-check-open-sky` turns slowly under automatic exposure, behind the output pass of a new game. It fails above 9 dots or below half of the pattern, in the browser and on Windows.
+
+## Preserve material overrides and packed textures
+
+26 December 2026 · Adoption P0.2 · Rendering P2.5 and P4.2 · Compared with `31b4b93e` on Windows.
+
+Glow and occlusion now share texture decoding and sampling. Each pass still has its own cache. Material overrides use the same presence check for all fields, including zero, false and a cleared texture. All 24 cases in `node --test tools/import-matrix.test.mjs` kept their reports and files. The combined glow and occlusion test initially expected alpha 128. Both versions wrote 127, which the test now requires.
+
+`node --test tools/textures.test.mjs` checks every 11-bit ASTC mode. Both decoders accepted the same 216 of 2,048 modes, and the software decoder matched Basis on all 349,524 reference texels. Editor, material I/O, pack and rig stability and golden asset tests passed. Physical ASTC and ETC2 hardware remain open.
+
+## Check the player helpers against existing output
+
+26 December 2026 · Adoption P0.1 · Compared with `31b4b93e` on Windows.
+
+Removed unused code in the MP3 reader, Night Shift, the Windows viewer and the reference generator. Both ticket variants kept all 1,572,909 bytes, including mip levels. The 20 generated reference files matched. Run `node --test tools/digest.test.mjs` to check the reference. The sound tests passed on Windows and under Node with Emscripten. The Windows builds passed all 15 viewer tests and the Night Shift gameplay test.
+
+## Open a GLB in the staged Studio
+
+26 December 2026 · Adoption P0.1 and P0.2 · Chromium 161 on an RTX 4090, Windows · [Build and test Studio](../website/README.md).
+
+The site builder in `31b4b93e` omitted two modules that the importer loads when a player drops a model. Studio now ships both. It includes the optional KTX2 decoder and notices together, and removes stale copies when either decoder file is absent.
+
+On a local site with a fresh viewer build, the starter yard, a material with extra lobes and two KTX2 models (UASTC and ETC1S) all loaded on hardware WebGPU. The yard retained its camera and light warnings. With WebGPU missing or a simulated fallback adapter, the page showed guidance before fetching the player. The pinned release viewer is unchanged.
+
+## Check motion and edits after removing unused flags
+
+26 December 2026 · Adoption P1.1 · Rendering P2.4 and P3.3 · RTX 4090, driver 616.92 · Windows Direct3D 12 and Chromium 161 WebGPU.
+
+Removed two write-only flags from the device backends. The pipeline still tracks GPU deformation for motion. On each backend, compare `31b4b93e` with this change using the [kit checks](../examples/kit-check/README.md) at 960 × 540 with `--vectors`, `--edits` and `--views`.
+
+All 20 motion frames per backend matched byte for byte. The worst vector error was about 0.0892 pixels, below the 0.25 limit. Both versions passed 24 Direct3D and 22 WebGPU edit pairs and seven view setups each. Direct3D also recovered after forced device loss.
+
+Four probe edit images and 35 views varied on each backend, including on repeats of the original build. The view differences were at most one code value. The probe edits passed the existing mean limit of 0.05 on a 255 scale. Individual pixels can differ more. These are correctness checks only.
+
+## Compile both water recipes together
+
+26 December 2026 · Adoption P0.1 · The [water surface](recipes/clear-water.md) and [swimming](recipes/float-and-swim.md) recipes both declared `Lake` in `31b4b93e`. Each compiled alone, but including both in the recipe player caused a redefinition. The surface example now declares `LakeSurface`. Its model is still named `Lake`. MSVC and Emscripten both rejected the original pair and compiled the two updated snippets together.
+
+## Ray-traced shadows cost only the games that have them
+
+26 December 2026 · [Ray-traced shadows](ray-traced-shadows.md), [how it works](engineering/how-it-works.md) · Direct3D 12 on an RTX 4090 at 1920 × 1080
+
+**Outcome.** A game on Windows that does not reserve ray-traced shadows no longer pays for them. Since they came in, its scene pass had taken 2 to 5% longer, though no ray was ever sent. Alpha 11 still has that cost. A browser never had that code.
+
+**What was wrong.** The code that reads rays stood in the ordinary camera programs behind a branch. A graphics card plans the registers of a program for its longest way through, and so the branch itself saved nothing. A game with 46 or more lamps saw its scene pass go from 9.35 to 9.57 ms on its own scenes, median of alternating runs. Now that code is only in a second set of programs with names that start with `rays-`. `engine_stage_ray_shadows` builds them and a pipeline loads them when it reserves rays on a card that can trace.
+
+Scene pass at High with rays off, median of twelve alternating rounds in ms:
+
+| | Before | Now | Without any ray code |
+|---|---:|---:|---:|
+| 8 spotlights with shadow maps | 0.474 | **0.451** | 0.452 |
+| The same with contact shadows | 0.512 | **0.486** | 0.489 |
+| 46 lamps, 8 of them with shadow maps | 0.845 | **0.816** | 0.818 |
+| The same with contact shadows | 0.887 | **0.857** | 0.860 |
+| 46 lamps, 8 with maps, everything under clear coat | 1.587 | **1.536** | 1.537 |
+
+**Pictures.** All 138 programs of the check that read rays are byte for byte those from before, and all 185 camera programs of the browser are too. With rays on, 77 pictures of `kit-check --rays` are the same as before to the last bit. So are the five views of the table with rays off. The check also draws rays beside probe light, baked light, occlusion, reflections, skin, each of the three filters and shaders of the game, also those that keep their lobes or look behind their surface, 18 pairs in all.
+
+**The rest of the check, with rays off.** `kit-check` drew twelve modes with `main` and with this change. Eight are the same byte for byte, 9,817 shots: default 3,848, `--receiver` 3,182, `--occlusion` 2,389, `--fog` 294, `--baked` 38, `--scatter` 26, `--panes` 22 and `--hair` 18. In the other four 1,303 shots differ, all with probe light, and each of them also changes between two runs of `main`. So these shots prove nothing to the byte, in either direction. One pair of runs, and for `--shade` seven runs of each:
+
+| Mode | Shots | Equal | Most pixels, `main` twice | Most pixels, `main` and this | Largest, `main` twice | Largest, `main` and this |
+|---|---:|---:|---:|---:|---:|---:|
+| `--views` | 126 | 91 | 223 | 313 | 1 of 255 | 1 of 255 |
+| `--indirect`, 124 pictures that differ | 3,321 | 2,087 | 8,246 | 10,061 | 3 of 255 | 2 of 255 |
+| `--indirect`, 1,110 measuring shots that differ | | | 34,381 | 34,551 | 0.239 of the mean | 0.284 of the mean |
+| `--lobes` | 448 | 418 | 14,835 | 15,442 | 12 of 255 | 13 of 255 |
+| `--shade` | 41 | 37 | 15,773 | 15,442 | 0.0031 of the mean | 0.0031 of the mean |
+
+This change is the farther one in several rows. If it had an effect, runs of `main` would agree with each other more often than with it, and they do not: that is the rarest of the three ways to pair four runs in `--views`, `--indirect` and `--lobes`, and in `--shade` 44% of all ways to divide the 14 runs part them at least as well. An effect smaller than what a repeat changes cannot be ruled out.
+
+**Glass close to a floor.** Rays look from what wrote the depth, so glass and a shader that looks behind its surface have the shadow maps. The check now shows where that ends. Half a metre above the floor both kinds of pane read 0.99 of the light with rays and without, because the coarse map of this scene misses the shadow there. On the floor both read 0.00 with rays, the shade of the floor under them, and 0.77 to 0.89 without.
+
+**Without the staging call.** A pipeline that reserves rays and does not find their programs refuses with the name of the missing file and of the call. A game that makes it again without rays goes on with the maps. Both are in the check.
+
+**What it takes.** The starter gets 17 more programs on Windows, 3.4 MB in its folder and 2.4 MB in a zip file. They take 50 seconds of one processor core, once. Each further material shader takes three programs, 0.5 MB and 7 seconds. An SDK that is installed with `device` on Windows carries 50 more, so rays go on working there without `slangc`: 55.7 MB and not 47.7, and 25 seconds more to build with eight jobs. A game ships only what it stages, and the archive that vcpkg and Conan download holds sources, so both stay as they were.
+
+**A pipeline that reserves rays pays as before**, 3 to 5% of its scene pass while they are off. The starter reserves them at each of its levels, so a player can turn them on without a new pipeline.
+
+**A check nobody ran.** The test of the installed package had never asked for baked light, ray-traced shadows, focus blur or the blur of skin, because no CI job builds that package. `tools/staging.test.mjs` now fails when an effect is missing there, without a build.
+
+**Tried first.** Keeping fewer values alive through the loop over the lamps, with the ray code still in the ordinary program. It took as long as before in every row.
+
+**What is left.** Probe light does not repeat to the byte on Direct3D 12, and `Config::repeatable` works in a browser only. A check of probe light there needs limits, not equal bytes.
 
 ## Clusters for models with baked values, stopped
 

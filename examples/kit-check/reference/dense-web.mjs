@@ -1,8 +1,9 @@
 // The dense comparison in a browser: the town of dense-scene.mjs, drawn by our WebGPU player.
-//   node dense-web.mjs <web player folder of kit-check> <folder of dense-scene.mjs> <new folder> [--time [--medium] [--reverse] [--flow] | --contact [--clusters] | --wide [--clusters] | --travel]
+//   node dense-web.mjs <web player folder of kit-check> <folder of dense-scene.mjs> <new folder> [--time [--medium] [--reverse] [--flow] [--quick] | --contact [--clusters] | --wide [--clusters] | --travel]
 // Writes <kind>-<shot>-<frame>.png like kit-check --dense-scene, or prints times with --time: the median and the 95th
 // percentile of the processor and of the graphics card, in ms, at High or at the starter's Medium. `clusters` needs packs that have them. --flow adds the time from
-// frame to frame at full load, which is what a player gets, and leaves out the rows without the test for hidden objects. --contact prints what
+// frame to frame at full load, which is what a player gets, and leaves out the rows without the test for hidden objects. --quick draws a few frames only, to see
+// whether it works. --contact prints what
 // contact shadows cost and --wide what the wide sun maps do, with near-*.png and wide-*.png of the first view of each path. --travel is the journey of
 // kit-check --dense-travel: models that were imported with --stream, read from a server while they draw.
 import { spawn } from 'node:child_process';
@@ -12,12 +13,12 @@ import { join, resolve } from 'node:path';
 
 const args = process.argv.slice(2), time = args.includes('--time'), travel = args.includes('--travel'), medium = args.includes('--medium'), flow = args.includes('--flow'), wide = args.includes('--wide'), contact = args.includes('--contact') || wide;
 // A machine without a fan gets slower while it works. Time it once in each order and take the mean.
-const reverse = args.includes('--reverse');
+const reverse = args.includes('--reverse'), quick = args.includes('--quick');
 const [player, scene, to] = args.filter((a) => !a.startsWith('--')).map((a) => resolve(a));
-const known = ['--time', '--medium', '--reverse', '--flow', '--contact', '--wide', '--clusters', '--travel'];
+const known = ['--time', '--medium', '--reverse', '--flow', '--quick', '--contact', '--wide', '--clusters', '--travel'];
 for (const a of args) if (a.startsWith('--') && !known.includes(a)) throw Error(`${a} is not a switch. There are ${known.join(', ')}`);
-if (flow && !time) throw Error('--flow needs --time');
-if (!to) throw Error('Usage: node dense-web.mjs <player folder> <scene folder> <new folder> [--time [--medium] [--reverse] [--flow] | --contact [--clusters] | --wide [--clusters] | --travel]');
+if ((flow || quick) && !time) throw Error(`${flow ? '--flow' : '--quick'} needs --time`);
+if (!to) throw Error('Usage: node dense-web.mjs <player folder> <scene folder> <new folder> [--time [--medium] [--reverse] [--flow] [--quick] | --contact [--clusters] | --wide [--clusters] | --travel]');
 mkdirSync(to);
 const words = readFileSync(join(scene, 'scene.txt'), 'utf8').split(/\s+/);
 let at = 16 + Number(words[15]);
@@ -148,17 +149,18 @@ try {
     await page.evaluate(([clusters, culling, medium]) => window.denseOpen(clusters, culling, 1024, 1024, medium), [kind.startsWith('clusters'), !kind.endsWith('-all'), medium]);
     for (const [shot, name] of names.entries()) {
       if (time) {
-        const spent = await page.evaluate(async ([shot, frames]) => {
+        const some = quick ? 5 : frames;
+        const spent = await page.evaluate(async ([shot, frames, before]) => {
           const all = [];
-          for (let i = -40; i < 2 * frames; ++i) {
-            const one = await window.denseDraw(shot, i < 0 ? 0 : i < frames ? i : 2 * frames - 1 - i, i === -40);
+          for (let i = -before; i < 2 * frames; ++i) {
+            const one = await window.denseDraw(shot, i < 0 ? 0 : i < frames ? i : 2 * frames - 1 - i, i === -before);
             if (i >= 0) all.push(one);
             await window.denseBusy();
           }
           return all;
-        }, [shot, frames]);
+        }, [shot, some, quick ? 5 : 40]);
         const [sent, done] = [0, 1].map((k) => spent.map((s) => s[k]));
-        const each = flow ? await page.evaluate(([shot, frames]) => window.denseFlow(shot, frames), [shot, frames]) : 0;
+        const each = flow ? await page.evaluate(([shot, frames]) => window.denseFlow(shot, frames), [shot, some]) : 0;
         console.log(`${kind} ${name}  processor ${middle(sent)} ${middle(sent, .95)}  graphics card ${middle(done)} ${middle(done, .95)}${flow ? `  from frame to frame ${each.toFixed(2)}` : ''}`);
       } else
         for (const pose of [0, Math.floor(frames / 2), frames - 1]) {

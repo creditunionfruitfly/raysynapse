@@ -53,6 +53,8 @@ struct Pipeline::Impl final : MapScene {
         wgpu::BindGroup bindings;
     };
     std::array<DiffuseKernel, 6> diffuseKernels;
+    // What clouds leave of the sun, for the hits of rays. Null where the staged programs do not know clouds.
+    wgpu::Buffer noClouds, cloudsOnBounce;
     void prepareDiffusePrograms() {
         for (unsigned index = 0; index < diffuseKernels.size(); ++index) {
             auto& kernel = diffuseKernels[index];
@@ -64,11 +66,18 @@ struct Pipeline::Impl final : MapScene {
                            index == 1 || index == 2 ? "propagateDiffuse" : "captureDiffuse"}};
             kernel.program = gpu.CreateComputePipeline(&desc);
         }
+        if (names(shaderDirectory, "diffuse-field", "cloudMap"))
+            cloudsOnBounce = noClouds = buffer(wgpu::BufferUsage::Storage, 16, nullptr, "No clouds");
         bindDiffuse();
     }
     void bindDiffuse() {
-        for (auto& kernel : diffuseKernels)
-            kernel.bindings = group(kernel.program.GetBindGroupLayout(0), {bind(0, frame), bind(1, localData)});
+        for (unsigned index = 0; index < diffuseKernels.size(); ++index) {
+            auto& kernel = diffuseKernels[index];
+            const auto layout = kernel.program.GetBindGroupLayout(0);
+            const bool lit = cloudsOnBounce && (index == 0 || index > 3); // These let rays hit something.
+            kernel.bindings = lit ? group(layout, {bind(0, frame), bind(1, localData), bind(2, cloudsOnBounce)})
+                                  : group(layout, {bind(0, frame), bind(1, localData)});
+        }
     }
     // Quality::virtualGeometry: the meshes and the passes that pick from them.
     std::optional<clusters::Store> clusterStore;
@@ -338,7 +347,7 @@ struct Pipeline::Impl final : MapScene {
     std::vector<MaterialMaps> bound;
     DisplayTargets display;
     bool beside = false; // The last window frame was a draw, so render targets stand beside a window.
-    bool mapsEnabled = false, deformsOnDevice = false, bent = false;
+    bool mapsEnabled = false, bent = false;
     std::vector<uint8_t> moving; // Host shaders with materialVertex, by Quality::shaders index.
     // Quality::outputPass: automatic exposure and the extended-range canvas.
     webgpu::OutputPass mapping;
@@ -666,7 +675,6 @@ struct Pipeline::Impl final : MapScene {
         sceneViews = views;
         bound = maps;
         mapsEnabled = quality.materialMaps;
-        deformsOnDevice = quality.computeBend || quality.skinning;
         bent = quality.computeBend;
         modes.reserve(scene.textures.size());
         formats.reserve(scene.textures.size());
@@ -701,6 +709,7 @@ struct Pipeline::Impl final : MapScene {
             atmosphere = uploadAtlas(quality.atmosphere);
         lightLayout = skyLayout(11, uniform(0, BOTH), storage(1, BOTH), sampler(2));
         lit = quality.photometric;
+        wholeAir = detail::wholeAir(quality.openSky, quality.weather);
         if (quality.photometric && !atmosphere.view)
             noReflection = image({1, 1, 1}, HDR, wgpu::TextureUsage::TextureBinding, "Empty image");
         if (quality.screenReflections) {
@@ -753,7 +762,7 @@ struct Pipeline::Impl final : MapScene {
                     traced = part("traced" + four);
                     rays = {part("point-rays" + four), part("point-smooth"), part("point-filter" + four)};
                 }
-                occlusion.create(gpu, part("horizon" + four), part("filter" + four), traced, rays, quality.sceneSamples);
+                occlusion.create(gpu, part("horizon" + four), part("filter" + four), traced, rays, quality.sceneSamples, bool(cloudsOnBounce));
             }
             hasEnvironment = quality.environment != nullptr;
             if (quality.environment && (quality.fogTile || quality.volumes))
@@ -2439,6 +2448,18 @@ fn gone(p: vec3<f32>) -> f32 {
                 encoder.CopyBufferToBuffer(openSky.shares(), 0, localData, at, 64);
             }
         }
+        const auto shade = opened ? openSky.shadow() : wgpu::Buffer{}; // Of clouds on everything.
+        if (noClouds) {
+            if (shade && packet.diffuseOffset) {
+                const std::uint32_t flags = packet.lightWords[packet.diffuseOffset + packet.bounceFlags] | packet.bounceClouds;
+                queue.WriteBuffer(localData, diffuseBegin + 4ull * packet.bounceFlags, &flags, sizeof(flags));
+            }
+            // The map goes away some time after the clouds.
+            if (const auto& now = shade ? shade : noClouds; cloudsOnBounce.Get() != now.Get()) {
+                cloudsOnBounce = now;
+                bindDiffuse();
+            }
+        }
         webgpu::VolumePass::Inputs gas;
         smoke.jobs.clear();
         if (packet.volumes && !packet.volumes->empty()) {
@@ -2570,7 +2591,6 @@ fn gone(p: vec3<f32>) -> f32 {
         // After the sun map, which the fog samples, and before the scene that reads the volume.
         const bool clear = opened && effects.measurement != Measurement::illuminance && effects.finish.debug != Finish::layers;
         const bool wetted = falling.ready() && packet.weather.ground;
-        const auto shade = opened ? openSky.shadow() : wgpu::Buffer{};
         const auto airs = detail::airTable(fogged ? fog.froxelBytes(viewSize) : 0, {clear ? detail::airFarBytes : 0, shade ? detail::cloudShadowBytes : 0,
                                                                                         falling.ready() && packet.weather.shelter ? detail::shelterBytes : 0, wetted ? detail::groundBytes : 0, misty ? sizeof(detail::WeatherMediumFrame) : 0});
         if (air.begin(queue, airs, fogged))
@@ -3148,7 +3168,7 @@ fn gone(p: vec3<f32>) -> f32 {
                     lens.eye.w = float(pointsBegin / 4);
             }
             occlusion.encode(queue, encoder, outputSlot, images.depth.view, images.motion.view,
-                             lens, occlude, localData);
+                             lens, occlude, localData, cloudsOnBounce);
         }
         const auto& bindings = field.program.enabled() ? field.resolve[images.write][fieldRead]
                                : useCustom             ? extension.groups[images.write]

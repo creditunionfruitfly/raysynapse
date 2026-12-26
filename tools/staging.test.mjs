@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: MIT
+// Which programs engine/device/stage.cmake builds for a game. Nothing is compiled.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const project = fileURLToPath(new URL('staging', import.meta.url));
+const cmake = spawnSync('cmake', ['--version']).status === 0;
+const lists = browser => {
+  const folder = mkdtempSync(join(tmpdir(), 'raysynapse-staging-'));
+  try {
+    const run = spawnSync('cmake', ['-S', project, '-B', folder, `-DBROWSER=${browser ? 'ON' : 'OFF'}`], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    return Object.fromEntries([...run.stdout.matchAll(/^-- (none|last|first|twice): (.*)$/gm)].map(([, name, files]) => [name, files.trim().split(' ')]));
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+};
+const cameras = files => files.filter(f => /center-pages-ps/.test(f)).sort();
+
+test('Only a game that stages ray shadows gets cameras that read rays', { skip: !cmake && 'needs CMake' }, () => {
+  const { none, last, first, twice } = lists(false);
+  assert(!none.some(f => f.includes('rays-')), 'a game without rays builds nothing more');
+  const base = cameras(none);
+  // Grid, baked light, the program for the sun alone and the plain one of a material.
+  for (const name of ['physical', 'bare-physical', 'grid-physical', 'bare-grid-physical', 'baked-physical', 'lobes', 'grid-lobes', 'baked-lobes',
+    'material-host', 'plain-material-host', 'grid-material-host', 'baked-material-host',
+    // Those that keep the lobes of their material and those that look behind their surface.
+    'material-kept-lobes', 'grid-material-kept-lobes', 'baked-material-kept-lobes', 'material-seeing', 'grid-material-seeing'])
+    assert(base.includes(name + '-center-pages-ps.dxil'), name);
+  const second = base.map(f => f.startsWith('bare-') ? f.replace('bare-', 'bare-rays-') : 'rays-' + f);
+  const all = [...base, ...second].sort();
+  for (const [name, files] of Object.entries({ last, first, twice })) {
+    assert.deepEqual([...new Set(cameras(files))], all, name + ': one more for each camera with shadow pages, in any order of the calls');
+    const made = files.filter(f => f.includes('rays-'));
+    assert.equal(new Set(made).size, made.length, name + ' builds none twice');
+    assert(files.includes('ray-first.dxil'), name);
+  }
+  assert(!last.some(f => /rays-.*scene-ps/.test(f)), 'rays need shadow pages');
+  assert(last.includes('behind-depth-ps.dxil') && !last.includes('rays-behind-depth-ps.dxil'), 'a program that shades nothing has no second one');
+});
+
+test('A browser gets no such cameras', { skip: !cmake && 'needs CMake' }, () => {
+  const { none, last } = lists(true);
+  assert(none.length > 8);
+  assert.deepEqual(last, none);
+});
+
+// CameraVariant of the engine writes the names that a pipeline loads. Its own line of parts is read here, so that their
+// order has one place.
+const header = readFileSync(new URL('../engine/device/camera-names.hpp', import.meta.url), 'utf8');
+const parts = /parts\{(.*)\};/.exec(header)[1].split(', ').map(part => /^(\w+)(?: \? "(.*)" : "")?$/.exec(part).slice(1));
+const nameOf = values => parts.map(([part, text]) => {
+  assert(part in values, `a new part of the name needs a place in this test: ${part}`);
+  return text ? (values[part] ? text : '') : values[part];
+}).join('');
+const inAir = ['fog-inject', 'fog-pages-inject', 'fog-temporal', 'fog-integrate', 'fog-sky-ps', 'volume-light', 'volume-light-pages', 'volume-march',
+  'volume-spark-ps', 'volume-spark-ps4', 'diffuse-seed', 'diffuse-wide', 'diffuse-field', 'diffuse-trace', 'ambient-occlusion-traced',
+  'ambient-occlusion-traced4', 'ambient-occlusion-point-rays', 'ambient-occlusion-point-rays4'];
+const configure = (folder, ...options) => {
+  const run = spawnSync('cmake', ['-S', join(project, 'cameras'), '-B', folder, ...options], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  return Object.fromEntries([...run.stdout.matchAll(/^-- (\w+): (\S+\.(?:dxil|wgsl) .*)$/gm)].map(([, name, files]) => [name, files.trim().split(' ')]));
+};
+
+test('On Windows the build makes each camera that a pipeline can ask for, and no other', { skip: !cmake && 'needs CMake' }, () => {
+  const folder = mkdtempSync(join(tmpdir(), 'raysynapse-cameras-'));
+  try {
+    const source = configure(join(folder, 'source'));
+    const installed = configure(join(folder, 'installed'), `-DPACKAGE=${join(folder, 'source', 'package')}`);
+    // Programs that light a surface or record one, not those of shadows and depth.
+    const shown = files => files.filter(f => /(scene|pages|joint|surface)-ps\.dxil$/.test(f)).sort();
+    const camera = /^((?:bare-)?)((?:grid-|baked-|plain-)?)((?:physical|atmosphere|lobes|material|surface)-.*ps)\.dxil$/;
+    for (const [where, lists] of Object.entries({ source, installed })) {
+      const base = shown(lists.plain).map(file => {
+        const [, bare, light, pass] = camera.exec(file) ?? assert.fail(`${file}: a game without a sky and without rays has none of theirs`);
+        assert.equal(nameOf({ air: '', bare: !!bare, rays: false, light, pass }), file.slice(0, -5), 'the build and the engine order the parts alike');
+        return { bare: !!bare, light, pass };
+      });
+      assert(base.length > 80, `${where}: ${base.length} cameras`);
+      base.others = new Set(lists.plain.filter(f => !f.startsWith('reflect-'))); // The weather brings a trace of its own for wet ground.
+      const wanted = (airs, rays) => airs.flatMap(air => (rays ? [false, true] : [false]).flatMap(traced => base
+        // An open sky refuses the older atmosphere. Rays need shadow pages as the camera sees them, and shade no record.
+        .filter(({ pass }) => !(air && pass.startsWith('atmosphere-')) && (!traced || /(center|compact|hard)-pages-ps$/.test(pass)))
+        .map(one => nameOf({ ...one, air, rays: traced }) + '.dxil'))).sort();
+      const every = ['', 'sky-', 'weather-'];
+      for (const [name, list] of Object.entries({
+        plain: wanted([''], false), rays: wanted([''], true), sky: wanted(['', 'sky-'], false), weather: wanted(['', 'weather-'], false),
+        both: wanted(every, false), rays_last: wanted(every, true), rays_first: wanted(every, true), between: wanted(every, true), repeated: wanted(every, true), later: wanted(every, true),
+      })) {
+        const made = shown(lists[name]);
+        assert.deepEqual([...new Set(made)], list, `${where}, ${name}`);
+        const own = made.filter(f => /^(sky|weather)-|rays-/.test(f));
+        assert.equal(new Set(own).size, own.length, `${where}, ${name}: none twice`);
+        // Fog, fire and the light that bounces stand in the same air. The engine loads these names with the prefix of a camera.
+        for (const air of ['sky-', 'weather-']) {
+          const others = [...new Set(lists[name].filter(f => f.startsWith(air) && f.endsWith('.dxil') && !made.includes(f) && base.others.has(f.slice(air.length))))].sort();
+          assert.deepEqual(others, list.some(f => f.startsWith(air)) ? inAir.map(f => `${air}${f}.dxil`).sort() : [], `${where}, ${name}: what stands in the air`);
+        }
+      }
+    }
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+// A browser downloads one text for each program. A game with a sky or with weather gets the one that knows both, under the same name.
+test('In a browser the build replaces a program by the one that knows the sky, and only for a game that has one', { skip: !cmake && 'needs CMake' }, () => {
+  const folder = mkdtempSync(join(tmpdir(), 'raysynapse-browser-'));
+  try {
+    const source = configure(join(folder, 'source'), '-DBROWSER=ON');
+    const installed = configure(join(folder, 'installed'), '-DBROWSER=ON', `-DPACKAGE=${join(folder, 'source', 'package')}`);
+    for (const [where, lists] of Object.entries({ source, installed })) {
+      // Files are copied in this order into one folder, so the last one of a name stays.
+      const kept = files => Object.fromEntries(files.map(file => [file.replace('air/', ''), file]));
+      const plain = kept(lists.plain), names = Object.keys(plain).sort();
+      assert.deepEqual(Object.values(plain).filter(f => f.startsWith('air/')), [], `${where}: a game without a sky gets no text of one`);
+      assert.deepEqual(kept(lists.rays), plain, `${where}: rays bring nothing`);
+      // Cameras that light a surface, light that bounces there, and the fog, fire and smoke that stand in the same air.
+      const lit = names.filter(f => (/(scene|pages|joint)-ps\.wgsl$/.test(f) && !/atmosphere-/.test(f)) ||
+        /^(ambient-occlusion-(point-rays|traced)4?|diffuse-(field|seed|wide)|fog-(inject|integrate|pages-inject|sky-ps|temporal)|volume-(light|light-pages|march|spark-ps4?))\.wgsl$/.test(f));
+      assert(lit.length > 50, `${where}: ${lit.length} programs`);
+      for (const name of ['sky', 'weather', 'both', 'first', 'between', 'later']) {
+        const files = kept(lists[name]), missing = names.filter(f => !(f in files)), air = Object.keys(files).filter(f => files[f].startsWith('air/')).sort();
+        assert.deepEqual(missing, [], `${where}, ${name}: nothing is lost`);
+        assert.deepEqual(air.filter(f => !(f in plain)), [], `${where}, ${name}: each replaces a plain one`);
+        assert.deepEqual(air, lit, `${where}, ${name}`);
+      }
+    }
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test('The check of the installed package asks for every stock effect', () => {
+  const read = file => readFileSync(new URL('../engine/device/' + file, import.meta.url), 'utf8');
+  const asked = read('tests/installed/CMakeLists.txt');
+  // Of these the game writes the shader itself, so the package has no program.
+  const own = ['shaders', 'resolve', 'field', 'field_graph', 'field_program'];
+  const effects = [...read('stage.cmake').matchAll(/^function\(engine_stage_(\w+)/gm)].map(([, name]) => name);
+  assert(effects.length > 30);
+  assert.deepEqual(effects.filter(name => !own.includes(name) && !asked.includes(`\nengine_stage_${name}(`)), []);
+});

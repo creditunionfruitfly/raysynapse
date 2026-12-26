@@ -7,6 +7,7 @@ Notable changes to the RaySynapse developer preview are recorded here.
 ### Changed
 
 - [Virtual geometry](docs/virtual-geometry.md) draws in a game with [baked light](docs/baked-light.md). It was off for the whole game before. Characters and copies that take one baked value for the draw come from its pieces, and so does every model without baked light of its own. A model with values for its vertices keeps its detail levels, and `virtualGeometry().reason` counts them.
+- On Windows a game without [ray-traced shadows](docs/ray-traced-shadows.md#cost) no longer pays for them. In alpha 11 its scene pass takes 2 to 5% longer than it has to. A game that reserves them and copies its shader files by itself now also needs those that start with `rays-` and `bare-rays-`, which `engine_stage_ray_shadows` builds. Without them the pipeline refuses and names the missing file.
 
 ### Fixed
 

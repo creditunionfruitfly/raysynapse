@@ -409,6 +409,18 @@ void track() {
             parts[std::size_t(s.frame.work.y)] += unsigned(s.frame.work.z);
     }
     expect(more == 4 * parts.size() && std::ranges::all_of(parts, [](unsigned n) { return n == 4; }), "and a few after it, each part as often as the others");
+    // The first light comes from an unsettled table. A sky that stands still gets it once more from the settled one.
+    gpu::detail::SkyTrack still(1);
+    unsigned whole = 0, tiles = 0, latest = 0;
+    for (unsigned i = 0; i < 300; ++i) {
+        const auto s = still.step(0, sky, camera, {64, 64}, {0, 0}, 1, false);
+        whole += s.shine.whole, tiles += s.shine.count;
+        expect(i == 0 || s.shine.count <= 2, "in small parts");
+        if (s.turns || s.shine.whole || s.shine.blend)
+            latest = i;
+    }
+    expect(whole == 2 && tiles == 2 * gpu::detail::skyTiles, "the light of a still sky is made twice");
+    expect(latest < 2 * gpu::detail::skyAgainParts + 3 * gpu::detail::skySlices, "and then it rests, but at " + std::to_string(latest));
     // The milky way is drawn once, when it first gets dark.
     unsigned strips = 0;
     sky.sun = {1, -.3f, 0};

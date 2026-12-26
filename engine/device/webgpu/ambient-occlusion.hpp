@@ -19,7 +19,7 @@ class OcclusionPass {
 
     void create(const Device& device, const wgpu::ShaderModule& horizonModule,
                 const wgpu::ShaderModule& filterModule, const wgpu::ShaderModule& tracedModule,
-                const std::array<wgpu::ShaderModule, 3>& pointModules, unsigned samples) {
+                const std::array<wgpu::ShaderModule, 3>& pointModules, unsigned samples, bool underClouds) {
         using namespace wgpu;
         gpu = device;
         const auto compute = ShaderStage::Compute;
@@ -31,12 +31,14 @@ class OcclusionPass {
         const auto buffer = [&](unsigned id, BufferBindingType type) {
             return BindGroupLayoutEntry{.binding = id, .visibility = compute, .buffer = {.type = type}};
         };
+        // The last one only for programs that know the clouds of an open sky.
         const std::array entries{uniform(0, compute), texture(1), texture(2), buffer(3, BufferBindingType::Storage),
                                  buffer(4, BufferBindingType::ReadOnlyStorage), buffer(5, BufferBindingType::Storage),
                                  buffer(6, BufferBindingType::ReadOnlyStorage),
                                  BindGroupLayoutEntry{.binding = 7, .visibility = compute,
-                                                      .sampler = {.type = SamplerBindingType::NonFiltering}}};
-        const BindGroupLayoutDescriptor shape{.entryCount = entries.size(), .entries = entries.data()};
+                                                      .sampler = {.type = SamplerBindingType::NonFiltering}},
+                                 buffer(8, BufferBindingType::ReadOnlyStorage)};
+        const BindGroupLayoutDescriptor shape{.entryCount = entries.size() - !underClouds, .entries = entries.data()};
         layout = gpu.CreateBindGroupLayout(&shape);
         const PipelineLayoutDescriptor pipelineShape{.bindGroupLayoutCount = 1, .bindGroupLayouts = &layout};
         const auto pipelines = gpu.CreatePipelineLayout(&pipelineShape);
@@ -113,15 +115,16 @@ class OcclusionPass {
         return cached.group;
     }
 
-    // After the camera pass, which stored its depth. A frame that names light points traces from them.
+    // After the camera pass, which stored its depth. A frame that names light points traces from them. `clouds`: what they
+    // leave of the sun, null for programs that do not know them.
     void encode(const wgpu::Queue& queue, const wgpu::CommandEncoder& encoder, unsigned slot,
                 const wgpu::TextureView& depth, const wgpu::TextureView& motion, const gpu::detail::OcclusionFrame& frame,
-                const gpu::AmbientOcclusion& settings, const wgpu::Buffer& trees) {
+                const gpu::AmbientOcclusion& settings, const wgpu::Buffer& trees, const wgpu::Buffer& clouds) {
         auto& view = views.at(slot);
         queue.WriteBuffer(constants, slot * 256, &frame, sizeof(frame));
         auto& images = view.passes[step.write];
         if (!images.group || images.depth.Get() != depth.Get() || images.motion.Get() != motion.Get() ||
-            images.trees.Get() != trees.Get()) {
+            images.trees.Get() != trees.Get() || images.clouds.Get() != clouds.Get()) {
             auto uniforms = bind(0, constants);
             uniforms.offset = slot * 256;
             uniforms.size = sizeof(frame);
@@ -132,9 +135,10 @@ class OcclusionPass {
                                      bind(4, view.fields[step.read]),
                                      bind(5, view.fields[step.write]),
                                      bind(6, trees),
-                                     bind(7, nearest)};
-            const wgpu::BindGroupDescriptor desc{.layout = layout, .entryCount = entries.size(), .entries = entries.data()};
-            images = {gpu.CreateBindGroup(&desc), depth, motion, trees};
+                                     bind(7, nearest),
+                                     bind(8, clouds)};
+            const wgpu::BindGroupDescriptor desc{.layout = layout, .entryCount = entries.size() - !clouds, .entries = entries.data()};
+            images = {gpu.CreateBindGroup(&desc), depth, motion, trees, clouds};
         }
         const unsigned groupsX = (view.width + 7) / 8, groupsY = (view.height + 7) / 8;
         const wgpu::ComputePassDescriptor label{.label = "Ambient occlusion"};
@@ -177,7 +181,7 @@ class OcclusionPass {
     struct Images {
         wgpu::BindGroup group;
         wgpu::TextureView depth, motion;
-        wgpu::Buffer trees;
+        wgpu::Buffer trees, clouds;
     };
     struct View {
         wgpu::Buffer raw;

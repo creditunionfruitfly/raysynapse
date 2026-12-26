@@ -124,7 +124,7 @@ A storm is a tower with an anvil, rain below it and lightning. Place up to four.
 sky.clouds.storms[0] = {.x = 0, .z = -20000, .radius = 5000, .age = .5f, .rain = 40, .flashes = 6};
 ```
 
-Move `x` and `z` with the drift and let `age` run from 0 to 1 over the life of the storm. Curtains of rain hang below it, and a rainbow stands in them when the sun is low behind the camera.
+Place it far enough away: from near and below, a narrow storm looks like a funnel. A `radius` of 5000 or more, seen from 15 km or more, reads as a storm at once. Move `x` and `z` with the drift and let `age` run from 0 to 1 over the life of the storm. Curtains of rain hang below it, and a rainbow stands in them when the sun is low behind the camera.
 
 The game gets the thunder from the same storm. Call this once a frame.
 
@@ -175,6 +175,8 @@ Clouds take memory when you first ask for them. They are made over some frames w
 
 On the processor the sky takes TBD ms a frame. `openSkyState().bytes` is the memory of your own setup.
 
+On Windows the sky builds one more variant of each camera program that you stage, also of those for [ray-traced shadows](ray-traced-shadows.md). For the starter that is about 120 programs and 11 MB, 8 MB of a packed download, and a full build takes about 80 seconds longer on four processor cores.
+
 ## Limits
 
 - **Every tier draws the same sky.** On `low`, clouds are coarser, and their edges show steps when you look closely. A picture less than 256 pixels wide, and what a mirror shows of the sky, have softer clouds that follow a change over half a second, without lightning. The game reads what ran in `openSkyState().tier`, and why in `reason`.
@@ -182,7 +184,7 @@ On the processor the sky takes TBD ms a frame. `openSkyState().bytes` is the mem
 - **Up to four storms.** Fair weather fills the rest of the sky by itself.
 - **Glass, fire and particles** show in front of a cloud that hangs before them.
 - **One sky for all views of a frame.** A second camera high above the first gets the light of the first.
-- **Cloud shadows** reach 24 km from the camera. Farther away the ground is evenly lit.
+- **Cloud shadows** reach 24 km from the camera. Farther away the ground is evenly lit. They dim light that bounces too, but no [baked light](baked-light.md). Leave the sun out of a bake.
 - **Clouds are not solid.** They stop no bullet and no ray of your own.
 - **The stars are invented.** They turn as the real ones do, but players will find no constellation in them. The milky way has its real shape. Water and mirrors show its glow and the brightest stars.
 - **Sunlight on far water** ignores the mountain in front of the sun once it lies beyond the reach of your [shadow maps](sun-shadows.md).

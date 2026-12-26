@@ -37,13 +37,13 @@ inline double cloudEase(double a, double b, double x) {
 // The level of the field of a layer that leaves `share` of the ground above it, for cells and for rolls: quantiles that
 // were measured over 24 skies. A layer shows where it is thicker than about 60 m, so a thin one starts lower. The more it
 // covers, the lower: its last gaps close where the field has no lumps.
-inline double cloudLevel(double share, double rolls, double thick, double patchy) {
+inline double cloudLevel(double share, double rolls, double thick, double patchy, double domes) {
     constexpr std::size_t n = 14;
     constexpr std::array<double, n> shares{1, .995, .95, .9, .8, .7, .6, .5, .4, .3, .2, .1, .05, .005};
     constexpr std::array<double, n> cells{-.3, .142, .227, .269, .329, .380, .432, .491, .553, .609, .662, .724, .765, .848};
     constexpr std::array<double, n> waves{-.3, .209, .290, .331, .387, .432, .472, .513, .553, .594, .639, .693, .733, .813};
     const auto at = [&](std::size_t i) { return cells[i] * (1 - rolls) + waves[i] * rolls; };
-    const double thin = std::pow((.05 + (.085 - .02 * rolls) * cloudEase(.3, .8, share)) / thick, 1 / std::lerp(.5, .85, patchy)) / 3.5;
+    const double thin = std::pow((.05 + (.085 - .02 * rolls) * cloudEase(.3, .8, share)) / thick, 1 / std::lerp(.5, .85, std::max(patchy, domes))) / std::lerp(3.5, 2., domes);
     for (std::size_t i = 1; i < n; ++i)
         if (share >= shares[i])
             return at(i - 1) + (at(i) - at(i - 1)) * (shares[i - 1] - share) / (shares[i - 1] - shares[i]) - thin;
@@ -55,6 +55,7 @@ struct CloudNumbers {
     double heaps = 0, full = 0;       // How many heaps there are, and how many cover all that heaps can.
     double sheet = 0;                 // Share of the rest under a layer.
     double patchy = 0;                // How much that layer is still single clouds: 1 where it covers little between heaps.
+    double domes = 0;                 // How much it is a field of domes: 1 for a thick layer with gaps, 0 for a thin one and for a deck.
     double sheetBase = 0, sheetThick = 0, level = 0;
     std::array<double, 4> sizes{};    // Of the clouds in the four sizes of cell.
     double skew = 2, aspect = 1;      // Power of the sizes, height over width.
@@ -106,7 +107,8 @@ inline CloudNumbers cloudNumbers(const SkyClouds& c) {
     n.patchy = c.heaps * (1 - cloudEase(.2, .7, n.sheet));
     n.sheetThick *= 1 - .5 * n.patchy * (1 - cloudEase(0, .25, n.sheet));
     n.sheetBase = c.height / 1000. + c.heaps * .3 * deep * (1 - .7 * n.patchy);
-    n.level = cloudLevel(n.sheet, c.rolls, n.sheetThick, n.patchy);
+    n.domes = cloudEase(.45, .65, n.sheetThick) * (1 - cloudEase(.85, .98, n.sheet));
+    n.level = cloudLevel(n.sheet, c.rolls, n.sheetThick, n.patchy, n.domes);
     return n;
 }
 
@@ -137,6 +139,13 @@ inline float cloudStormThere(float age) {
     return ease(age / .06f) * (1 - ease((age - .76f) / .24f));
 }
 
+// The proportions of a storm, see open-sky-cloud-shape.slang.
+struct StormForm {
+    static constexpr float stem = .24f, root = .92f, source = 1.25f, hours = 3.1f, still = 3.2f, lip = .9f, climb = .5f, deep = 2.8f, thins = 1.8f, funnel = 1.2f, veil = .25f;
+    [[nodiscard]] static float core(float r, float high) { return std::max(.46f * r, std::min(stem * high, .9f * r)); }
+    [[nodiscard]] static float foot(float r, float high) { return root * r + 2 * (core(r, high) - .46f * r); } // Of the anvil: radius of the tower below it.
+    [[nodiscard]] static float top(float r, float high) { return 1.2f * r + 1.4f * (core(r, high) - .46f * r); }
+};
 // The part of the constants that says what the clouds are. `eye` is a place in the scene, in metres: the numbers are
 // most exact around it.
 inline CloudFrame cloudState(const OpenSky& s, glm::dvec2 eye, const SkyCoverMap* map = nullptr) {
@@ -404,13 +413,13 @@ struct CloudReader {
         }
     }
     // A bubble of a storm by its number, stormBubble. Its head, and the lower end of its tail.
-    static constexpr int stormHeaps = 16, stormShelf = 8, stormCore = 14, stormTurrets = 7, stormLine = 5, stormStages = 5, stormRiders = 14;
-    static constexpr int stormBubbles = stormHeaps + stormShelf + stormCore + (stormTurrets + stormLine) * stormStages;
+    static constexpr int stormHeaps = 16, stormShelf = 8, stormCore = 14, stormTurrets = 7, stormLine = 5, stormLow = 4, stormStages = 5, stormRiders = 14;
+    static constexpr int stormBubbles = stormHeaps + stormShelf + stormCore + (stormTurrets + stormLine + stormLow) * stormStages;
     struct Bubble { glm::vec3 head{0}, foot{0}; float size = 0, base = 0; };
-    [[nodiscard]] Bubble stormBubble(int index, int n, float r, float high) const {
+    [[nodiscard]] Bubble stormBubble(int index, int n, float r, float high, float fall) const { // `fall`: how far the storm has ended.
         const auto& a = cloud.storms[std::size_t(2 * index)];
         const glm::ivec2 w(index);
-        const float low = cloud.heaps.y;
+        const float low = cloud.heaps.y, own = rand(dice({index, n}, 1302u)).x;
         const glm::vec2 at(a), lean = wind() * cloud.habit.w, along = wind(), across(-along.y, along.x);
         glm::vec2 foot;
         float z, ball, tail = 0;
@@ -431,12 +440,14 @@ struct CloudReader {
             const auto c = rand(dice(w, 920u + std::uint32_t(k)));
             const bool line = k > stormTurrets;
             const float part = line ? (float(k - stormTurrets) - .5f + .5f * (c.y - .5f)) / float(stormLine) : (float(k) - .5f) / float(stormTurrets);
-            const float turn = line ? std::atan2(-along.y, -along.x) + .35f + (c.x - .5f) * .9f : 2.39996323f * float(k) + 1.1f * (c.x - .5f);
-            const float out = k == 0 ? 0 : line ? mix(.8f, 1.75f, part) : mix(.42f, .85f, part), slim = c.z + .618f * float(k);
-            float wide = r * (k == 0 ? .46f : line ? mix(.24f, .13f, part) : mix(.27f, .17f, slim - std::floor(slim)));
-            if (k == 0)
-                wide = std::max(wide, .12f * high);
-            const float tall = k == 0 ? high : std::min(5.5f * wide, high * (line ? mix(.55f, .1f, part) * mix(.8f, 1.15f, c.z) : mix(.92f, .34f, part) * mix(.78f, 1.08f, c.y)));
+            float turn = line ? std::atan2(-along.y, -along.x) + .35f + (c.x - .5f) * .9f : 2.39996323f * float(k) + 1.1f * (c.x - .5f);
+            float out = k == 0 ? 0 : line ? mix(.8f, 1.75f, part) : mix(.42f, .85f, part), slim = c.z + .618f * float(k);
+            float wide = k == 0 ? StormForm::core(r, high) : r * (line ? mix(.24f, .13f, part) : mix(.27f, .17f, slim - std::floor(slim)));
+            float tall = k == 0 ? high : std::min(5.5f * wide, high * (line ? mix(.55f, .1f, part) * mix(.8f, 1.15f, c.z) : mix(.92f, .34f, part) * mix(.78f, 1.08f, c.y)));
+            if (k > stormTurrets + stormLine) {
+                turn = std::atan2(along.y, along.x) + 1.35f * (float(k - stormTurrets - stormLine) - 2.5f) + .9f * (c.x - .5f), out = mix(.95f, 1.5f, c.z);
+                wide = r * mix(.2f, .13f, c.z), tall = std::min(5.5f * wide, high * mix(.14f, .42f, c.y));
+            }
             foot = at + circle(turn) * out * r;
             const std::uint32_t span = k == 0 ? 3600u : 2400u;
             float f = (float((std::uint32_t(cloud.unit.z) + std::uint32_t(k) * 311u) % span) + cloud.place.z) / float(span) + (float(j) + .5f * c.z) / float(stages);
@@ -450,6 +461,7 @@ struct CloudReader {
             z = risen(f), foot += (glm::vec2(e.y, e.z) - .5f) * .6f * wide, stands = z < 1.6f * ball;
             tail = std::max(.3f * ball, z - risen(f - 1 / float(stages)) - .6f * ball);
         }
+        ball *= 1 - .9f * ease(0, 1, 3 * fall - 2 * z / high + .9f * (own - .5f) * share(4 * fall)); // From the base upward, each in its own time.
         if (ball < .05f)
             return {};
         const float y = std::max(z - ball, -.25f * ball), from = std::max(0.f, y - tail);
@@ -461,17 +473,19 @@ struct CloudReader {
         const auto &a = cloud.storms[std::size_t(2 * index)], &b = cloud.storms[std::size_t(2 * index + 1)];
         if (a.z <= 0 || a.w <= 0 || a.w >= 1 || glm::length(air - glm::vec2(a)) > 2.6f * a.z + cloud.habit.w * (b.x - cloud.heaps.y))
             return;
-        const float grow = ease(0, .3f, a.w), fall = ease(.7f, 1, a.w), r = a.z * mix(.45f, 1, grow) * (1 - .5f * fall), low = cloud.heaps.y;
-        const float high = (b.x - low) * mix(.2f, 1, grow) * (1 - .35f * fall);
+        const float grow = ease(0, .3f, a.w), fall = ease(.7f, 1, a.w), r = a.z * mix(.45f, 1, grow) * (1 - .3f * fall), low = cloud.heaps.y;
+        const float high = (b.x - low) * mix(.2f, 1, grow);
         const float heads = .75f * (a.z < 4 ? .5f : a.z < 8 ? 1 : a.z < 16 ? 2 : 4);
         const float odd = ease(.45f, 1, std::min(r / heads / 4.5f, a.z / 2.4f)), even = ease(.15f, .4f, a.z / 2.4f); // Fewer on a young or a narrow storm.
-        const float back = cloudStormBack * (1 - b.w * cloudStormThere(a.w));
+        const float gone = 1 - b.w * cloudStormThere(a.w);
+        const auto back = [&](float y) { return cloudStormBack * share(a.w > .5f ? 3 * gone - 2 * share((y - low) / (cloud.reach.w - low)) : gone); }; // It dissolves from its base upward.
         const auto part = [&](glm::vec2 from, float y0, float s0, glm::vec2 to, float y1, float s1) {
-            if (std::min(s0, s1) > back)
-                capsule(o, air, from, y0, s0 - back, to, y1, s1 - back, low, fall);
+            s0 -= back(y0), s1 -= back(y1);
+            if (s1 > 0)
+                s0 > 0 ? capsule(o, air, from, y0, s0, to, y1, s1, low, fall) : capsule(o, air, to, y1, s1, to, y1, s1, low, fall);
         };
         for (int n = 0; n < stormBubbles; ++n) {
-            const auto m = stormBubble(index, n, r, high);
+            const auto m = stormBubble(index, n, r, high, fall);
             const glm::vec2 head(m.head.x, m.head.z);
             if (m.size <= 0)
                 continue;
@@ -504,24 +518,14 @@ struct CloudReader {
         }
         return wet;
     }
-    [[nodiscard]] float roll(glm::vec2 air, glm::vec2 along, float bend) const {
+    [[nodiscard]] float roll(glm::vec2 air, glm::vec2 along, float apart, float bend) const {
         const glm::vec2 p = air + glm::vec2(cloud.unit) * 24.f;
-        return .5f + .5f * std::cos(6.2831853f * (glm::dot(p, {-along.y, along.x}) / 1.3f + bend));
+        return .5f + .5f * std::cos(6.2831853f * (glm::dot(p, {-along.y, along.x}) / apart + bend));
     }
-    // x: base above that of the state, y: thickness, below zero the distance to it.
-    [[nodiscard]] glm::vec2 sheet(glm::vec2 air) const {
-        if (cloud.sheet.x <= 0)
-            return {0, -1e3f};
-        const float wanted = cloud.map.w > 0 ? asked(air).y : 0;
-        const float patchy = cloud.rain.w * ease(.7f, .2f, mix(cloud.sheet.x, wanted, cloud.map.w));
-        glm::vec2 bent = air + .5f * (glm::vec2(field(air, 1.2f, 60), field(air, 1.2f, 61)) - .5f);
-        float heads = 1;
-        if (patchy > 0) {
-            const glm::vec2 large(field(air, .6f, 90), field(air, .6f, 91)), tiny(field(air, .3f, 92), field(air, .3f, 93));
-            bent += patchy * (.45f * (large - .5f) + .25f * (tiny - .5f));
-            heads = mix(1, .5f + .55f * large.x + .35f * tiny.y, patchy);
-        }
-        const float broad = field(air, 8, 67), middle = field(air, 2.4f, 65), fine = field(air, .8f, 66), size = 1.6f;
+    // cloudCells: what the level cuts, and how far a place is inside a cell.
+    [[nodiscard]] glm::vec2 cells(glm::vec2 air, glm::vec2 bent, bool wide) const {
+        const float size = wide ? 4.8f : 1.6f, scale = size / 1.6f;
+        const float broad = field(air, wide ? 12.f : 8.f, 67), middle = field(air, wide ? 6.f : 2.4f, 65), fine = field(air, wide ? 2.4f : .8f, 66);
         const glm::ivec2 home(glm::floor(bent / size));
         float first = 1e3f, second = 1e3f;
         for (int k = 0; k < 9; ++k) {
@@ -529,7 +533,7 @@ struct CloudReader {
             const auto v = dice(whole(c, size), 62);
             const auto r = rand(v);
             const float turn = 6.2831853f * (float((std::uint32_t(cloud.unit.z) + (v.y >> 8u)) % 5400u) + cloud.place.z) / 5400;
-            const float g = glm::length((glm::vec2(c) + .5f + (glm::vec2(r) - .5f) * .75f) * size + .2f * circle(turn) - bent);
+            const float g = glm::length((glm::vec2(c) + .5f + (glm::vec2(r) - .5f) * .75f) * size + .2f * circle(turn) - bent) / scale;
             if (g < first)
                 second = first, first = g;
             else
@@ -537,39 +541,66 @@ struct CloudReader {
         }
         float lump = ease(0, .7f, second - first) * (1 - .4f * first * first);
         if (cloud.sheet.w > 0) {
-            const float bend = 2.5f * broad + .7f * middle, which = ease(.35f, .65f, cloud.wind.w);
-            const float waves = mix(roll(bent, {cloud.streets.x, cloud.streets.y}, bend), roll(bent, {cloud.streets.z, cloud.streets.w}, bend), which);
+            const float bend = 2.5f * broad + .7f * middle, which = ease(.35f, .65f, cloud.wind.w), apart = 1.3f * scale;
+            const float waves = mix(roll(bent, {cloud.streets.x, cloud.streets.y}, apart, bend), roll(bent, {cloud.streets.z, cloud.streets.w}, apart, bend), which);
             lump = mix(lump, .15f + .75f * waves, cloud.sheet.w);
         }
-        const float slope = mix(.5f, .85f, patchy);
+        return {.42f * lump + .33f * broad + .15f * middle + .1f * fine, lump};
+    }
+    // x: base above that of the state, y: thickness, below zero the distance to it.
+    [[nodiscard]] glm::vec2 sheet(glm::vec2 air) const {
+        if (cloud.sheet.x <= 0)
+            return {0, -1e3f};
+        const float wanted = cloud.map.w > 0 ? asked(air).y : 0, covers = mix(cloud.sheet.x, wanted, cloud.map.w);
+        const float patchy = cloud.rain.w * ease(.7f, .2f, covers), domes = ease(.45f, .65f, cloud.sheet.z) * ease(.98f, .85f, covers), loose = std::max(patchy, domes);
+        glm::vec2 bent = air + .5f * (glm::vec2(field(air, 1.2f, 60), field(air, 1.2f, 61)) - .5f);
+        float heads = 1;
+        if (loose > 0) {
+            const glm::vec2 large(field(air, .6f, 90), field(air, .6f, 91)), tiny(field(air, .3f, 92), field(air, .3f, 93));
+            bent += loose * (.45f * (large - .5f) + .25f * (tiny - .5f));
+            heads = mix(1, .5f + .55f * large.x + .35f * tiny.y, patchy);
+        }
+        glm::vec2 cell(0);
+        if (domes < 1)
+            cell = cells(air, bent, false);
+        if (domes > 0) {
+            const auto wide = cells(air, bent + 1.5f * (glm::vec2(field(air, 3, 94), field(air, 3, 95)) - .5f), true);
+            const float own = 1 - domes, stretch = 1 / std::sqrt(own * own + domes * domes);
+            cell = glm::mix(cell, wide, domes), cell.x = .49f + (cell.x - .49f) * stretch;
+        }
+        const float slope = mix(.5f, .85f, loose), rise = mix(3.5f, 2, domes);
         float level = cloud.weave.w;
         if (cloud.map.w > 0) {
             const float s = wanted, most = std::clamp(s, .001f, .999f);
             const float thin = (.12f + (.115f - .035f * cloud.sheet.w) * ease(.3f, .8f, s)) / cloud.sheet.z;
-            level = mix(level, .5f - .32f * std::tanh(.42f * std::log(most / (1 - most))) - .55f * ease(.97f, 1, s) + .3f * ease(.02f, 0, s) - std::pow(thin, 1 / slope) / 3.5f, cloud.map.w);
+            level = mix(level, .5f - .32f * std::tanh(.42f * std::log(most / (1 - most))) - .55f * ease(.97f, 1, s) + .3f * ease(.02f, 0, s) - std::pow(thin, 1 / slope) / rise, cloud.map.w);
         }
-        const float over = .42f * lump + .33f * broad + .15f * middle + .1f * fine - level;
-        const float thick = over > 0 ? cloud.sheet.z * std::pow(share(over * 3.5f), slope) * mix(.5f, 1.25f, lump) * heads : over * .8f;
+        const float over = cell.x - level;
+        const float thick = over > 0 ? cloud.sheet.z * std::pow(share(over * rise), slope) * mix(.5f, 1.25f, cell.y) * heads : over * mix(.8f, 1.6f, domes);
         const float relief = cloud.weave.x * (field(bent, 1.2f, 68) + .5f * field(bent, .6f, 69) - .75f);
-        return {relief - .2f * std::min(thick, .4f) * (1 - share(over * 3.5f)), thick};
+        return {relief - .2f * std::min(thick, .4f) * (1 - share(over * rise)), thick};
     }
     // Thickness of the anvils, without the streaks at their edge.
     [[nodiscard]] float anvil(glm::vec2 air) const {
         float most = 0;
         for (std::size_t i = 0; i < 4; ++i) {
             const auto &a = cloud.storms[2 * i], &b = cloud.storms[2 * i + 1];
-            if (cloud.reach.w <= 0 || a.z <= 0 || a.w <= .25f || a.w >= 1)
+            if (cloud.reach.w <= 0 || a.z <= 0 || a.w <= .25f || a.w >= 1 || b.y <= 0)
                 continue;
-            const float spread = ease(.25f, .75f, a.w), r = a.z, end = b.y * mix(.15f, 1, spread);
+            using F = StormForm;
+            const float root = F::foot(a.z, b.x - cloud.heaps.y), r = root / F::root, speed = std::max(2.f, (b.y - F::still * r) / F::hours), ahead = F::source * r * r / speed;
+            const float round = std::min(r * std::sqrt(.85f + 18 * (a.w - .25f)), std::max(root, .5f * b.y));
+            const float up = std::min(std::clamp(ahead, root, round), 1.8f * a.z), beside = std::clamp(1.57f * ahead, root, round);
+            const float end = std::max(b.y * mix(.15f, 1, ease(.25f, .75f, a.w)), root);
             const glm::vec2 d = air - glm::vec2(a) - wind() * cloud.habit.w * (b.x - cloud.heaps.y);
-            const float x = glm::dot(d, wind()), y = glm::dot(d, {-cloud.wind.y, cloud.wind.x}), wide = mix(.8f, 1.5f, spread) * r + .32f * std::max(0.f, x);
-            const float side = .95f * wide;
-            const float s = std::min((end - x) * .7f, side - glm::length(glm::vec2(std::min(0.f, x) * side / (mix(1, 1.9f, spread) * r), y)));
+            const float x = glm::dot(d, wind()), y = glm::dot(d, {-cloud.wind.y, cloud.wind.x}), down = std::max(0.f, x), out = share(down / end);
+            const float half = beside * (1 + down / (down + 2.4f * ahead)) * std::sqrt(1 - .9f * out * out * out * out);
+            const float s = std::min((end - x) * .7f, half - glm::length(glm::vec2(std::min(0.f, x) * half / up, y)));
             if (s <= 0)
                 continue;
-            const float deep = 3.3f * std::exp(-std::pow(std::max(0.f, glm::length(d) / r - .5f), 1.1f)) + .25f + .45f * (1 - share(x / std::max(1.f, end)));
-            const float out = share(x / std::max(1.f, end)), rim = ease(0, .6f * r + .08f * std::max(0.f, x), s);
-            most = std::max(most, deep * mix(std::sqrt(rim), rim, share(3 * out)) * ease(.25f, .4f, a.w) * (1 - ease(.85f, 1, a.w)));
+            const float deep = F::deep - F::thins * out * out + F::funnel * std::exp(-glm::dot(d, d) / (.3f * r * r)), soft = share(3 * out), rim = ease(0, mix(.6f, 1.8f, soft), s);
+            const float veil = (F::veil + .45f * (1 - out)) * ease(0, .6f * r + .08f * down, s);
+            most = std::max(most, mix(std::min(F::lip * mix(std::sqrt(rim), rim, soft) + F::climb * s, deep), veil, ease(.12f, .5f, out)) * ease(.25f, .4f, a.w) * (1 - ease(.85f, 1, a.w)));
         }
         return most;
     }

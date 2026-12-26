@@ -180,7 +180,7 @@ inline double skyGlow(const render::OpenSky& s, double h) {
 
 // Whether both make the same colours and the same glow of light that has not changed.
 inline bool sameLook(const SkyFrame& a, const SkyFrame& b) {
-    const bool dark = a.stars[1].w > 0; // Else their place and their look change nothing.
+    const bool dark = a.stars[0].w > 0 || a.stars[1].w > 0 || a.stars[2].w > 0; // Else their place and their look change nothing.
     return a.colour == b.colour && a.own == b.own && a.glow == b.glow && a.stars[1].w == b.stars[1].w && a.nightLook.y == b.nightLook.y &&
            (!dark || (a.stars == b.stars && a.starLook == b.starLook && a.galaxyLook == b.galaxyLook && a.nightLook.x == b.nightLook.x));
 }
@@ -192,9 +192,10 @@ struct SkyKey {
     double glow = 0;
     bool clouds = false; // They change all the time.
     unsigned rows = 0;   // Of the milky way that are drawn.
+    bool settled = true; // Repeated scattering is worked out to the end.
     // A few metres up or down change nothing that shows.
     [[nodiscard]] bool same(const SkyKey& o) const {
-        return !clouds && !o.clouds && rows == o.rows && sameAir(light, o.light) && sameLook(light, o.light) && light.sun == o.light.sun && light.sunLight == o.light.sunLight && light.moon == o.light.moon &&
+        return !clouds && !o.clouds && rows == o.rows && settled == o.settled && sameAir(light, o.light) && sameLook(light, o.light) && light.sun == o.light.sun && light.sunLight == o.light.sunLight && light.moon == o.light.moon &&
                light.moonLight == o.light.moonLight && std::abs(height - o.height) <= .02f * o.height + .005f;
     }
     // Too much for one frame to be the day going on.
@@ -388,6 +389,8 @@ class SkyTrack {
         out.drives = drives(slot);
         if (out.drives) {
             owner = slot, idle = 0;
+            // The first light comes from a table that is a few percent off. A sky that stands still would keep it for good.
+            key.settled = owed == 0;
             out.shine = pace.step(key, gain, cut);
         } else {
             ++idle;

@@ -9,15 +9,21 @@
 //     draws some shots of the lists below, each in a page of its own. Only such a picture compares with one from Windows: the
 //     rays through clouds take turns, which are counted from the first frame of the player that has clouds
 //   node open-sky.mjs --light <player> [<name>...]
-//     measures the light of the sky on white land, a wall, a ceiling and in a mirror against the sky that a camera sees there
+//     measures the light of the sky on white land, a wall, a ceiling and in a mirror against the sky that a camera sees there.
+//     `rooms` measures how light that bounces follows the clouds, in a room and under a roof. `panes` compares three plates that
+//     blend with solid ones: they stand in the same air and in the shade of the same clouds
 //   node open-sky.mjs --deck <player>
 //     looks at a thick closed deck, whose clouds come in play and behind a cut: no hole, no sun and no moon through it
 //   node open-sky.mjs --windows <folder of the players> <new folder> [<name>...]
 //     draws the sky, and rain, snow and mist in a street, with Direct3D 12 on the processor (WARP), for a computer without a graphics
 //     card. Every picture must show something, and the debug layer of Windows must have nothing to say. Takes 25 minutes
+//   node open-sky.mjs --rooms <folder of the players> <new folder>
+//     measures `rooms` with the graphics card of a Windows computer, where the grid on surfaces can trace rays
+//   node open-sky.mjs --rays <folder of the players> <new folder> [--software]
+//     compares ray-traced shadows of the sun with shadow maps while clouds pass, with a card that traces rays
 // Needs Playwright. Set PLAYWRIGHT_PATH if it is installed elsewhere.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
@@ -38,6 +44,8 @@ const off = {
 // What Windows draws: all programs of the sky at least once, and those that share buffers with it. Few frames of small pictures,
 // because the processor draws them. `checked` ones run with the debug layer of Windows. None has a surface with lobes, see `cards`.
 const small = 'width=480 height=270 ev=-.7', solid = `${small} lobes=0`;
+const passing = `width=1280 height=720 ev=-.7 lobes=0 yard=1 rooms=1 land=.8 sun=35 clouds=.5 tier=2 x=40 z=-26 y=3 pitch=-8 drift=1500 drift-step=5 frames=60`; // Posts, a roof and a tower in the sun.
+const under = `${solid} yard=1 rooms=1 land=.8 sun=35 clouds=1 heaps=0 cloud-depth=1500 tier=1 x=40 z=-33 y=1.7`; // A roof under a closed deck.
 const windows = {
   solid: [`${solid} sun=35 frames=4`, 'checked'], low: [`${solid} sun=35 clouds=.4 cirrus=.5 tier=1 frames=4`, 'checked'], settled: [`${solid} sun=35 clouds=.4 cirrus=.5 tier=1 frames=40`],
   turning: [`width=480 height=270 lobes=0 sun=34 azimuth=75 clouds=.5 pitch=14 tier=2 auto=1 film=1 yaw-step=.0833 frames=40`],
@@ -50,8 +58,12 @@ const windows = {
   rain: [`${solid} sun=35 clouds=1 rain=10 wind=3 wet=1 puddles=.4 lamps=1 frames=4`, 'checked', 'weather'],
   many: [`${solid} sun=35 clouds=.4 tier=2 samples=4 temporal=0 reversed=1 frames=3`, 'checked'],
   partners: [`${solid} sun=20 clouds=.4 cirrus=.4 tier=2 fog=1 volumes=1 probes=1 mirrors=1 ao=1 contact=1 scale=67 bloom=.3 frames=4`, 'checked'],
+  bounce: [`${under} probes=1 ao=2 frames=40`, 'checked'], // The probes still hold the light from before the clouds in the first frames.
+  grid: [`${under} probes=3 frames=4`, 'checked'], patches: [`${under} patches=1 bounce=8 frames=4`, 'checked'],
   snow: [`${solid} sun=30 rain=3 temperature=-3 cover=40 wind=1 frames=4`, 'checked', 'weather'],
   mist: [`${solid} sun=20 closed=0 mist=.06 mist-top=2 dust=.002 fog=1 frames=4`, 'checked', 'weather'],
+  panes: [`${solid} yard=1 land=.8 sun=35 clouds=.6 tier=2 x=300 z=300 y=60 fov=60 panes=3 frames=8`, 'checked'], // Plates far away, half of each blends.
+  'wet-panes': [`${solid} sun=35 clouds=.6 rain=10 wet=1 x=62 y=3 z=20 pitch=-70 fov=50 mirrors=0 ao=0 frames=8`, 'checked', 'weather'], // And one in the rain.
   wet: [`width=480 height=270 nosky=1 ambient=.3 sunlight=1 rain=10 wet=1 puddles=.6 mirrors=0 ao=0 frames=3`, 'checked', 'weather'],
 };
 // For a real card, by name only. WARP of the runner takes minutes for the program that has lobes and shadow pages and
@@ -59,6 +71,8 @@ const windows = {
 const cards = {
   clear: [`${small} sun=35 frames=3`, 'checked'], 'glass-alone': [`${small} nosky=1 baked=1 frames=3`, 'checked'],
   'cloth-alone': [`${small} nosky=1 baked=1 cloth=1 frames=3`, 'checked'],
+  // The same place with shadow maps and with rays, below clouds that pass.
+  maps: [`${passing} rays=0`, 'checked'], rays: [`${passing} rays=1`, 'checked'],
 };
 
 // What is wrong in a picture of even places, in the browser and on Windows.
@@ -77,7 +91,35 @@ function marks({ width, height, data }) {
   }
   return { dots, share: both / own };
 }
+// A grey roof under a grey deck has few colours. So the light of its parts is compared with that of the land far away, which no
+// bounced light reaches: the land behind the roof and near it is as bright, and the roof from below and its posts, which the
+// land lights, a little darker. Where a part gets no light it is black. The numbers are shares of what the screen shows.
+const parts = {
+  'the roof from below': [180, 70, 300, 98, .7, 1.05], 'a post': [60, 80, 74, 230, .7, 1.05],
+  'the land behind the roof': [180, 146, 300, 184, .85, 1.1], 'the land near the roof': [180, 190, 300, 262, .8, 1.1],
+};
+const even = ({ width, data }) => {
+  const light = ([left, top, right, bottom]) => {
+    let sum = 0;
+    for (let y = top; y < bottom; ++y) for (let x = left; x < right; ++x) sum += luma(data.subarray(4 * (y * width + x)));
+    return sum / (right - left) / (bottom - top);
+  };
+  const far = light([180, 137, 300, 140]), shares = Object.entries(parts).map(([part, place]) => [part, light(place) / far, ...place.slice(4)]);
+  return shares.every(([, share, least, most]) => share >= least && share <= most) ? []
+    : [`the land far away has a brightness of ${far.toFixed(1)}, and of that has ${shares.map(([part, share, least, most]) => `${part} ${share.toFixed(2)} (${least} to ${most})`).join(', ')}`];
+};
+// The brightness on both sides of a seam, eight pixels wide and two away from it. Left is solid, and right blends.
+const beside = (seams) => ({ width, data }) => seams.flatMap(([what, seam, top, bottom]) => {
+  const [left, right] = [seam - 10, seam + 2].map((from) => {
+    let sum = 0;
+    for (let y = top; y < bottom; ++y) for (let x = from; x < from + 8; ++x) sum += luma(data.subarray(4 * (y * width + x)));
+    return sum / 8 / (bottom - top);
+  });
+  return Math.abs(right / left - 1) < .02 ? [] : [`what blends ${what} has ${(right / left).toFixed(3)} of the brightness of what is solid (${left.toFixed(1)})`];
+});
 const wrong = {
+  panes: beside([['at 400 m', 146, 102, 122], ['at 1500 m', 240, 102, 122], ['at 5000 m', 334, 102, 122]]), 'wet-panes': beside([['in the rain', 240, 90, 180]]),
+  bounce: even, grid: even, patches: even,
   turning: (picture) => { const { dots, share } = marks(picture); return [dots > 9 && `${dots} dots`, !(share > .5) && `the pattern that hides steps is not in it (${share.toFixed(2)})`].filter(Boolean); },
 };
 
@@ -152,7 +194,7 @@ async function without(player, before, out) {
 // A name can say how as well, to find out why a device is lost. `low:2` is low once more in a process of its own, `low:one` has
 // one processor, and with `low:traced` Windows checks every read and write of the shaders. They have the debug layer, `low:bare` does not.
 // `low:cirrus=0+frames=1` changes settings, and all of that goes together: `low:traced+nosky=1`. `clear:software` draws a
-// shot of the cards with the processor.
+// shot of the cards with the processor, and `low:card` one of the others with the card.
 const watch = (id, one) => `$p = Get-Process -Id ${id}; ${one ? '$p.ProcessorAffinity = 1; ' : ''}$most = 0; $free = 1e9
   while (!$p.HasExited) { $p.Refresh(); $most = [Math]::Max($most, $p.PagedMemorySize64); $free = [Math]::Min($free, (Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory); Start-Sleep -Milliseconds 500 }
   "it took up to $([int]($most / 1MB)) MB, and the computer had $([int]($free / 1KB)) MB left"`;
@@ -165,7 +207,7 @@ async function onWindows(players, out, ...names) {
     const folder = join(out, name), list = join(out, `${name}.txt`), parts = [], began = Date.now();
     writeFileSync(list, `${name} | ${settings}\n`);
     const code = await new Promise((done, fail) => {
-      const child = spawn(resolve(players, `${player}-player`, `kit-check-${player}.exe`), [folder, list, ...(windows[shot] || ways.includes('software') ? ['--software'] : []), ...((how || way) && !ways.includes('bare') ? ['--debug'] : []), ...(traced ? ['--trace'] : [])],
+      const child = spawn(resolve(players, `${player}-player`, `kit-check-${player}.exe`), [folder, list, ...((windows[shot] && !ways.includes('card')) || ways.includes('software') ? ['--software'] : []), ...((how || way) && !ways.includes('bare') ? ['--debug'] : []), ...(traced ? ['--trace'] : [])],
                           { windowsHide: true, timeout: Math.max(1000, Math.min(300000, end - Date.now())) });
       for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => parts.push(chunk));
       if (way) spawn('powershell', ['-NoProfile', '-Command', watch(child.pid, one)], { windowsHide: true }).stdout.on('data', (chunk) => process.stdout.write(`  ${name}: ${chunk}`));
@@ -179,7 +221,7 @@ async function onWindows(players, out, ...names) {
     try {
       const drawn = PNG.sync.read(readFileSync(join(folder, `${name}.png`))), picture = lookAt(drawn);
       found.push(...wrong[shot]?.(drawn) ?? []);
-      if (picture.colours < 1000 || picture.brightness < 3 || picture.brightness > 95) found.push(`it has ${picture.colours} colours and a brightness of ${picture.brightness}%`);
+      if ((picture.colours < 1000 && wrong[shot] !== even) || picture.brightness < 3 || picture.brightness > 95) found.push(`it has ${picture.colours} colours and a brightness of ${picture.brightness}%`);
     } catch { found.push('it was not drawn'); }
     console.log(`${found.length ? 'FAILED' : 'ok'}  sky on Windows, ${name}, ${Math.round((Date.now() - began) / 1000)} s`);
     for (const line of new Set(found)) console.log(`  ${line.slice(0, 1500)}`);
@@ -277,6 +319,129 @@ async function lightOf(page, name) {
   }).every(Boolean);
 }
 
+// Clouds shade the sun in light that bounces as they shade what the camera draws. `look` draws settings and says how bright
+// each picture is in green, and which technique made the bounce (gpu::DiffuseTechnique). Three ways add the light of the
+// sun that land gives back, so what they add must fall as the sun on open land does. Probes hold all light. The underside of
+// a roof on posts sees nothing but land, so it must get darker with the land. In a storm a room is not judged: its window
+// looks at the bright sky beside the storm.
+const bounces = { none: '', probes: 'probes=1', 'traced occlusion': 'probes=1 ao=2', grid: 'probes=2', 'grid with rays': 'probes=3', 'sun map': 'bounce=8', patches: 'patches=1 bounce=8 lobes=0' };
+async function roomsOf(look) {
+  const views = { land: 'x=0 z=20 y=2 pitch=-90', room: 'x=-40 z=-38.5 y=1.5', roof: 'x=40 z=-40 y=1 pitch=90', 'under the roof': 'x=40 z=-40 y=2 pitch=-90' }, order = [];
+  for (const [way, how] of Object.entries(bounces)) for (const name of ['clear', 'closed', 'storm'])
+    for (const [view, at] of Object.entries(views)) order.push({ way, name, view, settings: `${yard} rooms=1 ${how} ${skies[name]} ${at} fov=30 channel=1` });
+  const seen = await look(order.map(({ settings }) => settings)), at = (way, name, view) => seen[order.findIndex((o) => o.way === way && o.name === name && o.view === view)];
+  const light = (...key) => at(...key).light, sunOn = (name) => light('none', name, 'land') - light('none', name, 'under the roof'); // No sun gets under it.
+  let good = true, rows = 0;
+  const say = (way, name, view, text, right) => {
+    good &&= right;
+    ++rows;
+    console.log(`rooms, ${way.padEnd(16)} ${name.padEnd(6)} ${view.padEnd(14)} ${light(way, name, view).toFixed(4)}, clear ${light(way, 'clear', view).toFixed(4)}: ${text}${right ? '' : '  LIMIT NOT MET'}`);
+  };
+  for (const way of Object.keys(bounces).slice(1)) {
+    if (way === 'grid with rays' && at(way, 'clear', 'land').bounce !== 2) {
+      console.log(`rooms, ${way.padEnd(16)} not here, this device takes the grid without`);
+      continue;
+    }
+    const before = rows;
+    for (const name of ['closed', 'storm']) for (const view of ['room', 'roof', 'under the roof']) {
+      if (at(way, 'clear', 'land').bounce === 3) {
+        const now = light(way, name, view), even = light(way, 'clear', view) * light(way, name, 'land') / light(way, 'clear', 'land'), follows = now / even;
+        say(way, name, view, `${follows.toFixed(2)} of what the land outside keeps`, (name === 'storm' && view === 'room') || (now > even / 1.6 - step(now) && now < even * 1.6 + step(now)));
+        continue;
+      }
+      const added = (sky) => light(way, sky, view) - light('none', sky, view), sun = Math.max(0, sunOn(name) / sunOn('clear'));
+      if (added('clear') < .005) continue; // Nothing bounces there.
+      const kept = added(name) / added('clear');
+      say(way, name, view, `it adds ${added(name).toFixed(4)}, ${kept.toFixed(2)} of clear, and the land has ${sun.toFixed(2)} of the sun`, Math.abs(kept - sun) < Math.max(.1, step(light(way, name, view)) / added('clear')));
+    }
+    if (rows === before) {
+      good = false;
+      console.log(`rooms, ${way.padEnd(16)} adds no light anywhere  LIMIT NOT MET`);
+    }
+  }
+  console.log(`rooms: ${good ? 'all right' : 'NOT RIGHT'}, ${rows} rows, the grid was made ${at('grid with rays', 'clear', 'land').bounce === 2 ? 'with' : 'without'} rays`);
+  return good;
+}
+// Probes do not repeat to the byte with Direct3D 12, so the mean of a picture may be off by one step of 255 as a screen shows it.
+const step = (light) => { const shown = Math.max(0, light) ** (1 / 2.2) + 1 / 255; return shown ** 2.2 - Math.max(0, light); };
+const settled = 90; // Frames. Probes need about 60 after the camera jumps.
+// The mean of a picture that `channel` drew.
+function green(png) {
+  const { data } = PNG.sync.read(png), one = new DataView(new ArrayBuffer(4));
+  let sum = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    one.setUint32(0, ((data[i] << 24) | (data[i + 1] << 16) | (data[i + 2] << 8)) >>> 0);
+    sum += one.getFloat32(0);
+  }
+  return 4 * sum / data.length;
+}
+// Plates at 400, 1500 and 5000 metres, in the middle third of the height. Only what blends has no shorter program in a browser.
+async function panesOf(page) {
+  const seen = [];
+  for (const kind of [1, 2]) {
+    const draw = (k, more = '') => page.evaluate(([s, k]) => window.draw(s, k), [`${yard} sun=35 clouds=.6 tier=2 x=300 z=300 y=60 fov=60 panes=${kind} ${more}`, k]);
+    let state = await draw(0), frame = 1;
+    for (let tries = 0; state.coming && tries < 2000; ++tries) await new Promise((done) => setTimeout(done, 16)), state = await draw(0);
+    for (; frame < 100; ++frame) await draw(frame);
+    const light = await lightIn(page, (c) => draw(frame++, `channel=${c}`));
+    seen.push([-.4, 0, .4].map((side) => {
+      const sum = [0, 0, 0], middle = [side, .1].map((v, i) => size / 2 * (1 + (i ? -1 : 1) * v / Math.tan(Math.PI / 6))), wide = 12;
+      for (let y = Math.round(middle[1] - wide / 2); y < middle[1] + wide / 2; ++y) for (let x = Math.round(middle[0] - wide); x < middle[0] + wide; ++x)
+        for (let c = 0; c < 3; ++c) sum[c] += light[3 * (y * size + x) + c];
+      return sum;
+    }));
+  }
+  return [400, 1500, 5000].map((away, i) => {
+    const shares = seen[1][i].map((v, c) => v / seen[0][i][c]), good = shares.every((v) => Math.abs(v - 1) < .02);
+    console.log(`panes: at ${away} m what blends has ${shares.map((v) => v.toFixed(3)).join(' ')} of the light of what is solid${good ? '' : '  LIMIT NOT MET'}`);
+    return good;
+  }).every(Boolean);
+}
+const roomsIn = (page) => roomsOf(async (all) => {
+  const seen = [];
+  for (const settings of all) {
+    const draw = (k) => page.evaluate(([s, k]) => window.draw(s, k), [settings, k]);
+    let state = await draw(0);
+    for (let tries = 0; state.coming && tries < 2000; ++tries) state = await draw(0);
+    for (let k = 1; k < settled; ++k) state = await draw(k);
+    seen.push({ light: green(await page.locator('#view').screenshot()), bounce: state.bounce });
+  }
+  return seen;
+});
+// The same with a player of Windows, where the grid on surfaces can trace rays.
+const onCard = (players, out, name, software) => async (all) => {
+  mkdirSync(out, { recursive: true });
+  const list = join(out, `${name}.txt`), folder = join(out, name);
+  writeFileSync(list, all.map((settings, i) => `${i} | ${settings}${/frames=/.test(settings) ? '' : ` frames=${settled}`}\n`).join(''));
+  const minutes = software ? 5 : 15, began = Date.now(), { status, stderr } = spawnSync(resolve(players, 'open-sky-player', 'kit-check-open-sky.exe'), [folder, list, ...(software ? ['--software'] : [])], { encoding: 'utf8', windowsHide: true, timeout: minutes * 60000 });
+  assert.equal(status, 0, stderr || `Nothing came within ${minutes} minutes`);
+  console.log(`${name}: ${all.length} pictures in ${Math.round((Date.now() - began) / 1000)} s`);
+  const states = readFileSync(join(folder, 'states.txt'), 'utf8').trim().split('\n').map((line) => JSON.parse(line.slice(line.indexOf(' '))));
+  return all.map((_, i) => ({ light: green(readFileSync(join(folder, `${i}.png`))), ...states[i] }));
+};
+// Rays and shadow maps say what objects hide of the sun, and clouds shade what is left of it either way. So land looks the
+// same with both while clouds pass over it, and the shade below a roof does not get darker twice.
+// The processor instead of a card gets one pair, and need not trace.
+async function raysOf(look, software) {
+  const places = { 'open land': 'x=0 z=20 y=2 pitch=-90', 'under the roof': 'x=40 z=-40 y=2 pitch=-90' }, pairs = [], sky = software ? skies.broken.replace('tier=2', 'tier=1') : skies.broken;
+  for (const [place, at] of Object.entries(places)) for (let drift = 0; drift < 4000; drift += 500)
+    pairs.push({ place, drift, settings: `${yard} rooms=1 ${sky} ${at} fov=30 channel=1 drift=${drift} drift-step=5 frames=${software ? 6 : 40}` });
+  if (software) pairs.splice(0, pairs.length, pairs[1]);
+  const ways = pairs.map(({ settings }) => settings), seen = await look([...ways.map((way) => `${way} rays=0`), ...ways.map((way) => `${way} rays=1`)]), open = [];
+  let good = true, most = 0;
+  pairs.forEach(({ place, drift }, i) => {
+    const maps = seen[i], rays = seen[i + pairs.length], apart = Math.abs(rays.light / maps.light - 1), right = (rays.rays || software) && !maps.rays && apart < .03;
+    good &&= right;
+    most = Math.max(most, apart);
+    if (place === 'open land') open.push(rays.light);
+    console.log(`rays, ${place.padEnd(14)} drift ${String(drift).padEnd(4)} maps ${maps.light.toFixed(4)}, rays ${rays.light.toFixed(4)}${rays.rays ? '' : ', but no rays were drawn'}${right ? '' : '  LIMIT NOT MET'}`);
+  });
+  const range = Math.max(...open) / Math.min(...open), passed = software || range > 1.5;
+  if (!software) console.log(`rays, open land gets up to ${range.toFixed(2)} times its least light while clouds pass${passed ? '' : '  LIMIT NOT MET'}`);
+  console.log(`rays: ${good && passed ? 'all right' : 'NOT RIGHT'}, ${pairs.length} pairs, ${(100 * most).toFixed(1)}% apart at most, ${seen.slice(pairs.length).filter((one) => one.rays).length} drawn with rays`);
+  return good && passed;
+}
+
 // Nothing of the sun, the moon or the blue sky comes through a deck three kilometres thick, on any tier. The deck is the same
 // when the clouds came in play as behind a cut, and none of it is missing once the sky says that no cloud is still to come.
 async function deckOf(visitor) {
@@ -309,7 +474,7 @@ if (way === '--off' && rest.length === 3) await without(...rest);
 else if (way === '--light' && rest.length > 0) {
   const [player, ...names] = rest, failed = [];
   await visit(player, async (page) => {
-    for (const name of names.length ? names : Object.keys(skies)) if (!await lightOf(page, name)) failed.push(name);
+    for (const name of names.length ? names : [...Object.keys(skies), 'rooms', 'panes']) if (!await (name === 'rooms' ? roomsIn(page) : name === 'panes' ? panesOf(page) : lightOf(page, name))) failed.push(name);
   });
   assert.equal(failed.length, 0, `The light is not that of the sky: ${failed.join(', ')}`);
 } else if (way === '--deck' && rest.length === 1) {
@@ -327,6 +492,8 @@ else if (way === '--light' && rest.length > 0) {
   };
   try { await deckOf(visitor); } finally { await close?.(); }
 } else if (way === '--windows' && rest.length >= 2) await onWindows(...rest);
+else if (way === '--rooms' && rest.length === 2) assert(await roomsOf(onCard(...rest, 'rooms')), 'Light that bounces does not follow the clouds');
+else if (way === '--rays' && (rest.length === 2 || rest[2] === '--software')) assert(await raysOf(onCard(rest[0], rest[1], 'rays', rest[2]), rest[2]), 'Ray-traced shadows and clouds do not go together');
 else if (way === '--web' && rest.length > 2) {
   const [player, out, ...names] = rest;
   mkdirSync(out);
@@ -339,6 +506,6 @@ else if (way === '--web' && rest.length > 2) {
   });
   assert.equal(bad.length, 0, bad.join(', '));
 } else {
-  console.error('Usage: node open-sky.mjs --off <player> <player of the engine before> <new folder> | --web <player> <new folder> <name>... | --light <player> [<name>...] | --deck <player> | --windows <folder of the players> <new folder> [<name>...]');
+  console.error('Usage: node open-sky.mjs --off <player> <player of the engine before> <new folder> | --web <player> <new folder> <name>... | --light <player> [<name>...] | --deck <player> | --windows <folder of the players> <new folder> [<name>...] | --rooms <folder of the players> <new folder> | --rays <folder of the players> <new folder> [--software]');
   process.exitCode = 2;
 }

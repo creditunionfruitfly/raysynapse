@@ -75,6 +75,7 @@
 #ifdef ENGINE_STUDIO_BENCHMARK
 #include "dense-light-cost.hpp"
 #endif
+#include "lamps.hpp" // Last. Its timer brings in windows.h, which turns `small` and `near` into macros.
 
 #ifdef KIT_CHECK_SSSR
 namespace kit_sssr {
@@ -1614,6 +1615,28 @@ extern "C" EMSCRIPTEN_KEEPALIVE int viewsTime(int setup, int menu, int restart) 
     std::cerr << e.what() << '\n';
     return 0;
 }
+// The shadows of lamps. lamps.js times them.
+std::unique_ptr<lampcheck::Yard> yard;
+extern "C" EMSCRIPTEN_KEEPALIVE const char* lampsPlan() {
+    bakedText = lampcheck::plan();
+    return bakedText.c_str();
+}
+extern "C" EMSCRIPTEN_KEEPALIVE int lampsOpen(int stage) try {
+    if (!yard)
+        yard = std::make_unique<lampcheck::Yard>();
+    yard->open("/shaders", unsigned(stage), false);
+    return 1;
+} catch (const std::exception& e) {
+    std::cerr << e.what() << '\n';
+    return 0;
+}
+extern "C" EMSCRIPTEN_KEEPALIVE int lampsDraw(int which, int first) try {
+    yard->draw(unsigned(which), first != 0);
+    return 1;
+} catch (const std::exception& e) {
+    std::cerr << e.what() << '\n';
+    return 0;
+}
 // Screen-space reflections: one page draws every shot in order. reflectionLog describes them.
 std::unique_ptr<reflectcheck::Check> reflected;
 std::string reflectionText;
@@ -1975,6 +1998,10 @@ int main(int argc, char** argv) try {
     }
     if (argc == 2 && std::string_view(argv[1]) == "--temporal-cost") {
         temporalcheck::cost(fs::absolute(argv[0]).parent_path() / "shaders");
+        return 0;
+    }
+    if (argc == 2 && std::string_view(argv[1]) == "--lamps-cost") {
+        lampcheck::cost(fs::absolute(argv[0]).parent_path() / "shaders");
         return 0;
     }
     if (argc == 2 && std::string_view(argv[1]) == "--views-cost") {

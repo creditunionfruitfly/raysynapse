@@ -805,6 +805,9 @@ inline unsigned cameraParts(const Constants& frame, const std::span<const uint32
            (frame.cutaways[0].place.w > 0 ? PART_CUTAWAYS : 0u) | (frame.contact.z > 0 ? PART_CONTACT : 0u) |
            (frame.contact.w > 0 ? PART_CONTACT_LAMPS : 0u) | (weather ? PART_WEATHER : 0u) | (weather || air ? PART_AIR : 0u);
 }
+// What the whole program of a browser holds beside PART_ALL, for a pipeline with an open sky or with weather. It draws
+// while the browser compiles a shorter one, and always where there is none: surfaces that blend, cut-outs with samples.
+inline unsigned wholeAir(bool openSky, bool weather) { return (weather ? PART_WEATHER : 0u) | (openSky || weather ? PART_AIR : 0u); }
 
 // Whether drawing the depth of solid surfaces before their colour costs less than it saves: their
 // triangles go through twice, and in return no hidden pixel is shaded. The two were even at about

@@ -22,7 +22,7 @@ import { GAME_RULES, buildGameSchema } from './game-schema.mjs';
 import { readGame } from './import.mjs';
 import { packageWeb } from './package.mjs';
 import { parse, usage } from './run.mjs';
-import { diffStateKeys, validateSchema } from './schema-validate.mjs';
+import { diffStateKeys, stateExample, validateSchema } from './schema-validate.mjs';
 import { DEFAULT_FPS, KEY_NAMES, compileScript, filmReport, loadScript, prepareFilms } from './script.mjs';
 
 const here = import.meta.dirname;
@@ -958,7 +958,7 @@ test('cli-output.schema.json validates complete success shapes for every command
   const stateSchema = { $defs: cliSchema.$defs, $ref: '#/$defs/gameState' };
   const sampleState = {
     frame: 121, elapsedSeconds: 2.01666667, quality: 'high', locale: 'en-US',
-    rendering: { cascades: 4, autoExposure: true, ambientOcclusion: true, contactShadows: true, contactLamps: 0, rayShadows: false, rayShadowsReason: '', screenReflections: true, reflectionTechnique: 'screen', reflectionPlane: null, reflectionProbe: false, roughFallback: false, movingMirror: false, glassFallback: false, scatterMode: 'none', focusBlur: 'none', bounceLight: 'probes', geometry: 'off', geometryReason: '', culling: 'occlusion', cullingReason: '', receiverHistory: false, splitCoverage: false, solidFallback: false, radialCoverage: false, recovering: false, historyFrames: 120, fog: true, textureFormats: 'srgb8', images: { streaming: 0, waiting: 0, failed: 0, error: '' }, temporal: 'stock', temporalCoverage: 'none', internalSize: { width: 1280, height: 720 }, imageBytes: 224395264 },
+    rendering: { cascades: 4, autoExposure: true, ambientOcclusion: true, contactShadows: true, contactLamps: 0, rayShadows: false, rayShadowsReason: '', screenReflections: true, reflectionTechnique: 'screen', reflectionPlane: null, reflectionProbe: false, roughFallback: false, movingMirror: false, glassFallback: false, scatterMode: 'none', focusBlur: 'none', bounceLight: 'probes', geometry: 'off', geometryReason: '', culling: 'occlusion', cullingReason: '', receiverHistory: false, splitCoverage: false, solidFallback: false, radialCoverage: false, recovering: false, historyFrames: 120, fog: true, openSky: 'off', openSkyReason: '', cloudsComing: false, weather: { drops: 0, sheltered: false, reason: '' }, textureFormats: 'srgb8', images: { streaming: 0, waiting: 0, failed: 0, error: '' }, temporal: 'stock', temporalCoverage: 'none', internalSize: { width: 1280, height: 720 }, imageBytes: 224395264 },
     renderSize: { width: 1280, height: 720 },
     camera: { eye: [0, 2.1, -3.8], direction: [0, -0.285227, -0.95846], fovY: 0.75, aspect: 1.77777778, near: 0.05, far: 120 },
     stats: { draws: 7, triangles: 4216, opaqueCalls: 7, opaqueTriangles: 4216, transparentCalls: 0, transparentTriangles: 0, instances: 7 },
@@ -1497,14 +1497,11 @@ function checkAgentsCodeSync({
   winShotTarget,
   linuxShotTarget,
 }) {
-  // 1. State JSON example in AGENTS.md: exact keys match host/state.hpp and cli-output.schema.json recursively (G3-m4)
-  const jsonBlocks = [...agentsText.matchAll(/```json\r?\n([\s\S]*?)```/g)];
-  assert(jsonBlocks.length >= 1, 'AGENTS.md must contain a real state JSON example');
-  const docState = jsonBlocks.map((block) => JSON.parse(block[1])).find((block) => 'frame' in block);
-  assert(docState, 'docs/agent-json.md must show a state file');
+  // 1. Compare the documented state with host/state.hpp and cli-output.schema.json recursively.
+  const docState = stateExample(agentsText);
   const stateSchema = { $defs: cliSchema.$defs, $ref: '#/$defs/gameState' };
   const schemaErrs = validateSchema(docState, stateSchema);
-  assert.deepEqual(schemaErrs, [], `AGENTS.md state example failed schema: ${schemaErrs.join('; ')}`);
+  assert.deepEqual(schemaErrs, [], `docs/agent-json.md state example failed schema: ${schemaErrs.join('; ')}`);
   // Build canonical nested key tree directly from cli-output.schema.json's gameState $def and compare recursively!
   const schemaShape = (node) => {
     if (node.$ref) {
@@ -1626,7 +1623,7 @@ test('G3: every new AGENTS.md & recipe statement matches code constants with one
     assert.throws(() => checkAgentsCodeSync(mutated), `Negative control failed to catch: ${label}`);
   }
   // G3-m4 direct recursive helper negative control: removing a nested key (lights.sun.radiance) MUST fail!
-  const docExample = [...base.agentsText.matchAll(/```json\r?\n([\s\S]*?)```/g)].map((block) => JSON.parse(block[1])).find((block) => 'frame' in block);
+  const docExample = stateExample(base.agentsText);
   const missingNested = structuredClone(docExample);
   delete missingNested.lights.sun.radiance;
   assert.throws(() => assertMatchingStateKeys(missingNested, docExample), /lights\.sun/);

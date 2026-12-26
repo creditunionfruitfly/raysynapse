@@ -176,7 +176,7 @@ void ScenePass::submit(const CommandEncoder& encoder) const {
     // Browser presentation is implicit at the end of requestAnimationFrame.
 }
 
-ShaderModule ScenePass::shader(const std::filesystem::path& directory, const char* name, bool invariant) const {
+static std::string shaderText(const std::filesystem::path& directory, const char* name) {
     const auto path = directory / (std::string(name) + ".wgsl");
     render::detail::InputFile file(path);
     if (!file)
@@ -185,6 +185,13 @@ ShaderModule ScenePass::shader(const std::filesystem::path& directory, const cha
     std::string source(static_cast<size_t>(file.size()), '\0');
     if (!file.read(source.data(), source.size()))
         throw std::runtime_error("Cannot read shader " + path.string());
+    return source;
+}
+bool ScenePass::names(const std::filesystem::path& directory, const char* name, std::string_view word) {
+    return shaderText(directory, name).contains(word);
+}
+ShaderModule ScenePass::shader(const std::filesystem::path& directory, const char* name, bool invariant) const {
+    auto source = shaderText(directory, name);
     // Slang has no word for it.
     constexpr std::string_view position = "@builtin(position)";
     if (const auto at = invariant ? source.find(position) : source.npos; at != source.npos)
@@ -193,7 +200,7 @@ ShaderModule ScenePass::shader(const std::filesystem::path& directory, const cha
     wgsl.code = std::string_view(source);
     ShaderModuleDescriptor desc{.nextInChain = &wgsl, .label = name};
     auto made = gpu.CreateShaderModule(&desc);
-    if (collecting[0])
+    if (collecting[0]) {
         for (unsigned page = 0; page < 2; ++page)
             if (const std::string_view own = name, pass = page ? "page-vs" : "scene-vs", baked = !page && bakedLight ? "baked-" : "";
                 own.starts_with(baked) && own.substr(baked.size()) == pass) {
@@ -203,6 +210,7 @@ ShaderModule ScenePass::shader(const std::filesystem::path& directory, const cha
                 if (std::filesystem::exists(directory / (other + ".wgsl")))
                     twins.push_back({made, shader(directory, other.c_str(), invariant)});
             }
+    }
     return made;
 }
 
@@ -450,7 +458,12 @@ Prepared ScenePass::single(const Program& program, bool transparent, bool bothSi
                            bool counted, const Prepared* after, bool begin) const {
     Prepared result;
     result.state = std::make_shared<Prepared::State>();
-    const auto recipe = std::make_shared<const Recipe>(program, transparent, bothSides, lines);
+    const auto recipe = [&] {
+        auto made = std::make_shared<Recipe>(program, transparent, bothSides, lines);
+        if (wholeAir && made->parts == ~0u && made->camera())
+            made->parts = gpu::detail::PART_ALL | wholeAir;
+        return std::shared_ptr<const Recipe>(std::move(made));
+    }();
     result.state->recipe = recipe;
     const auto make = [gpu = gpu, most = limits.maxColorAttachments, recipe](std::function<void(RenderPipeline)> later) {
         return build(gpu, most, recipe->program(recipe->parts), recipe->transparent, recipe->bothSides, recipe->lines, std::move(later));

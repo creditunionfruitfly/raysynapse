@@ -38,14 +38,16 @@ bool visible(std::span<const IndirectSurface> surfaces, const IndirectSurface& f
     return true;
 }
 
-vec3 outgoing(std::span<const IndirectSurface> surfaces, const IndirectSurface& s, vec3 p,
+// The light that a surface sends out, and behind it the share that comes from the sun, which clouds take away.
+vec4 outgoing(std::span<const IndirectSurface> surfaces, const IndirectSurface& s, vec3 p,
               const Lighting& light, std::span<const render::lights::Light> locals) {
     if (s.albedo == vec3(0))
-        return s.emission;
+        return vec4(s.emission, 0);
     const auto n = normal(s), sun = glm::normalize(light.direction);
     vec3 incoming{0};
     if (dot(n, sun) > 0 && (light.layers & 1) && visible(surfaces, s, p, sun, std::numeric_limits<float>::max()))
         incoming += light.radiance * dot(n, sun);
+    const auto sunny = s.albedo * (incoming / pi);
     const auto point = light.pointPosition - p;
     if (light.pointIntensity != vec3(0) && dot(n, point) > 0 && visible(surfaces, s, p, point, 1))
         incoming += light.pointIntensity * (dot(n, glm::normalize(point)) / std::max(.001f, dot(point, point)));
@@ -70,7 +72,9 @@ vec3 outgoing(std::span<const IndirectSurface> surfaces, const IndirectSurface& 
         if (weight > 0 && visible(surfaces, s, p, d, 1))
             incoming += l.intensity * (dot(n, axis) * weight * weight / std::max(l.radius * l.radius, d2));
     }
-    return s.emission + s.albedo * (incoming / pi);
+    const auto all = s.emission + s.albedo * (incoming / pi);
+    const auto sum = [](vec3 c) { return c.x + c.y + c.z; };
+    return vec4(all, sum(all) > 0 ? sum(sunny) / sum(all) : 0.f);
 }
 } // namespace
 
@@ -135,12 +139,12 @@ void Pipeline::prepareIndirect(Packet& packet, const Lighting& light, const Effe
                 for (unsigned x = 0; x < side; ++x) {
                     const auto p = s.center + s.u * ((2 * x + 1.f) / side - 1) + s.v * ((2 * y + 1.f) / side - 1);
                     const auto radiance = outgoing(patches, s, p, light, sources);
-                    if (radiance == vec3(0))
+                    if (vec3(radiance) == vec3(0))
                         continue;
-                    if (!glm::all(glm::lessThanEqual(radiance, vec3(1.e25f))))
+                    if (!glm::all(glm::lessThanEqual(vec3(radiance), vec3(1.e25f))))
                         throw std::invalid_argument("IndirectSurface outgoing light out of range");
                     write({p, area});
-                    write({radiance, 0});
+                    write(radiance);
                 }
         }
         const std::array<vec4, 4> shape{vec4(s.center, float(start)), vec4(normal(s), float(patchWords.size())),

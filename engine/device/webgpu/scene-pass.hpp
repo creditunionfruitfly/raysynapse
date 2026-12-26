@@ -246,6 +246,7 @@ class ScenePass {
     ScenePass& operator=(const ScenePass&) = delete;
 
     Device gpu;
+    unsigned wholeAir = 0; // See detail::wholeAir. Set before the first camera program is made.
     wgpu::Queue queue;
     wgpu::Instance instance;
     wgpu::Surface surface;
@@ -289,6 +290,9 @@ class ScenePass {
 
     // With `invariant` a vertex program puts the same vertex in the same place in every pipeline.
     wgpu::ShaderModule shader(const std::filesystem::path& directory, const char* name, bool invariant = false) const;
+    // Whether the staged text of a program has this name in it. The open sky and weather put texts with more bindings in
+    // the place of the plain ones.
+    static bool names(const std::filesystem::path& directory, const char* name, std::string_view word);
     // `after` starts the compiler only when that program is ready. The browser then finds the shared
     // shader in its cache. Without `counted` it starts when nothing that counts is on its way, one at a time.
     // Without `begin` it starts at Prepared::want().

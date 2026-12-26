@@ -1,4 +1,5 @@
 #include "../transport.hpp"
+#include "../camera-names.hpp"
 #include "../../materials/sky.hpp"
 #include "../../render/atmosphere.hpp"
 #include <cstring>
@@ -239,6 +240,9 @@ D3D12_STATIC_SAMPLER_DESC resolveSampler(UINT slot, ResolveSampler mode) {
     throw std::invalid_argument("Invalid resolve sampler");
 }
 
+// The cameras, fog, fire and smoke that know the air of the open sky, or that and weather. Named as stage.cmake stages them.
+const char* airPrefix(const Quality& quality) { return quality.weather ? "weather-" : quality.openSky ? "sky-" : ""; }
+
 struct TransportStates {
     using Sides = std::array<Pipeline, 2>;
     ComPtr<ID3D12RootSignature> mesh, screen;
@@ -405,12 +409,19 @@ struct TransportStates {
         const std::string variant =
             bakedLight ? "baked-"
             : quality.diffuseGrid && physical && !trace && !quality.indirectSurfaces ? "grid-" : "";
-        const auto pixel = [&](const std::string& name, const std::string& prefix = {}) {
-            return dir / (prefix + (sky ? "atmosphere-" : physical ? "physical-" : "") + name + "-ps.dxil");
-        };
+        const std::string ordinary = sky ? "atmosphere-" : physical ? "physical-" : "";
+        const auto pixel = [&](const std::string& name) { return dir / (ordinary + name + "-ps.dxil"); };
+        const bool early = pages && !quality.directionalRefinement;
         // Every camera program has a variant that knows the air of the open sky, and one that knows wet, snowy and dusty
-        // ground too. A dry frame skips that by a branch.
-        const std::string airName = quality.weather ? "weather-" : quality.openSky ? "sky-" : "", seen = airName + variant;
+        // ground too. A dry frame skips that by a branch. Reading rays takes time in every pixel even while they are off, so
+        // those cameras are programs of their own as well.
+        const detail::CameraVariant seen{airPrefix(quality), quality.rayShadows && ctx.raytracing && early && !trace, variant};
+        const auto cameraProgram = [&](const std::string& name) {
+            const auto file = dir / name;
+            if (seen.rays && !std::filesystem::exists(file))
+                throw std::runtime_error("Quality::rayShadows needs " + name + ". Call engine_stage_ray_shadows for the target and build again");
+            return Shader(file);
+        };
         // Ambient occlusion has its own camera programs. The stock ones stay as they are.
         const std::string scene = std::string(quality.indirectSurfaces ? "indirect-" : "") +
                                   (quality.ambientOcclusion ? "occlusion-" : "") +
@@ -421,7 +432,7 @@ struct TransportStates {
                             : physical                      ? "physical-scene-vs.dxil"
                                                             : "scene-vs.dxil";
         const auto passName = quality.differentialMotion ? "motion-" + scene : scene;
-        const Shader vs(dir / vertex), ps(pixel(passName, seen));
+        const Shader vs(dir / vertex), ps(cameraProgram(seen.name(ordinary + passName + "-ps.dxil")));
         std::optional<Shader> coverage, filter, featureVertex;
         if (hasThin) {
             featureVertex.emplace(dir / (bakedLight ? "baked-physical-thin-vs.dxil"
@@ -431,7 +442,7 @@ struct TransportStates {
             thin.emplace();
         }
         if (quality.jointFiltering) {
-            filter.emplace(pixel("joint", seen));
+            filter.emplace(dir / detail::CameraVariant{seen.air, false, variant}.name(ordinary + "joint-ps.dxil"));
             integrated.emplace();
         }
         if (quality.separateCoverage)
@@ -439,7 +450,7 @@ struct TransportStates {
         else if (quality.photometric)
             emitters.emplace();
         if (quality.sampleCutouts) {
-            coverage.emplace(pixel("coverage-" + scene, seen));
+            coverage.emplace(cameraProgram(seen.name(ordinary + "coverage-" + scene + "-ps.dxil")));
             masked.emplace();
         }
         if (quality.layerInspection) {
@@ -447,15 +458,14 @@ struct TransportStates {
             if (coverage)
                 maskedLayers.emplace();
         }
-        const bool early = pages && !quality.directionalRefinement;
         std::optional<Shader> cut, few, recording;
         if (early) {
             cut.emplace(dir / "cut-depth-ps.dxil"), cutDepth.emplace();
             solidDepth.emplace();
             paged.emplace();
-            if (const auto file = dir / (airName + "bare-" + pixel(passName, variant).filename().string()); std::filesystem::exists(file))
+            if (const auto file = dir / seen.name(ordinary + passName + "-ps.dxil", true); std::filesystem::exists(file))
                 few.emplace(file), bare.emplace();
-            if (const auto file = dir / (airName + "surface-ps.dxil"); quality.screenReflections && std::filesystem::exists(file))
+            if (const auto file = dir / detail::CameraVariant{seen.air}.name("surface-ps.dxil"); quality.screenReflections && std::filesystem::exists(file))
                 recording.emplace(file), records.emplace();
         }
         const auto sceneLayout = graphics(mesh.Get(), vs, ps.code(), false).InputLayout;
@@ -587,12 +597,17 @@ struct TransportStates {
             // The shared reflection and dual-atlas branches change the generated DXIL
             // even when idle. Prepare the plain program too if strength can drop to zero.
             const bool plain = !quality.probeEnvironment && !quality.indirectSurfaces && variant.empty();
-            const auto prefix = airName + (plain && !quality.screenReflections ? "plain-" : variant);
-            const Shader surface(program(camera.c_str(), prefix)), sunVs(vertexProgram("light", "light-vs.dxil")),
-                sun(program("light"));
+            auto prefixed = seen;
+            if (plain && !quality.screenReflections)
+                prefixed.light = "plain-";
+            const auto surfaceOf = [&](const detail::CameraVariant& kind) {
+                return cameraProgram(kind.name(detail::materialProgram(name, camera.c_str()) + ".dxil"));
+            };
+            const Shader surface(surfaceOf(prefixed)), sunVs(vertexProgram("light", "light-vs.dxil")), sun(program("light"));
             std::optional<Shader> unreflected;
             if (plain && quality.screenReflections) {
-                unreflected.emplace(program(camera.c_str(), airName + "plain-"));
+                prefixed.light = "plain-";
+                unreflected.emplace(surfaceOf(prefixed));
                 host.plain.emplace();
             }
             if (quality.layerInspection)
@@ -602,7 +617,7 @@ struct TransportStates {
             if (const auto file = dir / (detail::materialProgram(name, "cut-depth") + ".dxil"); std::filesystem::exists(file))
                 holes.emplace(file), host.cutDepth.emplace(), host.solidDepth.emplace();
             std::optional<Shader> brief; // Needs a build that staged it. Else the whole program records the surface.
-            if (const auto file = dir / (airName + detail::materialProgram(name, "surface") + ".dxil");
+            if (const auto file = dir / detail::CameraVariant{seen.air}.name(detail::materialProgram(name, "surface") + ".dxil");
                 quality.screenReflections && pages && std::filesystem::exists(file))
                 brief.emplace(file), host.records.emplace();
             for (size_t side = 0; side < 2; ++side) {
@@ -692,7 +707,7 @@ struct TransportStates {
             // One program serves with and without ambient occlusion, so the name has no occlusion prefix.
             const std::string lobePass = pages ? std::string(detail::pageProgram(quality)) : std::string("scene");
             const auto camera = [&](Host& own, const Shader& vertexShader, const std::string& prefix) {
-                const Shader surface(dir / (seen + prefix + lobePass + "-ps.dxil"));
+                const Shader surface(cameraProgram(seen.name(prefix + lobePass + "-ps.dxil")));
                 if (quality.layerInspection)
                     own.layers.emplace();
                 for (size_t side = 0; side < 2; ++side) {
@@ -729,7 +744,7 @@ struct TransportStates {
                 camera(own, moved ? *moved : vs, "material-" + name + "-lobes-");
             }
             if (quality.scatterBlur) {
-                const Shader apart(dir / (seen + "lobes-scatter-" + lobePass + "-ps.dxil"));
+                const Shader apart(cameraProgram(seen.name("lobes-scatter-" + lobePass + "-ps.dxil")));
                 scattering.emplace();
                 for (size_t side = 0; side < 2; ++side) {
                     auto desc = graphics(mesh.Get(), vs, apart.code(), side != 0);
@@ -1008,10 +1023,11 @@ struct Pipeline::Impl {
     // Optional offscreen views, created by the first configureTargets or presentTargets.
     std::unique_ptr<d3d12::TargetSet> views;
     std::vector<render::MaterialMaps> bound; // Scene textures per material. Empty with live maps.
-    bool gpuDeformation = false, bent = false;
+    bool bent = false;
     bool posed = false;  // GPU skinning ran for a render target of this window frame.
     bool beside = false; // The last window frame was a draw, so render targets stand beside a window.
     std::filesystem::path shaderDirectory;
+    std::string airName; // Before the name of a program that knows the air of an open sky or weather. Empty without either.
     // Quality::outputPass: automatic exposure and HDR for the window.
     d3d12::OutputPass mapping;
     d3d12::FocusPass focus; // Quality::focusBlur.
@@ -1085,6 +1101,7 @@ struct Pipeline::Impl {
         detail::checkPicturesRead(config.shaderDirectory, quality);
         checkExtent(config.width, config.height);
         shaderDirectory = config.shaderDirectory;
+        airName = d3d12::airPrefix(quality);
         vsync = config.vsync;
         detail::resolveShadowFallback(quality, context.raytracing);
         const bool trace = quality.tracing != Tracing::raster && context.raytracing;
@@ -1220,7 +1237,6 @@ struct Pipeline::Impl {
         } else {
             bound = std::move(bindings);
         }
-        gpuDeformation = quality.computeBend || quality.skinning != nullptr;
         bent = quality.computeBend;
         if (quality.sky) {
             sky.create(context, config.shaderDirectory, *primary.states.mesh.Get(), quality.sceneSamples, *quality.sky);
@@ -1286,7 +1302,7 @@ struct Pipeline::Impl {
                 readableDepth = true;
             }
             if (quality.diffuseGrid && quality.temporalScale != TemporalScale::off)
-                (void)diffuse.prepare(context, shaderDirectory, geometry, scene, skin.firstDraw(), DiffuseLight::shared);
+                (void)diffuse.prepare(context, shaderDirectory, airName, geometry, scene, skin.firstDraw(), DiffuseLight::shared);
         }
         if (quality.computeBend) {
             const auto pose = skin.bindPose();
@@ -1335,11 +1351,11 @@ struct Pipeline::Impl {
                 lightTargets(*alternate);
         }
         if (quality.ambientOcclusion) {
-            occlusion.create(context, config.shaderDirectory, quality.sceneSamples, quality.diffuseGrid);
+            occlusion.create(context, config.shaderDirectory, d3d12::airPrefix(quality), quality.sceneSamples, quality.diffuseGrid);
             readableDepth = true;
         }
         if (quality.volumes) {
-            volumes.create(context, config.shaderDirectory, quality.shadowPages != 0, quality.sceneSamples, quality.volumes);
+            volumes.create(context, config.shaderDirectory, d3d12::airPrefix(quality), quality.shadowPages != 0, quality.sceneSamples, quality.volumes);
             readableDepth = true;
         }
         clearHint = config.offscreenClear;
@@ -1358,7 +1374,7 @@ struct Pipeline::Impl {
         if (primary.states.fogVolume)
             air.create(context);
         if (quality.fogTile)
-            fog.create(context, config.shaderDirectory, quality.shadowPages != 0, *primary.states.mesh.Get(),
+            fog.create(context, config.shaderDirectory, d3d12::airPrefix(quality), quality.shadowPages != 0, *primary.states.mesh.Get(),
                        quality.sceneSamples, quality.fogTile, quality.fogSlices);
         if (quality.weather) {
             if (quality.environment)
@@ -2475,7 +2491,7 @@ struct Pipeline::Impl {
         if (reflecting)
             detail::enableReflections(frame, effects.screenReflections, packet.mirror.moving);
         const auto technique = packet.diffuseOffset
-                                   ? diffuse.prepare(context, shaderDirectory, geometry, scene, skin.firstDraw(),
+                                   ? diffuse.prepare(context, shaderDirectory, airName, geometry, scene, skin.firstDraw(),
                                                      effects.diffuseLight)
                                    : DiffuseTechnique::off;
         // The extra resolve constants and the borrowed frame inputs share
@@ -2537,6 +2553,10 @@ struct Pipeline::Impl {
             std::memcpy(mapped.data(), packet.lightWords.data(), bytes);
             if (opened && packet.distantWord)
                 std::memcpy(mapped.data() + 4 * (packet.distantWord + packet.distantScale), &frame.reserved[0].w, sizeof(float));
+            if (packet.diffuseOffset && opened && openSky.shadow()) {
+                const std::uint32_t flags = packet.lightWords[packet.diffuseOffset + packet.bounceFlags] | packet.bounceClouds;
+                std::memcpy(mapped.data() + 4 * (packet.diffuseOffset + packet.bounceFlags), &flags, sizeof(flags));
+            }
             // Each list has a separate ExecuteCommandLists. This buffer decays
             // to COMMON between executions. The first copy promotes it to COPY_DEST.
             const auto prefix = packet.diffuseOffset ? sizeof(uint32_t) * packet.diffuseOffset : bytes;
@@ -2654,9 +2674,11 @@ struct Pipeline::Impl {
                         all.views[view] = {packet.changes[i].matrix, glm::vec2(float(packet.shadowWords.front()))};
             picks.begin(list, outputSlot, flightIndex, *feed, packet.picked, all, pixels, samples, reverse, seen, picking ? farthest.address(outputSlot) : 0);
         }
+        auto* const shade = opened ? openSky.shadow() : nullptr; // Of clouds on everything.
+        const d3d12::GpuAddress cloudsOnBounce = airName.empty() ? 0 : shade ? shade->GetGPUVirtualAddress() : air.none();
         if (packet.diffuseOffset) {
             const TimedPass pass(list, "Bounce light");
-            diffuse.encode(list, *localData.Get(), base, packet.diffuseCells, packet.diffuseWide, technique,
+            diffuse.encode(list, *localData.Get(), base, cloudsOnBounce, packet.diffuseCells, packet.diffuseWide, technique,
                            packet.diffuseReuse, packet.masks, packet.instances, deformed, packet.diffuseField);
         }
         ID3D12DescriptorHeap* heaps[] = {active.get()};
@@ -2927,7 +2949,6 @@ struct Pipeline::Impl {
         if (fog.ready() && !fogged)
             fog.disable(outputSlot);
         const bool clear = opened && effects.measurement != Measurement::illuminance && effects.finish.debug != Finish::layers;
-        auto* const shade = opened ? openSky.shadow() : nullptr; // Of clouds on everything.
         bool reflectReady = false; // The reflections of this view are there to read.
         bool measured = false;     // The surfaces that draw now find the distance of the solid scene in the second table.
         const auto secondTable = [&](bool reflections) {
@@ -3472,7 +3493,7 @@ struct Pipeline::Impl {
             const TimedPass pass(list, "Ambient occlusion");
             occlusion.record(context, list, outputSlot, UINT(offscreen ? offscreen->cursor : cursor), depth,
                              *surface(*raster, MOTION, offscreen).Get(),
-                             lens, occlude, localData.Get());
+                             lens, occlude, localData.Get(), cloudsOnBounce);
             list.SetDescriptorHeaps(1, heaps);
         }
 #ifdef ENGINE_STUDIO_BENCHMARK

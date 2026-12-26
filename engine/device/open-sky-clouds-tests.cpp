@@ -48,6 +48,9 @@ void cover() {
         near(measured(day(asked)), asked, .08, "heaps at a cover of " + std::to_string(asked));
     for (const float asked : {.3f, .6f, .85f})
         near(measured(day(asked, 0, 400)), asked, .08, "a layer at a cover of " + std::to_string(asked));
+    for (const float thick : {600.f, 1200.f, 2000.f})
+        for (const float asked : {.4f, .55f, .7f})
+            near(measured(day(asked, 0, thick)), asked, .1, "a layer " + std::to_string(thick) + " m thick at a cover of " + std::to_string(asked));
     near(measured(day(1, 0, 450)), 1, .01, "overcast");
     near(measured(day(1, 0, 200)), 1, .01, "a thin overcast");
     auto s = day(.3f);
@@ -143,17 +146,26 @@ void storms() {
     for (int i = -4; i <= 4; ++i)
         middle = std::max(middle, top(1.5f, float(i) * .5f)), upwind = std::max(upwind, top(-7.5f, float(i)));
     expect(middle > 11 && upwind > 1.5f && upwind < 8, "lower towers stand where the wind comes from: " + std::to_string(upwind) + " and " + std::to_string(middle));
-    for (float age : {.05f, .1f, .3f, .5f, .7f, .9f})
-        for (int n = 0; n < render::detail::CloudReader::stormBubbles; ++n) {
-            const float grow = render::detail::CloudReader::ease(0, .3f, age), fall = render::detail::CloudReader::ease(.7f, 1, age);
-            const auto m = reader.stormBubble(2, n, body.z * std::lerp(.45f, 1.f, grow) * (1 - .5f * fall), (levels.storms[5].x - levels.heaps.y) * std::lerp(.2f, 1.f, grow) * (1 - .35f * fall));
-            if (m.size <= 0)
-                continue;
-            const float up = std::max(0.f, m.head.y - levels.heaps.y), wide = std::max(2.4f * body.z - 1.2f * body.z * up / (levels.storms[5].x - levels.heaps.y), 1.2f * body.z);
-            const glm::vec2 off = glm::vec2(m.head.x, m.head.z) - glm::vec2(body) - glm::vec2(levels.wind) * levels.habit.w * up;
-            expect(glm::length(off) + m.size < wide + .15f, "bubble " + std::to_string(n) + " stays in the volume at age " + std::to_string(age) + ": " + std::to_string(glm::length(off) + m.size) + " of " + std::to_string(wide));
-            expect(m.head.y + m.size < levels.reach.y - .15f, "and below its ceiling: " + std::to_string(m.head.y + m.size) + " of " + std::to_string(levels.reach.y));
-        }
+    for (float radius : {1000.f, 2000.f, 3000.f, 4500.f, 6000.f, 12000.f}) {
+        auto other = s;
+        other.clouds.storms[2].radius = radius;
+        const auto state = render::detail::cloudState(other, {20000, -3000}, nullptr);
+        const render::detail::CloudReader storm{state};
+        const auto& at = state.storms[4];
+        const float high = state.storms[5].x - state.heaps.y, tip = render::detail::StormForm::top(at.z, high);
+        for (float age : {.05f, .1f, .3f, .5f, .7f, .9f})
+            for (int n = 0; n < render::detail::CloudReader::stormBubbles; ++n) {
+                const float grow = render::detail::CloudReader::ease(0, .3f, age), fall = render::detail::CloudReader::ease(.7f, 1, age);
+                const auto m = storm.stormBubble(2, n, at.z * std::lerp(.45f, 1.f, grow) * (1 - .3f * fall), high * std::lerp(.2f, 1.f, grow), fall);
+                if (m.size <= 0)
+                    continue;
+                const float up = std::max(0.f, m.head.y - state.heaps.y), wide = std::max(std::lerp(2.4f * at.z, tip, up / high), tip);
+                const glm::vec2 off = glm::vec2(m.head.x, m.head.z) - glm::vec2(at) - glm::vec2(state.wind) * state.habit.w * up;
+                const auto which = "bubble " + std::to_string(n) + " of a storm of " + std::to_string(int(radius)) + " m at age " + std::to_string(age);
+                expect(glm::length(off) + m.size < wide + .15f, which + " stays in the volume: " + std::to_string(glm::length(off) + m.size) + " of " + std::to_string(wide));
+                expect(m.head.y + m.size < state.reach.y - .15f, which + " stays below its ceiling: " + std::to_string(m.head.y + m.size) + " of " + std::to_string(state.reach.y));
+            }
+    }
     // Mean thickness of cloud over many places: one alone jumps where an overhang passes, and the anvil begins thin at its full height.
     double last = 0;
     for (int i = 1; i <= 1000; ++i) {
@@ -209,6 +221,8 @@ void layers() {
     expect(render::detail::cloudNumbers(day(.35f).clouds).sheet < .01, "a few scraps of a layer are left out");
     const auto patchy = [](float cover, float heaps) { return render::detail::cloudNumbers(day(cover, heaps).clouds).patchy; };
     expect(patchy(.4f, 1) > .95 && patchy(.55f, 1) > .7, "between heaps a layer starts as single clouds");
+    const auto domes = [](float cover, float heaps, float thickness) { return render::detail::cloudNumbers(day(cover, heaps, thickness).clouds).domes; };
+    expect(domes(.55f, 0, 1200) == 1 && domes(.55f, 0, 400) == 0 && domes(1, 0, 1200) == 0 && domes(.55f, 1, 2000) == 0, "only a thick layer with gaps is a field of domes");
     expect(patchy(.9f, 1) == 0 && patchy(1, 1) == 0 && patchy(.4f, 0) == 0, "a deck, and a layer without heaps, is none of that");
 }
 
@@ -305,14 +319,23 @@ void tiles() {
         CloudSchedule all(sizes);
         const auto many = cloudFrame(four, {5000, 60, -9000}, sizes, {});
         std::set<std::array<int, 3>> parts, made;
-        for (int i = 0; i < 288; ++i) {
-            all.frame(many, again);
-            int now = 0;
+        const int flat = sizes.stormColumns() / 32 * (sizes.stormColumns() / 32); // Tiles of an anvil.
+        const auto storming = [&](const CloudFrame& now) { // Parts of bodies and of anvils in the next frame.
+            all.frame(now, again);
+            glm::ivec2 sum(0);
             for (const auto& w : again)
-                for (int k = 0; k < w.tiles.size.y && w.pass == CloudStep::storms; ++k, ++now)
-                    parts.insert(key(w, k));
-            expect(now <= (tier == render::SkyTier::high ? 8 : 4), "parts of storms in a frame: " + std::to_string(now));
+                for (int k = 0; k < w.tiles.size.y && w.pass == CloudStep::storms; ++k)
+                    parts.insert(key(w, k)), ++sum[w.tiles.tiles[std::size_t(k)].z == float(CloudSizes::stormParts)];
+            return sum;
+        };
+        for (int i = 0; i < 288; ++i) {
+            const auto now = storming(many);
+            expect(now.x <= (tier == render::SkyTier::high ? 8 : 4), "parts of storms in a frame: " + std::to_string(now.x));
+            expect(now.y == (i < 4 ? flat : 0), "the anvil of one storm as a whole, and only once: " + std::to_string(now.y));
         }
+        auto older = many;
+        older.storms[2].w += .001f;
+        expect(storming(older).y == flat && storming(older).y == 0, "an anvil that has changed is new as a whole");
         for (int i = 0; i < 4; ++i)
             for (int from = 0; from < all.stormTiles(); from += 2) {
                 all.storm(i, from, 2, again);
