@@ -2,6 +2,38 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Ray-traced shadows cost only the games that have them
+
+26 December 2026 · [Ray-traced shadows](ray-traced-shadows.md), [how it works](engineering/how-it-works.md) · Direct3D 12 on an RTX 4090 at 1920 × 1080
+
+**Outcome.** A game on Windows that does not reserve ray-traced shadows no longer pays for them. Since they came in, its scene pass had taken 2 to 5% longer, though no ray was ever sent. Alpha 11 still has that cost. A browser never had that code.
+
+**What was wrong.** The code that reads rays stood in the ordinary camera programs behind a branch. A graphics card plans the registers of a program for its longest way through, and so the branch itself saved nothing. A game with 46 or more lamps saw its scene pass go from 9.35 to 9.57 ms on its own scenes, median of alternating runs. Now that code is only in a second set of programs with names that start with `rays-`. `engine_stage_ray_shadows` builds them and a pipeline loads them when it reserves rays on a card that can trace.
+
+Scene pass at High with rays off, median of twelve alternating rounds in ms:
+
+| | Before | Now | Without any ray code |
+|---|---:|---:|---:|
+| 8 spotlights with shadow maps | 0.474 | **0.451** | 0.452 |
+| The same with contact shadows | 0.512 | **0.486** | 0.489 |
+| 46 lamps, 8 of them with shadow maps | 0.845 | **0.816** | 0.818 |
+| The same with contact shadows | 0.887 | **0.857** | 0.860 |
+| 46 lamps, 8 with maps, everything under clear coat | 1.587 | **1.536** | 1.537 |
+
+**Pictures.** All 138 programs of the check that read rays are byte for byte those from before, and all 185 camera programs of the browser are too. With rays on, 77 pictures of `kit-check --rays` are the same as before to the last bit. So are the five views of the table with rays off. The check also draws rays beside probe light, baked light, occlusion, reflections, skin, each of the three filters and shaders of the game, also those that keep their lobes or look behind their surface, 18 pairs in all.
+
+**Glass close to a floor.** Rays look from what wrote the depth, so glass and a shader that looks behind its surface have the shadow maps. The check now shows where that ends. Half a metre above the floor both kinds of pane read 0.99 of the light with rays and without, because the coarse map of this scene misses the shadow there. On the floor both read 0.00 with rays, the shade of the floor under them, and 0.77 to 0.89 without.
+
+**Without the staging call.** A pipeline that reserves rays and does not find their programs refuses with the name of the missing file and of the call. A game that makes it again without rays goes on with the maps. Both are in the check.
+
+**What it takes.** The starter gets 17 more programs on Windows, 3.4 MB in its folder and 2.4 MB in a zip file. They take 50 seconds of one processor core, once. Each further material shader takes three programs, 0.5 MB and 7 seconds. An SDK that is installed with `device` on Windows carries 50 more, so rays go on working there without `slangc`: 55.7 MB and not 47.7, and 25 seconds more to build with eight jobs. A game ships only what it stages, and the archive that vcpkg and Conan download holds sources, so both stay as they were.
+
+**A pipeline that reserves rays pays as before**, 3 to 5% of its scene pass while they are off. The starter reserves them at each of its levels, so a player can turn them on without a new pipeline.
+
+**A check nobody ran.** The test of the installed package had never asked for baked light, ray-traced shadows, focus blur or the blur of skin, because no CI job builds that package. `tools/staging.test.mjs` now fails when an effect is missing there, without a build.
+
+**Tried first.** Keeping fewer values alive through the loop over the lamps, with the ray code still in the ordinary program. It took as long as before in every row.
+
 ## Release alpha 11
 
 26 December 2026 · Adoption P0.1 · [v0.1.0-alpha.11](https://github.com/georgevibing/raysynapse/releases/tag/v0.1.0-alpha.11) · [Release checklist](releases.md#maintain-a-release)

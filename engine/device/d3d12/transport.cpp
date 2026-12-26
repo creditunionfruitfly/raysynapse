@@ -404,6 +404,14 @@ struct TransportStates {
         const auto pixel = [&](const std::string& name, const std::string& prefix = {}) {
             return dir / (prefix + (sky ? "atmosphere-" : physical ? "physical-" : "") + name + "-ps.dxil");
         };
+        const bool early = pages && !quality.directionalRefinement;
+        // Reading rays takes time in every pixel even while they are off, so those cameras are programs of their own.
+        const std::string traced = quality.rayShadows && ctx.raytracing && early && !trace ? "rays-" : "";
+        const auto cameraProgram = [&](const std::filesystem::path& file) {
+            if (!traced.empty() && !std::filesystem::exists(file))
+                throw std::runtime_error("Quality::rayShadows needs " + file.filename().string() + ". Call engine_stage_ray_shadows for the target and build again");
+            return Shader(file);
+        };
         // Ambient occlusion has its own camera programs. The stock ones stay as they are.
         const std::string scene = std::string(quality.indirectSurfaces ? "indirect-" : "") +
                                   (quality.ambientOcclusion ? "occlusion-" : "") +
@@ -414,7 +422,7 @@ struct TransportStates {
                             : physical                      ? "physical-scene-vs.dxil"
                                                             : "scene-vs.dxil";
         const auto passName = quality.differentialMotion ? "motion-" + scene : scene;
-        const Shader vs(dir / vertex), ps(pixel(passName, variant));
+        const Shader vs(dir / vertex), ps(cameraProgram(pixel(passName, traced + variant)));
         std::optional<Shader> coverage, filter, featureVertex;
         if (hasThin) {
             featureVertex.emplace(dir / (bakedLight ? "baked-physical-thin-vs.dxil"
@@ -432,7 +440,7 @@ struct TransportStates {
         else if (quality.photometric)
             emitters.emplace();
         if (quality.sampleCutouts) {
-            coverage.emplace(pixel("coverage-" + scene, variant));
+            coverage.emplace(cameraProgram(pixel("coverage-" + scene, traced + variant)));
             masked.emplace();
         }
         if (quality.layerInspection) {
@@ -440,13 +448,12 @@ struct TransportStates {
             if (coverage)
                 maskedLayers.emplace();
         }
-        const bool early = pages && !quality.directionalRefinement;
         std::optional<Shader> cut, few, recording;
         if (early) {
             cut.emplace(dir / "cut-depth-ps.dxil"), cutDepth.emplace();
             solidDepth.emplace();
             paged.emplace();
-            if (const auto file = dir / ("bare-" + pixel(passName, variant).filename().string()); std::filesystem::exists(file))
+            if (const auto file = dir / ("bare-" + pixel(passName, traced + variant).filename().string()); std::filesystem::exists(file))
                 few.emplace(file), bare.emplace();
             if (const auto file = dir / "surface-ps.dxil"; quality.screenReflections && std::filesystem::exists(file))
                 recording.emplace(file), records.emplace();
@@ -561,7 +568,8 @@ struct TransportStates {
             const auto program = [&](const char* pass, const std::string& prefix = {}, bool vertexStage = false) {
                 const auto file = vertexStage ? detail::materialVertexProgram(name, pass)
                                               : detail::materialProgram(name, pass);
-                return Shader(dir / (prefix + file + ".dxil"));
+                const auto path = dir / (prefix + file + ".dxil");
+                return prefix.starts_with("rays-") ? cameraProgram(path) : Shader(path);
             };
             auto& host = hosts.emplace_back();
             // A host shader staged with VERTEX moves vertices in every pass that draws it.
@@ -581,11 +589,11 @@ struct TransportStates {
             // even when idle. Prepare the plain program too if strength can drop to zero.
             const bool plain = !quality.probeEnvironment && !quality.indirectSurfaces && variant.empty();
             const auto prefix = plain && !quality.screenReflections ? "plain-" : variant;
-            const Shader surface(program(camera.c_str(), prefix)), sunVs(vertexProgram("light", "light-vs.dxil")),
+            const Shader surface(program(camera.c_str(), traced + prefix)), sunVs(vertexProgram("light", "light-vs.dxil")),
                 sun(program("light"));
             std::optional<Shader> unreflected;
             if (plain && quality.screenReflections) {
-                unreflected.emplace(program(camera.c_str(), "plain-"));
+                unreflected.emplace(program(camera.c_str(), traced + "plain-"));
                 host.plain.emplace();
             }
             if (quality.layerInspection)
@@ -685,7 +693,7 @@ struct TransportStates {
             // One program serves with and without ambient occlusion, so the name has no occlusion prefix.
             const std::string lobePass = pages ? std::string(detail::pageProgram(quality)) : std::string("scene");
             const auto camera = [&](Host& own, const Shader& vertexShader, const std::string& prefix) {
-                const Shader surface(dir / (variant + prefix + lobePass + "-ps.dxil"));
+                const Shader surface(cameraProgram(dir / (traced + variant + prefix + lobePass + "-ps.dxil")));
                 if (quality.layerInspection)
                     own.layers.emplace();
                 for (size_t side = 0; side < 2; ++side) {
@@ -722,7 +730,7 @@ struct TransportStates {
                 camera(own, moved ? *moved : vs, "material-" + name + "-lobes-");
             }
             if (quality.scatterBlur) {
-                const Shader apart(dir / (variant + "lobes-scatter-" + lobePass + "-ps.dxil"));
+                const Shader apart(cameraProgram(dir / (traced + variant + "lobes-scatter-" + lobePass + "-ps.dxil")));
                 scattering.emplace();
                 for (size_t side = 0; side < 2; ++side) {
                     auto desc = graphics(mesh.Get(), vs, apart.code(), side != 0);
