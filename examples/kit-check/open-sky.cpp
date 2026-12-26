@@ -293,6 +293,7 @@ struct Check {
                 with("try-cover", c.cover), with("try-heaps", c.heaps), with("try-height", c.height), with("try-thickness", c.thickness), with("try-size", c.size);
                 with("try-groups", c.groups), with("try-ragged", c.ragged), with("try-cloud-rain", c.rain), with("try-visibility", state.sky.air.visibility);
                 with("try-contrast", state.sky.look.cloudContrast), with("try-stops", state.stops);
+                with("try-silver", state.sky.look.silver), with("try-halo", state.sky.look.halo), with("try-rainbow", state.sky.look.rainbow);
                 if (s.has("try-shade"))
                     state.sky.look.cloudShade = glm::vec3(s("try-shade"));
                 auto& w = state.weather;

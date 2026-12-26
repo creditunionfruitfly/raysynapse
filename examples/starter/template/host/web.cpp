@@ -97,6 +97,10 @@ EMSCRIPTEN_KEEPALIVE const char* gameTextureStats() {
 EMSCRIPTEN_KEEPALIVE unsigned preparingGame() {
     return game ? game->renderer().compiling() : 0;
 }
+// Clouds of an open sky are still being made. The page keeps its cover for them.
+EMSCRIPTEN_KEEPALIVE int cloudsComing() {
+    return game && game->renderer().openSkyState().cloudsComing;
+}
 // The player picked another quality. The starter keeps the previous profile if selection fails.
 EMSCRIPTEN_KEEPALIVE int chooseQuality(unsigned preset) {
     return guarded("Game::choose", [&] {

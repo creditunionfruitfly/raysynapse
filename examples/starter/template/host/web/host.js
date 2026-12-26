@@ -18,6 +18,14 @@ let tune = null; // Lowers the quality when frames come late. Off once the playe
 let snapshotWaiters = []; // Pending live window.game.snapshot() calls observed on the next frame.
 // The cover lifts when the graphics card has drawn this many frames.
 const WARM = 3;
+let covered = true;
+// An open sky has its clouds some frames after the first picture. The cover stays for them, two seconds at most.
+let patience = 0;
+function cloudsComing(now) {
+  if (!runtime._cloudsComing()) return false;
+  patience ||= now + 2000;
+  return now < patience;
+}
 // The browser compiles the renderer's programs in the background, at the start and after a
 // change of quality or shader. Drawing sooner would make it compile them at once and freeze
 // the page, so frames wait for it, ten seconds at most.
@@ -191,8 +199,10 @@ function frame(now) {
     const snap = JSON.parse(runtime.UTF8ToString(runtime._stateGame()));
     for (const waiter of snapshotWaiters.splice(0)) waiter.resolve(snap);
   }
-  if (++status.frames !== WARM) return void requestAnimationFrame(frame);
-  last = 0;
+  if (++status.frames < WARM || !covered) return void requestAnimationFrame(frame);
+  last = 0; // No time passes in the game behind the cover, and the wait does not count as slow.
+  if (cloudsComing(now)) return void requestAnimationFrame(frame);
+  covered = false;
   device.queue.onSubmittedWorkDone().then(() => {
     if (status.state !== 'playing') return;
     document.getElementById('cover').hidden = true;
