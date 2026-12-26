@@ -4,8 +4,17 @@ Notable changes to the RaySynapse developer preview are recorded here.
 
 ## [Unreleased](https://github.com/georgevibing/raysynapse/compare/v0.1.0-alpha.11...HEAD)
 
+### Added
+
+- [Faces that live](docs/faces.md). `face->set("happy", .7f)` shows an expression on top of whatever the body plays. Characters blink, look at what you name with eyes and head, and their eyes never stand quite still. Shape keys with the names of ARKit and VRM avatars work at once.
+- [Speech](docs/speech.md). The mouth follows a recorded voice. The shapes come from the sound alone, so any language will do and there is nothing to prepare.
+- [Hair and straps that swing](docs/swinging-parts.md). Name the joint where a ponytail, an ear, a tail or a strap starts. It follows the body, takes wind and stays out of the body.
+- `.vrm` avatars keep their expressions, gaze and swinging parts. A model with a skin and shape keys keeps its joints without a clip, and `--animated` keeps any skeleton.
+- All of it is in TypeScript too: `hero.face`, `hero.swing` and `sounds.mouth(voice)`.
+
 ### Changed
 
+- [GPU skinning](docs/skinning.md) sends only the vertices of a moving face, with `animation::morphRuns` and the new `runs` of `Skinning::reshape`. It used to send the whole body.
 - [Virtual geometry](docs/virtual-geometry.md) draws in a game with [baked light](docs/baked-light.md). It was off for the whole game before. Characters and copies that take one baked value for the draw come from its pieces, and so does every model without baked light of its own. A model with values for its vertices keeps its detail levels, and `virtualGeometry().reason` counts them.
 - On Windows a game without [ray-traced shadows](docs/ray-traced-shadows.md#cost) no longer pays for them. In alpha 11 its scene pass takes 2 to 5% longer than it has to. A game that reserves them and copies its shader files by itself now also needs those that start with `rays-` and `bare-rays-`, which `engine_stage_ray_shadows` builds. Without them the pipeline refuses and names the missing file.
 

@@ -867,6 +867,46 @@ node examples/model-viewer/review/reload.mjs --player out/ticket/web --stage exa
 
 **Surface reconstruction** in the ticket runs on the CPU after skinning and before upload.
 
+## Faces that live
+
+Guide: [Faces that live](../faces.md).
+
+**Where it stands in a frame.** A [Player](../../engine/animation/animation.hpp) samples a clip or shows the pose of a graph. Then the last touches run in a fixed order: the game's own `Finish`, the face, and what swings. Each edits the local joints and shape weights through `Player::amend`, which works out the joints once at the end. So a face knows where the head ended up, and hair follows a head that turned to look.
+
+**Finding the parts.** `findFace` compares names without case, spaces and separators, and reads a side from `left`, `right`, `.L` or `_R`. It knows the 52 names of ARKit, the 15 visemes, the names of VRM 0 and 1 and those of common character exporters. VRM notes in the rig come first, because the file is certain. The front of the face is square to the line between the two eyes, and snaps to an axis of the model when it is close to one.
+
+**Expressions** are added to the weights that the clip has. While a value goes to another it follows a smooth curve from what shows now, so a change halfway does not jump. An expression can hold back blinks, gaze and speech in part, as in the VRM format.
+
+**Gaze.** Eyes jump and heads glide. An eye reaches its target in 20 to 80 ms, longer for a wider angle, and rests there for about a third of a second to some seconds. It wanders by a few millimetres on the target, more so between two eyes and a mouth. The head takes the share of the angle that is beyond the reach of the eyes alone, through a critically damped spring that keeps its speed when the target moves. The eyes make up for what the head has not turned yet, so the look stays on the target. A target further round than `Gaze::lost` lets go.
+
+**Blinks** fall fast and rise slowly, and come after random pauses around the average. A wide jump of the eyes is likely to bring one, as in people. Lids follow an eye that looks down where the model has shapes for that.
+
+**The upload.** [`morphRuns`](../../engine/animation/skinning.hpp) lists the stretches of vertices that any shape key can move, with gaps below 64 vertices joined. `Skinning::reshape` then sends those alone, and keeps the box around the others.
+
+**Tests.** [living-tests.cpp](../../engine/animation/living-tests.cpp) checks names, sides, limits, timing at several frame rates and that nothing is allocated. The stage tests run the same on both skinning paths.
+
+## Speech
+
+Guide: [Speech](../speech.md).
+
+SPEECH_BODY
+
+## Hair and straps that swing
+
+Guide: [Hair and straps that swing](../swinging-parts.md).
+
+**The model.** A part is a chain of links that keep their length. The state of a link is the place of its end in the world and its speed. Each step adds gravity, wind and drag, pulls toward the modelled shape, keeps the length, and moves the end out of the capsules. The joints then turn from where their link was modelled to where it is.
+
+**All links at once.** The first version moved one link after another. Each correction added speed to the next one, so hair hung differently at 30 and at 144 pictures a second. The lengths are now solved together as one tridiagonal system, twice for each step, and the same motion at 30 to 480 pictures a second ends within a few millimetres.
+
+**Rest is the modelled shape.** Gravity would pull a modelled curl straight. The chain therefore carries a support at each link, just what holds the modelled shape up against gravity when the character stands. It turns with the base, so hair that is swung aside still falls. VRM says that gravity bends the shape from the start, so its chains have no support.
+
+**Bodies.** `fitLimbs` measures capsules from the triangles that no part moves. A pair of link and capsule that touches in the rest pose keeps only the distance it has there. Otherwise a ponytail would jump off the head at the start.
+
+**VRM numbers.** That format gives forces in metres a frame. Stiffness becomes 60 × `stiffness` ÷ 9.81 times the weight, gravity 60 × `gravityPower` ÷ 9.81, and drag stays the same number for a 60th of a second.
+
+**Jumps.** A teleport, a new copy and a copy that was hidden start again from the pose. A base that moves faster than a body can takes the part along as it hangs.
+
 ## Skinning
 
 Guide: [GPU skeletal skinning](../skinning.md).
