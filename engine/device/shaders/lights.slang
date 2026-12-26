@@ -15,7 +15,7 @@ float lampContact(uint id,float3 face,float3 toLight) {
     if(!holds(PART_CONTACT_LAMPS)) return 1.;
     float4 own=float4(frame.contactLamps==float4(float(id)));
     float dark=dot(own,lampDark);
-#ifndef WEB
+#ifdef RAY_SHADOWS
     [branch] if(lampRays) {
         float strength=dot(own,frame.contactStrengths);
         dark=strength-(strength-dark)*turned(face,lampSmooth,toLight);
@@ -25,10 +25,10 @@ float lampContact(uint id,float3 face,float3 toLight) {
 }
 // How much of a lamp's shadow is still that of its map, where rays took over the rest.
 float lampMap(uint id) {
-#ifdef WEB
-    return 1.;
-#else
+#ifdef RAY_SHADOWS
     return 1.-dot(float4(frame.contactLamps==float4(float(id))),1.-lampKeep);
+#else
+    return 1.;
 #endif
 }
 #endif
