@@ -29,6 +29,9 @@
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #endif
+#ifdef _WIN32
+void watchFaults(); // In faults.cpp.
+#endif
 
 namespace {
 using namespace engine;
@@ -375,6 +378,9 @@ EMSCRIPTEN_KEEPALIVE const char* skySaid() { return check ? check->said.c_str() 
 int main() {}
 #else
 int main(int argc, char** argv) try {
+#ifdef _WIN32
+    watchFaults();
+#endif
     std::vector<std::string> args(argv + 1, argv + argc);
     const bool debug = std::erase(args, "--debug") > 0, software = std::erase(args, "--software") > 0, trace = std::erase(args, "--trace") > 0;
     if (args.size() != 2)
