@@ -24,6 +24,12 @@ struct Bare : render::ScenePolicy {
     void configure(unsigned, const render::Material&, render::DrawStyle& style) const { style.castsShadow = style.castsShadow && !bare; }
 };
 
+// What a game may reserve beside rays. Each pair draws with other camera programs, and all of them have to read rays.
+struct Other {
+    const char* name;
+    void (*reserve)(gpu::Quality&);
+    enum Wears { nothing, floor, panes } wears = nothing; // Who draws with the first host shader: floor and boxes, or two panes.
+};
 struct Check {
     struct Shot {
         std::string name;
@@ -36,12 +42,6 @@ struct Check {
         bool operator==(const Setup&) const = default;
     };
     enum Way { bare, maps, rays };
-    // What a game may reserve beside rays. Each pair draws with other camera programs, and all of them have to read rays.
-    struct Other {
-        const char* name;
-        void (*reserve)(gpu::Quality&);
-        enum Wears { nothing, floor, panes } wears = nothing; // Who draws with the first host shader: floor and boxes, or two panes.
-    };
     static constexpr Other others[]{
         {"", nullptr},
         {"grid", [](gpu::Quality& q) { q.diffuseGrid = true, q.shaders = {"plain", "cut"}; }},
