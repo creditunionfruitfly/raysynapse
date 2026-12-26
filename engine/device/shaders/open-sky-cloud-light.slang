@@ -94,11 +94,14 @@ float cloudFlash(float3 q,float fold) {
 }
 #endif
 
-// The light volume: x own depth toward the light, y own depth away from it, z cloudOpen, w what other clouds leave.
-// A byte holds each. The steps of a depth grow with it, from .12 to .63 at 96, where no light is left, and they grow
-// slowly enough that a mix of two texels is still nearly the mix of their depths.
-float4 depthsPack(float4 v) { return float4((sqrt(225.+66.*min(v.xy,96.))-15.)/66.,v.z,sqrt(v.w)); }
-float4 depthsRead(float4 v) { return float4(v.xy*(30.+66.*v.xy),v.z,v.w*v.w); }
+// The light volume: x own depth toward the light, y own depth on the whole line, z cloudOpen, w what other clouds leave.
+// The whole depth stays the same across a lit side, so a wide texel that lies half in clear air still knows it.
+// A byte holds each. The steps of a depth grow with it. Toward the light they go from .12 to .63 at 96, where no light is
+// left, and they grow slowly enough that a mix of two texels is still nearly the mix of their depths. The whole depth goes
+// on to 480, since only a wall that thick sends back nearly all light.
+static const float2 DEPTHS_GROW=float2(66.,450.);
+float4 depthsPack(float4 v) { return float4((sqrt(225.+DEPTHS_GROW*min(v.xy,30.+DEPTHS_GROW))-15.)/DEPTHS_GROW,v.z,sqrt(v.w)); }
+float4 depthsRead(float4 v) { return float4(v.xy*(30.+DEPTHS_GROW*v.xy),v.z,v.w*v.w); }
 float3 depthsPlace(float3 air,int level,out float edge) {
     float wide=lamp.place[level].z;
     float2 off=abs(air.xz-lamp.part.zw)/wide;
@@ -291,7 +294,7 @@ void csCloudDepths(uint3 id:SV_DispatchThreadID,uint3 member:SV_GroupThreadID) {
         open=lerp(open,around,layer);
     }
     float3 way=lamp.toLight.xyz;
-    float own=0., away=0., other=0.;
+    float own=0., away=0., other=0., joined=1.; // joined: 1 as long as the cloud goes on without a gap.
     // Sections that grow with the distance.
     const int steps=9; float2 free=0.; // How far the last look says that the air is clear, toward the light and away.
     [loop] for(int i=0;i<steps;++i) {
@@ -302,17 +305,27 @@ void csCloudDepths(uint3 id:SV_DispatchThreadID,uint3 member:SV_GroupThreadID) {
             float clear, d=cloudCoarse(p+way*s+float3(0,rise,0),clear)*CLOUD_TURNED*(b-a);
             own+=d*near; other+=d*(1.-near); free.x=s+.9*clear;
         }
-        [branch] if(s>free.y) { float clear; away+=cloudCoarse(p-way*s,clear)*CLOUD_TURNED*(b-a)*near; free.y=s+.9*clear; }
+        [branch] if(s>free.y) {
+            float clear, d=cloudCoarse(p-way*s,clear)*CLOUD_TURNED*(b-a); if(away>2. && clear>0.) joined=0.;
+            away+=d*max(near,joined); free.y=s+.9*clear;
+        } else if(away>2.) joined=0.;
     }
-    // Then all the way out of the layer, or a low sun would shine through a cloud far off.
-    const int more=14;
-    [loop] for(int i=0;i<more;++i) {
-        float a=float(i)/more, b=float(i+1)/more; a=OWN_WINDOW+a*a*30.; b=OWN_WINDOW+b*b*30.;
+    // A storm goes on for kilometres.
+    [branch] if(joined*away>40.) [loop] for(int i=0;i<4;++i) {
+        float clear, d=cloudCoarse(p-way*(OWN_WINDOW+.4+.8*i),clear)*CLOUD_TURNED*.8;
+        if(clear>0.) break;
+        away+=d;
+    }
+    // Then all the way out of the layer, or a low sun would shine through a cloud far off. Below ten degrees a section
+    // is no wider than a cloud, or the light would slip through between two looks. A higher sun leaves the layer soon.
+    float b=OWN_WINDOW, widest=lerp(1.,5.,smoothstep(.12,.19,way.y));
+    [loop] for(int i=0;i<32;++i) {
+        float a=b; b=a+min(.153*(2*i+1),widest);
         float s=.5*(a+b), y=p.y+way.y*s+s*s/(2.*sky.ground.w);
-        if(y>l.y+.05 || other>12.) break;
+        if(y>l.y+.05 || other>12. || a>OWN_WINDOW+29.9) break;
         [branch] if(s>free.x) { float clear; other+=cloudCoarse(float3(p.x+way.x*s,y,p.z+way.z*s),clear)*CLOUD_TURNED*(b-a); free.x=s+.9*clear; }
     }
-    depthsOut.Store(int3(int2(lamp.block.xy)+int2(id.xy),int(id.z)+level*DEPTHS_HIGH),depthsPack(float4(own,away,open,exp(-other))));
+    depthsOut.Store(int3(int2(lamp.block.xy)+int2(id.xy),int(id.z)+level*DEPTHS_HIGH),depthsPack(float4(own,own+away,open,exp(-other))));
 }
 #endif
 
