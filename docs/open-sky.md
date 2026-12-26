@@ -79,6 +79,7 @@ Up to here the sky is as it is in nature. `sky.look` bends it to your taste. Eve
 | Distance in another colour, or farther away | `look.airTint`, `look.airReach = 2` |
 | Clouds in another colour | `look.cloudColor` for the light of the sun in them, `look.cloudShade` for the dark side |
 | Flat clouds or dramatic ones | `look.cloudContrast` below or above 1, `look.silver` for bright rims |
+| Shapes in a closed grey layer | `look.cloudContrast` near .5: above 1 flattens it |
 | Faint or strong halos and rainbows | `look.halo`, `look.rainbow` |
 
 `sky.sunColor` and `sky.moonColor` tint the two lights. A real night without a moon is grey in a long exposure, and the sky under a full moon is as blue as by day.

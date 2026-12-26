@@ -1279,7 +1279,8 @@ export interface SkyLook {
   get cloudShade(): Vector3Tuple;
   set cloudShade(value: Vec3);
   /**
-   * How much darker the shaded side is than the lit one. 0 is flat. Ice has no sides. [0, 4].
+   * How much darker the shaded side is than the lit one. 0 is flat. A closed layer is all shade: .5
+   * shows its shapes. Ice has no sides. [0, 4].
    * @defaultValue 1
    */
   cloudContrast: number;
