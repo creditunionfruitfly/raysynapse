@@ -28,14 +28,14 @@ struct CloudSizes {
     int boxes = 3;                                 // Around the camera, each twice as wide as the last.
     int columns = 384, heights = 43;               // Of one box. Four heights share a texel and neighbours share one: 1 + 3 n.
     int stormHeights = 85;                         // The same of a storm, whose volume has half as many columns along its side.
-    static constexpr int stormParts = 7;           // Its heights are made in so many parts.
+    static constexpr int stormParts = 7;           // Its heights are made in so many parts, and the anvil is one more.
     double box = 15.36, known = .25;               // Kilometres: width of the first box, and the longest distance that it holds.
     int across = 768, high = 384;                  // Columns along the side: 64 and 256 metres wide in the two far maps, 512 in the high one.
     double farWide = 49.152, farWider = 196.608, highWide = 196.608; // On the ground, clouds 98 kilometres away stand half a degree high.
     int noise = 128; // Texels along a side of the noise, 1.6 kilometres wide. Every tier has the smaller levels of the same one.
     [[nodiscard]] int layers() const { return boxes * (heights - 1) / 3; }
     // Of the volumes for so many storms.
-    [[nodiscard]] int stormLayers(int storms) const { return storms * (stormHeights - 1) / 3; }
+    [[nodiscard]] int stormLayers(int storms) const { return storms * ((stormHeights - 1) / 3 + 1); } // The last one is the anvil.
     [[nodiscard]] int stormColumns() const { return columns / 2; }
     [[nodiscard]] std::uint64_t bytes(int storms) const {
         std::uint64_t texels = 0;
@@ -212,8 +212,8 @@ class CloudSchedule {
     [[nodiscard]] int stormAcross() const { return z_.stormColumns() / 32; }
     // Tile `k` of storm `i`. In scattered order, so that the busy ones in the middle of a storm do not follow each other.
     void put(std::vector<CloudTask>& out, CloudTask& w, int i, int k) const {
-        const int h = stormAcross(), n = k * 787 % stormTiles(), j = n / CloudSizes::stormParts; // A prime that no number of tiles shares.
-        put(out, w, {j % h * 32, j / h * 32, n % CloudSizes::stormParts, i});
+        const int h = stormAcross(), n = k * 787 % stormTiles(), j = n / (CloudSizes::stormParts + 1); // A prime that no number of tiles shares.
+        put(out, w, {j % h * 32, j / h * 32, n % (CloudSizes::stormParts + 1), i});
     }
 
 public:
@@ -244,7 +244,7 @@ public:
         }
     }
     // All of the volume of storm `i` is stormTiles() tiles. Some of them, for one that has just come.
-    [[nodiscard]] int stormTiles() const { return stormAcross() * stormAcross() * CloudSizes::stormParts; }
+    [[nodiscard]] int stormTiles() const { return stormAcross() * stormAcross() * (CloudSizes::stormParts + 1); }
     void storm(int i, int from, int count, std::vector<CloudTask>& out) const {
         out.clear();
         auto w = work(CloudStep::storms, 32, 0, z_.stormColumns());

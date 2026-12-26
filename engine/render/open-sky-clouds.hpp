@@ -171,7 +171,7 @@ inline CloudFrame cloudState(const OpenSky& s, glm::dvec2 eye, const SkyCoverMap
             continue;
         const glm::dvec2 middle = glm::dvec2(storm.x, storm.z) / 1000. + place;
         f.storms[2 * i] = {middle, storm.radius / 1000, storm.age};
-        f.storms[2 * i + 1] = {anvil + 1.2, storm.anvil / 1000, storm.rain, cloudStormThere(storm.age)};
+        f.storms[2 * i + 1] = {anvil + 1.2, storm.anvil / 1000, storm.rain, 1};
         stormy = true, wet = wet || storm.rain > 0;
     }
     if (stormy)
@@ -455,7 +455,7 @@ struct CloudReader {
         const float high = (b.x - low) * mix(.2f, 1, grow) * (1 - .35f * fall);
         const float heads = .75f * (a.z < 4 ? .5f : a.z < 8 ? 1 : a.z < 16 ? 2 : 4);
         const float odd = ease(.45f, 1, std::min(r / heads / 4.5f, a.z / 2.4f)), even = ease(.15f, .4f, a.z / 2.4f); // Fewer on a young or a narrow storm.
-        const float back = cloudStormBack * (1 - b.w);
+        const float back = cloudStormBack * (1 - b.w * cloudStormThere(a.w));
         const auto part = [&](glm::vec2 from, float y0, float s0, glm::vec2 to, float y1, float s1) {
             if (std::min(s0, s1) > back)
                 capsule(o, air, from, y0, s0 - back, to, y1, s1 - back, low, fall);
@@ -490,7 +490,7 @@ struct CloudReader {
             if (a.z <= 0 || b.z <= 0)
                 continue;
             const float d = glm::length(air - glm::vec2(a) - wind() * .35f * a.z) / a.z;
-            wet = std::max(wet, b.z * ease(.2f, .4f, a.w) * (1 - ease(.85f, 1, a.w)) * ease(1, .3f, d));
+            wet = std::max(wet, b.z * ease(.2f, .4f, a.w) * (1 - ease(.74f, .86f, a.w)) * ease(1.2f, .25f, d));
         }
         return wet;
     }

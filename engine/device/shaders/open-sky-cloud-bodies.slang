@@ -273,39 +273,6 @@ float cloudStormFloor(float2 air) {
     }
     return shift;
 }
-// Thickness of the anvils over a place, below zero the distance to them.
-float cloudAnvils(float2 air) {
-    float most=-3.;
-    if(cloud.reach.w<=0.) return most;
-    [loop] for(int i=0;i<4;++i) {
-        float4 a=cloud.storms[2*i], b=cloud.storms[2*i+1];
-        if(a.z<=0. || a.w<=.25 || a.w>=1.) continue;
-        float spread=smoothstep(.25,.75,a.w), r=a.z, far=b.y*lerp(.15,1.,spread);
-        float2 d=air-a.xy-cloud.wind.xy*cloud.habit.w*(b.x-cloud.heaps.y);
-        float x=dot(d,cloud.wind.xy), y=dot(d,float2(-cloud.wind.y,cloud.wind.x));
-        float wide=lerp(.8,1.5,spread)*r+.32*max(0.,x);
-        // Streaks run out from the core, longer and finer where the wind goes.
-        float streak=cloudNoise.SampleLevel(wrap,float3(x/40.,y/(6.+.2*max(0.,x)),float(i)*.137),0).g-.5;
-        float fibre=cloudNoise.SampleLevel(wrap,float3(x/26.,y/(2.2+.07*max(0.,x)),float(i)*.291),0).g-.5;
-        float s=min((far-x)*.7,min(x+lerp(1.,1.9,spread)*r,(wide-abs(y))*.95))+streak*(1.4+.12*max(0.,x))+fibre*(.7+.07*max(0.,x));
-        // The core opens into it like a funnel. Then a thin sheet that ends in a veil.
-        float deep=3.3*exp(-pow(max(0.,length(d)/r-.5),1.1))+.25+.45*(1.-saturate(x/max(1.,far)));
-        float thick=s>0. ? deep*smoothstep(0.,.6*r+.08*max(0.,x),s)*smoothstep(.25,.4,a.w)*(1.-smoothstep(.85,1.,a.w)) : s;
-        most=max(most,thick);
-    }
-    return most;
-}
-// Water that falls from the storms, millimetres an hour.
-float cloudStormRain(float2 air) {
-    float wet=0.;
-    [loop] for(int i=0;i<4;++i) {
-        float4 a=cloud.storms[2*i], b=cloud.storms[2*i+1];
-        if(a.z<=0. || b.z<=0.) continue;
-        float d=length(air-a.xy-cloud.wind.xy*.35*a.z)/a.z;
-        wet=max(wet,b.z*smoothstep(.2,.4,a.w)*(1.-smoothstep(.85,1.,a.w))*(1.-smoothstep(.3,1.,d)));
-    }
-    return wet;
-}
 // Torn scraps that drift below a raining cloud.
 void cloudScraps(uint index,float2 air,float margin) {
     if(cloud.weave.z<=0.) return;
@@ -318,7 +285,7 @@ void cloudScraps(uint index,float2 air,float margin) {
     float f=(float(t%life)+cloud.place.z)/float(life);
     float3 c=cloudRand(cloudDice(whole,881u+4u*(t/life)));
     float2 at=(float2(cell)+c.xy)*size;
-    float wet=max(cloudStormRain(at),cloud.rain.x);
+    float wet=max(cloudStormRain(at,false),cloud.rain.x);
     if(c.z>cloud.weave.z*saturate(wet*.5)) return;
     float low=(cloud.sheet.x>0.?min(cloud.sheet.y,cloud.heaps.x>0.?cloud.heaps.y:1e3):cloud.heaps.y);
     [loop] for(int i=0;i<4;++i) {
@@ -531,6 +498,22 @@ void csCloudNear(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint member
 
 #if defined(STORM)
 [[vk::binding(30,0)]] [format("rgba8")] WTexture2DArray<float4> cloudBodiesOut : register(u0);
+// Thickness of the anvil of a storm over a place, below zero the distance to it.
+float stormAnvil(int i,float2 air) {
+    float4 a=cloud.storms[2*i], b=cloud.storms[2*i+1];
+    if(a.z<=0. || a.w<=.25 || a.w>=1.) return -3.;
+    float spread=smoothstep(.25,.75,a.w), r=a.z, far=b.y*lerp(.15,1.,spread);
+    float2 d=air-a.xy-cloud.wind.xy*cloud.habit.w*(b.x-cloud.heaps.y);
+    float x=dot(d,cloud.wind.xy), y=dot(d,float2(-cloud.wind.y,cloud.wind.x));
+    float wide=lerp(.8,1.5,spread)*r+.32*max(0.,x);
+    // Streaks run out from the core, longer and finer where the wind goes.
+    float streak=cloudNoise.SampleLevel(wrap,float3(x/40.,y/(6.+.2*max(0.,x)),float(i)*.137),0).g-.5;
+    float fibre=cloudNoise.SampleLevel(wrap,float3(x/26.,y/(2.2+.07*max(0.,x)),float(i)*.291),0).g-.5;
+    float s=min((far-x)*.7,min(x+lerp(1.,1.9,spread)*r,(wide-abs(y))*.95))+streak*(1.4+.12*max(0.,x))+fibre*(.7+.07*max(0.,x));
+    // The core opens into it like a funnel. Then a thin sheet that ends in a veil.
+    float deep=3.3*exp(-pow(max(0.,length(d)/r-.5),1.1))+.25+.45*(1.-saturate(x/max(1.,far)));
+    return s>0. ? deep*smoothstep(0.,.6*r+.08*max(0.,x),s)*smoothstep(.25,.4,a.w)*(1.-smoothstep(.85,1.,a.w)) : s;
+}
 // The body of a storm: a heap of rising bubbles. Large ones follow each other up the towers, smaller ones ride on
 // their upper skin, and a grid of heads that rises with them covers the skin of both.
 struct Bubble { float4 ball; float3 foot; float base; }; // Centre and radius of its head, the lower end of its tail and the radius there.
@@ -657,16 +640,17 @@ float stormHere(float3 p,float large) {
     return d;
 }
 // Mirrors CloudSizes::stormParts: the heights of a storm come in so many parts, so that the lists of a group stay short.
+// The anvil is one more.
 static const int STORM_PARTS=7;
 [numthreads(8,8,1)]
 void csCloudStorm(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint member:SV_GroupIndex) { // One layer of the dispatch is one part of a tile.
     float4 tile=tiles.tiles[id.z];
     float half=float(tiles.size.w); int index=int(tile.w+.5), part=int(tile.z+.5);
     float4 a=cloud.storms[2*index], b=cloud.storms[2*index+1];
-    float grow=smoothstep(0.,.3,a.w), fall=smoothstep(.7,1.,a.w); bool stands=a.z>0. && a.w>0. && a.w<1.;
+    float grow=smoothstep(0.,.3,a.w), fall=smoothstep(.7,1.,a.w); bool flat=part==STORM_PARTS, stands=a.z>0. && a.w>0. && a.w<1. && !flat;
     stormR=a.z*lerp(.45,1.,grow)*(1.-.5*fall); stormHigh=(b.x-cloud.heaps.y)*lerp(.2,1.,grow)*(1.-.35*fall);
     float2 own=(tile.xy+float2(id.xy)+.5)/half-.5, middle=(tile.xy+float2(group.xy)*8.+4.)/half-.5, reaches=cloudStormRise();
-    int layers=(int(cloud.next.w)-1)/3, each=(layers+STORM_PARTS-1)/STORM_PARTS, count=min(each,layers-each*part);
+    int layers=(int(cloud.next.w)-1)/3, first=(layers+1)*index, each=(layers+STORM_PARTS-1)/STORM_PARTS, count=min(each,layers-each*part);
     float step=(reaches.y-reaches.x)/(cloud.next.w-1.), foot=cloudStormBox(index,cloud.heaps.y).z, corner=1.42*4./half*foot;
     float size=stormHeads(a.z*192./half), rise=4.*cloud.drift.z; int around=int(CLOUD_UNIT/size+.5);
     float low=reaches.x+step*float(3*each*part), high=low+step*float(3*each);
@@ -733,6 +717,11 @@ void csCloudStorm(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint membe
         heads[h]=float4(m,r<.02 ? 0. : r);
     }
     GroupMemoryBarrierWithGroupSync();
+    [branch] if(flat) { // The last part of a tile is the map of the anvil.
+        float3 m=cloudAnvilPlace(index); float v=stormAnvil(index,m.xy+2.*m.z*(cloud.wind.xy*own.x+float2(-cloud.wind.y,cloud.wind.x)*own.y));
+        cloudBodiesOut.Store(uint3(uint2(tile.xy)+id.xy,uint(first+layers)),float4(saturate(v),saturate((v-1.)/3.),saturate(-v/3.),0.));
+        return;
+    }
     // What can touch this column at all. It is nearly straight, so its two ends are enough.
     float3 end0=cloudStormBox(index,low), end1=cloudStormBox(index,high);
     float3 from=float3(end0.x+own.x*end0.z,low,end0.y+own.y*end0.z), along=float3(end1.x+own.x*end1.z,high,end1.y+own.y*end1.z)-from; float one=1./dot(along,along);
@@ -766,7 +755,7 @@ void csCloudStorm(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint membe
             float y=low+step*float(3*j+i), d; box=cloudStormBox(index,y); d=stormHere(float3(box.x+own.x*box.z,y,box.y+own.y*box.z),large);
             if(i==3) four.w=d; else if(i==2) four.z=d; else four.y=d;
         }
-        cloudBodiesOut.Store(uint3(uint2(tile.xy)+id.xy,uint(layers*index+each*part+j)),float4(stormPacked(four.x),stormPacked(four.y),stormPacked(four.z),stormPacked(four.w)));
+        cloudBodiesOut.Store(uint3(uint2(tile.xy)+id.xy,uint(first+each*part+j)),float4(stormPacked(four.x),stormPacked(four.y),stormPacked(four.z),stormPacked(four.w)));
     }
 }
 #endif
@@ -822,11 +811,6 @@ float cloudAlone(uint member,float2 middle,float half,float2 air,float far) {
     if(member==0u) listedAll=listedCount.load();
     GroupMemoryBarrierWithGroupSync();
     uint all=listedAll;
-    [loop] for(int s=0;s<4;++s) {
-        float4 a=cloud.storms[2*s];
-        Heap h=(Heap)0; h.centre=a.xy; h.radius=a.z; h.high=cloud.storms[2*s+1].x;
-        if(a.z>0.) far=min(far,cloudFrom(h,air));
-    }
     if(all>LISTED) return 0.; // Too crowded to know. The march then takes short steps.
     [loop] for(uint k=0u;k<LISTED;++k) {
         if(k>=all) break;
@@ -846,9 +830,8 @@ void csCloudHigh(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint member
     if(cloud.sheet.x>0.) alone=min(alone,sheet.y>0.?0.:min(.8,-sheet.y));
     // The thick parts rain: of a sheet, and of the largest heaps.
     if(cloud.rain.x>0. && sheet.y>0.) wet=cloud.rain.x*smoothstep(.45,.8,sheet.y/cloud.sheet.z);
-    wet=max(wet,cloudStormRain(air));
     if(cloud.weave.z>0. && wet>.1) alone=0.;
-    cloudHighOut.Store(at,float4(cloudAnvils(air),sheet.y>0.?0.:1.,max(0.,alone-CLOUD_FRINGE-.75*step),wet));
+    cloudHighOut.Store(at,float4(0.,sheet.y>0.?0.:1.,max(0.,alone-CLOUD_FRINGE-.75*step),wet));
 }
 #endif
 #endif

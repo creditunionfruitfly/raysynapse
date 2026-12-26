@@ -225,7 +225,7 @@ void tiles() {
     for (const auto tier : {render::SkyTier::low, render::SkyTier::medium, render::SkyTier::high}) {
         const auto z = cloudSizes(tier);
         expect((z.heights - 1) % 3 == 0 && (z.stormHeights - 1) % 3 == 0, "four heights share a texel and neighbours share one");
-        expect(double(z.bytes(1) - z.bytes(0)) / 1e6 < (tier == render::SkyTier::high ? 7.4 : tier == render::SkyTier::low ? 1.9 : 4.2), "megabytes of a storm");
+        expect(double(z.bytes(1) - z.bytes(0)) / 1e6 < (tier == render::SkyTier::high ? 7.7 : tier == render::SkyTier::low ? 2 : 4.4), "megabytes of a storm");
     }
     auto s = day(.3f);
     s.clouds.storms[1] = {.x = 9000, .z = 9000, .radius = 4000};
@@ -275,7 +275,7 @@ void tiles() {
     expect(close.size() >= 16, "the near tiles are new after 144 frames: " + std::to_string(close.size()));
     for (int i = 0; i < 3; ++i)
         expect(seen[{int(CloudStep::boxes), i}].size() == 144, "every tile of every box comes round: " + std::to_string(seen[{int(CloudStep::boxes), i}].size()));
-    expect(seen[{int(CloudStep::storms), 0}].size() == 36 * 7, "and those of a storm: " + std::to_string(seen[{int(CloudStep::storms), 0}].size()));
+    expect(seen[{int(CloudStep::storms), 0}].size() == 36 * 8, "and those of a storm: " + std::to_string(seen[{int(CloudStep::storms), 0}].size()));
     near(f.next.w, medium.stormHeights, 0, "the shaders know the heights of a storm");
     // Four storms come round as often as one, in small parts. One that has just come is made at once.
     auto four = s;

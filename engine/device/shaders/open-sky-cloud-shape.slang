@@ -9,10 +9,10 @@
 //              on it. A layer has four heights in xyzw and shares the last with the next layer, so one lookup is enough.
 //   cloudFar   two squares around the camera, by columns. x: base. y: top, outside that of the nearest cloud.
 //              z: distance to the outline. Inside, below zero, how level the top is. w: how far it has dissolved.
-//   cloudHigh  the widest square. x: thickness of the anvil of a storm, below zero the distance to it. y: sheet or heap. z: kilometres without any
-//              cloud. w: falling water, millimetres an hour.
-//   cloudBodies  a volume for each storm, a set of layers after the other, only as many as there are. The distance as a byte,
-//              see stormPacked.
+//   cloudHigh  the widest square. y: sheet or heap. z: kilometres without any cloud. w: falling water, millimetres an
+//              hour. It does not know storms.
+//   cloudBodies  a set of layers for each storm, only as many as there are: the distance to its body as a byte, see
+//              stormPacked, and in the last layer its anvil, see cloudAnvilAt.
 // The billows and wisps that a march adds come from cloudNoise. x: round bumps. y: strands. Two bytes for each texel:
 // reads that miss the cache cost most of a march, and they cost by the byte.
 //
@@ -46,7 +46,7 @@ struct CloudFrame {
     float4 rain;      // x: millimetres an hour below the thick clouds. y: extinction of an anvil. z: heaps.x that covers as much as heaps
                       // can. w: how much of the clouds are heaps, for the map.
     float4 map;       // Share of the ground with clouds, from the caller. xy: add to the air frame. z: width. w: how much it counts.
-    Rows<8> storms;   // Two for each of four: x and z in the air frame, radius, age 0 to 1; top, length of the anvil, rain, how much of its body is there.
+    Rows<8> storms;   // Two for each of four: x and z in the air frame, radius, age 0 to 1; top, length of the anvil, rain, how far it has appeared.
     float4 next;      // x: share of the second set of maps, 0 while the weather stays. w: heights that the volume of a storm holds, 1 + 3 n.
     float4 nextRise;  // nearRise of that set.
 };
@@ -134,25 +134,63 @@ float stormPacked(float d) { return .5-.5*clamp(d*(1.+CLOUD_HELD/CLOUD_KNOWN)/(a
 float stormUnpacked(float v) { float s=(1.-2.*v)/(1.+CLOUD_HELD/CLOUD_KNOWN); return CLOUD_HELD*s/(1.-abs(s)); }
 // The heights that the volume of a storm holds, evenly: from below its shelf and its scraps to above its anvil.
 float2 cloudStormRise() { return float2(cloud.heaps.y-.8,cloud.reach.w+1.7); }
-// Distance to the storms without the heads on their skin, below zero inside.
-float cloudStormGap(float3 air) {
-    float gap=1e3; uint left=cloud.reach.w>0. ? cloudStorms : 0u;
+// How much of the body of a storm is there: less of it at both ends of its life. Mirrors cloudStormThere of the CPU.
+float cloudStormThere(float age) { return smoothstep(0.,.06,age)*(1.-smoothstep(.76,1.,age)); }
+// Distance to the storms without the heads on their skin, below zero inside. `away`: to the cones around them, which hold
+// their scraps too.
+float cloudStormGap(float3 air,out float away) {
+    float gap=1e3; away=1e3; uint left=cloud.reach.w>0. ? cloudStorms : 0u;
     [loop] for(int n=0;n<4;++n) {
         if(left==0u) break;
         int i=int(firstbitlow(left)); left&=left-1u;
-        float there=cloud.storms[2*i+1].w; // Less of it at both ends of its life, and while its volume is still being made.
-        if(cloud.storms[2*i].z<=0. || there<=0.) continue;
-        float held=cloudStormAway(i,air);
+        float4 a=cloud.storms[2*i];
+        if(a.z<=0.) continue;
+        float held=cloudStormAway(i,air), there=cloud.storms[2*i+1].w*cloudStormThere(a.w);
+        away=min(away,held);
+        if(there<=0.) continue;
         [branch] if(held<=.6) {
             float3 box=cloudStormBox(i,air.y); float2 at=(air.xz-box.xy)/box.z;
             float2 rise=cloudStormRise(); float up=saturate((air.y-rise.x)/(rise.y-rise.x))*(cloud.next.w-1.);
             float layers=(cloud.next.w-1.)/3., layer=min(floor(up/3.),layers-1.), f=up-3.*layer;
-            float4 s=cloudBodies.SampleLevel(wrap,float3(clamp(at,-.49,.49)+.5,layer+layers*float(i)),0);
+            float4 s=cloudBodies.SampleLevel(wrap,float3(clamp(at,-.49,.49)+.5,layer+(layers+1.)*float(i)),0);
             held=max(held,stormUnpacked(f<1. ? lerp(s.x,s.y,f) : f<2. ? lerp(s.y,s.z,f-1.) : lerp(s.z,s.w,f-2.))+STORM_BACK*(1.-there));
         }
         gap=min(gap,held);
     }
     return gap;
+}
+float cloudStormGap(float3 air) { float away; return cloudStormGap(air,away); }
+// The square that holds the anvil of a storm and turns with the wind: its middle in the air frame, and half of its width.
+float3 cloudAnvilPlace(int i) {
+    float4 a=cloud.storms[2*i], b=cloud.storms[2*i+1];
+    return float3(a.xy+cloud.wind.xy*(cloud.habit.w*(b.x-cloud.heaps.y)+.57*b.y-a.z),max(.57*b.y+a.z,.42*b.y+1.5*a.z)+2.);
+}
+// Thickness of the anvils over a place, below zero the distance to them. A layer holds the first kilometre of it in x, up to
+// three more in y and the distance in z.
+float cloudAnvilAt(float2 air) {
+    float most=-3.;
+    [loop] for(int i=0;i<4;++i) {
+        float shown=cloud.storms[2*i+1].w;
+        if(cloud.storms[2*i].z<=0. || cloud.storms[2*i].w<=.25 || shown<=0.) continue;
+        float3 m=cloudAnvilPlace(i); float2 d=(air-m.xy)/m.z; d=float2(dot(d,cloud.wind.xy),dot(d,float2(-cloud.wind.y,cloud.wind.x)));
+        float beside=(max(abs(d.x),abs(d.y))-.99)*m.z;
+        if(beside>3.) continue;
+        float layers=(cloud.next.w-1.)/3.; float3 s=cloudBodies.SampleLevel(wrap,float3(.5+.5*clamp(d,-.99,.99),layers+(layers+1.)*float(i)),0).xyz;
+        float thick=s.x+3.*s.y-3.*s.z;
+        most=max(most,beside>0. ? min(thick,0.)-beside : thick>0. ? thick*shown : thick);
+    }
+    return most;
+}
+// Water that falls from the storms, millimetres an hour. `shown`: only as far as they have appeared.
+float cloudStormRain(float2 air,bool shown) {
+    float wet=0.;
+    [loop] for(int i=0;i<4;++i) {
+        float4 a=cloud.storms[2*i], b=cloud.storms[2*i+1];
+        if(a.z<=0. || b.z<=0.) continue;
+        float d=length(air-a.xy-cloud.wind.xy*.35*a.z)/a.z;
+        wet=max(wet,(shown ? b.w : 1.)*b.z*smoothstep(.2,.4,a.w)*(1.-smoothstep(.74,.86,a.w))*(1.-smoothstep(.25,1.2,d)));
+    }
+    return wet;
 }
 float cloudBeyond(float3 air) { return cloudColumn(air.y,cloudFarAt(air.xz)); }
 int cloudBox(float2 air,out float next) {
@@ -267,7 +305,7 @@ CloudNearby cloudNearby(float3 air,float s,CloudWay way,bool free) {
     bool low=s>=way.low.x && s<way.low.y; float3 still=air;
     o.push=cloudPushes(air.y); o.reach=0.;
     if(o.push>.01) air+=o.push*cloudWaves(air);
-    float way_=1e3; // Kilometres to what is not a storm.
+    float way_=1e3, aside=1e3; // Kilometres to what is not a storm, and to all that belongs to one but its anvil.
     [branch] if(box<3) {
         o.gap=cloudNearAt(air,box);
         [branch] if(next>0.) {
@@ -289,16 +327,15 @@ CloudNearby cloudNearby(float3 air,float s,CloudWay way,bool free) {
         if(low) way_=length(float2(max(0.,f.z-cloud.farWide.z/cloud.farWide.w),max(0.,.9*(base-air.y))));
     }
     [branch] if(cloudStorms!=0u) { // What is taken off below does not hold for a storm.
-        float storm=cloudStormGap(still);
-        o.gap=min(o.gap,storm); way_=min(way_,.95*storm-cloudStormEdge(cloud.matter.w)+CLOUD_FRINGE+o.push);
+        float away, storm=cloudStormGap(still,away), edge=cloudStormEdge(cloud.matter.w);
+        o.gap=min(o.gap,storm); way_=min(way_,.95*storm-edge+CLOUD_FRINGE+o.push); aside=.95*away-edge;
     }
     [branch] if(free) {
         float4 high=cloudHighAt(air.xz);
         o.reach=way_-CLOUD_FRINGE-o.push-(cloud.sheet.x>0. ? .03 : 0.);
         if(s<way.low.x) o.reach=min(o.reach,way.low.x-s);
-        o.reach=max(o.reach,high.z);
-        // The distance in the map of the high air does not know anvils, so they come last.
-        if(s<way.ice.x) o.reach=min(o.reach,way.ice.x-s); else if(s<way.ice.y) o.reach=min(o.reach,-high.x-.8);
+        o.reach=max(o.reach,min(high.z,aside)); // The map does not know storms.
+        if(s<way.ice.x) o.reach=min(o.reach,way.ice.x-s); else if(s<way.ice.y) o.reach=min(o.reach,-cloudAnvilAt(air.xz)-.8);
         if(o.gap<.3 && box>2 || box<3 && o.reach<.8*o.gap) o.reach=0.; // Close to a cloud the gap is better.
     }
     return o;
@@ -371,7 +408,7 @@ CloudSeen cloudDetailed(float3 air,float gap,float push,float width) {
 }
 // The ice of an anvil, over what is known of a place already.
 void cloudIce(float3 air,float width,inout CloudSeen o) {
-    float thick=cloudHighAt(air.xz).x, anvil=cloudAnvil(air,thick);
+    float thick=cloudAnvilAt(air.xz), anvil=cloudAnvil(air,thick);
     o.gap=min(o.gap,anvil); // A ray outside must know of it, or it jumps across the thin end.
     [branch] if(anvil<0.) { // Thin, smooth, drawn out along the wind.
         float2 along=float2(dot(air.xz,cloud.wind.xy)/9.+.35*(air.y-cloud.reach.w),dot(air.xz,float2(-cloud.wind.y,cloud.wind.x))/1.6);
@@ -388,13 +425,17 @@ float cloudCoarse(float3 p,out float clear) {
     float3 air=p+cloudAnchor();
     float2 stormy=cloudStormy(air); float vast=saturate(2.*stormy.x-1.);
     float gap=cloudGap(air)-.08*vast, ice=0.; // The billows of a storm make it larger.
-    if(cloud.reach.w>0. && air.y>cloud.reach.w-CLOUD_ANVIL) { float thick=cloudHighAt(air.xz).x; ice=lerp(.75,1.,smoothstep(.7,1.6,thick))*cloud.rain.y*smoothstep(0.,.9,thick)*saturate(-cloudAnvil(air,thick)/.35); }
+    if(cloud.reach.w>0. && air.y>cloud.reach.w-CLOUD_ANVIL) { float thick=cloudAnvilAt(air.xz); ice=lerp(.75,1.,smoothstep(.7,1.6,thick))*cloud.rain.y*smoothstep(0.,.9,thick)*saturate(-cloudAnvil(air,thick)/.35); }
     if(gap>.069) { if(cloud.reach.w<=0. || air.y<cloud.reach.w-CLOUD_ANVIL-1.) clear=min(gap-.069,.95); return ice; }
     float4 column=cloudFarAt(air.xz);
     return max(ice,cloudDense(max(0.,air.y-column.x),lerp(column.w,.6*stormy.y,vast))*saturate(.345-gap/.2));
 }
 float cloudCoarse(float3 p) { float clear; return cloudCoarse(p,clear); }
 // Falling water at a place of the scene, millimetres an hour, and the height of the base above it.
-float cloudRain(float2 place) { return cloudHighAt(place+cloud.place.xy).w; }
+float cloudRain(float2 place) {
+    float2 air=place+cloud.place.xy; float wet=cloudHighAt(air).w;
+    [branch] if(cloud.reach.w>0.) wet=max(wet,cloudStormRain(air,true));
+    return wet;
+}
 float cloudBase(float2 place) { return cloudFarAt(place+cloud.place.xy).x; }
 #endif

@@ -581,7 +581,7 @@ class CloudWork {
             if (storm.made >= all)
                 storm.shown = once ? 1.f : std::min(1.f, storm.shown + FADE);
             low.coming |= storm.made < all;
-            cloud.storms[2 * i + 1].w = render::detail::cloudStormThere(now.age) * storm.shown;
+            cloud.storms[2 * i + 1].w = storm.shown;
         }
         if (made) {
             const auto way = glm::vec2(frame.forward.x, frame.forward.z);

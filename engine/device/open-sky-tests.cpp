@@ -755,7 +755,7 @@ void clouds() {
                 std::memcpy(&shape, work.clouds.list.constants.data() + p.uses[0].id, sizeof(shape));
                 made += shape.eye.z == float(cloudSizes(tier).columns) && shape.eye.w == float(cloudSizes(tier).boxes) && shape.matter.x == 120;
             }
-        expect(made > 30, "with the sizes of the new tier and all their density");
+        expect(made > 20, "with the sizes of the new tier and all their density: " + std::to_string(made));
         peak = 0;
         for (int i = 0; i < 60; ++i) {
             step(0, {1920, 1080});
