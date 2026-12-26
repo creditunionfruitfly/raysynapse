@@ -10,6 +10,7 @@
 #include <array>
 #include <cstring>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace engine::gpu::d3d12 {
@@ -51,6 +52,7 @@ class WeatherPass {
         runs.pack = compute("shelter");
         runs.squares = compute("squares");
         runs.mask = compute("mask");
+        runs.shade = compute("shade");
         runs.behind = compute("behind");
         runs.drops = compute(pages ? "drops-pages" : "drops");
         runs.veil = compute(pages ? "veil-pages" : "veil", true);
@@ -180,6 +182,28 @@ class WeatherPass {
         return true;
     }
 
+    // What keeps the light of a flash away, from the heights above. In each frame of a flash and before share(). It works
+    // when the strike, the heights or the metre of the eye are new. `fresh`: shelter() ran in this list.
+    void shade(Context& context, List& list, UINT slot, const std::array<std::uint32_t, 12>& header, bool fresh, const void* owner) {
+        auto& view = views.at(slot);
+        const detail::ShadeHeld next{header, view.generation};
+        if (std::exchange(view.shade, next) == next)
+            return;
+        auto& heights = *view.heights.Get();
+        auto& now = turn(context, owner);
+        now.put(SHADE, header.data(), sizeof(header));
+        const TimedPass pass(list, "Shade of lightning");
+        transition(list, heights, fresh ? SHARED : D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
+        list.CopyBufferRegion(&heights, detail::shadeAt, now.upload.Get(), SHADE, sizeof(header));
+        transition(list, heights, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        list.SetComputeRootSignature(roots[0].Get());
+        list.SetComputeRootUnorderedAccessView(OUTPUT, heights.GetGPUVirtualAddress());
+        list.SetPipelineState(runs.shade.Get());
+        list.Dispatch(detail::shadeAcross / 64, 1, 1);
+        transition(list, heights, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, SHARED);
+        shaded = true;
+    }
+
     // Into the air of the view while it takes copies, where every program of the camera reads them. `around` gives the
     // light from everywhere, which an open sky knows on the graphics card alone, or null.
     void share(Context& context, List& list, UINT slot, const AirVolume& volume, const detail::AirTable& table, const detail::WeatherWork& now,
@@ -206,9 +230,13 @@ class WeatherPass {
         }
         // The heights stay in the buffer from frame to frame, unless another view or a new buffer took their place.
         const Held next{volume.moves(), slot, views.at(slot).generation};
-        if (!shelterAt || held == next)
+        const bool late = std::exchange(shaded, false);
+        if (!shelterAt)
             return;
-        list.CopyBufferRegion(&air, shelterAt, views[slot].heights.Get(), 0, detail::shelterBytes);
+        if (held != next)
+            list.CopyBufferRegion(&air, shelterAt, views[slot].heights.Get(), 0, detail::shelterBytes);
+        else if (late)
+            list.CopyBufferRegion(&air, shelterAt + detail::shadeAt, views[slot].heights.Get(), detail::shadeAt, detail::shadeBytes);
         held = next;
     }
 
@@ -354,7 +382,7 @@ class WeatherPass {
     // Descriptors of a command slot. SHINE follows SCENE.
     enum Place : UINT { ABOVE, NORMALS, ATLAS, SCENE, SHINE, SHINE_OUT, PLACES };
     // Bytes in the upload of a command slot. Constants start at multiples of 256.
-    static constexpr UINT64 PAGE = 0, HEIGHTS = 256, GROUND = 512, MEDIUM = 768, DROPS = 1024, UPLOAD = 1024 + 768;
+    static constexpr UINT64 PAGE = 0, HEIGHTS = 256, SHADE = 448, GROUND = 512, MEDIUM = 768, DROPS = 1024, UPLOAD = 1024 + 768;
     static_assert(sizeof(detail::PageFrame) <= 256 && sizeof(detail::WeatherMediumFrame) <= 256 && sizeof(detail::DropFrame) <= UPLOAD - DROPS);
     struct Turn {
         Resource upload;
@@ -380,6 +408,7 @@ class WeatherPass {
     struct View {
         Resource heights;
         unsigned generation = 0;
+        detail::ShadeHeld shade;
     };
     struct Held {
         unsigned moves = 0;
@@ -390,7 +419,7 @@ class WeatherPass {
     std::array<ComPtr<ID3D12RootSignature>, 2> roots; // The second one writes a texture.
     ComPtr<ID3D12RootSignature> shown;
     struct {
-        Pipeline pack, squares, mask, behind, drops, veil;
+        Pipeline pack, squares, mask, shade, behind, drops, veil;
     } runs;
     Pipeline paint, veil, sky;
     Descriptors targets;
@@ -401,6 +430,7 @@ class WeatherPass {
     unsigned tiled = 0, changes = 0;
     UINT64 bytes = 0;
     bool paged = false;
+    bool shaded = false; // In this list.
 };
 
 } // namespace engine::gpu::d3d12

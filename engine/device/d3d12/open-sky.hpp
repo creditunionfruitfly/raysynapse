@@ -148,6 +148,12 @@ class OpenSkyPass {
     // The atlas holds light times this.
     [[nodiscard]] float scale() const { return work.stored; }
     [[nodiscard]] std::uint64_t memory() const { return bytes + graph.memory(); }
+    // The light of a flash at this moment around the camera, from everywhere, for drops. Fog, smoke and haze have it in shares().
+    [[nodiscard]] glm::vec3 lightning() const { return work.lightning(); }
+    // A bolt may strike at any moment.
+    [[nodiscard]] bool mayFlash() const { return work.clouds.mayFlash; }
+    // The channel of a bolt below the cloud.
+    [[nodiscard]] detail::FlashHead strike() const { return detail::flashHead(work.clouds.lightning); }
     // The map of what the clouds leave of the sun, as fog.slang reads it, or nothing without clouds. Compute programs
     // and copies can read it after encode().
     [[nodiscard]] ID3D12Resource* shadow() const { return work.clouds.on ? &graph.resource(detail::CLOUD_SHADOW) : nullptr; }
@@ -400,13 +406,13 @@ class OpenSkyPass {
             list.SetPipelineState((*program)[many].Get());
             list.DrawInstanced(3, 1, 0, 0);
         }
+        auto& pieces = channels[owner];
+        if (clouds.mayFlash && !pieces) { // Before the first bolt, which must not wait.
+            constexpr UINT64 size = detail::boltMost * sizeof(detail::BoltPiece);
+            pieces = context.buffer(size, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_HEAP_TYPE_UPLOAD, L"Lightning");
+            bytes += size;
+        }
         if (!clouds.bolts.empty()) {
-            auto& pieces = channels[owner];
-            if (!pieces) {
-                constexpr UINT64 size = detail::boltMost * sizeof(detail::BoltPiece);
-                pieces = context.buffer(size, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_HEAP_TYPE_UPLOAD, L"Lightning");
-                bytes += size;
-            }
             {
                 const Mapping mapped(*pieces.Get());
                 std::memcpy(mapped.data(), clouds.bolts.data(), clouds.bolts.size() * sizeof(detail::BoltPiece));

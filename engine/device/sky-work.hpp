@@ -4,6 +4,7 @@
 
 #include "cloud-work.hpp"
 #include "open-sky.hpp"
+#include <cstring>
 
 namespace engine::gpu::detail {
 // What the pass of a backend knows about the view that it records.
@@ -28,8 +29,14 @@ struct SkyWork {
     unsigned tile = skyTile; // Texels along a tile of the atlas.
     unsigned stars = 0;
     float stored = 1;   // The atlas that surfaces read holds light times this.
-    bool fixed = false; // The other half of that atlas came from the game, so it stays 1.
+    bool fixed = false;  // The other half of that atlas came from the game, so it stays 1.
+    bool burned = false; // It has a flash in it.
 
+    // The light of a flash that drops and haze around the camera get, as if from everywhere.
+    [[nodiscard]] glm::vec3 lightning() const {
+        const auto& l = clouds.lightning;
+        return glm::vec3(l.shares.z, l.shares.w, l.more.x) * l.more.z;
+    }
     void plan(unsigned slot, const render::OpenSky& sky, const render::Perspective& camera, const Inputs& in) {
         now = track.step(slot, sky, camera, in.size, in.jitter, in.gain, in.cut, clouds.leaves());
         stars = skyStarCount(now.frame, sky.tier);
@@ -37,10 +44,18 @@ struct SkyWork {
             stored = 1;
         else if (now.shine.blend)
             stored = now.shine.scale;
-        light = skyLightSteps(now.shine, tile, stored, in.dim, in.ambient, in.fog);
         clouds.plan(slot, sky, now.frame, {in.size, in.gain, in.depth, in.held, in.many, in.cut, now.drives, in.ready});
+        light = skyLightSteps(now.shine, tile, stored, in.dim, in.ambient + lightning(), in.fog);
         if (clouds.on)
             light.back().tile.w = clouds.over.whole.y, light.back().turns.w = clouds.over.whole.x, light.back().blend.w = clouds.over.whole.z;
+        // A flash comes on top of the light that follows the sky over many frames, and is gone one frame after it ends.
+        const auto flash = flashSky(clouds.lightning, glm::vec3(now.frame.eye), stored);
+        std::memcpy(light.back().flash.data(), &flash, sizeof(flash));
+        if (now.drives) {
+            const bool burns = flash.color != glm::vec4(0);
+            now.shine.blend |= burns || burned;
+            burned = burns;
+        }
     }
 };
 } // namespace engine::gpu::detail

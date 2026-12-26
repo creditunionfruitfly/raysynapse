@@ -64,15 +64,16 @@ struct CloudHead {
     glm::vec2 add{0}, unused{0};    // Metres.
     glm::vec2 levels{0};            // Kilometres above the sea.
     std::uint32_t low = 0, end = 0; // Whether there are low clouds.
+    FlashHead flash;                // Lightning at this moment.
 };
-static_assert(sizeof(CloudHead) == 64);
+static_assert(sizeof(CloudHead) == 112);
 
 // Mirrors CloudTurn in open-sky-cloud-head.slang.
 struct CloudTurn {
     glm::vec4 share{0}; // Of the second map of shadow. y: texels in one.
 };
 
-inline constexpr unsigned cloudHeader = 10;      // Elements of 8 bytes before the texels of the shadow map, CLOUD_HEADER in fog.slang.
+inline constexpr unsigned cloudHeader = 16;      // Elements of 8 bytes before the texels of the shadow map, CLOUD_HEADER in fog.slang.
 inline constexpr unsigned cloudShadowSide = 512; // Texels along a side.
 inline constexpr std::uint64_t cloudShadowBytes = 8ull * (cloudHeader + cloudShadowSide * cloudShadowSide);
 
@@ -220,6 +221,8 @@ class CloudWork {
     std::array<std::uint32_t, 2> picture{CLOUD_NOTHING, CLOUD_NOTHING}, distances{CLOUD_NOTHING, CLOUD_NOTHING};
     unsigned flashes = 0;
     std::uint32_t high = CLOUD_NOTHING, shafts = CLOUD_NOTHING;       // What the sky itself reads: high clouds, shafts of light.
+    bool mayFlash = false;                                            // A storm may flash at any moment.
+    FlashLight lightning;                                             // What it brings to the camera and all around.
     std::vector<BoltPiece> bolts;                                     // Lightning over the clouds of the view. Empty most of the time.
 
     float held = 0; // Share of their rain that the air of the view shows.
@@ -236,6 +239,8 @@ class CloudWork {
     void plan(unsigned slot, const render::OpenSky& s, const SkyFrame& frame, const Inputs& in) {
         list.clear();
         bolts.clear();
+        lightning = {};
+        mayFlash = false;
         on = own = marched = false;
         picture = distances = {CLOUD_NOTHING, CLOUD_NOTHING}, high = shafts = CLOUD_NOTHING;
         held = 0;
@@ -329,12 +334,14 @@ class CloudWork {
         const auto& there = low.maps[flashes ? 1 - low.at : low.at].clouds.storms;
         for (std::size_t i = 0; i < s.clouds.storms.size() && wantsLow && flash.color == glm::vec4(0); ++i)
             if (there[i].radius > 0)
-                flash = flashPlaces(render::skyStorm(s, i), s.time, s.air.seaLevel);
+                flash = flashPlaces(render::skyStorm(s, i), s.time, s.air.seaLevel, flashUnit(s));
         const bool lows = wantsLow && low.begun, highs = wantsHigh && bake.ready();
         // Less and less while gaps open. It counts what is seen, not where the clouds of the game are already.
         held = in.held * glm::smoothstep(.6f, 1.f, glm::mix(low.maps[low.at].clouds.cover, low.maps[1 - low.at].clouds.cover, low.share));
         if (!lows && !highs)
             return;
+        mayFlash = wantsLow && std::ranges::any_of(s.clouds.storms, [](const auto& one) { return one.radius > 0 && one.flashes > 0; });
+        lightning = flashLight(flash, frame, s.air, fallsAround(s.clouds, s.air, glm::dvec3(frame.eye)));
         // Constants that all passes of the view share.
         place(s, frame, in, view.drifted ? view.drift : drift);
         // Not before the maps are made: they hold how dense the clouds are in the end.
@@ -401,7 +408,7 @@ class CloudWork {
             (second == 0 ? over.spot.z : over.moved.z) = fallsHere(falling(low.maps[set].clouds, s, 1 - held), f, glm::vec3(frame.eye) / 1000.f, frame.eye.w);
         }
         for (std::size_t i = 0; i < s.clouds.storms.size() && marched && bolts.empty() && flash.color != glm::vec4(0); ++i)
-            bolts = boltPieces(render::skyStorm(s, i), s.time, glm::dvec3(frame.eye));
+            bolts = boltPieces(render::skyStorm(s, i), s.time, glm::dvec3(frame.eye), flashUnit(s));
     }
     // Low clouds are in the picture, whatever the game asks for now.
     [[nodiscard]] bool leaves() const { return low.begun && low.maps[low.at].clouds.any(); }
@@ -1126,6 +1133,7 @@ class CloudWork {
         const auto& c = s.highClouds;
         h.levels = with.lows ? glm::vec2(cloud.reach) : glm::vec2(c.ripplesHeight - c.ripplesThickness, c.cirrusHeight) / 1000.f;
         h.low = with.lows;
+        h.flash = flashHead(lightning);
         list.before.push_back(SkyList::pass(CLOUD_SHADOW_HEAD, {{list.add(h)}, {CLOUD_SKYLIGHT}, {CLOUD_SHADOW}}, {1, 1, 1}));
     }
     // The next rows of the picture of the whole sky, or all of them. A few rays take as long as the longest one of them, so

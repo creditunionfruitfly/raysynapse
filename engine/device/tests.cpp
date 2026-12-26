@@ -660,12 +660,12 @@ void cameraVersions() {
     table[source + 4] = 1;
     table[source + 12 + 19] = table[source + 12 + stride + 19] = 1;
     const auto parts = [&](auto&& change, bool bodies = false, bool lamps = false, bool coats = false, bool fog = false,
-                           bool probes = false, bool weather = false, bool air = false) {
+                           bool probes = false, bool weather = false, bool air = false, bool flash = false) {
         auto frame = still;
         auto words = table;
         change(frame, words);
         const std::span<const uint32_t> pages = words;
-        return cameraParts(frame, &pages, bodies, lamps, coats, fog, probes, weather, air);
+        return cameraParts(frame, &pages, bodies, lamps, coats, fog, probes, weather, air, flash);
     };
     const auto one = [&](auto&& change) { return parts([&](Constants& f, std::vector<uint32_t>&) { change(f); }); };
     const auto listed = [&](auto&& change) { return parts([&](Constants&, std::vector<uint32_t>& w) { change(w); }); };
@@ -709,6 +709,8 @@ void cameraVersions() {
             require((asked & ~(PART_ALL | wholeAir(sky, weather))) == 0 && (sky || weather || wholeAir(sky, weather) == 0),
                     "The whole program holds the air and the weather that a frame can ask for, and in a game without them neither");
         }
+    require(parts([](auto&, auto&) {}, false, false, false, false, false, false, true, true) == (PART_AIR | PART_FLASH), "A bolt that shines");
+    require((PART_ALL & PART_FLASH) == 0 && (surfaceParts(PART_FLASH) & PART_FLASH) == 0, "No other frame pays for it, nor does the reflection pass");
     require((PART_ALL & PART_AIR) == 0 && (surfaceParts(PART_AIR) & PART_AIR) && (layerParts(PART_AIR, 10) & PART_AIR), "A game without a sky never has its air");
     require((PART_ALL & PART_WEATHER) == 0 && (surfaceParts(PART_WEATHER) & PART_WEATHER) && (layerParts(PART_WEATHER, 10) & PART_WEATHER),
             "A dry frame never has the weather, and a wet one shows it in reflections and layers");

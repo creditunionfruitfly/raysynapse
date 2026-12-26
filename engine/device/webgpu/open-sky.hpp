@@ -166,6 +166,12 @@ class OpenSkyPass {
     // The atlas holds light times this.
     [[nodiscard]] float scale() const { return work.stored; }
     [[nodiscard]] std::uint64_t memory() const { return bytes + graph.memory(); }
+    // The light of a flash at this moment around the camera, from everywhere, for drops. Fog, smoke and haze have it in shares().
+    [[nodiscard]] glm::vec3 lightning() const { return work.lightning(); }
+    // A bolt may strike at any moment.
+    [[nodiscard]] bool mayFlash() const { return work.clouds.mayFlash; }
+    // The channel of a bolt below the cloud.
+    [[nodiscard]] gpu::detail::FlashHead strike() const { return flashHead(work.clouds.lightning); }
     // The map of what the clouds leave of the sun, as fog.slang reads it, or nothing without clouds.
     [[nodiscard]] wgpu::Buffer shadow() const { return work.clouds.on ? graph.buffer(gpu::detail::CLOUD_SHADOW) : wgpu::Buffer{}; }
     // This view has clouds of its own, which over() draws after its surfaces.
@@ -226,6 +232,11 @@ class OpenSkyPass {
         graph.begin(queue, clouds.items, clouds.list);
         if (clouds.on)
             queue.WriteBuffer(overs, 0, &clouds.over, sizeof(clouds.over));
+        if (clouds.mayFlash && !pieces) { // Before the first bolt, which must not wait.
+            const wgpu::BufferDescriptor all{.label = "Lightning", .usage = wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopyDst, .size = gpu::detail::boltMost * sizeof(gpu::detail::BoltPiece)};
+            pieces = gpu.CreateBuffer(&all);
+            bytes += all.size;
+        }
         if (!clouds.list.before.empty()) { // The maps are made before there is anything to show.
             pass.End();
             graph.run(encoder, clouds.list.before, "Clouds and their light");
@@ -322,11 +333,6 @@ class OpenSkyPass {
         }
         if (!clouds.bolts.empty()) {
             const auto held = std::as_bytes(std::span(clouds.bolts));
-            if (!pieces) {
-                const wgpu::BufferDescriptor all{.label = "Lightning", .usage = wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopyDst, .size = gpu::detail::boltMost * sizeof(gpu::detail::BoltPiece)};
-                pieces = gpu.CreateBuffer(&all);
-                bytes += all.size;
-            }
             gpu.GetQueue().WriteBuffer(pieces, 0, held.data(), held.size());
             const std::array bound{place(0, frames), wgpu::BindGroupEntry{.binding = 1, .sampler = smooth}, place(2, graph.view(clouds.picture[clouds.flashes])), place(3, graph.view(clouds.distances[clouds.flashes])),
                                    place(4, pieces), place(5, overs)};
@@ -452,7 +458,7 @@ class OpenSkyPass {
     wgpu::BindGroupLayout channels, layouts; // Of lightning, and of the scene.
     std::vector<unsigned> counts; // Samples of the scene.
     bool reversed_ = false;       // Its direction of depth.
-    wgpu::Buffer pieces; // Of a bolt. Made with the first one.
+    wgpu::Buffer pieces; // Of a bolt. Made with the first storm.
     std::array<wgpu::BindGroupLayout, 2> cover, rays;
     std::array<wgpu::TextureView, 2> noDepth;
     SkyGraph graph; // The clouds.

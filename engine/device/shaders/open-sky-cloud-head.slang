@@ -23,7 +23,7 @@ void csCloudTurn(uint3 group:SV_GroupID,uint member:SV_GroupIndex) {
 }
 #else
 // Mirrors gpu::detail::CloudHead in cloud-work.hpp.
-struct CloudHead { uint4 words[4]; };
+struct CloudHead { uint4 words[4], flash[3]; };
 [[vk::binding(1,0)]] ConstantBuffer<CloudHead> head : register(b1);
 [[vk::binding(14,0)]] StructuredBuffer<float4> skylight : register(t9); // See csCloudSky.
 [[vk::binding(30,0)]] RWStructuredBuffer<uint2> shadowOut : register(u0);
@@ -44,5 +44,6 @@ void csCloudHead() {
     shadowOut[4]=asuint(float2(sum/256.,grey.w)); shadowOut[5]=head.words[2].xy;
     shadowOut[6]=asuint(grey.xy); shadowOut[7]=asuint(float2(grey.z,above.x));
     shadowOut[8]=head.words[3].xy; shadowOut[9]=asuint(above.yz);
+    [unroll] for(int k=0;k<3;++k) { shadowOut[FLASH_AT+2*k]=head.flash[k].xy; shadowOut[FLASH_AT+1+2*k]=head.flash[k].zw; }
 }
 #endif

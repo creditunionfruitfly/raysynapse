@@ -1234,12 +1234,25 @@ void clouds() {
                 }
             return CloudLamp{};
         };
+        const auto surfaces = [&] { // What the head of the map of cloud shadow says about it.
+            for (const auto& p : work.clouds.list.before)
+                if (p.program == CLOUD_SHADOW_HEAD) {
+                    CloudHead h;
+                    std::memcpy(&h, work.clouds.list.constants.data() + p.uses[0].id, sizeof(h));
+                    return h.flash;
+                }
+            return FlashHead{.color = glm::vec4(-1), .base = glm::vec4(-1)};
+        };
+        const auto given = [&] { return work.light.back().flash[0]; };
         expect(!work.clouds.bolts.empty() && work.clouds.bolts.size() <= boltMost, "a bolt has lines");
+        expect(surfaces().color.y > 0 && surfaces().base.w == 1 && work.lightning().y > 0, "and lights surfaces and drops");
+        expect(given().y > 0 && work.now.shine.blend, "and the light of the sky, at once");
         expect(lamp().flash[0].w > 0 && lamp().flash[4].w > 0 && work.clouds.over.flash.g > 0, "and lights clouds");
         sky.time = first.start + 1.2;
         step(0, {1920, 1080});
         if (render::flashLights(storm, sky.time).intensity <= 0)
-            expect(work.clouds.bolts.empty() && lamp().flash[0].w == 0 && work.clouds.over.flash == glm::vec4(0), "nothing is left of it");
+            expect(work.clouds.bolts.empty() && lamp().flash[0].w == 0 && work.clouds.over.flash == glm::vec4(0) && surfaces().base.w == 0 && work.lightning() == glm::vec3(0) &&
+                       given() == glm::vec4(0) && work.now.shine.blend, "nothing is left of it, and the light of the sky is mixed without it");
         sky = calm;
         step(0, {1920, 1080});
         expect(work.clouds.bolts.empty() && work.clouds.over.flash == glm::vec4(0), "no storm, no lightning");

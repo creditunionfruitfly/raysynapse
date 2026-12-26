@@ -66,7 +66,7 @@ Sun, moon, its phase and the stars then stand where they do on earth. The moon t
 | A hazy or a very clear day | `air.visibility = 15000` or `150000` |
 | Mist that glows far around the sun | `air.hazeSize = 4`. At .4, dry air, the glow stays close to the sun |
 
-Heights are metres above `air.seaLevel`. When you change a number in `clouds`, the sky goes over to it in about four seconds. `highClouds` follow at once, so change them slowly. Another `clouds.seed` gives another sky of the same kind. The [header](../engine/render/open-sky.hpp) lists every field with unit and range.
+Heights are metres above `air.seaLevel`. When you change a number in `clouds`, the sky goes over to it in about four seconds. `highClouds` follow at once, so change them slowly. Another `clouds.seed` gives another sky. The [header](../engine/render/open-sky.hpp) lists every field with unit and range.
 
 ### Give it your own look
 
@@ -102,7 +102,7 @@ const auto now = skies::blend(skies::fairWeather(), skies::downpour(), t); // t 
 skies::show(now, fx, render::SkyTier::medium, seconds);
 ```
 
-Rain begins a little after the middle of the change and stops before its clouds are gone. `show` also limits automatic exposure, so that a night stays dark and snow white. The starter's `low` level has none: turn on `autoExposure` in its line of [raster.hpp](../examples/starter/template/raster.hpp). Nights are brighter than real ones, so that your lamps do not blind the camera.
+Rain begins a little after the middle of the change and stops before its clouds are gone. `show` also limits automatic exposure, so that a night stays dark and snow white. The starter's `low` level has none: turn on `autoExposure` in its line of [raster.hpp](../examples/starter/template/raster.hpp). Nights are brighter than real ones.
 
 ### Go from one sky to another
 
@@ -118,13 +118,13 @@ Sun and moon take the shorter way, and storms grow or fade. In a long change, cl
 
 ### Bring a storm
 
-A storm is a tower with an anvil, rain below it and lightning. Place up to four.
+A storm is a tower with an anvil, rain below it and lightning.
 
 ```cpp
 sky.clouds.storms[0] = {.x = 0, .z = -20000, .radius = 5000, .age = .5f, .rain = 40, .flashes = 6};
 ```
 
-A `radius` of 5000 or more, seen from 15 km or more, reads as a storm at once. Turn `clouds.wind` across your view to see its whole anvil, and keep `cover` low. Move `x` and `z` with the drift and let `age` run from 0 to 1 over the life of the storm. Rain hangs below it, with a rainbow when the sun is low behind the camera.
+A `radius` of 5000 or more, seen from 15 km or more, reads as a storm at once. Turn `clouds.wind` across your view to see its whole anvil, and keep `cover` low. Move `x` and `z` with the drift and let `age` run from 0 to 1 over its life. A low sun behind the camera draws a rainbow in its rain.
 
 The thunder comes from the same storm. Call this once a frame.
 
@@ -136,7 +136,7 @@ for (const auto& clap : render::thunder(storm, camera.eye, sky.time - step, sky.
     playThunder(clap.position, clap.loudness, clap.rumble); // Your own sounds.
 ```
 
-**Flashes can harm people who are sensitive to light.** Each flash rises and falls once, and all storms together flash at most 30 times a minute with a second between two of them. Still give players a switch that sets `flashes` to 0.
+**Flashes can harm people who are sensitive to light.** Each rises and falls once, at most 30 a minute from all storms, a second or more apart. Still give players a switch that sets `flashes` to 0.
 
 ### Shape the lightning
 
@@ -148,19 +148,19 @@ sky.lightning = {.color = {1, .5f, 2}, .bolts = .6f, .branches = 2}; // Violet, 
 
 | For | Set |
 |---|---|
-| Colour and strength of all the light | `color`, `strength` |
+| Colour and strength of all the light | `color`, `strength`. Raise it in bright nights |
 | More bolts, more channels along the cloud, or flashes only inside it | `bolts`, `crawlers`, both 0 for the last |
 | Several strikes at once | `forks` |
 | Bare or rich channels, short or far branches, straight or crooked | `branches`, `reach`, `crooked` |
 | Thicker or brighter channels, a softer light around them | `width`, `line`, `glow` |
-| What lights up around them | `clouds`, `rain` |
+| What lights up: clouds, rain, and land and streets for kilometres around | `clouds`, `rain`, `ground` |
 | A quick or a slow flash | `duration` |
 
-`flicker = true` shows the strokes one by one, up to ten a second, as real lightning does. Such light can harm, so warn players before it and let them turn it off.
+`flicker = true` shows the strokes one by one, up to ten a second, as in nature. That can harm, so warn players and let them turn it off.
 
 ### Let it rain on the player
 
-The sky draws rain in the distance. [Rain, snow and wet ground](rain-and-snow.md) adds rain, snow, fog and dust around the camera, wet ground and snow that stays. Leave `driftX` and `driftZ` at 0 and the clouds go with its wind.
+[Rain, snow and wet ground](rain-and-snow.md) adds rain, snow, fog and dust around the camera and on the ground. Leave `driftX` and `driftZ` at 0 and the clouds go with its wind.
 
 ## Cost
 
@@ -179,6 +179,8 @@ On the processor the sky takes TBD ms a frame. `openSkyState().bytes` is the mem
 
 On Windows the sky adds a variant of each camera program. The starter grows by about 120 programs or 11 MB, 8 MB packed, and a full build takes about 80 seconds longer on four cores.
 
+On Windows lightning costs an estimated 0.2 ms in every frame, in a browser about 1 ms while a bolt burns.
+
 ## Limits
 
 - **Every tier draws the same sky.** On `low`, clouds are coarser, their edges show steps up close, and a night has fewer faint stars. Pictures less than 256 pixels wide and mirrors have softer clouds without lightning, which follow a change over half a second. The game reads what ran in `openSkyState().tier`, and why in `reason`.
@@ -186,6 +188,7 @@ On Windows the sky adds a variant of each camera program. The starter grows by a
 - **Glass, fire and particles** show in front of a cloud before them.
 - **One sky for all views of a frame.** A second camera high above the first gets the light of the first. All views draw with the tier of the window, or of the first target if no window draws.
 - **Cloud shadows** reach 24 km from the camera. Farther away the ground is evenly lit. They dim light that bounces too, but no [baked light](baked-light.md). Leave the sun out of a bake.
+- **The light of a flash** has shade within 40 metres of the camera, and only while [Weather](weather.md) wets or covers the ground. Else it passes through walls. In a browser, glass catches none.
 - **The stars are invented.** They turn as real ones do, but form no known constellation. The milky way has its real shape. Water and mirrors show its glow and the brightest stars.
 - **Sunlight on far water** ignores the mountain in front of the sun once it lies beyond the reach of your [shadow maps](sun-shadows.md).
 - **Parallel cameras** look in one direction only, so the sky has one colour.
@@ -199,8 +202,8 @@ On Windows the sky adds a variant of each camera program. The starter grows by a
 - **`Missing shader open-sky-...`.** Call `engine_stage_open_sky(game)`, then rebuild and relink the player.
 - **`SkyClouds::cover must be in [0, 1]`** and messages like it name the field and its range. The last good frame stays until you correct it. `render::blend needs a share in [0, 1]` asks you to clamp `t`.
 - **The picture is white or black.** Turn on [automatic exposure](exposure.md), or set `sky.sunlight` to the strength of your old sun.
-- **Clouds jump when the wind changes.** Add small steps to `driftX` and `driftZ` as above. Never multiply the wind by the whole time.
+- **Clouds jump when the wind changes.** Add small steps to `driftX` and `driftZ` as above.
 - **Clouds do not change.** `sky.time` stands still.
-- **There are no clouds.** Look at `openSkyState()`. While `cloudsComing` is true they are being made. After that `reason` says what is missing.
+- **There are no clouds.** While `openSkyState().cloudsComing` is true they are being made. Then `reason` says what is missing.
 
 [Compiled example](../examples/kit-check/open-sky.cpp) · [How it works](engineering/how-it-works.md#a-sky-with-weather) · [How this was measured](progress.md)

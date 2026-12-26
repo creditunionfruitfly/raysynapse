@@ -2592,6 +2592,7 @@ fn gone(p: vec3<f32>) -> f32 {
         // After the sun map, which the fog samples, and before the scene that reads the volume.
         const bool clear = opened && effects.measurement != Measurement::illuminance && effects.finish.debug != Finish::layers;
         const bool wetted = falling.ready() && packet.weather.ground;
+        const auto lightning = opened ? openSky.lightning() : glm::vec3(0);
         const auto airs = detail::airTable(fogged ? fog.froxelBytes(viewSize) : 0, {clear ? detail::airFarBytes : 0, shade ? detail::cloudShadowBytes : 0,
                                                                                         falling.ready() && packet.weather.shelter ? detail::shelterBytes : 0, wetted ? detail::groundBytes : 0, misty ? sizeof(detail::WeatherMediumFrame) : 0});
         if (air.begin(queue, airs, fogged))
@@ -2605,6 +2606,8 @@ fn gone(p: vec3<f32>) -> f32 {
                 drawDepth(cmds, packet, packet.weather.shelter->draws, effects.disableLobes ? -1 : lobeProgram, packet.weather.shelter->ranges);
                 view(clusters::Current::Rounds::both);
             });
+        if (const auto strike = opened ? openSky.strike() : detail::FlashHead{}; strike.base.w > 0 && falling.ready() && packet.weather.shelter)
+            falling.shade(queue, encoder, outputSlot, detail::shadeHead(packet.weather.shelter->place, packet.camera.eye, strike.base, strike.foot));
         if (wetted || misty || (falling.ready() && packet.weather.shelter)) {
             auto work = weather;
             work.medium.air.more.w = fogged ? effects.fog.distance : 0.f;
@@ -2661,7 +2664,9 @@ fn gone(p: vec3<f32>) -> f32 {
         // Most frames use few of the camera program's parts. Their pipelines leave the others out.
         const auto parts = detail::cameraParts(uniforms, pageTable ? &packet.shadowWords : nullptr,
                                                packet.shadeOffset > 0, packet.generalLamps, packet.coated,
-                                               air.lit(), packet.diffuseField != 0, wetted || misty, openSky.ready() || falling.ready());
+                                               air.lit(), packet.diffuseField != 0, wetted || misty, openSky.ready() || falling.ready(),
+                                               opened && openSky.strike().base.w > 0);
+        const auto soon = opened && openSky.mayFlash() ? unsigned(detail::PART_FLASH) : 0u;
         layer = {.parts = detail::layerParts(parts, wanted), .wait = repeatable, .hold = effects.finish.debug != wanted};
         const auto sidesOf = [&](std::span<const unsigned> ids) {
             Versions::Drawn drawn{};
@@ -2692,7 +2697,7 @@ fn gone(p: vec3<f32>) -> f32 {
             if (!depthFirst || !host.front)
                 return nullptr;
             const bool depth = hostDepth(run, shader); // Starts both compilers at once.
-            const auto* const shade = host.front->ready(frontParts, sidesOf(run));
+            const auto* const shade = host.front->ready(frontParts, sidesOf(run), soon);
             return depth ? shade : nullptr;
         };
         const detail::Holes cutOut(packet.instances, uniforms);
@@ -2891,7 +2896,7 @@ fn gone(p: vec3<f32>) -> f32 {
                               (detail::anyScattering(packet.opaque, scene, route) || detail::anyScattering(packet.transparent, scene, route))
                           ? ScatterMode::edge : ScatterMode::none;
         const auto plain = [&](auto& states, const Sides& general, std::span<const unsigned> ids) -> const Sides& {
-            return states.lean ? states.lean->pick(parts, sidesOf(ids)) : general;
+            return states.lean ? states.lean->pick(parts, sidesOf(ids), soon) : general;
         };
         // Asked for only where it draws, so that nothing compiles in vain.
         const auto solid = [&](std::span<const unsigned> ids) -> const Sides& {
@@ -2967,7 +2972,7 @@ fn gone(p: vec3<f32>) -> f32 {
                          if (lobed && !inspect) {
                              const auto emit = [&](std::span<const unsigned> ids, bool glass) {
                                  const auto* const after = !depthFirst || glass ? nullptr
-                                                           : own ? hostFirst(ids, shader) : host.front->ready(frontParts, sidesOf(ids));
+                                                           : own ? hostFirst(ids, shader) : host.front->ready(frontParts, sidesOf(ids), soon);
                                  const Sides *const solid = after ? after : &host.opaque,
                                              *const cut = after && camera.holes && !cutouts && !own ? after : &host.opaque;
                                  detail::drawOpaque(ids, cutOut, solid, std::optional<const Sides*>(cut),
@@ -2996,7 +3001,7 @@ fn gone(p: vec3<f32>) -> f32 {
                              layered(cmds, run, shader, [&](auto part) { draw(cmds, part, chosen, nullptr, opaqueStats, lobed); });
                          return;
                      }
-                     const Sides* const front = depthFirst ? &camera.front->pick(frontParts, sidesOf(run)) : nullptr;
+                     const Sides* const front = depthFirst ? &camera.front->pick(frontParts, sidesOf(run), soon) : nullptr;
                      detail::drawOpaque(
                          run, cutOut, depthFirst && camera.holes && !cutouts ? *front : solid(run), cutouts,
                          [&](auto ids, const Sides& states) { draw(cmds, ids, states, nullptr, opaqueStats); },
@@ -3204,7 +3209,7 @@ fn gone(p: vec3<f32>) -> f32 {
         if (raining) {
             auto plan = packet.weather.drops;
             const float gain = uniforms.reserved[1].x;
-            plan.frame.ambient = {exposed.ambient * gain, gain * (opened ? uniforms.reserved[0].w : effects.environmentScale)};
+            plan.frame.ambient = {(exposed.ambient + lightning) * gain, gain * (opened ? uniforms.reserved[0].w : effects.environmentScale)};
             for (unsigned i = 0; hasEnvironment && i < 4; ++i)
                 plan.frame.around[i] = {skyAround[i], 0};
             webgpu::WeatherPass::Lights in{.frame = frame, .lights = localData, .pageTable = pageTable, .air = air.buffer(), .normals = sun.normals.view, .pageCompare = pageCompare};

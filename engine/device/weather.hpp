@@ -320,7 +320,11 @@ inline DropPlan dropPlan(const render::Weather& w, const render::WeatherNumbers&
 inline constexpr unsigned shelterAcross = 768;
 inline constexpr float shelterWidth = 96, shelterStep = 8, shelterAbove = 400, shelterBelow = 112;
 inline constexpr unsigned shelterSquare = 8; // Texels along a square of the coarse map behind it.
-inline constexpr std::uint64_t shelterBytes = 64 + 3ull * shelterAcross * shelterAcross + 4ull * (shelterAcross / shelterSquare) * (shelterAcross / shelterSquare);
+// Behind the heights, their squares and their mask lies the shade of a flash of lightning. See FLASH_SHADE in
+// weather-shelter.slang.
+inline constexpr std::uint64_t shadeAt = 64 + 3ull * shelterAcross * shelterAcross + 4ull * (shelterAcross / shelterSquare) * (shelterAcross / shelterSquare);
+inline constexpr unsigned shadeAcross = 192;
+inline constexpr std::uint64_t shadeBytes = 8ull * (6 + shadeAcross * shadeAcross), shelterBytes = shadeAt + shadeBytes;
 
 // How far what falls moves sideways for each metre of fall. Streets and walls slow the wind, and drops of all speeds
 // fall, so a map leans less than the streaks of a storm do.
@@ -366,6 +370,25 @@ inline std::array<std::uint32_t, 16> shelterHeader(const ShelterView& v) {
     const auto bits = [](float x) { return std::bit_cast<std::uint32_t>(x); };
     return {bits(v.middle.x), bits(v.middle.y), bits(v.level), bits(1 / shelterWidth), bits(v.lean.x), bits(v.lean.y),
             shelterAcross, bits(v.level - shelterBelow), bits(shelterAbove + shelterBelow)};
+}
+
+// The shade that a map of heights holds, so a flash works it out with its first frame and not with each.
+struct ShadeHeld {
+    std::array<std::uint32_t, 12> header{};
+    unsigned generation = 0; // Of the heights.
+    bool operator==(const ShadeHeld&) const = default;
+};
+// Header of the shade of a flash whose channel goes from `base` to `foot`, around the eye. It is the same within a metre.
+inline std::array<std::uint32_t, 12> shadeHead(const ShelterView& v, glm::vec3 eye, glm::vec3 base, glm::vec3 foot) {
+    eye = glm::round(eye);
+    const auto bits = [](float x) { return std::bit_cast<std::uint32_t>(x); };
+    const glm::vec2 to = .5f * glm::vec2(base.x + foot.x, base.z + foot.z) - glm::vec2(eye.x, eye.z);
+    const float away = std::max(60.f, glm::length(to));
+    const glm::vec2 way = glm::length(to) > 1 ? glm::normalize(to) : glm::vec2(1, 0);
+    // How steep a line from the ground here to its two ends is, and to a quarter of the way up.
+    const float top = std::clamp((base.y - eye.y) / away, .02f, 8.f), low = std::clamp((foot.y - eye.y + 1.7f) / away, 0.f, .5f * top);
+    return {bits(way.x), bits(way.y), bits(v.middle.x), bits(v.middle.y), bits(v.level - shelterBelow), bits(shelterAbove + shelterBelow),
+            bits(eye.y), 0, bits(top), bits(glm::mix(low, top, .25f)), bits(low), 0};
 }
 
 // ---------------------------------------------------------------------------

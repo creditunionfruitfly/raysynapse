@@ -8,6 +8,7 @@
 #include "../weather.hpp"
 #include "timing.hpp"
 #include <array>
+#include <utility>
 #include <vector>
 
 namespace engine::webgpu {
@@ -48,6 +49,7 @@ class WeatherPass {
         programs.add(runs.pack, "Shelter", load("weather-shelter"), kinds.pack, "csShelter");
         programs.add(runs.squares, "Squares of shelter", load("weather-squares"), kinds.pack, "csSquares");
         programs.add(runs.mask, "Mask of shelter", load("weather-mask"), kinds.pack, "csMask");
+        programs.add(runs.shade, "Shade of lightning", load("weather-shade"), kinds.pack, "csShade");
         programs.add(runs.behind, "Light behind drops", load("weather-behind"), kinds.behind, "csBehind");
         programs.add(runs.drops, "Drops", load(pages ? "weather-drops-pages" : "weather-drops"), kinds.drops, "csDrops");
         programs.add(runs.veil, "Light of distant drops", load(pages ? "weather-veil-pages" : "weather-veil"), kinds.veil, "csVeil");
@@ -141,6 +143,22 @@ class WeatherPass {
         view.generation = plan.generation;
         ++changes;
     }
+    // What keeps the light of a flash away, from the heights above. In each frame of a flash and before share(). It works
+    // when the strike, the heights or the metre of the eye are new.
+    void shade(const wgpu::Queue& queue, const wgpu::CommandEncoder& encoder, unsigned slot, const std::array<std::uint32_t, 12>& header) {
+        auto& view = views.at(slot);
+        const gpu::detail::ShadeHeld next{header, view.generation};
+        if (std::exchange(view.shade, next) == next)
+            return;
+        const auto& heights = view.heights;
+        queue.WriteBuffer(heights, gpu::detail::shadeAt, header.data(), sizeof(header));
+        auto pass = beginPass(encoder, wgpu::ComputePassDescriptor{.label = "Shade of lightning"});
+        pass.SetPipeline(runs.shade);
+        pass.SetBindGroup(0, programs.group(kinds.pack, {{.binding = 3, .textureView = depth}, place(21, heights)}));
+        pass.DispatchWorkgroups(gpu::detail::shadeAcross / 64);
+        pass.End();
+        shaded = true;
+    }
     // Into the air of the view, where every program of the camera reads them.
     void share(const wgpu::Queue& queue, const wgpu::CommandEncoder& encoder, unsigned slot, const AirVolume& volume, const gpu::detail::AirTable& table,
                const gpu::detail::WeatherWork& work, const wgpu::Buffer& around, std::uint64_t aroundAt) {
@@ -162,9 +180,13 @@ class WeatherPass {
         }
         // The heights stay in the buffer from frame to frame, unless another view or a new buffer took their place.
         const Held now{volume.moves(), slot, views.at(slot).generation};
-        if (!shelterAt || held == now)
+        const bool late = std::exchange(shaded, false);
+        if (!shelterAt)
             return;
-        encoder.CopyBufferToBuffer(views[slot].heights, 0, air, 8ull * shelterAt, gpu::detail::shelterBytes);
+        if (held != now)
+            encoder.CopyBufferToBuffer(views[slot].heights, 0, air, 8ull * shelterAt, gpu::detail::shelterBytes);
+        else if (late)
+            encoder.CopyBufferToBuffer(views[slot].heights, gpu::detail::shadeAt, air, 8ull * shelterAt + gpu::detail::shadeAt, gpu::detail::shadeBytes);
         held = now;
     }
 
@@ -256,6 +278,7 @@ class WeatherPass {
     struct View {
         wgpu::Buffer heights;
         unsigned generation = 0;
+        gpu::detail::ShadeHeld shade;
     };
     struct Held {
         unsigned moves = 0, slot = 0, generation = 0;
@@ -267,7 +290,7 @@ class WeatherPass {
         ComputeKind pack, behind, drops, veil;
     } kinds;
     struct {
-        wgpu::ComputePipeline pack, squares, mask, behind, drops, veil;
+        wgpu::ComputePipeline pack, squares, mask, shade, behind, drops, veil;
     } runs;
     wgpu::BindGroupLayout shown;
     wgpu::RenderPipeline paint, veil, sky;
@@ -278,6 +301,7 @@ class WeatherPass {
     std::vector<View> views;
     Held held;
     unsigned tiled = 0;
+    bool shaded = false; // In this frame.
     std::uint64_t bytes = 0;
     unsigned now = 0, changes = 0;
     bool paged = false;
