@@ -682,9 +682,20 @@ void clouds() {
     step(0, {1920, 1080});
     expect(!work.clouds.own, "and below them the whole sky again");
     sky.tier = render::SkyTier::medium;
-    // Both pictures of the whole sky together show it once.
+    // Both pictures of the whole sky together show it once, and every row of one is made once in a turn.
+    step(0, {1280, 720}, true);
+    std::map<float, int> rows;
     for (int i = 0; i < 40; ++i) {
         step(0, {1280, 720});
+        expect(strips() <= 1, "at most one share of the whole sky in a frame");
+        for (const auto& p : work.clouds.list.before)
+            if (p.program == CLOUD_MAKE_WHOLE && i < 32) {
+                CloudLamp l;
+                std::memcpy(&l, work.clouds.list.constants.data() + p.uses[6].id, sizeof(l));
+                ++rows[l.part.x];
+            }
+        if (i == 31)
+            expect(rows.size() == 16 && std::ranges::all_of(rows, [](const auto& r) { return r.second == 1; }), "all of it in 32 frames");
         const auto w = work.clouds.over.whole;
         near(w.x + w.y, 1, 1e-5, "shares of the whole sky");
         near(w.y, w.z, 1e-5, "its light and what it leaves fade together");

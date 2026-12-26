@@ -311,7 +311,7 @@ class CloudWork {
         if (!on)
             return;
         const auto share = [&](unsigned i, float t) { return t * in.gain / gains[i]; };
-        const float t = newer == older ? 1.f : float(row) / SHARES;
+        const float t = newer == older ? 1.f : float(row) / float(SHARES * pace);
         whole = {CLOUD_WHOLE + older, CLOUD_WHOLE + newer};
         over = {in.depth, {share(older, 1 - t), share(newer, t), t, 0}, {cloud.drift.x, cloud.drift.y, 0, 0}};
         over.flash = glm::vec4(flashSeen(flash, frame, s.air), 0);
@@ -595,19 +595,28 @@ class CloudWork {
         h.low = with.lows;
         list.before.push_back(SkyList::pass(CLOUD_SHADOW_HEAD, {{list.add(h)}, {CLOUD_SKYLIGHT}, {CLOUD_SHADOW}}, {1, 1, 1}));
     }
-    // The next rows of the picture of the whole sky, or all of them.
+    // The next rows of the picture of the whole sky, or all of them. A few rays take as long as the longest one of them, so
+    // where the picture only lights things and fills mirrors, every second frame has rows, with longer steps. What lies
+    // farther than their range fills two of its texels above the horizon.
     void wholeSky(const render::OpenSky& s, SkyFrame frame, const Shared& with, unsigned side, bool fresh, float gain) {
+        const bool shown = s.tier == render::SkyTier::low;
+        if (const unsigned wanted = shown ? 1 : 2; pace != wanted)
+            row = row / pace * wanted, pace = wanted;
         if (fresh) {
             older = newer = 0, next = 1;
             row = 0;
             gains.fill(gain);
-        } else if (row == SHARES) {
+        } else if (row >= SHARES * pace) {
             older = newer, newer = next, next = 3 - older - newer;
             row = 0;
         }
         const unsigned to = fresh ? newer : next, rows = side / SHARES;
         if (!fresh && row == 0)
             gains[next] = gain;
+        if (!fresh && row % pace != 0) {
+            ++row;
+            return;
+        }
         frame.clock.w = gains[to];
         const auto sky = list.add(frame);
         const bool both = with.lows && with.highs;
@@ -615,7 +624,7 @@ class CloudWork {
             items[CLOUD_STRIP] = {"High clouds in work", SkyShape::flat, SkyFormat::half4, {side, rows, 1}};
         const glm::uvec3 groups{side / 8, rows / 8, 1};
         const std::uint32_t result = CLOUD_WHOLE + to, strip = both ? CLOUD_STRIP : CLOUD_NOTHING;
-        for (unsigned i = fresh ? 0 : row, end = fresh ? SHARES : row + 1; i < end; ++i) {
+        for (unsigned i = fresh ? 0 : row / pace, end = fresh ? SHARES : i + 1; i < end; ++i) {
             if (with.highs) {
                 const HighWork work{{i * rows, side, both ? 0 : i * rows, both ? 0 : 1}, {}, {0, 0, 0, gains[to] / gain}};
                 list.before.push_back(SkyList::pass(HIGH_WHOLE, {{sky}, {with.thin}, {HIGH_AIR}, {HIGH_FIBRES}, {HIGH_CELLS}, {HIGH_WIDE}, {HIGH_OPTICS}, {list.add(work)},
@@ -625,7 +634,7 @@ class CloudWork {
                 auto l = lamp;
                 l.trace = {side, side, 0, 0};
                 l.part.x = float(i * rows);
-                l.march = s.tier == render::SkyTier::low ? glm::vec4(48, 1.3f, 90, 2) : glm::vec4(96, 1.3f, 90, 3);
+                l.march = shown ? glm::vec4(48, 1.3f, 90, 2) : glm::vec4(64, 2, 45, 2);
                 list.before.push_back(SkyList::pass(CLOUD_MAKE_WHOLE, {{sky}, {with.shape}, {CLOUD_NOISE}, {CLOUD_NEAR}, {CLOUD_FAR}, {CLOUD_HIGH}, {list.add(l)}, {CLOUD_DEPTHS},
                                                                        {CLOUD_THROUGH}, {CLOUD_AGAIN}, {CLOUD_SKYLIGHT}, {CLOUD_SHADOW}, {HIGH_OPTICS}, {with.rain}, {strip}, {result}}, groups));
             }
@@ -697,6 +706,7 @@ class CloudWork {
     render::SkyTier shown = render::SkyTier::off;
     std::array<float, 3> gains{1, 1, 1}; // Exposure of the three pictures of the whole sky.
     unsigned older = 0, newer = 0, next = 1, row = 0, turn = 0, idle = 0;
+    unsigned pace = 1; // Frames for each share of the picture of the whole sky. `row` counts frames of its turn.
     bool begun = false; // Shadow and whole sky are there.
     bool drawn = false; // Clouds have been in a picture.
     bool first = true;  // Nobody has seen a picture yet.
