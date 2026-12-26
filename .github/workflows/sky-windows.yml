@@ -48,7 +48,6 @@ jobs:
         shell: bash
         run: |
           node --input-type=module -e '
-            import { spawnSync } from "node:child_process";
             import { existsSync, readFileSync } from "node:fs";
             import { resolve } from "node:path";
             import { deflateSync } from "node:zlib";
@@ -70,12 +69,6 @@ jobs:
             for (const [name, all] of sets) console.log(`${name}: ${all.programs} programs, ${mb(all.bytes)} MB, ${mb(all.packed)} MB packed, ${all.seconds.toFixed(0)} s of one core`);
             console.log("parts of all programs:", [...parts].sort((a, b) => b[1] - a[1]).map(([letters, size]) => `${letters} ${mb(size)} MB`).join(", "));
             if (!sets.size) throw new Error("No program found in the log of the build");
-            // One program again without the data that describes it.
-            const command = /("?[^"\s]*slangc(?:\.exe)?"? [^\r\n]*?-o )("?)([^"\s]*[\\/]sky-physical-center-pages-ps\.dxil)\2/.exec(readFileSync(`${build}/build.ninja`, "utf8").replaceAll("$:", ":").replaceAll("$ ", " "));
-            if (!command) throw new Error("No command of the build makes that program");
-            const other = resolve(build, "stripped.dxil"), made = spawnSync(`${command[1]}"${other}" -Xdxc -Qstrip_reflect`, { shell: true, cwd: build, encoding: "utf8" });
-            console.log("without its description:", made.status, made.stderr.slice(0, 600));
-            for (const file of [resolve(build, command[3]), other]) console.log(file.split(/[\\/]/).pop(), partsOf(readFileSync(file)).map(([letters, size]) => `${letters} ${size}`).join(", "));
           '
       - name: Draw
         shell: bash
