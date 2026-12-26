@@ -519,14 +519,14 @@ void cloudMaps() {
         expect(storms() == 4, called + "no storm takes no memory");
         for (int many = 1; many <= 2; ++many) {
             sky.clouds.storms[std::size_t(many - 1)] = {.x = 19000.f * float(many), .z = -19000, .radius = 4000, .age = .4f};
-            int renewed = 0, made = 0, copied = 0;
+            int renewed = 0, pieces = 0, copied = 0;
             float ready = 1, shown = 1;
             for (int i = 0; i < 160; ++i) {
                 step(false);
                 expect(skyListFault(work.clouds.list, clouds::programs, work.clouds.items, CLOUD_GIVEN).empty(), called + "a list that runs when a storm comes");
                 for (const auto& p : work.clouds.list.before) {
                     renewed += p.program == CLOUD_MAKE_NEAR ? int(p.groups.z) : 0, copied += p.program == SkyPass::COPY;
-                    made += p.program == CLOUD_MAKE_STORM ? int(p.groups.z) : 0;
+                    pieces += p.program == CLOUD_MAKE_STORM ? int(p.groups.z) : 0;
                 }
                 for (const auto& p : work.clouds.list.after)
                     if (p.program == CLOUD_MARCH) {
@@ -536,7 +536,7 @@ void cloudMaps() {
                     }
             }
             expect(ready == 1 && renewed <= 2 * 160, called + "a storm leaves the boxes to their usual round: " + std::to_string(renewed) + ", " + std::to_string(ready));
-            expect(shown == 1 && made >= CloudSchedule(sizes).stormTiles() && copied == many - 1, called + "and the first one stays when the second comes: " + std::to_string(shown));
+            expect(shown == 1 && pieces >= CloudSchedule(sizes).stormTiles() && copied == many - 1, called + "and the first one stays when the second comes: " + std::to_string(shown));
             expect(storms() == each * std::uint64_t(many), called + "memory of the storms: " + std::to_string(storms()));
         }
         sky.clouds.storms = {};
@@ -622,7 +622,6 @@ void clouds() {
         } while (work.clouds.coming && ++frames < limit);
         return !work.clouds.coming;
     };
-    constexpr std::uint64_t MB = 1 << 20;
     step(0, {1920, 1080});
     expect(work.clouds.list.empty() && !memory(), "a clear sky costs nothing for clouds");
     sky.clouds.cover = .4f;
