@@ -582,7 +582,7 @@ void csCloudWhole(uint3 id:SV_DispatchThreadID) {
 void csCloudAround(uint3 id:SV_DispatchThreadID) {
     if(any(float2(id.xy)>=lamp.trace.xy)) return;
     int2 end=int2(lamp.trace.xy)-1;
-    float4 mean=0, second=0; float known=0., place=0., opaque=0., first=1e4, flash=0., smoothed=0., open=1e4;
+    float4 mean=0, second=0; float known=0., place=0., opaque=0., first=1e4, flash=0., dense=0., smoothed=0., open=1e4;
     [loop] for(int k=0;k<9;++k) {
         int3 p=int3(clamp(int2(id.xy)+int2(k%3,k/3)-1,0,end),0);
         float4 c=trace.Load(p), q=tracePlaces.Load(p);
@@ -592,11 +592,14 @@ void csCloudAround(uint3 id:SV_DispatchThreadID) {
         // No history sharpens or calms the light of a flash. Rays count less to the sides, so that what a view reads
         // between these values has no steps where a dark scrap ends.
         float side=float((k%3==1 ? 2 : 1)*(k/3==1 ? 2 : 1)); flash+=side*q.z; smoothed+=side;
+        // Beside the outline of something near, one ray sees kilometres of glowing rain and the next one metres. Both have
+        // about as much light in each kilometre, so that mean is right for either. Even rain has its middle halfway.
+        dense+=side*q.z*(1.-.5*c.a)/max(.002,q.x-abs(q.y));
         float o=1.-c.a; place+=o*q.x; opaque+=o; first=min(first,abs(q.y)); open=min(open,q.x);
     }
     if(known<=0.) { cloudPlacesOut.Store(id.xy,float4(1e3,1e4,0,0)); aroundOut.Store(id.xy,0u); return; } // Behind land.
     mean/=known; second=sqrt(max(0.,second/known-mean*mean));
-    cloudPlacesOut.Store(id.xy,float4(opaque>.001 ? place/opaque : open,first,flash/smoothed,1.));
+    cloudPlacesOut.Store(id.xy,float4(opaque>.001 ? place/opaque : open,first,flash/smoothed,clamp(dense/smoothed,1e-4,6e4)));
     uint4 a=f32tof16(mean), b=f32tof16(second); aroundOut.Store(id.xy,a|b<<16u);
 }
 #endif
