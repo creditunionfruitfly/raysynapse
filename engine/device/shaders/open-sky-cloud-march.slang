@@ -627,13 +627,14 @@ void csCloudRebuild(uint3 id:SV_DispatchThreadID) {
         // How far places that lie behind each other move apart, in pixels. Where they do not, history knows better than
         // the few rays of one frame, which miss what is thin.
         float apart=length(moved-ray*dot(moved,ray))/max(place.x,.05)/(length(sky.up.xyz)*2.*sky.screen.w);
-        // While the light changes, rays of before know less than all that lie around them now.
-        float doubt=max(saturate(4.*apart/max(1.,pixels.x)-1.),lamp.power.w);
+        // While the light changes, rays of before know less than all that lie around them now. Their places stay known, or
+        // rayKept would send new rays through every edge in each frame.
+        float moves=saturate(4.*apart/max(1.,pixels.x)-1.), doubt=max(moves,lamp.power.w);
         [branch] if(doubt>0. && kept.age>0.) {
             // All four together on the line to the mean. One by one, a cloud could get its cover without its light.
             float4 off=kept.seen-mean, most=max(lerp(1.25,.75,lamp.power.w)*room,.02*max(mean,.5))/max(abs(off),1e-5);
             float4 inside=lerp(kept.seen,mean+off*saturate(min(min(most.x,most.y),min(most.z,most.w))),doubt);
-            kept.age*=1.-.75*saturate(4.*abs(inside.a-kept.seen.a)); kept.seen=inside;
+            kept.age=max(kept.age*(1.-.75*saturate(4.*abs(inside.a-kept.seen.a))),lamp.power.w>0. ? (1.-moves)*min(kept.age,1.) : 0.); kept.seen=inside;
         }
         // A rest of the moon would shine through a closed deck.
         if(kept.seen.a<.05) kept.seen.a=min(kept.seen.a,mean.a+2.*room.a);
