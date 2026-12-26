@@ -231,25 +231,6 @@ export const MODULES = Object.freeze([
 
 const SKIP_NAMESPACES = new Set(['detail', 'ibl', 'mesh_detail', 'attachment_detail', 'map_detail', 'thickness_detail', 'doll_detail']);
 
-function cleanSpaces(text) {
-  return text
-    .replace(/\r?\n/g, ' ')
-    .replace(/\s+/g, ' ')
-    .replace(/\s*([(,;{}])\s*/g, (_, ch) => (ch === ',' ? ', ' : ch === ';' ? ';' : ch === '(' ? '(' : ` ${ch} `))
-    .replace(/\(\s+/g, '(')
-    .replace(/\s+\)/g, ')')
-    .replace(/\s+;/g, ';')
-    .replace(/\s+,/g, ',')
-    .replace(/\{\s*\}/g, '{}')
-    .replace(/\s+\{/g, '{')
-    .replace(/([A-Za-z0-9_>])\s*<\s*/g, '$1<')
-    .replace(/\s*>\s*\(/g, '>(')
-    .replace(/::\s+/g, '::')
-    .replace(/\s+::/g, '::')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 const MAINTAINER_NOTE = /^(?:SPDX-|---|===|Must match\b|Values \d+\.\.\d+ preserve\b|See publish\.mjs\b|Like game::World\b)/i;
 
 const FACTUAL_SENTENCE = new RegExp(

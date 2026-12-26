@@ -46,6 +46,42 @@ The second row gives the mean step between rows, in codes, at even and at odd ro
 
 **So that they stay away.** The shot `turning` of `kit-check-open-sky` turns slowly under automatic exposure, behind the output pass of a new game. It fails above 9 dots or below half of the pattern, in the browser and on Windows.
 
+## Preserve material overrides and packed textures
+
+26 December 2026 · Adoption P0.2 · Rendering P2.5 and P4.2 · Compared with `31b4b93e` on Windows.
+
+Glow and occlusion now share texture decoding and sampling. Each pass still has its own cache. Material overrides use the same presence check for all fields, including zero, false and a cleared texture. All 24 cases in `node --test tools/import-matrix.test.mjs` kept their reports and files. The combined glow and occlusion test initially expected alpha 128. Both versions wrote 127, which the test now requires.
+
+`node --test tools/textures.test.mjs` checks every 11-bit ASTC mode. Both decoders accepted the same 216 of 2,048 modes, and the software decoder matched Basis on all 349,524 reference texels. Editor, material I/O, pack and rig stability and golden asset tests passed. Physical ASTC and ETC2 hardware remain open.
+
+## Check the player helpers against existing output
+
+26 December 2026 · Adoption P0.1 · Compared with `31b4b93e` on Windows.
+
+Removed unused code in the MP3 reader, Night Shift, the Windows viewer and the reference generator. Both ticket variants kept all 1,572,909 bytes, including mip levels. The 20 generated reference files matched. Run `node --test tools/digest.test.mjs` to check the reference. The sound tests passed on Windows and under Node with Emscripten. The Windows builds passed all 15 viewer tests and the Night Shift gameplay test.
+
+## Open a GLB in the staged Studio
+
+26 December 2026 · Adoption P0.1 and P0.2 · Chromium 161 on an RTX 4090, Windows · [Build and test Studio](../website/README.md).
+
+The site builder in `31b4b93e` omitted two modules that the importer loads when a player drops a model. Studio now ships both. It includes the optional KTX2 decoder and notices together, and removes stale copies when either decoder file is absent.
+
+On a local site with a fresh viewer build, the starter yard, a material with extra lobes and two KTX2 models (UASTC and ETC1S) all loaded on hardware WebGPU. The yard retained its camera and light warnings. With WebGPU missing or a simulated fallback adapter, the page showed guidance before fetching the player. The pinned release viewer is unchanged.
+
+## Check motion and edits after removing unused flags
+
+26 December 2026 · Adoption P1.1 · Rendering P2.4 and P3.3 · RTX 4090, driver 616.92 · Windows Direct3D 12 and Chromium 161 WebGPU.
+
+Removed two write-only flags from the device backends. The pipeline still tracks GPU deformation for motion. On each backend, compare `31b4b93e` with this change using the [kit checks](../examples/kit-check/README.md) at 960 × 540 with `--vectors`, `--edits` and `--views`.
+
+All 20 motion frames per backend matched byte for byte. The worst vector error was about 0.0892 pixels, below the 0.25 limit. Both versions passed 24 Direct3D and 22 WebGPU edit pairs and seven view setups each. Direct3D also recovered after forced device loss.
+
+Four probe edit images and 35 views varied on each backend, including on repeats of the original build. The view differences were at most one code value. The probe edits passed the existing mean limit of 0.05 on a 255 scale. Individual pixels can differ more. These are correctness checks only.
+
+## Compile both water recipes together
+
+26 December 2026 · Adoption P0.1 · The [water surface](recipes/clear-water.md) and [swimming](recipes/float-and-swim.md) recipes both declared `Lake` in `31b4b93e`. Each compiled alone, but including both in the recipe player caused a redefinition. The surface example now declares `LakeSurface`. Its model is still named `Lake`. MSVC and Emscripten both rejected the original pair and compiled the two updated snippets together.
+
 ## Ray-traced shadows cost only the games that have them
 
 26 December 2026 · [Ray-traced shadows](ray-traced-shadows.md), [how it works](engineering/how-it-works.md) · Direct3D 12 on an RTX 4090 at 1920 × 1080

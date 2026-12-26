@@ -48,7 +48,6 @@ jobs:
         shell: bash
         run: |
           node --input-type=module -e '
-            import { spawnSync } from "node:child_process";
             import { existsSync, readFileSync } from "node:fs";
             import { resolve } from "node:path";
             import { deflateSync } from "node:zlib";
@@ -70,21 +69,97 @@ jobs:
             for (const [name, all] of sets) console.log(`${name}: ${all.programs} programs, ${mb(all.bytes)} MB, ${mb(all.packed)} MB packed, ${all.seconds.toFixed(0)} s of one core`);
             console.log("parts of all programs:", [...parts].sort((a, b) => b[1] - a[1]).map(([letters, size]) => `${letters} ${mb(size)} MB`).join(", "));
             if (!sets.size) throw new Error("No program found in the log of the build");
-            // One program again without the data that describes it.
-            const command = /("?[^"\s]*slangc(?:\.exe)?"? [^\r\n]*?-o )("?)([^"\s]*[\\/]sky-physical-center-pages-ps\.dxil)\2/.exec(readFileSync(`${build}/build.ninja`, "utf8").replaceAll("$:", ":").replaceAll("$ ", " "));
-            if (!command) throw new Error("No command of the build makes that program");
-            const other = resolve(build, "stripped.dxil"), made = spawnSync(`${command[1]}"${other}" -Xdxc -Qstrip_reflect`, { shell: true, cwd: build, encoding: "utf8" });
-            console.log("without its description:", made.status, made.stderr.slice(0, 600));
-            for (const file of [resolve(build, command[3]), other]) console.log(file.split(/[\\/]/).pop(), partsOf(readFileSync(file)).map(([letters, size]) => `${letters} ${size}`).join(", "));
           '
       - name: Draw
         shell: bash
         run: |
-          node examples/kit-check/open-sky.mjs --windows out/kit-check out/drawn/sky
-          node examples/kit-check/open-sky.mjs --rays out/kit-check out/drawn/rays --software
+          failed=0 # The second says something of its own when the first fails.
+          node examples/kit-check/open-sky.mjs --windows out/kit-check out/drawn/sky || failed=1
+          node examples/kit-check/open-sky.mjs --rays out/kit-check out/drawn/rays --software || failed=1
+          exit $failed
+      # In `bounce` the land behind the roof is black with the processor, and right in the browser. Goes once the cause is known.
+      - name: Look for what takes the light of the land
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 16
+        shell: bash
+        run: |
+          node --input-type=module -e '
+            import { spawnSync } from "node:child_process";
+            import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+            import { resolve } from "node:path";
+            const build = "out/kit-check", source = "engine/device/shaders/ambient-occlusion.slang", program = "sky-ambient-occlusion-traced.dxil", staged = `${build}/open-sky-player/shaders/${program}`;
+            const draw = (name, ...shots) => spawnSync("node", ["examples/kit-check/open-sky.mjs", "--windows", build, `out/drawn/land/${name}`, ...shots], { stdio: "inherit" });
+            draw("settings", "bounce:frames=4+nosky=1+ambient=1", "bounce:frames=4+ao=0", "bounce:frames=4+clouds=0", "bounce:frames=1", "bounce:frames=2", "bounce:frames=4+ao=1", "bounce:frames=4+temporal=0", "bounce:frames=4+near=1", "bounce:frames=4+reversed=1", "bounce:frames=4+rooms=0", "bounce:frames=4+width=960+height=540");
+            const command = /("?[^"\s]*slangc(?:\.exe)?"? [^\r\n]*?-o )("?)([^"\s]*open-sky-sky-cameras[\\/]sky-ambient-occlusion-traced\.dxil)\2/.exec(readFileSync(`${build}/build.ninja`, "utf8").replaceAll("$:", ":").replaceAll("$ ", " "));
+            if (!command) throw new Error("No command of the build makes that program");
+            const text = readFileSync(source, "utf8"), up = "(encodeNormal(float3(0,1,0))<<16u);", out = "return clamp((rest+lamps)/whole,0.,2.5);";
+            const line = "raw[index]=f32tof16(.25*relight(at,at+n*(.004+.0015*depth),round,v,noise))|(encodeNormal(n)<<16u);";
+            const looks = {
+              same: [[line, line]],
+              even: [[line, "raw[index]=f32tof16(.25)|(encodeNormal(n)<<16u);"]],
+              height: [[line, "raw[index]=f32tof16(.25*saturate(.5+10.*at.y))|" + up]],
+              normal: [[line, "raw[index]=f32tof16(.25*saturate(n.y))|" + up]],
+              round: [[line, "raw[index]=f32tof16(.25*saturate(round.y))|" + up]],
+              upwards: [[line, line.replace("(encodeNormal(n)<<16u);", up)]],
+              hit: [[line, line.replace("(encodeNormal(n)<<16u);", up)], [out, "return id==miss?1.:(id==65534u?.75:(back?.5:.25));"]],
+              open: [[line, line.replace("(encodeNormal(n)<<16u);", up)], [out, "return saturate(field.sky);"]],
+              clear: [[" UNDER_CLOUDS(lightSet[base+10u],at)", ""]],
+            };
+            for (const [name, changes] of [...Object.entries(looks), ["slow", looks.same]]) {
+              let changed = text;
+              for (const [from, to] of changes) {
+                if (changed.split(from).length !== 2) throw new Error(`${name}: the shader has another text`);
+                changed = changed.replace(from, () => to);
+              }
+              writeFileSync(source, changed);
+              const made = spawnSync(`${command[1]}"${resolve(`out/${program}`)}"${name === "slow" ? " -Xdxc -Od" : ""}`, { shell: true, cwd: build, encoding: "utf8" });
+              console.log(`${name}: slangc ended with ${made.status}`, made.stderr.slice(0, 600));
+              if (made.status !== 0) continue;
+              copyFileSync(`out/${program}`, staged);
+              draw(`program-${name}`, "bounce:frames=4");
+            }
+            writeFileSync(source, text);
+          '
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: windows-drawn
           path: out/drawn
+          if-no-files-found: ignore
+
+  # A game made with ./dev new, with sky and weather turned on as the guides say.
+  game:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@a8198c4bff370c8506180b035930dea56dbd5288
+        with:
+          version: 12.29.0
+      - name: Make the game and turn on sky and weather
+        shell: bash
+        run: |
+          ./dev new "$RUNNER_TEMP/rainy-game"
+          node tools/turn-on.mjs "$RUNNER_TEMP/rainy-game" open-sky rain-and-snow
+          cd "$RUNNER_TEMP/rainy-game"
+          ./dev build --windows
+      - name: Draw it
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/rainy-game"
+          node "$GITHUB_WORKSPACE/tools/draw-windows.mjs" "$GITHUB_WORKSPACE/out/drawn/game" --frames 40 --size 480x270 --state rendering.openSky=low --state rendering.openSkyReason= \
+            --state rendering.weather.reason= --state rendering.weather.sheltered=true --state rendering.bounceLight=probes out/windows/player/playtest.exe:high:debug
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: game-drawn
+          path: out/drawn/game
           if-no-files-found: ignore

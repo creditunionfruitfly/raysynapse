@@ -118,6 +118,14 @@ export function validateSchema(value, schema, root = schema, path = '$') {
   return errors;
 }
 
+// The state example shares the guide with command responses and input scripts.
+export function stateExample(markdown) {
+  const examples = [...markdown.matchAll(/```json\r?\n([\s\S]*?)```/g)].map((block) => JSON.parse(block[1]));
+  const state = examples.find((example) => example && typeof example === 'object' && 'frame' in example);
+  if (!state) throw new Error('docs/agent-json.md must show a state file');
+  return state;
+}
+
 // Recursive key-equality check across every nested object of a state snapshot (G3-m4).
 // Returns mismatch descriptions (empty array means exact match). Skips the contents of
 // top-level `game` (caller-defined fields), while still requiring the top-level `game` key.

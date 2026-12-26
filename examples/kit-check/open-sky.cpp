@@ -59,12 +59,12 @@ struct Settings {
 
 // What the pipeline is built with. Everything else changes from frame to frame.
 constexpr std::array reserved{"width", "height", "samples", "reversed", "scale", "fog", "volumes", "ao", "contact", "probes", "mirrors", "planes",
-                              "lobes", "cutouts", "joint", "motion", "patches", "cascades", "output", "baked", "nosky", "plain", "rare", "alternate", "pages", "targets", "outlines", "yard", "rooms", "cloth", "seeing", "mountains", "wires", "weather", "card", "rays"};
+                              "lobes", "cutouts", "joint", "motion", "patches", "cascades", "output", "baked", "nosky", "plain", "rare", "alternate", "pages", "targets", "outlines", "yard", "panes", "rooms", "cloth", "seeing", "mountains", "wires", "weather", "card", "rays"};
 
 struct Check {
     fs::path shaders;
     bool debug = false, software = false, trace = false, landed = false;
-    float card = 0;
+    float card = 0, panes = 0;
     render::Scene scene;
     materials::Environment light = materials::bakeEnvironment(64, 32, std::vector<glm::vec3>(64 * 32, {.42f, .48f, .58f}), 32, 64);
     gpu::ReflectionPlane floor{{0, .06f, 6}, {0, 1, 0}, {1, 0, 0}, {5, 5}, .5f};
@@ -119,6 +119,16 @@ struct Check {
             (void)b.mesh(cube, even, at({40, 2, 0}, {8, 4, .2f}));
             (void)b.mesh(cube, even, at({-40, 3, 0}, {6, .2f, 6}));
             (void)b.mesh(flat, mirror, at({0, .02f, 40}, {12, 1, 12}) * lying);
+            // `panes=1`: three plates, each farther away. `panes=2`: the same ones, but they blend, with nothing to see through.
+            // `panes=3`: the left half of each is solid and the right one blends.
+            if (panes != 0) {
+                const auto plate = [&](bool blend) { return b.material({.name = blend ? "Pane" : "Plate", .base = {.8f, .8f, .8f, 1}, .roughness = 1, .blend = blend}); };
+                const auto left = plate(panes == 2), right = panes == 3 ? plate(true) : left;
+                for (const auto& [side, away] : {std::pair(-.4f, 400.f), std::pair(0.f, 1500.f), std::pair(.4f, 5000.f)})
+                    for (const float half : {-1.f, 1.f})
+                        (void)b.mesh(flat, half < 0 ? left : right,
+                                     at({300 + (side + .0625f * half) * away, 60 + .1f * away, 300 - away}, {.125f * away, .15f * away, 1}));
+            }
             if (rooms) { // A room with a window that faces away from the sun, and a roof on posts.
                 const glm::vec3 room{-40, 0, -40}, posts{40, 0, -40};
                 const auto wall = [&](glm::vec3 p, glm::vec3 s) { (void)b.mesh(cube, even, at(room + p, s)); };
@@ -177,8 +187,8 @@ struct Check {
         if (pipeline && wanted == made)
             return;
         pipeline.reset(); // One pipeline per window.
-        if (yard != (s("yard") != 0) || rooms != (s("rooms") != 0) || cloth != (s("cloth") != 0) || seeing != (s("seeing") != 0) || landed != (s("mountains") != 0) || wired != (s("wires") != 0) || card != s("card")) {
-            yard = s("yard") != 0, rooms = s("rooms") != 0, cloth = s("cloth") != 0, seeing = s("seeing") != 0, landed = s("mountains") != 0, wired = s("wires") != 0, card = s("card");
+        if (yard != (s("yard") != 0) || rooms != (s("rooms") != 0) || cloth != (s("cloth") != 0) || seeing != (s("seeing") != 0) || landed != (s("mountains") != 0) || wired != (s("wires") != 0) || card != s("card") || panes != s("panes")) {
+            yard = s("yard") != 0, rooms = s("rooms") != 0, cloth = s("cloth") != 0, seeing = s("seeing") != 0, landed = s("mountains") != 0, wired = s("wires") != 0, card = s("card"), panes = s("panes");
             build();
         }
         width = unsigned(s("width", 960)), height = unsigned(s("height", 540));

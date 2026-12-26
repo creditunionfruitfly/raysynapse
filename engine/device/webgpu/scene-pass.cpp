@@ -458,7 +458,12 @@ Prepared ScenePass::single(const Program& program, bool transparent, bool bothSi
                            bool counted, const Prepared* after, bool begin) const {
     Prepared result;
     result.state = std::make_shared<Prepared::State>();
-    const auto recipe = std::make_shared<const Recipe>(program, transparent, bothSides, lines);
+    const auto recipe = [&] {
+        auto made = std::make_shared<Recipe>(program, transparent, bothSides, lines);
+        if (wholeAir && made->parts == ~0u && made->camera())
+            made->parts = gpu::detail::PART_ALL | wholeAir;
+        return std::shared_ptr<const Recipe>(std::move(made));
+    }();
     result.state->recipe = recipe;
     const auto make = [gpu = gpu, most = limits.maxColorAttachments, recipe](std::function<void(RenderPipeline)> later) {
         return build(gpu, most, recipe->program(recipe->parts), recipe->transparent, recipe->bothSides, recipe->lines, std::move(later));

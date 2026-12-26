@@ -1148,6 +1148,22 @@ test('a texture offset, rotation and scale move into the UVs', converter, async 
   assert.deepEqual((await importModel(join(folder, 'panel.glb'), join(folder, 'panel.pack'))).dropped, []);
 });
 
+test('a shared glow and occlusion image keeps both channels across a size change', converter, async () => {
+  const { doc, material, glow, finish } = glowing();
+  const surface = new png({ width: 1, height: 1 });
+  surface.data.set([0, 60, 70, 255]);
+  material.setMetallicRoughnessTexture(doc.createTexture().setMimeType('image/png').setImage(png.sync.write(surface)));
+  material.setOcclusionTexture(glow);
+  finish();
+  const tools = { PNG: png, decodeJPEG: async () => {} };
+  assert.equal(await packOcclusion(doc, tools), false);
+  assert.deepEqual(await packGlow(doc, tools), []);
+  const packed = png.sync.read(Buffer.from(material.getMetallicRoughnessTexture().getImage()));
+  // Red is the original occlusion. Alpha is the same pattern converted to linear light.
+  assert.deepEqual([packed.width, packed.height], [4, 4]);
+  assert.deepEqual([...packed.data.subarray(0, 12)], [255, 60, 70, 255, 187, 60, 70, 127, 0, 60, 70, 0]);
+});
+
 test('a glow texture keeps its pattern in the surface map and its colour in the factor', converter, async () => {
   const tools = { PNG: png, decodeJPEG: async () => {} };
   const made = glowing();

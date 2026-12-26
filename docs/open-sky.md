@@ -118,7 +118,7 @@ A storm is a tower with an anvil, rain below it and lightning. Place up to four.
 sky.clouds.storms[0] = {.x = 0, .z = -20000, .radius = 5000, .age = .5f, .rain = 40, .flashes = 6};
 ```
 
-Move `x` and `z` with the drift and let `age` run from 0 to 1 over the life of the storm. Curtains of rain hang below it, and a rainbow stands in them when the sun is low behind the camera.
+Place it far enough away: from near and below, a narrow storm looks like a funnel. A `radius` of 5000 or more, seen from 15 km or more, reads as a storm at once. Move `x` and `z` with the drift and let `age` run from 0 to 1 over the life of the storm. Curtains of rain hang below it, and a rainbow stands in them when the sun is low behind the camera.
 
 The game gets the thunder from the same storm. Call this once a frame.
 
@@ -169,7 +169,7 @@ Clouds take memory when you first ask for them. They are made over some frames w
 
 On the processor the sky takes TBD ms a frame. `openSkyState().bytes` is the memory of your own setup.
 
-On Windows the sky builds one more variant of each camera program that you stage, also of those for [ray-traced shadows](ray-traced-shadows.md).
+On Windows the sky builds one more variant of each camera program that you stage, also of those for [ray-traced shadows](ray-traced-shadows.md). For the starter that is about 120 programs and 11 MB, 8 MB of a packed download, and a full build takes about 80 seconds longer on four processor cores.
 
 ## Limits
 

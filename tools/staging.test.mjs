@@ -90,7 +90,7 @@ test('On Windows the build makes each camera that a pipeline can ask for, and no
       const every = ['', 'sky-', 'weather-'];
       for (const [name, list] of Object.entries({
         plain: wanted([''], false), rays: wanted([''], true), sky: wanted(['', 'sky-'], false), weather: wanted(['', 'weather-'], false),
-        both: wanted(every, false), rays_last: wanted(every, true), rays_first: wanted(every, true), between: wanted(every, true), repeated: wanted(every, true),
+        both: wanted(every, false), rays_last: wanted(every, true), rays_first: wanted(every, true), between: wanted(every, true), repeated: wanted(every, true), later: wanted(every, true),
       })) {
         const made = shown(lists[name]);
         assert.deepEqual([...new Set(made)], list, `${where}, ${name}`);
@@ -124,7 +124,7 @@ test('In a browser the build replaces a program by the one that knows the sky, a
       const lit = names.filter(f => (/(scene|pages|joint)-ps\.wgsl$/.test(f) && !/atmosphere-/.test(f)) ||
         /^(ambient-occlusion-(point-rays|traced)4?|diffuse-(field|seed|wide)|fog-(inject|integrate|pages-inject|sky-ps|temporal)|volume-(light|light-pages|march|spark-ps4?))\.wgsl$/.test(f));
       assert(lit.length > 50, `${where}: ${lit.length} programs`);
-      for (const name of ['sky', 'weather', 'both', 'first', 'between']) {
+      for (const name of ['sky', 'weather', 'both', 'first', 'between', 'later']) {
         const files = kept(lists[name]), missing = names.filter(f => !(f in files)), air = Object.keys(files).filter(f => files[f].startsWith('air/')).sort();
         assert.deepEqual(missing, [], `${where}, ${name}: nothing is lost`);
         assert.deepEqual(air.filter(f => !(f in plain)), [], `${where}, ${name}: each replaces a plain one`);

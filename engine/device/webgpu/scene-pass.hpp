@@ -246,6 +246,7 @@ class ScenePass {
     ScenePass& operator=(const ScenePass&) = delete;
 
     Device gpu;
+    unsigned wholeAir = 0; // See detail::wholeAir. Set before the first camera program is made.
     wgpu::Queue queue;
     wgpu::Instance instance;
     wgpu::Surface surface;

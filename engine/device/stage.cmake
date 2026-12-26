@@ -222,8 +222,12 @@ function(_engine_air_later target)
     get_target_property(waits ${target} ENGINE_AIR_LATER)
     if(NOT waits)
         set_property(TARGET ${target} PROPERTY ENGINE_AIR_LATER TRUE)
-        cmake_language(EVAL CODE "cmake_language(DEFER CALL _engine_air_programs [[${target}]])")
+        cmake_language(EVAL CODE "cmake_language(DEFER CALL _engine_air_last [[${target}]])")
     endif()
+endfunction()
+# A game may stage its light that bounces at the end of its file as well, after this. Waiting once more puts the sky behind it.
+function(_engine_air_last target)
+    cmake_language(EVAL CODE "cmake_language(DEFER CALL _engine_air_programs [[${target}]])")
 endfunction()
 # Runs when the target has staged everything. A game without a sky and without weather gets the plain programs alone.
 # Windows gets variants with a name of their own beside them, and the Pipeline picks. In the browser a variant takes the
