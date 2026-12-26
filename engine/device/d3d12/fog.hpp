@@ -18,7 +18,8 @@ class FogPass {
   public:
     static constexpr UINT SLOTS = 1 + UINT(maxTargets);
 
-    void create(Context& context, const std::filesystem::path& directory, bool pages, ID3D12RootSignature& mesh,
+    // `air`: the prefix of the programs that know the clouds of the open sky and weather, or nothing.
+    void create(Context& context, const std::filesystem::path& directory, const std::string& air, bool pages, ID3D12RootSignature& mesh,
                 UINT samples, unsigned pixels, unsigned depth) {
         tile = pixels;
         slices = depth;
@@ -46,8 +47,8 @@ class FogPass {
             sampler(0, D3D12_FILTER_MIN_MAG_MIP_LINEAR, D3D12_TEXTURE_ADDRESS_MODE_WRAP), compare,
             sampler(2, D3D12_FILTER_MIN_MAG_MIP_POINT, D3D12_TEXTURE_ADDRESS_MODE_CLAMP)};
         root = signature(*context.gpu.Get(), params, samplers);
-        const Shader injectCs(directory / (pages ? "fog-pages-inject.dxil" : "fog-inject.dxil")),
-            temporalCs(directory / "fog-temporal.dxil"), integrateCs(directory / "fog-integrate.dxil");
+        const Shader injectCs(directory / (air + (pages ? "fog-pages-inject.dxil" : "fog-inject.dxil"))),
+            temporalCs(directory / (air + "fog-temporal.dxil")), integrateCs(directory / (air + "fog-integrate.dxil"));
         D3D12_COMPUTE_PIPELINE_STATE_DESC compute{};
         compute.pRootSignature = root.Get();
         compute.CS = injectCs.code();
@@ -57,7 +58,7 @@ class FogPass {
         compute.CS = integrateCs.code();
         integrate = build(context, compute, "Create fog integration");
         // The background: a triangle on the far plane, drawn where the depth was never written.
-        const Shader vs(directory / "fog-sky-vs.dxil"), ps(directory / "fog-sky-ps.dxil");
+        const Shader vs(directory / "fog-sky-vs.dxil"), ps(directory / (air + "fog-sky-ps.dxil"));
         auto desc = graphics(&mesh, vs, ps.code(), true, true);
         desc.NumRenderTargets = 2;
         desc.RTVFormats[0] = desc.RTVFormats[1] = HDR_FORMAT;

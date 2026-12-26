@@ -483,6 +483,16 @@ void Pipeline::prepareDiffuse(Packet& packet, const Lighting& lighting, const Ef
     words[start + 4] = tiles;
     words[start + 10] = unsigned(contiguous) | (simple && emitters == 1 ? 2u : 0u) | (coarse ? 4u : 0u);
     packet.diffuseField = 0;
+    // What the sun reaches changes all the time while clouds move. Once they stand still, their maps settle for a while. A wide
+    // ground takes the shade near the camera, so a walk below clouds that stand still changes it too.
+    const auto& heaven = effects.openSky;
+    const bool walked = packet.target == UINT32_MAX && glm::distance(cloudsEye, packet.camera.eye) > 30;
+    if (walked)
+        cloudsEye = packet.camera.eye;
+    cloudsMoved = heaven == cloudsSeen && !activeSky.cloudsComing && !walked ? cloudsMoved - (cloudsMoved > 0) : 60;
+    cloudsSeen = heaven;
+    const bool appeared = std::exchange(cloudsLate, activeSky.cloudsComing) && !activeSky.cloudsComing;
+    const bool drifting = cloudsMoved && heaven.enabled() && (heaven.clouds.any() || heaven.highClouds.any());
     if (effects.diffuseLight == DiffuseLight::probes) {
         // One field serves every view. It follows the window, and without one the largest target.
         // Another target takes over when that one has not been drawn for a while.
@@ -514,7 +524,6 @@ void Pipeline::prepareDiffuse(Packet& packet, const Lighting& lighting, const Ef
         put(words, info, fieldEye, std::bit_cast<Word>(detail::DIFFUSE_SPACING));
         for (unsigned k = 0; k < 4; ++k)
             put(words, info + 4 + 4 * k, distantLight[k], 0);
-        const auto& heaven = effects.openSky;
         packet.distantWord = heaven.enabled() ? info + 4 : 0;
         // For OcclusionQuality::traced. Animated meshes start at the last word.
         const auto bright = [](vec3 c) { return glm::dot(c, vec3(.2126f, .7152f, .0722f)); };
@@ -526,13 +535,14 @@ void Pipeline::prepareDiffuse(Packet& packet, const Lighting& lighting, const Ef
         words[info + 29] = blocks.across;
         words[info + 30] = blocks.down;
         // When a cloud, a switch or a cut changes the main lights by a quarter at once, renew every
-        // level on each frame for a while. A slow sunset keeps the usual pace.
+        // level on each frame for a while. So do the first clouds, which come some time after the first frame. A slow sunset
+        // keeps the usual pace.
         if (leads) {
             // An open sky follows its sun. Its own brightness here is an estimate.
             const vec3 distant = heaven.enabled() ? vec3(float(detail::skyGlow(heaven, render::detail::skyHeight(heaven.air, fieldEye.y)))) : distantLight[0];
             const vec3 sum = lighting.radiance + lighting.ambient + lighting.pointIntensity + distant;
             const float now = sum.x + sum.y + sum.z;
-            if (!first && std::abs(now - fieldLight) > .25f * std::max(now, fieldLight))
+            if (appeared || (!first && std::abs(now - fieldLight) > .25f * std::max(now, fieldLight)))
                 fieldHaste = 24;
             fieldLight = now;
         }
@@ -603,7 +613,7 @@ void Pipeline::prepareDiffuse(Packet& packet, const Lighting& lighting, const Ef
                 std::array<Word, sizeof(heaven.air) / 4> air;
                 std::memcpy(air.data(), &heaven.air, sizeof(heaven.air));
                 std::ranges::for_each(air, mix);
-                if (heaven.clouds.any() || heaven.highClouds.any()) // They move all the time.
+                if (drifting)
                     mix(fieldUpdate);
             }
             for (unsigned i = 0; i < words[start + 7]; ++i)
@@ -692,7 +702,7 @@ void Pipeline::prepareDiffuse(Packet& packet, const Lighting& lighting, const Ef
     const bool posed = chosen(count - 1).draw >= scene.deform.firstDraw;
     packet.diffuseLimited |= posed; // Secondary hits use the uploaded pose.
     words[start + 11] = diffusePass;
-    const bool unchanged = same && !posed && words == lastDiffuse;
+    const bool unchanged = same && !posed && !drifting && words == lastDiffuse;
     const auto remaining = diffusePass >> 3;
     packet.diffuseReuse = unchanged && !remaining;
     packet.diffusePass = 0;

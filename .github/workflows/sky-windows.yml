@@ -43,9 +43,28 @@ jobs:
             for (const step of [["-S", "examples/kit-check", "-B", "out/kit-check", "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release"], ["--build", "out/kit-check", "--target", "kit-check-open-sky", "kit-check-weather"]])
               if (spawnSync("cmake", step, { env, stdio: "inherit" }).status !== 0) process.exit(1);
           '
+      - name: Count the programs, their size and the time they took
+        shell: bash
+        run: |
+          node --input-type=module -e '
+            import { readFileSync, readdirSync } from "node:fs";
+            import { deflateSync } from "node:zlib";
+            const took = new Map(readFileSync("out/kit-check/.ninja_log", "utf8").split("\n").slice(1).map(line => line.split("\t")).filter(f => f[3]?.endsWith(".dxil"))
+              .map(([from, to, , file]) => [file.split(/[\\/]/).pop(), to - from]));
+            const sets = new Map(), folder = "out/kit-check/shaders/";
+            for (const file of readdirSync(folder).filter(f => f.endsWith(".dxil"))) {
+              const camera = /(scene|pages|joint|surface)-ps/.test(file), [, air, rays] = /^(sky-|weather-)?(?:bare-)?(rays-)?/.exec(file);
+              const name = camera ? `${air ?? ""}${rays ?? ""}cameras` : "all others", bytes = readFileSync(folder + file);
+              const all = sets.get(name) ?? sets.set(name, { programs: 0, bytes: 0, packed: 0, seconds: 0 }).get(name);
+              ++all.programs, all.bytes += bytes.length, all.packed += deflateSync(bytes).length, all.seconds += (took.get(file) ?? 0) / 1000;
+            }
+            for (const [name, all] of sets) console.log(`${name}: ${all.programs} programs, ${(all.bytes / 1e6).toFixed(1)} MB, ${(all.packed / 1e6).toFixed(1)} MB packed, ${all.seconds.toFixed(0)} s of one core`);
+          '
       - name: Draw
         shell: bash
-        run: node examples/kit-check/open-sky.mjs --windows out/kit-check out/drawn/sky
+        run: |
+          node examples/kit-check/open-sky.mjs --windows out/kit-check out/drawn/sky
+          node examples/kit-check/open-sky.mjs --rays out/kit-check out/drawn/rays --software
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
