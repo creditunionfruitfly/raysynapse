@@ -54,6 +54,7 @@ enum class SkyBind : std::uint8_t {
     bits,   // Packed bits, which nothing can filter.
     writes
 };
+inline constexpr unsigned skyReads = 20, skyWrites = 3; // Registers that Direct3D 12 keeps for a pass.
 struct SkyBinding {
     std::uint8_t at = 0;
     SkyBind kind = SkyBind::constants;

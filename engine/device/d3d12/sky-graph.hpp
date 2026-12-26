@@ -25,7 +25,7 @@ class SkyGraph {
   public:
     static constexpr auto READS = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
     static constexpr auto SHARED = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_COPY_SOURCE; // Buffers.
-    static constexpr UINT SRVS = 16, UAVS = 3, PER_PASS = SRVS + UAVS;
+    static constexpr UINT SRVS = detail::skyReads, UAVS = detail::skyWrites, PER_PASS = SRVS + UAVS;
 
     // `given`: the first items, which give() sets. They are readable whenever a pass reads them.
     void create(Context& context, const std::filesystem::path& directory, std::span<const detail::SkyProgram> list, std::uint32_t given) {

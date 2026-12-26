@@ -9,6 +9,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <string>
 
@@ -503,6 +504,32 @@ void cloudMaps() {
         camera.eye.z -= 20000;
         wait("after 20 km without a cut");
     }
+}
+
+// A browser may refuse a program that binds more than these, and no graphics card here would tell.
+void bindings() {
+    using namespace gpu::detail;
+    unsigned most = 0;
+    for (const auto& program : clouds::programs) {
+        const std::string name = std::string(program.name) + ": ";
+        unsigned textures = 0, images = 0, buffers = 0, blocks = 0, uses = 0;
+        std::set<int> numbers;
+        std::set<std::pair<char, int>> registers;
+        for (const auto& b : program.binds) {
+            const bool sampler = b.kind == SkyBind::smooth || b.kind == SkyBind::wrap, writes = b.kind == SkyBind::writes, block = b.kind == SkyBind::constants;
+            if (!sampler)
+                ++(block ? blocks : b.shape == SkyShape::numbers ? buffers : writes ? images : textures);
+            uses += !sampler;
+            expect(numbers.insert(b.at).second, name + "a number for each binding: " + std::to_string(b.at));
+            expect(registers.insert({sampler ? 's' : block ? 'b' : writes ? 'u' : 't', b.slot}).second, name + "a register for each binding: " + std::to_string(b.slot));
+            expect(b.slot < (sampler ? 2 : block ? 4 : writes ? skyWrites : skyReads), name + "a register that Direct3D 12 has: " + std::to_string(b.slot));
+        }
+        expect(textures <= 16, name + "sampled textures, 16 at most: " + std::to_string(textures));
+        expect(images <= 4 && buffers <= 8 && blocks <= 12, name + "storage textures, storage buffers and blocks of constants");
+        expect(uses <= SkyPass{}.uses.size(), name + "room for all of them in a pass: " + std::to_string(uses));
+        most = std::max(most, textures);
+    }
+    expect(most > 8, "the count sees the textures of the march: " + std::to_string(most));
 }
 
 // The passes of the clouds: every list must be one that both devices can run.
@@ -1000,6 +1027,7 @@ int main() {
     packing();
     slices();
     track();
+    bindings();
     cloudMaps();
     clouds();
     if (!failures)
