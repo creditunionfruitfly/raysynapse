@@ -506,13 +506,17 @@ float stormAnvil(int i,float2 air) {
     float2 d=air-a.xy-cloud.wind.xy*cloud.habit.w*(b.x-cloud.heaps.y);
     float x=dot(d,cloud.wind.xy), y=dot(d,float2(-cloud.wind.y,cloud.wind.x));
     float wide=lerp(.8,1.5,spread)*r+.32*max(0.,x);
-    // Streaks run out from the core, longer and finer where the wind goes.
-    float streak=cloudNoise.SampleLevel(wrap,float3(x/40.,y/(6.+.2*max(0.,x)),float(i)*.137),0).g-.5;
-    float fibre=cloudNoise.SampleLevel(wrap,float3(x/26.,y/(2.2+.07*max(0.,x)),float(i)*.291),0).g-.5;
-    float s=min((far-x)*.7,min(x+lerp(1.,1.9,spread)*r,(wide-abs(y))*.95))+streak*(1.4+.12*max(0.,x))+fibre*(.7+.07*max(0.,x));
-    // The core opens into it like a funnel. Then a thin sheet that ends in a veil.
+    // Streaks run out from the core and spread as its rim does, or they would cut the rim into teeth.
+    float fan=y*lerp(.8,1.5,spread)*r/wide, out_=saturate(x/max(1.,far));
+    float streak=cloudNoise.SampleLevel(wrap,float3(x/40.,fan/6.,float(i)*.137),0).g-.5;
+    float fibre=cloudNoise.SampleLevel(wrap,float3(x/26.,fan/2.2,float(i)*.291),0).g-.5;
+    // Round where the wind comes from, and torn far away.
+    float side=.95*wide, back=lerp(1.,1.9,spread)*r;
+    float s=min((far-x)*.7,side-length(float2(min(0.,x)*side/back,y)))+streak*(1.4+.16*max(0.,x))+fibre*(.7+.12*max(0.,x));
+    // The core opens into it like a funnel. Then a sheet, blunt at the tower, that ends in a veil.
     float deep=3.3*exp(-pow(max(0.,length(d)/r-.5),1.1))+.25+.45*(1.-saturate(x/max(1.,far)));
-    return s>0. ? deep*smoothstep(0.,.6*r+.08*max(0.,x),s)*smoothstep(.25,.4,a.w)*(1.-smoothstep(.85,1.,a.w)) : s;
+    float rim=smoothstep(0.,.6*r+.08*max(0.,x),s); rim=lerp(sqrt(rim),rim,saturate(3.*out_));
+    return s>0. ? deep*rim*smoothstep(.25,.4,a.w)*(1.-smoothstep(.85,1.,a.w))*lerp(1.,saturate(.5+1.8*fibre+streak)*1.4+.3,out_) : s;
 }
 // The body of a storm: a heap of rising bubbles. Large ones follow each other up the towers, smaller ones ride on
 // their upper skin, and a grid of heads that rises with them covers the skin of both.

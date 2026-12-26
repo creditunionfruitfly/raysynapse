@@ -281,8 +281,9 @@ float2 cloudStormy(float3 air) {
 // Farther than this from the storm that its volume holds, nothing is added to it. `much`: how strong its heads are. They
 // shrink with the distance, so less than the sum of both reaches.
 float cloudStormEdge(float much) { return (CLOUD_FRINGE+STORM_PUSH*much)/(1.+STORM_PUSH*much/STORM_OUT); }
-// How far a head stands out at a place of the noise, 0 to 1: a steep side between a round top and a level border.
-float stormHead(float v) { v=(v-.55)/.2; return .5+.5*v/(1.+abs(v)); }
+// How far a head stands out at a place of the noise, 0 to 1: a steep side between a round top and a level border. The
+// border is as high where three heads meet, or no sun would reach down there and the skin would have dark pits.
+float stormHead(float v) { v=(v-.55)/.2; return .5+.5*v/(1.+(v<0. ? 3. : 1.)*abs(v)); }
 // Patches of some kilometres where a storm is calm, 0, or boils, 1.
 float cloudBoils(float3 air) {
     float3 p=6.2831853/CLOUD_UNIT*float3(air.x,cloudRisen(air.y),air.z);
