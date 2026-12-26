@@ -56,7 +56,7 @@ export const structs = [
   { name: 'ContactShadows', cpp: 'engine::gpu::ContactShadows', file: 'engine/device/contact-shadows.hpp' },
   { name: 'Fog', cpp: 'engine::gpu::Fog', file: 'engine/device/fog.hpp', lists: { volumes: 'volumeCount' } },
   { name: 'FogVolume', cpp: 'engine::gpu::FogVolume', file: 'engine/device/fog.hpp' },
-  { name: 'OpenSky', cpp: 'engine::render::OpenSky', file: openSky },
+  { name: 'OpenSky', cpp: 'engine::render::OpenSky', file: openSky, skip: { change: 'Renderer.blendSky writes it' } },
   { name: 'SkyAir', cpp: 'engine::render::SkyAir', file: openSky },
   { name: 'SkyClouds', cpp: 'engine::render::SkyClouds', file: openSky, lists: { storms: true } },
   { name: 'SkyStorm', cpp: 'engine::render::SkyStorm', file: openSky },
@@ -160,7 +160,7 @@ export const otherStructs = {
   [rig]: { Smooth: 'inside a follow camera', Subject: 'the arguments of FollowCamera.update and teleport', Fly: 'a page flies with a camera of its own' },
   [director]: { Frame: 'inside cameras.step' },
   [volume]: { VolumePattern: 'Fire.pattern in src/scenery.ts' },
-  [openSky]: { SkyPlace: 'the first argument of Renderer.placeSky', SkyTime: 'the second argument of Renderer.placeSky', SkyBodies: 'Renderer.placeSky writes them into Effects.openSky' },
+  [openSky]: { SkyPlace: 'the first argument of Renderer.placeSky', SkyTime: 'the second argument of Renderer.placeSky', SkyBodies: 'Renderer.placeSky writes them into Effects.openSky', SkyChange: 'Renderer.blendSky writes it into Effects.openSky' },
   [weather]: {
     GroundRates: 'Renderer.settleGround takes the usual ones', Flake: 'inside the renderer',
     ScheduleKey: 'a page blends its own numbers over time', Schedule: 'a page blends its own numbers over time', Front: 'a page blends its own numbers over time',

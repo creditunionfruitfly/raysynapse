@@ -381,14 +381,12 @@ class OpenSkyPass {
         channels = gpu.CreateBindGroupLayout(&shines);
         for (const unsigned count : counts) {
             const bool many = count == 4;
-            // The whole sky is a picture, and the clouds of a view are packed rays, of two weathers while they change.
-            std::vector layers{constant(0, false, FS), filter(1, FS), picture(2, TextureViewDimension::e2D, FS), picture(3, TextureViewDimension::e2D, FS),
-                              exact(4, many), constant(5, false, FS)};
-            const BindGroupLayoutDescriptor inputs{.entryCount = layers.size(), .entries = layers.data()};
+            // The whole sky is a picture. The clouds of a view are packed rays, and two more for the weather that comes.
+            std::array layers{constant(0, false, FS), filter(1, FS), picture(2, TextureViewDimension::e2D, FS), picture(3, TextureViewDimension::e2D, FS),
+                              exact(4, many), constant(5, false, FS), picture(6, TextureViewDimension::e2D, FS), picture(7, TextureViewDimension::e2D, FS)};
+            const BindGroupLayoutDescriptor inputs{.entryCount = 6, .entries = layers.data()};
             cover[many] = gpu.CreateBindGroupLayout(&inputs);
-            layers[2].texture.sampleType = TextureSampleType::Uint;
-            for (const unsigned i : {2u, 3u})
-                layers.push_back(layers[i]), layers.back().binding = i + 4;
+            layers[2].texture.sampleType = layers[6].texture.sampleType = TextureSampleType::Uint;
             const BindGroupLayoutDescriptor more{.entryCount = layers.size(), .entries = layers.data()};
             rays[many] = gpu.CreateBindGroupLayout(&more);
             draws.multisample.count = count;
