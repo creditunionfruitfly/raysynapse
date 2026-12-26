@@ -2,6 +2,56 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Clusters beside baked light
+
+26 December 2026 · [Virtual geometry](virtual-geometry.md) with [baked light](baked-light.md) · D3D12 and Chromium WebGPU on an RTX 4090 · 960 × 540
+
+**Outcome.** One setting no longer turns virtual geometry off for a whole game. Characters, copies with one baked value and models without baked light of their own draw from clusters. A model with values for its vertices keeps its triangles until clusters can carry them, and the state counts it.
+
+**Characters whose light changes in every frame** walk out of a dark room under two lamps, one with baked shadows. The table has the share of blocks of 8 × 8 pixels that differ by more than 2 of 255 from every triangle, and the most.
+
+| Shot, Direct3D 12 | Clusters | Simpler versions |
+|---|---:|---:|
+| One body | 0.00%, 1.2 | 0.00%, 1.1 |
+| Twelve bodies | 0.00%, 1.4 | 0.01%, 2.3 |
+| Four samples | 0.00%, 1.6 | 0.00%, 1.2 |
+| Outline on one of three | 0.01%, 2.1 | 0.11%, 5.3 |
+| Host material, one that looks behind its surface, cutaway, contact shadows, lobes, second view | 0.00%, 1.2 | 0.00%, 1.2 |
+| Host materials: one keeps its cloth, one could move the body | 0.00%, 1.4 | 0.00%, 1.4 |
+| Mirror | 0.00%, 1.6 | 0.00%, 1.1 |
+| Star beside a baked stump | **0.25%**, 5.8 | 0.16%, 5.8 |
+
+A browser has the same shares. A body whose shader could move its vertices comes from triangles there as well, as it does without baked light, and the state says so.
+
+**One limit is not met.** The star strays further than its simpler versions. Baked light is not the cause. This is the count of blocks that only clusters get wrong:
+
+| The star at one pixel of error | Nothing baked | Baked light |
+|---|---:|---:|
+| One frame of its own, without a history | 3 | 3 |
+| Light held still, with a history | 2 | 3 |
+| Light that rises in every frame, with a history | 5 (the sun), 6 in a browser | 7 |
+
+At next to no error no block differs. A history lags behind light that rises, and a little further where clusters have simplified the surface: by 11.1 codes against 8.9 in one of these blocks. Over the whole body the two differ by 0.01 codes on average. The largest difference is the same with simpler versions, 5.8. The check reports the miss and has two limits of its own for this: without a history baked light adds no block, and where it rises at most two to those of a rising sun.
+
+**Known values.** A wall of patches with known bounce, sky and lamp shares comes from clusters with one value for each draw, for no values and for neutral ones, with one and four samples and with a host vertex shader. Under lamps it is the picture of every triangle within 1 of 255. A patch that gets values during the game goes back to triangles at once, and to clusters when it loses them.
+
+**Off paths.** All 511 shader files of the Windows player and all 919 shaders and models of the browser build are the same bytes as without this work. So are 38 pictures of baked light and 128 of hidden objects. Pictures that come from clusters are not the same bytes twice in a row, before this work either: 15 to 18 of 48 differ between two runs of the old player, nearly all by 1 or 2 of 255 in a few bytes. The new player differs from the old one by as much.
+
+**Time, Direct3D 12.** 24 bodies of 327,680 triangles, the first row 3 m away, 1920 × 1080, two rounds with every way twice and in turns, medians in ms:
+
+| | Whole frame | With baked light | Scene pass | With baked light |
+|---|---:|---:|---:|---:|
+| Simpler versions | 1.76 | 2.05 | 0.61 | 0.90 |
+| Clusters | 0.80 | 0.92 | 0.40 | 0.52 |
+
+Baked light with its two lamps adds 0.12 ms to clusters and 0.29 ms to simpler versions, within the limit. The rule that gives bodies to clusters from 450,000 triangles in view stays right in this row: with baked light they still take less than half the time. No smaller group was timed, and no browser.
+
+**Broken on purpose.** Clusters without the neutral values, without the lamp shares, without the refusal of values for vertices, and blind to edits: each fails the wall. The first and the third also fail the bodies, with 9.5 to 17.4% and 8.5 to 8.7% of the blocks apart.
+
+**A check that failed by chance.** `bodies.mjs` counts the programs that a browser compiles for each shot. The browser goes on compiling for a player that has closed, and those counted for the next shot: 23 to 30 for the same picture. The page now waits until all are there. A body alone makes 30, the same as without clusters, and 54 with them.
+
+**What ships elsewhere.** Unreal Engine 5.9 keeps baked light for Nanite surfaces in lightmaps and has a view that shows their lightmap UVs. Its bake reads the fallback mesh, a coarse version of the model, as [the technical details](https://dev.epicgames.com/documentation/en-us/unreal-engine/nanite-technical-details) say. [The overview](https://dev.epicgames.com/documentation/en-us/unreal-engine/nanite-virtualized-geometry-in-unreal-engine) advises to leave lightmap UVs out where nothing is baked, because one more UV channel is much data on a dense mesh, and it lists forward rendering and MSAA as not supported. The page on [GPU Lightmass](https://dev.epicgames.com/documentation/en-us/unreal-engine/gpu-lightmass-global-illumination-in-unreal-engine) does not name Nanite. We found nothing about baked light on animated Nanite meshes. This comes from its documents alone. We did not measure it.
+
 ## Release alpha 11
 
 26 December 2026 · Adoption P0.1 · [v0.1.0-alpha.11](https://github.com/georgevibing/raysynapse/releases/tag/v0.1.0-alpha.11) · [Release checklist](releases.md#maintain-a-release)

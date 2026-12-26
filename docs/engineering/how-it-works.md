@@ -223,7 +223,7 @@ One step of a direction is 0.048 of the mean, about two display codes in the mid
 
 ### Off path
 
-`Quality::bakedLight` selects `baked-` camera programs from its own staging call. Without it every stock D3D12 program is byte-identical to the build before the feature. The pipeline then refuses a scene with values.
+`Quality::bakedLight` selects `baked-` camera programs from its own staging call. Without it every stock D3D12 program is byte-identical to the build before the feature. The pipeline then refuses a scene with values. [Virtual geometry](#virtual-geometry) has variants of its own from the same call.
 
 ### Cost
 
@@ -1218,6 +1218,8 @@ Guide: [Draw scanned and sculpted models](../virtual-geometry.md).
 **One draw for each material.** The passes write the corners of all chosen triangles into one index buffer, sorted by material and view, and fill in the arguments of the draws. An index holds the number of the cluster and of the corner. The vertex program reads the vertex from a buffer and then goes on as for any other mesh, so every opaque material, fog, probes and reflections work unchanged. The clusters of one material take one indirect draw, however many objects there are.
 
 **Wind.** A shader with `materialVertex` gets a second pair of vertex programs that read clusters. `Material::displacement` widens every sphere that the walk tests, so nothing leaves the list because it moved, and such triangles skip the test above. The last position comes from the same function with the last time, which gives motion to the resolve.
+
+**Baked light.** A corner of a cluster does not know which vertex it came from, so the cluster programs for the camera give every corner a neutral value. `engine_stage_baked_light` builds those variants, `baked-cluster-scene-vs` and one for each host shader that moves vertices. What a draw adds, `DrawStyle::baked` and its lean, lies in the instance and reaches the pixels as ever. A draw with another value in `Scene::baked` keeps its triangles. [`BakedDraws`](../../engine/device/baked-draws.hpp) finds those draws. It looks through the vertices of a mesh when the first of its copies draws, keeps the answer for all of them, and looks again after an edit that lists one of its vertices, its indices or the draw. Shadow pages read no baked light and need no variant.
 
 **Bodies.** A cluster of an animated model keeps the joints and weights of its corners, and the tree keeps the joints of every record. Each frame sends the matrices of the bodies in view, those of this frame and of the last, behind the list of objects. That is 96 bytes a joint. They have room for 262,144 joints there. The draws of a view fill it in their own order, so that the camera never decides who fits. A corner is posed where it is read: once for the index pass and again in the vertex program, with the same steps as [the skinning pass](#skinning). A corner that follows several joints lies between the places to which each of them would take it. So the walk moves a sphere by every joint it follows, and leaves it out only if all places lie behind one side of the view. Its error counts as much as the joint that stretches it most. Nothing hides a body yet, and its shadow comes from its ordinary triangles. [The plan](virtual-characters.md).
 
