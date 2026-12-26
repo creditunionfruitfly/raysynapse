@@ -25,13 +25,14 @@ CloudKept cloudUnpack(uint2 v) {
     return k;
 }
 // The clouds at a place of the view. `size`: that of the picture of rays. `wide`: pixels of the view that one place spans.
-// Rays count by their distance in pixels, or places of several pixels would show as steps, by that in places.
+// Rays count by their distance in pixels, or places of several pixels would show as steps, by that in places. Where a place
+// is taller than wide, the two nearest rows share a pixel, or an edge would come out in pairs of pixels.
 float4 cloudMix(Texture2D<uint2> rays,float2 uv,float2 size,float2 wide) {
     float2 to=uv*size; int2 base=int2(floor(to)), end=int2(size)-1;
     float4 sum=0; float weights=0., narrow=max(1.,min(wide.x,wide.y)); wide/=narrow;
     [unroll] for(int j=0;j<9;++j) {
         int2 n=clamp(base+int2(j%3,j/3)-1,0,end); CloudKept k=cloudUnpack(rays.Load(int3(n,0)));
-        float2 d=(float2(n)+.5+k.spot-to)*wide; float w=(exp(-4.*dot(d,d))+1e-6)*min(1.,k.age);
+        float2 off=float2(n)+.5+k.spot-to, d=off*wide; float near=wide.y>1.5 ? exp(-4.*d.x*d.x)*saturate(1.-abs(off.y)) : exp(-4.*dot(d,d)), w=(near+1e-6)*min(1.,k.age);
         sum+=w*k.seen; weights+=w;
     }
     return weights>0. ? sum/weights : float4(0,0,0,1);
