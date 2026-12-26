@@ -1767,7 +1767,8 @@ fn gone(p: vec3<f32>) -> f32 {
 
     template <class Used>
     void createLobes(const Quality& quality, const wgpu::ShaderModule& vs, std::span<const wgpu::TextureFormat> outputs, Used&& used) {
-        // Reserve both paths up front. Both bind six maps. Count the copy in group 0 too.
+        // Reserve both paths up front. Both bind six maps. Count the copy in group 0 too: with shadow pages these are 16, all
+        // that a browser gives a stage. So a camera program has no room for another texture. tools/sky-bindings.test.mjs counts.
         lobeLayout = layout({sampled(0), sampled(1), sampled(2), sampled(3), sampled(4), sampled(5)});
         independentLayout = layout({sampled(0), sampled(1), sampled(2), sampled(3), sampled(4), sampled(5)});
         const std::array groups{sceneLayout, materialLayout, independentLayout};
