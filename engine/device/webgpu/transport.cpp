@@ -712,7 +712,7 @@ struct Pipeline::Impl final : MapScene {
             const auto* resolve = camera.samples == 4 ? "reflect-history-4" : "reflect-history";
             const auto* class4 = temporalMirror ? "reflect-classify-4-history" : "reflect-classify-4";
             reflect.create(gpu, shader(cfg.shaderDirectory, "reflect-first"), shader(cfg.shaderDirectory, "reflect-reduce"),
-                           shader(cfg.shaderDirectory, camera.samples == 4 ? four : "reflect-trace"),
+                           shader(cfg.shaderDirectory, ((quality.weather ? "weather-" : "") + std::string(camera.samples == 4 ? four : "reflect-trace")).c_str()),
                            shader(cfg.shaderDirectory, camera.samples == 4 ? class4 : "reflect-classify"),
                            shader(cfg.shaderDirectory, "reflect-reset"),
                            camera.samples, temporalMirror ? shader(cfg.shaderDirectory, resolve) : wgpu::ShaderModule{},
@@ -2421,7 +2421,8 @@ fn gone(p: vec3<f32>) -> f32 {
                 queue.WriteBuffer(images.frames[i], 0, &uniforms, sizeof(uniforms));
         webgpu::PassTimer::Submission timed(timing);
         auto encoder = gpu.CreateCommandEncoder();
-        const bool misty = falling.ready() && packet.weather.misty;
+        const auto weather = packet.weather.beside(effects.openSky, opened ? openSky.carried() : 0);
+        const bool misty = falling.ready() && weather.misty;
         const bool fogged = fog.ready() && (effects.fog.enabled() || misty) && effects.measurement != Measurement::illuminance &&
                             effects.finish.debug != Finish::layers;
         const glm::uvec2 viewSize{packet.temporal.width, packet.temporal.height};
@@ -2571,7 +2572,7 @@ fn gone(p: vec3<f32>) -> f32 {
         const bool wetted = falling.ready() && packet.weather.ground;
         const auto shade = opened ? openSky.shadow() : wgpu::Buffer{};
         const auto airs = detail::airTable(fogged ? fog.froxelBytes(viewSize) : 0, {clear ? detail::airFarBytes : 0, shade ? detail::cloudShadowBytes : 0,
-                                                                                        wetted && packet.weather.shelter ? detail::shelterBytes : 0, wetted ? detail::groundBytes : 0, misty ? sizeof(detail::WeatherMediumFrame) : 0});
+                                                                                        falling.ready() && packet.weather.shelter ? detail::shelterBytes : 0, wetted ? detail::groundBytes : 0, misty ? sizeof(detail::WeatherMediumFrame) : 0});
         if (air.begin(queue, airs, fogged))
             bindScene(); // The volume grew.
         if (shade)
@@ -2583,8 +2584,8 @@ fn gone(p: vec3<f32>) -> f32 {
                 drawDepth(cmds, packet, packet.weather.shelter->draws, effects.disableLobes ? -1 : lobeProgram, packet.weather.shelter->ranges);
                 view(clusters::Current::Rounds::both);
             });
-        if (wetted || misty) {
-            auto work = packet.weather;
+        if (wetted || misty || (falling.ready() && packet.weather.shelter)) {
+            auto work = weather;
             work.medium.air.more.w = fogged ? effects.fog.distance : 0.f;
             work.medium.ambient += glm::vec4(exposed.ambient + (hasEnvironment ? fogSky * effects.environmentScale : glm::vec3(0)), 0);
             falling.share(queue, encoder, outputSlot, air, airs, work, opened ? openSky.shares() : wgpu::Buffer{}, webgpu::OpenSkyPass::EVERYWHERE);
@@ -2609,7 +2610,7 @@ fn gone(p: vec3<f32>) -> f32 {
                 in.aroundAt = webgpu::OpenSkyPass::FOG;
             }
             if (misty) {
-                in.weather = packet.weather.medium.air;
+                in.weather = weather.medium.air;
                 in.weather.more.w = effects.fog.distance;
             }
             fog.encode(queue, encoder, outputSlot, fogged ? effects.fog : Fog{}, packet.camera, viewSize, in);
@@ -2843,7 +2844,7 @@ fn gone(p: vec3<f32>) -> f32 {
                                                   viewWidth, viewHeight});
             c.march.w = float(webgpu::ReflectionPass::levels(viewWidth, viewHeight));
             if (wetted)
-                c.march.y = -c.march.y;
+                detail::reflectWet(c);
             c.currentEye = {packet.camera.eye, packet.camera.orthographic() ? 1.f : 0.f};
             c.currentForward = {packet.camera.forward, accumulate ? 1.f : 0.f};
             if (packet.mirror.index != UINT32_MAX)
@@ -3185,14 +3186,14 @@ fn gone(p: vec3<f32>) -> f32 {
             plan.frame.ambient = {exposed.ambient * gain, gain * (opened ? uniforms.reserved[0].w : effects.environmentScale)};
             for (unsigned i = 0; hasEnvironment && i < 4; ++i)
                 plan.frame.around[i] = {skyAround[i], 0};
-            webgpu::WeatherPass::Lights in{.frame = frame, .lights = localData, .pageTable = pageTable, .normals = sun.normals.view, .pageCompare = pageCompare};
+            webgpu::WeatherPass::Lights in{.frame = frame, .lights = localData, .pageTable = pageTable, .air = air.buffer(), .normals = sun.normals.view, .pageCompare = pageCompare};
             if (pageTable) {
                 const wgpu::TextureViewDescriptor array{.dimension = wgpu::TextureViewDimension::e2DArray};
                 in.pageAtlas = pageDepth.texture.CreateView(&array);
             }
             if (opened)
                 in.around = openSky.shares();
-            falling.drops(queue, encoder, outputSlot, plan, in, images.history[images.write].view, linearTarget);
+            falling.drops(queue, encoder, plan, in, images.history[images.write].view, linearTarget);
         }
         if (defocused)
             focus.encode(queue, encoder, outputSlot,

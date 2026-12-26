@@ -1160,7 +1160,7 @@ struct Pipeline::Impl {
                       quality.reflectionTechnique == ReflectionTechnique::automatic;
             temporalMirror = mirrors && quality.temporalScale != TemporalScale::off;
             reflect.create(context, config.shaderDirectory, OutputPass::SLOTS, quality.sceneSamples, mirrors,
-                           temporalMirror);
+                           temporalMirror, quality.weather);
         }
         if (quality.sky) {
             sky.srv = firstMaterial;
@@ -2210,8 +2210,9 @@ struct Pipeline::Impl {
             in.around = &openSky.shares();
             in.aroundAt = OpenSkyPass::FOG;
         }
-        if (falling.ready() && packet.weather.misty) {
-            in.weather = packet.weather.medium.air;
+        const auto weather = packet.weather.beside(effects.openSky, effects.openSky.enabled() && openSky.ready() ? openSky.carried() : 0);
+        if (falling.ready() && weather.misty) {
+            in.weather = weather.medium.air;
             in.weather.more.w = effects.fog.distance;
         }
         fog.record(context, list, slot, effects.fog, packet.camera, size, in);
@@ -2563,7 +2564,8 @@ struct Pipeline::Impl {
             }
             transition(list, *localData.Get(), D3D12_RESOURCE_STATE_COPY_DEST, READ);
         }
-        const bool misty = falling.ready() && packet.weather.misty, wetted = falling.ready() && packet.weather.ground;
+        const auto weather = packet.weather.beside(effects.openSky, opened ? openSky.carried() : 0);
+        const bool misty = falling.ready() && weather.misty, wetted = falling.ready() && packet.weather.ground;
         const bool fogged = fog.ready() && (effects.fog.enabled() || misty) && effects.measurement != Measurement::illuminance &&
                             effects.finish.debug != Finish::layers;
         VolumePass::Inputs gas;
@@ -2974,13 +2976,13 @@ struct Pipeline::Impl {
             const glm::uvec2 size{packet.temporal.width, packet.temporal.height};
             const auto airs = detail::airTable(fogged ? fog.froxelBytes(size) : 0,
                                                {clear ? detail::airFarBytes : 0, shade ? detail::cloudShadowBytes : 0,
-                                                wetted && packet.weather.shelter ? detail::shelterBytes : 0, wetted ? detail::groundBytes : 0,
+                                                falling.ready() && packet.weather.shelter ? detail::shelterBytes : 0, wetted ? detail::groundBytes : 0,
                                                 misty ? sizeof(detail::WeatherMediumFrame) : 0});
             air.begin(context, list, airs, fogged, &slot);
             if (shade)
                 list.CopyBufferRegion(&air.buffer(), 8ull * airs.at[std::size_t(detail::AirPart::clouds)], shade, 0, detail::cloudShadowBytes);
-            if (wetted || misty) {
-                auto work = packet.weather;
+            if (wetted || misty || (falling.ready() && packet.weather.shelter)) {
+                auto work = weather;
                 work.medium.air.more.w = fogged ? effects.fog.distance : 0.f;
                 work.medium.ambient += glm::vec4(exposed.ambient + (hasEnvironment ? fogSky * effects.environmentScale : glm::vec3(0)), 0);
                 falling.share(context, list, outputSlot, air, airs, work, opened ? &openSky.shares() : nullptr, OpenSkyPass::EVERYWHERE, &slot);
@@ -3084,7 +3086,7 @@ struct Pipeline::Impl {
                                                     viewWidth, viewHeight});
             cfg.march.w = float(ReflectionPass::levels(viewWidth, viewHeight));
             if (wetted)
-                cfg.march.y = -cfg.march.y;
+                detail::reflectWet(cfg);
             cfg.currentEye = {packet.camera.eye, packet.camera.orthographic() ? 1.f : 0.f};
             cfg.currentForward = {packet.camera.forward, accumulate ? 1.f : 0.f};
             // `after` says that the depth of all of them is there.
@@ -3574,7 +3576,7 @@ struct Pipeline::Impl {
             rain.frame.ambient = {exposed.ambient * gain, gain * (opened ? frame.reserved[0].w : effects.environmentScale)};
             for (unsigned i = 0; hasEnvironment && i < 4; ++i)
                 rain.frame.around[i] = {skyAround[i], 0};
-            WeatherPass::Lights in{.frame = base, .pageTable = localData->GetGPUVirtualAddress() + render::lights::MAX_BYTES,
+            WeatherPass::Lights in{.frame = base, .pageTable = localData->GetGPUVirtualAddress() + render::lights::MAX_BYTES, .air = air.address(),
                                    .lights = localData.Get(), .normals = surface(*raster, NORMALS, offscreen).Get()};
             if (shadowDepth) {
                 in.pageAtlas = shadowDepth.Get();
@@ -3582,7 +3584,7 @@ struct Pipeline::Impl {
             }
             if (opened)
                 in.around = &openSky.shares();
-            falling.drops(context, list, rain, in, feedback, linearTarget, outputSlot, &slot);
+            falling.drops(context, list, rain, in, feedback, linearTarget, &slot);
         }
         if (defocused) {
             const TimedPass pass(list, "Focus blur");

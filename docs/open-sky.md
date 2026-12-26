@@ -73,15 +73,26 @@ Up to here the sky is as it is in nature. `sky.look` bends it to your taste. Eve
 |---|---|
 | Stronger or paler colours | `look.saturation`, or `look.dusk` around sunset alone |
 | A bright band along the horizon | `look.horizonGlow = 2` |
-| A deep blue night | `look.nightVision = .7f`, `look.nightColor = {.5f, 1, 1.4f}` |
-| A night without a moon that players can see in | `look.nightLight = 2.5f`, `look.galaxy = 2.5f` |
+| A deep blue night | `look.nightVision = .8f`, `look.nightColor = {.4f, 1, 1.45f}` |
+| A night without a moon that players can see in | `look.nightLight = 3`, `look.galaxy = 3` |
 | Stars that stand still | `look.twinkle = 0` |
 | Distance in another colour, or farther away | `look.airTint`, `look.airReach = 2` |
-| Clouds in another colour | `look.cloudColor` where the sun meets them, `look.cloudShade` for the dark side |
+| Clouds in another colour | `look.cloudColor` for the light of the sun in them, `look.cloudShade` for the dark side |
 | Flat clouds or dramatic ones | `look.cloudContrast` below or above 1, `look.silver` for bright rims |
 | Faint or strong halos and rainbows | `look.halo`, `look.rainbow` |
 
 `sky.sunColor` and `sky.moonColor` tint the two lights. A real night without a moon is grey in a long exposure, and the sky under a full moon is as blue as by day.
+
+### Start from a finished sky
+
+The starter brings fifteen skies with their weather in [skies.hpp](../examples/starter/template/skies.hpp): clear day, fair weather, towers, broken evening, overcast, sun shower, downpour, thunderstorm, snowfall, blizzard, mist at dawn, dust, deep blue night, moonlit clouds and high clouds at sunset. Copy the file into any game and change what you like.
+
+```cpp
+const auto now = skies::blend(skies::fairWeather(), skies::downpour(), t); // t goes from 0 to 1 over some minutes.
+skies::show(now, fx, render::SkyTier::medium, seconds);
+```
+
+Clouds close before the rain starts and open after it has stopped. `show` also sets how far automatic exposure may go, so that a night stays dark and snow white. The starter's `low` level has no automatic exposure, so turn on `autoExposure` in its line of [raster.hpp](../examples/starter/template/raster.hpp) too. It makes nights 3000 times brighter than real ones: beside a real night, any lamp of your game would blind the camera.
 
 ### Go from one sky to another
 
@@ -139,28 +150,30 @@ Real lightning flickers. `flicker = true` shows the strokes one by one, up to te
 
 ### Let it rain on the player
 
-The sky draws rain in the distance. [Weather](weather.md) adds rain, snow, fog and dust around the camera, wet ground and snow that stays. Leave `driftX` and `driftZ` at 0 and the clouds go with its wind.
+The sky draws rain in the distance. [Rain, snow and wet ground](rain-and-snow.md) adds rain, snow, fog and dust around the camera, wet ground and snow that stays. Leave `driftX` and `driftZ` at 0 and the clouds go with its wind.
 
 ## Cost
 
 | Tier | Clouds | GPU time at 1080p | Memory at 1080p |
 |---|---|---|---|
-| `low` | One picture of the whole sky, renewed over many frames. For phones and small laptops | TBD | TBD |
-| `medium` | Worked out for each view, at a quarter of its pixels across and down | TBD | TBD |
-| `high` | More pixels, more steps, finer light. For a fast graphics card | TBD | TBD |
+| `low` | Worked out for each view, at an eighth of its pixels across and down, with long steps. For phones and small laptops | TBD | 43 MB, 46 with a storm |
+| `medium` | Worked out for each view, at a quarter of its pixels across and down | TBD | 99 MB, 107 with a storm |
+| `high` | More pixels, more steps, finer light. For a fast graphics card | TBD | 175 MB, 197 with a storm |
 
-A clear sky costs the air alone: TBD ms and TBD MB. Clouds take memory when you first ask for them. They are made over some frames without a stop, and `openSkyState().cloudsComing` is true until they show. Until then the sky is clear, and then they grow in over about a second. To start under clouds, keep drawing behind your loading screen while `cloudsComing` is true. Then set `ViewInput::cut` for the first frame that players see, and the clouds stand at once. A storm needs a larger map than fair weather. The first frame after a [camera cut](cameras.md) does more work than the next.
+On `medium`, about half of the rays through the clouds rest in each frame, where the picture already knows what is there. `high` traces all of them in every frame.
+
+A clear sky costs the air alone: TBD ms and 8 MB, or 9 at night. Clouds take memory when you first ask for them. They are made over some frames without a stop, and `openSkyState().cloudsComing` is true until they show. Until then the sky is clear, and then they grow in over about a second. To start under clouds, keep drawing behind your loading screen while `cloudsComing` is true. Then set `ViewInput::cut` for the first frame that players see, and the clouds stand at once. A storm needs a larger map than fair weather, and gives the memory back a minute after it. The first frame after a [camera cut](cameras.md) does more work than the next.
 
 On the processor the sky takes TBD ms a frame. Reading `openSkyState().bytes` tells the memory of your own setup.
 
 ## Limits
 
-- **Every tier draws the same sky.** On `low`, clouds are softer, follow a change more slowly, do not light up in a flash and cannot be flown through. The game reads what ran in `openSkyState().tier`, and why in `reason`.
+- **Every tier draws the same sky.** On `low`, clouds are coarser, and their edges show steps when you look closely. A picture less than 256 pixels wide, and what a mirror shows of the sky, have softer clouds that follow a change over half a second. The game reads what ran in `openSkyState().tier`, and why in `reason`.
 - **If a device cannot make the clouds,** the sky with sun, moon, stars and air still draws.
 - **Up to four storms.** Fair weather fills the rest of the sky by itself.
 - **Glass, fire and particles** show in front of a cloud that hangs before them.
 - **One sky for all views of a frame.** A second camera high above the first gets the light of the first.
-- **Cloud shadows** reach 24 km from the camera.
+- **Cloud shadows** reach 24 km from the camera. Farther away the ground is evenly lit.
 - **Seen from above,** a small cloud behind a curtain of rain looks as if it hung in front of it.
 - **Clouds are not solid.** They stop no bullet and no ray of your own.
 - **The stars are invented.** They turn as the real ones do, but players will find no constellation in them.

@@ -26,13 +26,16 @@ struct HighFrame {
     glm::vec4 sheetsX, sheetsZ;
     glm::vec4 body, power;
     std::array<glm::vec4, 8> lines;
-    glm::vec4 bake; // Of a step that makes a map, see highStep.
+    glm::vec4 bake; // Of a step that makes a map, see highStep. For the picture of a view x is highPart().
 };
 static_assert(sizeof(HighFrame) == 320);
+// Pixels of a view that one of the picture of its high clouds spans, along each axis.
+[[nodiscard]] constexpr unsigned highPart(render::SkyTier tier) { return tier == render::SkyTier::low ? 4 : 2; }
 
 [[nodiscard]] inline HighFrame highFrame(const render::OpenSky& s, const SkyFrame& sky) {
     const auto& c = s.highClouds;
     HighFrame f{};
+    f.bake.x = float(highPart(s.tier));
     const auto km = [](float metres) { return metres / 1000; };
     const glm::dvec2 along{std::cos(double(c.direction)), std::sin(double(c.direction))}, drift = glm::dvec2(s.driftX, s.driftZ) / 1000.;
     // Wind grows with height and turns further clockwise, seen from above.
@@ -100,7 +103,10 @@ struct HighSize {
     }
 }
 inline constexpr glm::uvec2 highAirSize{64, 320};                                        // rgba16f, dispatch {8, 5, 2} each view.
-[[nodiscard]] constexpr glm::uvec2 highPictureSize(glm::uvec2 view) { return (view + 1u) / 2u; } // rgba16f, each view.
+// rgba16f, each view.
+[[nodiscard]] constexpr glm::uvec2 highPictureSize(glm::uvec2 view, render::SkyTier tier) {
+    return (view + highPart(tier) - 1u) / highPart(tier);
+}
 
 // One dispatch that makes a part of a map, 8 x 8 texels a group. Level 0 comes from the program of the map, and any other
 // from csHighMips, which reads the level before. Steps of one map do not depend on each other within a level.

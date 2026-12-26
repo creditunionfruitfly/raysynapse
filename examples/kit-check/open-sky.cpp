@@ -12,6 +12,9 @@
 #include <engine/render/mesh.hpp>
 #include <engine/render/primitives.hpp>
 #include "land.hpp"
+#ifdef KIT_CHECK_OPEN_SKY
+#include "../starter/template/skies.hpp"
+#endif
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -56,11 +59,12 @@ struct Settings {
 
 // What the pipeline is built with. Everything else changes from frame to frame.
 constexpr std::array reserved{"width", "height", "samples", "reversed", "scale", "fog", "volumes", "ao", "contact", "probes", "mirrors", "planes",
-                              "lobes", "cutouts", "joint", "motion", "patches", "cascades", "output", "baked", "nosky", "plain", "rare", "alternate", "pages", "targets", "outlines", "yard", "cloth", "seeing", "mountains", "wires"};
+                              "lobes", "cutouts", "joint", "motion", "patches", "cascades", "output", "baked", "nosky", "plain", "rare", "alternate", "pages", "targets", "outlines", "yard", "cloth", "seeing", "mountains", "wires", "weather", "card"};
 
 struct Check {
     fs::path shaders;
     bool debug = false, software = false, trace = false, landed = false;
+    float card = 0;
     render::Scene scene;
     materials::Environment light = materials::bakeEnvironment(64, 32, std::vector<glm::vec3>(64 * 32, {.42f, .48f, .58f}), 32, 64);
     gpu::ReflectionPlane floor{{0, .06f, 6}, {0, 1, 0}, {1, 0, 0}, {5, 5}, .5f};
@@ -103,6 +107,8 @@ struct Check {
             (void)b.mesh(land::ground(), soil);
             (void)b.mesh(land::spruces(), soil);
             (void)b.mesh(flat, wet, at({0, land::lake, 0}, {3e4f, 1, 3e4f}) * lying);
+            if (card != 0) // `card=44.4`: a lying grey card at that height, to see where metering puts it.
+                (void)b.mesh(flat, ground, at({0, card, 6.6f}, {.7f, 1, .9f}) * lying);
             scene = b.finish();
             return;
         }
@@ -159,8 +165,8 @@ struct Check {
         if (pipeline && wanted == made)
             return;
         pipeline.reset(); // One pipeline per window.
-        if (yard != (s("yard") != 0) || cloth != (s("cloth") != 0) || seeing != (s("seeing") != 0) || landed != (s("mountains") != 0) || wired != (s("wires") != 0)) {
-            yard = s("yard") != 0, cloth = s("cloth") != 0, seeing = s("seeing") != 0, landed = s("mountains") != 0, wired = s("wires") != 0;
+        if (yard != (s("yard") != 0) || cloth != (s("cloth") != 0) || seeing != (s("seeing") != 0) || landed != (s("mountains") != 0) || wired != (s("wires") != 0) || card != s("card")) {
+            yard = s("yard") != 0, cloth = s("cloth") != 0, seeing = s("seeing") != 0, landed = s("mountains") != 0, wired = s("wires") != 0, card = s("card");
             build();
         }
         width = unsigned(s("width", 960)), height = unsigned(s("height", 540));
@@ -181,7 +187,11 @@ struct Check {
         q.screenReflections = s("mirrors") || s("planes");
         if (s("planes"))
             q.reflectionPlanes = {&floor, 1};
-        q.outputPass = s("output");
+        q.outputPass = s("output") || s("weather") || s("film");
+        q.bloomPyramid = s("film") != 0;
+#ifdef KIT_CHECK_OPEN_SKY
+        q.weather = s("weather");
+#endif
         if (s("cascades", 3))
             q.sunCascades = unsigned(s("cascades", 3)), q.sunDistance = landed ? 900.f : 60.f, q.pageSize = 1024;
         if (s("baked"))
@@ -239,6 +249,8 @@ struct Check {
             low.rain = now("cloud-rain"), low.seed = unsigned(s("seed", 7));
             if (s("storm"))
                 low.storms[0] = {.x = now("storm-x", 0), .z = now("storm-z", -20000), .radius = now("storm", 0), .age = now("storm-age", .5f), .flashes = s("flashes")};
+            if (const int from = int(s("joins")); from > 0 && k >= from) // Another storm comes in frame `joins`.
+                low.storms[1] = {.x = s("joins-x", 14000), .z = s("joins-z", -24000), .radius = 4000, .age = .5f};
             sky.lightning.bolts = s("bolts", sky.lightning.bolts), sky.lightning.crawlers = s("crawlers", sky.lightning.crawlers);
             auto& high = sky.highClouds;
             high.cirrus = now("cirrus"), high.ripples = now("ripples"), high.veil = now("veil"), high.crystals = now("crystals", high.crystals);
@@ -249,9 +261,11 @@ struct Check {
             sky.air.ozone = s("ozone", 1);
             sky.air.highDust = s("dust", 1);
             sky.time = now("time");
-            if (s.has("flash")) // So many seconds after lightning number `flash-number` began.
-                if (const auto all = render::flashes(render::skyStorm(sky, 0), 0, 3600); !all.empty())
+            const auto flash = [&] { // So many seconds after lightning number `flash-number` began.
+                if (const auto all = render::flashes(render::skyStorm(sky, 0), 0, 3600); s.has("flash") && !all.empty())
                     sky.time = all[std::min(all.size() - 1, std::size_t(s("flash-number")))].start + now("flash");
+            };
+            flash();
             sky.driftX = double(s("wind")) * sky.time + s("drift");
             sky.stars = s("stars", 1);
             sky.starTurn = now("star-turn");
@@ -265,6 +279,37 @@ struct Check {
             look.airTint = color("air"), look.airReach = now("reach", 1);
             look.cloudColor = color("lit"), look.cloudShade = color("shade"), look.cloudContrast = now("contrast", 1), look.silver = now("silver", 1);
             look.halo = now("halo", 1), look.rainbow = now("rainbow", 1);
+            // `preset=2 to=7 blend=.5`: skies of the starter, counted from 1, metered and set as they ask.
+            if (const auto from = std::size_t(s("preset")); from > 0) {
+                auto state = skies::all.at(from - 1).make();
+                if (const auto to = std::size_t(s("to")); to > 0)
+                    state = skies::blend(state, skies::all.at(to - 1).make(), now("blend"));
+                // `try-cover=.6`: another number for one field, to look for a better one without a build.
+                const auto with = [&](const char* name, float& value) {
+                    if (s.has(name))
+                        value = s(name);
+                };
+                auto& c = state.sky.clouds;
+                with("try-cover", c.cover), with("try-heaps", c.heaps), with("try-height", c.height), with("try-thickness", c.thickness), with("try-size", c.size);
+                with("try-groups", c.groups), with("try-ragged", c.ragged), with("try-cloud-rain", c.rain), with("try-visibility", state.sky.air.visibility);
+                with("try-contrast", state.sky.look.cloudContrast), with("try-stops", state.stops);
+                if (s.has("try-shade"))
+                    state.sky.look.cloudShade = glm::vec3(s("try-shade"));
+                auto& w = state.weather;
+                with("try-rain", w.precipitation), with("try-dust", w.dust), with("try-fog", w.fog), with("try-far", w.visibility), with("try-humidity", w.humidity);
+                if (s.has("try-sun"))
+                    state.sky.sun = toward(s("try-sun"), s("try-azimuth"));
+                if (s.has("try-storm"))
+                    c.storms[0] = {.x = s("try-storm-x"), .z = s("try-storm-z", -14000), .radius = s("try-storm"), .age = s("try-storm-age", .5f), .rain = s("try-storm-rain", 60), .flashes = 8};
+                e.exposure = {.mode = gpu::ExposureMode::automatic, .seconds = 1};
+                skies::show(state, e, sky.tier, s("time") + double(k) / 60);
+                e.exposure.compensation += s("more"), e.exposure.minimum += s("darker");
+                flash();
+                if (s.has("pole-azimuth"))
+                    e.openSky.pole = toward(s("pole", 45), s("pole-azimuth"));
+                if (s("dry")) // No puddles or snow on the grey card.
+                    e.groundWater = {};
+            }
         }
 #endif
         if (s("fog"))
@@ -280,6 +325,8 @@ struct Check {
         if (s("auto"))
             e.exposure = {.mode = gpu::ExposureMode::automatic, .seconds = 1 / 60.f};
         e.finish.bloom = s("bloom");
+        if (s("film")) // `film=1`: the finish of the starter, so that a sky looks as in a new game.
+            e.finish = {.filmic = true, .contrast = 1.05f, .saturation = 1.1f, .bloom = .06f, .bloomFilter = gpu::BloomFilter::pyramid};
         e.finish.debug = int(s("debug"));
         if (s.has("channel")) {
             e.measurement = gpu::Measurement::exposed;
@@ -307,9 +354,11 @@ struct Check {
 #ifdef KIT_CHECK_OPEN_SKY
         const auto& state = pipeline->openSkyState();
         std::ostringstream text;
-        text << R"({"tier":)" << int(state.tier) << R"(,"reason":")" << state.reason << R"(","sun":[)" << state.light.direction.x << ',' << state.light.direction.y << ',' << state.light.direction.z
+        auto reason = state.reason; // Messages of a compiler have lines and quotes, which JSON does not take.
+        std::ranges::replace_if(reason, [](unsigned char c) { return c < 32 || c == '"' || c == '\\'; }, ' ');
+        text << R"({"tier":)" << int(state.tier) << R"(,"reason":")" << reason << R"(","sun":[)" << state.light.direction.x << ',' << state.light.direction.y << ',' << state.light.direction.z
              << R"(],"light":[)" << state.light.radiance.x << ',' << state.light.radiance.y << ',' << state.light.radiance.z << R"(],"moon":)" << (state.light.moon ? "true" : "false")
-             << R"(,"age":)" << state.lightAge << R"(,"bytes":)" << state.bytes << R"(,"coming":)" << (state.cloudsComing ? "true" : "false") << '}';
+             << R"(,"metered":)" << (pipeline->exposure() ? pipeline->exposure()->metered : 0.f) << R"(,"age":)" << state.lightAge << R"(,"history":)" << pipeline->temporalState().historyFrames << R"(,"bytes":)" << state.bytes << R"(,"coming":)" << (state.cloudsComing ? "true" : "false") << '}';
         said = text.str();
 #else
         said = "{}";

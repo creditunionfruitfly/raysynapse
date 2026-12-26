@@ -356,9 +356,9 @@ Quads without a style must match within one code. Turned, swept and rounded ones
 
 ## A window beside render targets
 
-`kit-check <new folder> --views [--debug]` draws 112 shots of [a live view in the HUD](../../docs/display.md#show-a-live-view-in-the-hud) from [views.hpp](views.hpp). `node examples/kit-check/check.mjs --views <folder>` compares them in [views.mjs](views.mjs). In the browser use `--views --web <player folder> <new folder>`.
+`kit-check <new folder> --views [--debug]` draws 126 shots of [a live view in the HUD](../../docs/display.md#show-a-live-view-in-the-hud) from [views.hpp](views.hpp). `node examples/kit-check/check.mjs --views <folder>` compares them in [views.mjs](views.mjs). In the browser use `--views --web <player folder> <new folder>`.
 
-A camera goes round a walking robot for 40 frames, and a second robot turns on a stand that only the target sees. The same frames run without a target, and with one that opens, is held for six frames, goes on and closes. Outside its box the window must be the same to the last bit, with the sun map, four samples and cascades, automatic exposure with fog, occlusion, outlines and reflections, both kinds of bounce light, and the settings of the starter's High level. With probes one code in 1,000 pixels is allowed, because two runs of the same window differ that much. A held target must keep its picture, and a target as large as the window must draw what the window draws. A HUD that names a target without a picture or outside the set is refused, the window keeps its picture, and the next good frame is the one that would have come.
+A camera goes round a walking robot for 40 frames, and a second robot turns on a stand that only the target sees. The same frames run without a target, and with one that opens, is held for six frames, goes on and closes. Outside its box the window must be the same to the last bit, with the sun map, four samples and cascades beside a target with shadows and one without, automatic exposure with fog, occlusion, outlines and reflections, both kinds of bounce light, and the settings of the starter's High level. With probes one code in 1,000 pixels is allowed, because two runs of the same window differ that much. A held target must keep its picture, and a target as large as the window must draw what the window draws. A HUD that names a target without a picture or outside the set is refused, the window keeps its picture, and the next good frame is the one that would have come.
 
 A build with `-DKIT_CHECK_COST=ON` times it with `--views-cost`. In the browser use `node examples/kit-check/check.mjs --views --cost <player folder>`.
 
@@ -441,6 +441,17 @@ Something small changes in every frame: a place, 100 vertices, the map of a mate
 ## Closing a renderer in a browser
 
 `node examples/kit-check/memory.mjs <player folder>` opens and closes renderers on six pages of the browser player, ten times each. The buffers and images that are left must take as many bytes after every turn as after the first. Then it closes some while they still draw. The browser must not report an error.
+
+## A game that does not use a change
+
+Two checks compare this engine with one from before a change, unpacked with `git archive`. A game that does not turn the change on must not pay for it.
+
+```sh
+node examples/kit-check/same-programs.mjs <engine before> <new folder> windows web --keep=<folder>
+node examples/kit-check/same-start.mjs <web build with the engine before> <web build with this one>
+```
+
+The first one compiles every program of the kit check with both engines and compares the texts. It also lists what each player ships more than before. The second one opens the same game built with both engines. It fails when the game loads other files or makes other buffers and images. It prints the bytes of the download, the time to the first picture from a cold start and the time of each part of a frame.
 
 ## Bounce light among detailed models
 

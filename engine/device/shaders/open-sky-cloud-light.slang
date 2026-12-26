@@ -21,7 +21,7 @@ struct CloudLamp {
     float4 toLight;   // Unit, toward the sun, or toward the moon while it gives more light. w: radius of its disc.
     float4 power;     // Its illuminance above the air.
     Rows<3> place;    // Light volume, one level each. xy: add to the air frame for the texels of the level. z: its width.
-    float4 block;     // First texel x and y of the block of columns in work, then nothing, then its level.
+    float4 block;     // First texel x and y of the block of columns in work. z: frames from turn to turn of a group of rays. w: level of the block.
     float4 shadow;    // Map of cloud shadow. xy: add to the air frame for its texels. z: its width. w: height of its plane.
     float4 part;      // First row of the map in work, texels across, x and z of the camera in the air frame.
     float4 march;     // Longest step count, factor on the length of a step, range in kilometres, live steps to the light.
@@ -94,6 +94,10 @@ float cloudFlash(float3 q,float fold) {
 #endif
 
 // The light volume: x own depth toward the light, y own depth away from it, z cloudOpen, w what other clouds leave.
+// A byte holds each. The steps of a depth grow with it, from .12 to .63 at 96, where no light is left, and they grow
+// slowly enough that a mix of two texels is still nearly the mix of their depths.
+float4 depthsPack(float4 v) { return float4((sqrt(225.+66.*min(v.xy,96.))-15.)/66.,v.z,sqrt(v.w)); }
+float4 depthsRead(float4 v) { return float4(v.xy*(30.+66.*v.xy),v.z,v.w*v.w); }
 float3 depthsPlace(float3 air,int level,out float edge) {
     float wide=lamp.place[level].z;
     float2 off=abs(air.xz-lamp.part.zw)/wide;
@@ -108,7 +112,7 @@ float4 cloudDepths(Texture3D<float4> depths,float3 p) {
     [loop] for(int k=0;k<DEPTHS_LEVELS;++k) {
         float edge; float3 at=depthsPlace(q,k,edge);
         if(k==DEPTHS_LEVELS-1) edge=1.;
-        if(edge>0.) sum+=left*edge*depths.SampleLevel(wrap,at,0);
+        if(edge>0.) sum+=left*edge*depthsRead(depths.SampleLevel(wrap,at,0));
         left*=1.-edge;
         if(left<=0.) break;
     }
@@ -150,6 +154,13 @@ float cloudDepthsWidth(float3 p) {
     return lamp.place[k].z/DEPTHS_WIDE;
 }
 
+#if defined(SKYLIGHT) || defined(MARCH) || defined(WHOLE)
+// Light that finds its way behind and between clouds. None are there in a clear sky, and a closed one lets none in.
+// pass: the share that all clouds around let through.
+float3 cloudWhite(float h,float pass) {
+    return .21*CLOUD_AUREOLE*cloud.rain.w*pass*(1.-pass)*max(0.,lamp.toLight.y)*lamp.power.rgb*skyBeam(through,smooth,h,lamp.toLight.y,lamp.toLight.w);
+}
+#endif
 #if defined(SKYLIGHT) || defined(WHOLE) || defined(SHAFTS)
 // What falls on level land at the sea without clouds: straight from sun and moon, and from the air.
 float3 landBeam() {
@@ -196,7 +207,7 @@ void csCloudSky(uint member:SV_GroupIndex) {
     float seen=lerp(min(gaps,pass),pass,cloud.rain.w); // Between heaps the sky itself is seen. A layer hides it.
     // On land under them: the beam in gaps, what the air above sends through them and light that has turned inside them and
     // comes down evenly. Land and clouds throw it back and forth, over snow most of it several times.
-    float3 lit=lamp.power.rgb*max(0.,lamp.toLight.y), white=.21*CLOUD_AUREOLE*cloud.rain.w*pass*(1.-pass)*lit*skyBeam(through,smooth,h,lamp.toLight.y,lamp.toLight.w);
+    float3 white=cloudWhite(h,pass), lit=lamp.power.rgb*max(0.,lamp.toLight.y);
     lit*=skyBeam(through,smooth,l.y,lamp.toLight.y,lamp.toLight.w)/SKY_PI;
     float3 straight=landBeam()*open+landSky()*seen;
     float3 above=0, below=0, lean=0, land=0; float sumUp=0, sumDown=0; float2 across=lamp.toLight.xz/max(1e-4,length(lamp.toLight.xz));
@@ -232,10 +243,9 @@ void csCloudSky(uint member:SV_GroupIndex) {
     float4 up=0, low=0; lean=0; land=0;
     [loop] for(uint k=member;k<64u;k+=8u) { up+=skyAbove[k]; low+=skyBelow[k]; lean+=skyLean[k]; land+=skyLand[k]; }
     low.rgb+=land*sky.ground.rgb/SKY_PI*falls;
-    // White is what finds its way behind and between other clouds. None are there in a clear sky, and a closed one lets none in.
     skylightOut[member]=float4(up.rgb/up.w+white,0);
     skylightOut[8u+member]=float4(low.rgb/low.w+white,0);
-    skylightOut[18u+member]=float4(lean/up.w,0);
+    skylightOut[18u+member]=float4(lean/up.w,pass);
     if(member!=7u) return;
     // What comes through a closed layer, for each part of cloudOpen at its base: the beam that has turned in it, and the
     // share of the sky.
@@ -246,58 +256,63 @@ void csCloudSky(uint member:SV_GroupIndex) {
 #endif
 
 #ifdef DEPTHS
-[[vk::binding(30,0)]] [format("rgba16f")] WTexture3D<float4> depthsOut : register(u0);
-// One group makes a tile of columns of a block, from the lowest height to the highest.
-[numthreads(8,8,1)]
-void csCloudDepths(uint3 id:SV_DispatchThreadID) {
+[[vk::binding(30,0)]] [format("rgba8")] WTexture3D<float4> depthsOut : register(u0);
+// One group makes two columns of a block, and every texel of them has a thread of its own: a thread that walked a whole
+// column would take as long as the pass, and most of the graphics card would wait for it.
+groupshared float columnOwn[2][DEPTHS_HIGH];
+groupshared float columnBeside[2][4][DEPTHS_HIGH];
+[numthreads(2,1,DEPTHS_HIGH)]
+void csCloudDepths(uint3 id:SV_DispatchThreadID,uint3 member:SV_GroupThreadID) {
     int level=int(lamp.block.w); float4 grid=lamp.place[level];
     float voxel=grid.z/DEPTHS_WIDE; float2 l=cloudLevels(); float tall=(l.y-l.x)/DEPTHS_HIGH;
     // The texel holds the place nearest to the camera that falls on it.
     float2 air=(lamp.block.xy+id.xy+.5)*voxel-grid.xy;
     air+=grid.z*round((lamp.part.zw-air)/grid.z);
     float3 base=float3(air.x,0,air.y)-cloudAnchor(); base.y=l.x;
-    float down[DEPTHS_HIGH]; float sum=0.;
-    [loop] for(int k=0;k<DEPTHS_HIGH;++k) {
-        float d=cloudCoarse(base+float3(0,(k+.5)*tall,0))*CLOUD_TURNED*tall;
-        down[k]=sum+.5*d; sum+=d;
-    }
-    float open[DEPTHS_HIGH]; [loop] for(int k=0;k<DEPTHS_HIGH;++k) open[k]=cloudOpen(sum-down[k],down[k]);
     // Light that turns in a layer wanders as far to the sides as the layer is thick, so the columns around count too. The
     // light in a heap is fitted with its own column.
-    float layer=.8*(1.-cloud.rain.w);
-    [branch] if(layer>.01) [loop] for(int j=0;j<4;++j) {
-        float3 side=base+min(1.,.5*(l.y-l.x))*float3(float(j&1)*float(j-2),0,float(1-(j&1))*float(j-1));
-        float there[DEPTHS_HIGH]; float whole=0.;
-        [loop] for(int k=0;k<DEPTHS_HIGH;++k) { float d=cloudCoarse(side+float3(0,(k+.5)*tall,0))*CLOUD_TURNED*tall; there[k]=whole+.5*d; whole+=d; }
-        [loop] for(int k=0;k<DEPTHS_HIGH;++k) open[k]+=.25*layer*(cloudOpen(whole-there[k],there[k])-cloudOpen(sum-down[k],down[k]));
+    float layer=.8*(1.-cloud.rain.w), side=min(1.,.5*(l.y-l.x));
+    float3 p=base+float3(0,(id.z+.5)*tall,0);
+    columnOwn[member.x][id.z]=cloudCoarse(p)*CLOUD_TURNED*tall;
+    [branch] if(layer>.01) [loop] for(int j=0;j<4;++j)
+        columnBeside[member.x][j][id.z]=cloudCoarse(p+side*float3(float(j&1)*float(j-2),0,float(1-(j&1))*float(j-1)))*CLOUD_TURNED*tall;
+    GroupMemoryBarrierWithGroupSync();
+    float down=.5*columnOwn[member.x][id.z], sum=0.;
+    [loop] for(uint k=0u;k<DEPTHS_HIGH;++k) { float d=columnOwn[member.x][k]; sum+=d; if(k<id.z) down+=d; }
+    float open=cloudOpen(sum-down,down);
+    [branch] if(layer>.01) {
+        float around=0.;
+        [loop] for(int j=0;j<4;++j) {
+            float there=.5*columnBeside[member.x][j][id.z], whole=0.;
+            [loop] for(uint k=0u;k<DEPTHS_HIGH;++k) { float d=columnBeside[member.x][j][k]; whole+=d; if(k<id.z) there+=d; }
+            around+=.25*cloudOpen(whole-there,there);
+        }
+        open=lerp(open,around,layer);
     }
     float3 way=lamp.toLight.xyz;
-    [loop] for(int k=0;k<DEPTHS_HIGH;++k) {
-        float3 p=base+float3(0,(k+.5)*tall,0);
-        float own=0., away=0., other=0.;
-        // Sections that grow with the distance.
-        const int steps=9; float2 free=0.; // How far the last look says that the air is clear, toward the light and away.
-        [loop] for(int i=0;i<steps;++i) {
-            float a=float(i)/steps, b=float(i+1)/steps; a*=a*OWN_WINDOW; b*=b*OWN_WINDOW;
-            float s=.5*(a+b), near=smoothstep(OWN_WINDOW,.5*OWN_WINDOW,s);
-            float rise=s*s/(2.*sky.ground.w);
-            [branch] if(s>free.x) {
-                float clear, d=cloudCoarse(p+way*s+float3(0,rise,0),clear)*CLOUD_TURNED*(b-a);
-                own+=d*near; other+=d*(1.-near); free.x=s+.9*clear;
-            }
-            [branch] if(s>free.y) { float clear; away+=cloudCoarse(p-way*s,clear)*CLOUD_TURNED*(b-a)*near; free.y=s+.9*clear; }
+    float own=0., away=0., other=0.;
+    // Sections that grow with the distance.
+    const int steps=9; float2 free=0.; // How far the last look says that the air is clear, toward the light and away.
+    [loop] for(int i=0;i<steps;++i) {
+        float a=float(i)/steps, b=float(i+1)/steps; a*=a*OWN_WINDOW; b*=b*OWN_WINDOW;
+        float s=.5*(a+b), near=smoothstep(OWN_WINDOW,.5*OWN_WINDOW,s);
+        float rise=s*s/(2.*sky.ground.w);
+        [branch] if(s>free.x) {
+            float clear, d=cloudCoarse(p+way*s+float3(0,rise,0),clear)*CLOUD_TURNED*(b-a);
+            own+=d*near; other+=d*(1.-near); free.x=s+.9*clear;
         }
-        // Then all the way out of the layer, or a low sun would shine through a cloud far off. Below ten degrees a section
-        // is no wider than a cloud, or the light would slip through between two looks. A higher sun leaves the layer soon.
-        float b=OWN_WINDOW, widest=lerp(1.,5.,smoothstep(.12,.19,way.y));
-        [loop] for(int i=0;i<32;++i) {
-            float a=b; b=a+min(.153*(2*i+1),widest);
-            float s=.5*(a+b), y=p.y+way.y*s+s*s/(2.*sky.ground.w);
-            if(y>l.y+.05 || other>12. || a>OWN_WINDOW+29.9) break;
-            [branch] if(s>free.x) { float clear; other+=cloudCoarse(float3(p.x+way.x*s,y,p.z+way.z*s),clear)*CLOUD_TURNED*(b-a); free.x=s+.9*clear; }
-        }
-        depthsOut.Store(int3(int2(lamp.block.xy)+int2(id.xy),k+level*DEPTHS_HIGH),float4(min(own,6e4),min(away,6e4),open[k],exp(-other)));
+        [branch] if(s>free.y) { float clear; away+=cloudCoarse(p-way*s,clear)*CLOUD_TURNED*(b-a)*near; free.y=s+.9*clear; }
     }
+    // Then all the way out of the layer, or a low sun would shine through a cloud far off. Below ten degrees a section
+    // is no wider than a cloud, or the light would slip through between two looks. A higher sun leaves the layer soon.
+    float b=OWN_WINDOW, widest=lerp(1.,5.,smoothstep(.12,.19,way.y));
+    [loop] for(int i=0;i<32;++i) {
+        float a=b; b=a+min(.153*(2*i+1),widest);
+        float s=.5*(a+b), y=p.y+way.y*s+s*s/(2.*sky.ground.w);
+        if(y>l.y+.05 || other>12. || a>OWN_WINDOW+29.9) break;
+        [branch] if(s>free.x) { float clear; other+=cloudCoarse(float3(p.x+way.x*s,y,p.z+way.z*s),clear)*CLOUD_TURNED*(b-a); free.x=s+.9*clear; }
+    }
+    depthsOut.Store(int3(int2(lamp.block.xy)+int2(id.xy),int(id.z)+level*DEPTHS_HIGH),depthsPack(float4(own,away,open,exp(-other))));
 }
 #endif
 
