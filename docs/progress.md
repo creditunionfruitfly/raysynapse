@@ -2,6 +2,32 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## The new shape of storms beside traced light
+
+27 December 2026 · [Open sky](open-sky.md) · [How it works](engineering/how-it-works.md) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** The light of storms was fitted to a storm with a thin anvil. On the new shape, whose anvil is up to 2.8 km thick, the lit towers still come within 0.3 stops of traced light by day and within about half a stop shortly before sunset. The thick middle of the anvil and the foot of the storm are too dark, which is [parked](roadmap.md#parked-issues). Beside a lit tower the anvil shows soft patches. A repair was tried twice and dropped, so the light did not change.
+
+Three views, 96 traced paths a place. The sun stands behind the camera and to its left. Stops, and red against blue where it says so.
+
+| Place | Sun 35 degrees, storm at 26 km | Sun 5 degrees, same view | Sun 25 degrees, storm at 19 km |
+|---|---:|---:|---:|
+| Lit towers | -0.19 to 0.25 | -0.52 to -0.39 | -0.31 to 0.09 |
+| Foot of the storm | -0.69 to -0.38 | -0.91 to -0.72 | |
+| Anvil, middle of its underside | -1.23 | -0.78 | -1.07 and -1.15 |
+| Its red against blue, traced 0.83, 1.73, 0.82 and 0.75 | 0.50 | 1.41 | 0.61 and 0.51 |
+| Anvil, rim toward the sun | -0.64 | -0.86 | -0.20 |
+| Anvil close above and beside a tower | -0.95 | -0.63 | -0.34 and 0.07 |
+| Side of a tower in shade | | | -1.38 |
+
+**The dark middle.** By day almost only the blue light of the sky arrives there. What is missing is sunlight that wanders through the thick ice. Whether the rule for light through thick cloud or the coarse volume that holds the depth toward the sun is to blame was not tested. Nor is the cause of the dark foot known: its colour is nearly right, only its level is low.
+
+**The patches.** Traced light falls evenly beside the tower, from 20.5 to 14.0, 10.4 and 8.7 thousand cd/m². Ours is bright where the tower stands behind the ice, because the depth of the line then counts the tower too. Light by the distance to the tower took the patches away and brought most places of the anvil closer. But the lobes of the anvil then stood out more: a contrast of 0.225, where traced light has 0.080 and the light before had 0.139. The mean thickness of the ice around each place, instead of that above it, gave 0.221. The limit was 0.139.
+
+**Closed.** The straight upright edge on the anvil and the repeated outlines beside the tower were seen on the old shape. Neither shows on the new one in three views of the player at 1920 × 1080.
+
+**Not checked.** Other ages and sizes of a storm against traced light, and Direct3D 12.
+
 ## Storms as bright as they are thick, and no lines at sunset
 
 26 December 2026 · [Open sky](open-sky.md) · [How it works](engineering/how-it-works.md) · Chromium WebGPU · MacBook Air M5
