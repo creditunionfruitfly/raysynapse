@@ -1,6 +1,6 @@
 // Draws the high clouds. See open-sky-high.slang. In every picture alpha says how much they hide of the light behind them,
 // so an empty one has none.
-//   PICTURE  csHigh        of a view, at half its size: light at the three wavelengths, exposed. The sky reads it with
+//   PICTURE  csHigh        of a view, at a half or a quarter of its size: light at the three wavelengths, exposed. The sky reads it with
 //                          highRead().
 //   WHOLE    csHighWhole   some rows of the map of the whole sky, see skyUnfold: light in the colours of the scene, exposed
 //   SHADOW   csHighShadow  what they leave of the light, into the map of cloud shadow, see cloudPack in fog.slang
@@ -31,7 +31,7 @@ struct HighWork {
 [[vk::binding(30,0)]] [format("rgba16f")] WTexture2D<float4> highOut : register(u0);
 [numthreads(8,8,1)]
 void csHigh(uint3 id:SV_DispatchThreadID) {
-    uint2 size=(uint2(sky.screen.xy)+1u)/2u;
+    uint part=max(2u,uint(high.bake.x)); uint2 size=(uint2(sky.screen.xy)+part-1u)/part; // As highPictureSize.
     if(any(id.xy>=size)) return;
     float3 ray=skyRay((id.xy+.5)/size*sky.screen.xy);
     HighSeen s=highSeen(highEye(normalize(ray),2.*length(sky.up.xyz)/size.y));
