@@ -149,7 +149,7 @@ The sky draws rain in the distance. [Weather](weather.md) adds rain, snow, fog a
 | `medium` | Worked out for each view, at a quarter of its pixels across and down | TBD | TBD |
 | `high` | More pixels, more steps, finer light. For a fast graphics card | TBD | TBD |
 
-On `medium`, about half of the rays through the clouds rest in each frame, where the picture already knows what is there. `high` traces all of them in every frame.
+On `medium`, about half of the rays through the clouds rest in each frame, where the picture already knows what is there. A game that wants every ray in every frame chooses `high`.
 
 A clear sky costs the air alone: TBD ms and TBD MB. Clouds take memory when you first ask for them. They are made over some frames without a stop, and `openSkyState().cloudsComing` is true until they show. A storm needs a larger map than fair weather. The first frame after a [camera cut](cameras.md) does more work than the next.
 
