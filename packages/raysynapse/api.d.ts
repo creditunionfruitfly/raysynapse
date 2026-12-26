@@ -419,7 +419,7 @@ export { Quaternion, Vector3 } from './math.js';
 export { RaySynapseError, type ErrorCode } from './errors.js';
 export { reset } from './options.js';
 export type { ImageSource } from './images.js';
-export type { SkyGradient, SkyOptions, SkyPixels, SkyPlace, SkySource, SkyTime } from './sky.js';
+export type { SkyGradient, SkyMood, SkyOptions, SkyPixels, SkyPlace, SkySource, SkyTime } from './sky.js';
 export type * from './types.js';
 export type * from './options.gen.js';
 
@@ -2427,7 +2427,7 @@ import { Model, SceneObject, type Light, type SpawnOptions } from './objects.js'
 import { type BodyShade, type Budget, type Effects, type IndirectSurface, type LightGrid, type Lighting, type LightSettings, type Material, type Output, type Quality, type ReflectionPlane, type Structs, type ViewSettings } from './options.gen.js';
 import { Profiler, type MemoryReport } from './profiler.js';
 import { Level as SceneLevel, Terrain, type Fire, type FireOptions, type LevelOptions, type TerrainOptions } from './scenery.js';
-import { type SkyOptions, type SkyPlace, type SkySource, type SkyTime } from './sky.js';
+import { type SkyMood, type SkyOptions, type SkyPlace, type SkySource, type SkyTime } from './sky.js';
 import { type Support } from './support.js';
 import type { Device, Input, Level, Vec3, Vector2Tuple, Vector3Tuple } from './types.js';
 /** What {@link createRenderer} takes. Only `canvas` is required. */
@@ -2699,6 +2699,12 @@ export declare class Renderer {
     set skyFollowsWeather(value: boolean);
     /** Let `effects.groundWater` get wet, dry, gather snow and melt it as `effects.weather` does in so many seconds. A `pace` of 0.1 is as slow as real ground. */
     settleGround(seconds: number, pace?: number): void;
+    /**
+     * Put `effects.openSky`, `weather` and `groundWater` between two skies. `share` goes from 0, the first one, to 1. Call it in
+     * each frame of the change, with a `weatherShare` of its own when clouds should close before it rains. Clocks and `tier` stay
+     * as they are, and `skyFollowsWeather` goes off, since each sky brings the clouds of its weather.
+     */
+    blendSky(from: SkyMood, to: SkyMood, share: number, weatherShare?: number): void;
     /** What in `effects.weather` and its sky does not go together, in plain words. An empty list is good. */
     inspectWeather(): readonly string[];
     /** Flat, bright surfaces that light the room around them. An empty list switches them off. */
@@ -3179,7 +3185,8 @@ export interface DebugTarget {
 }
 
 // sky.d.ts
-import type { Vec3 } from './types.js';
+import type { GroundWater, OpenSky, Weather } from './options.gen.js';
+import type { Input, Vec3 } from './types.js';
 /** Colours of a clear sky, in linear light. */
 export interface SkyGradient {
     readonly top?: Vec3;
@@ -3207,6 +3214,13 @@ export interface SkyTime {
     readonly month: number;
     readonly day: number;
     readonly hour: number;
+}
+/** A sky with its weather for {@link Renderer.blendSky}. What you leave out has its default. */
+export interface SkyMood {
+    readonly sky?: Input<OpenSky>;
+    readonly weather?: Input<Weather>;
+    /** Of ground that has had this weather for a while. */
+    readonly ground?: Input<GroundWater>;
 }
 /** How a sky is used. */
 export interface SkyOptions {
