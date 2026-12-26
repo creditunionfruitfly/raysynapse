@@ -374,7 +374,7 @@ A roof hides a floor, and a hole opens in it. Each pixel of the open picture mus
 
 ## Virtual geometry
 
-`kit-check <new folder> --clusters [--debug]` draws 54 shots of [virtual geometry](../../docs/virtual-geometry.md) from [clusters.hpp](clusters.hpp). `node examples/kit-check/check.mjs --clusters <folder>` compares them. In the browser use `--clusters --web <player folder> <new folder>`. [cluster-models.mjs](cluster-models.mjs) makes the models during the build.
+`kit-check <new folder> --clusters [--debug]` draws 56 shots of [virtual geometry](../../docs/virtual-geometry.md) from [clusters.hpp](clusters.hpp). `node examples/kit-check/check.mjs --clusters <folder>` compares them. In the browser use `--clusters --web <player folder> <new folder>`. [cluster-models.mjs](cluster-models.mjs) makes the models during the build.
 
 Bumpy rings and crowns of 1,500 leaves stand between two and forty metres away. Drawn from clusters they must look as they do with every triangle: near, far, in the wind, while the camera moves, through a [cutaway](../../docs/cutaways.md), as glass in front of smoke, with a `DrawStyle::cutoffScale` for each object, in the frame in which a wall before 96 of them goes away, while three doors open one after the other, and as the camera comes round from the side in three frames. At most 1% of the blocks of 8 × 8 pixels may differ by more than 2 of 255 and none by more than 16, and never more blocks than with detail levels. Without shadow pages the state must name what is missing and detail levels must draw.
 
@@ -430,6 +430,15 @@ node examples/kit-check/bodies.mjs --cost out/kit-check-cost/bodies-player/kit-c
 `kit-check <new folder> --culling [--debug]` draws 128 pictures of a walk with and without [hidden objects](../../docs/culling.md) from [culling.hpp](culling.hpp). `node examples/kit-check/check.mjs --culling <folder>` compares them in pairs. In the browser use `--culling --web <player folder> <new folder>`.
 
 The camera walks through rows of walls with objects behind them, turns fast, cuts to another place and jumps without saying so. A wall vanishes, comes back, and objects leap from behind it. Every picture must be the same byte for byte in all of these: with copies in one draw and with objects sorted front to back, one and four samples, temporal reconstruction, a mirror, [baked light](../../docs/baked-light.md), beside models with virtual geometry and in a render target beside a window that looks elsewhere. On the walk at least a quarter of the tested objects must be hidden, or the pictures prove nothing.
+
+## Edits during play
+
+`kit-check <new folder> --edits [--debug]` draws 48 pictures of a town of 4,000 draws, or 44 in the browser, from [edits.hpp](edits.hpp). `node examples/kit-check/check.mjs --edits <folder>` compares them in pairs. In the browser use `--edits --web <player folder> <new folder>`.
+
+Something small changes in every frame: a place, 100 vertices, the map of a material, one crate that goes and one that comes. Other shots make 15 edits in a frame, edit before the first frame, let the buffers grow between two edits, change an image twice, make 60 large edits without a frame, make edits that must be refused, or on Windows lose the graphics card with an edit under way. Each picture must be the same byte for byte as one from a new pipeline that saw only the result, except with probe light, which does not repeat to the byte. There the mean of all pixels may be 0.05 of 255 apart. Every shot runs with little reserved and with lobes, baked light, ambient occlusion and a render target. Two pairs have probe light, where a wall sinks or loses most of its triangles.
+
+`kit-check --edits-cost` prints what [an edit](../../engine/device/README.md#edit-a-scene-under-its-pipeline) of each kind takes on the processor: the median of 1,000, the longest, and the frame that draws after it. Beside the clock it counts the cycles the thread worked. An edit that is long by the clock and short in work was put aside by Windows, or it waited, for the driver for example. Waits that come back at the same distance are ours. Each edit over 1 ms gets a line that says what it sent and whether a buffer grew. `node examples/kit-check/check.mjs --edits --cost <player folder>` does the same in Chromium.
+
 ## Closing a renderer in a browser
 
 `node examples/kit-check/memory.mjs <player folder>` opens and closes renderers on six pages of the browser player, ten times each. The buffers and images that are left must take as many bytes after every turn as after the first. Then it closes some while they still draw. The browser must not report an error.
@@ -457,6 +466,18 @@ Slanted bars stand behind a pane that passes half of the light. At twice the exp
 `kit-check <new folder> --painted [--debug]` draws 26 shots of [pictures that the game paints](../../docs/painted-pictures.md) from [painted.hpp](painted.hpp). `node examples/kit-check/check.mjs --painted <folder>` compares 14 pairs of them and reads seven refusals. In the browser use `--painted --web <player folder> <new folder>`.
 
 A surface shader reads two pictures that arrive a piece in each frame, or works out the same texels by itself. The two frames may differ by one step of 255, for rounding. The pairs cover four samples, native and 67% reconstruction, shadow pages with a hole that a picture cuts, reflections, glass, an outline and ambient occlusion, a render target, a scene that grows, and the filter against an ordinary texture. A build with `-DKIT_CHECK_COST=ON` times parts of a large picture with `--painted-cost`.
+
+## Behind a surface
+
+`kit-check <new folder> --behind [--debug]` draws surfaces whose shader [looks behind them](../../docs/shaders.md#look-behind-the-surface) from [behind.hpp](behind.hpp). `node examples/kit-check/check.mjs --behind <folder>` compares the pairs. In the browser use `--behind --web <player folder> <new folder>`.
+
+A sheet of water lies over a beach and a wall whose planes are known. Its shader asks for the distance, the depth, the place and the colour behind each pixel, beside it and along a bent ray, or works them out from the planes. A sheet that only shows the colour behind it must leave the picture as it is without the sheet. The pairs cover one and four samples, native and 67% reconstruction, reversed depth, an orthographic camera, both fogs, fire under the water, shadow pages, occlusion and reflections, a render target, prepared profiles, a camera close to the water and one that moves. A post in front of the water may not show in it, two sheets and glass must show each other in the right order, and a shader that nothing uses must change no pixel. Pictures named `water` are there to look at.
+
+## Lobes under a host shader
+
+`kit-check <new folder> --kept [--debug]` draws a row of glass, velvet, brushed metal, lacquer, wax, hair and an eye with the stock surface and with [host shaders that keep the lobes](../../docs/shaders.md#keep-glass-cloth-and-lacquer) from [kept.hpp](kept.hpp). `node examples/kit-check/check.mjs --kept <folder>` compares them. In the browser use `--kept --web <player folder> <new folder>`.
+
+The shaders change nothing, so the two pictures of a pair may differ by one step of 255, for rounding. One shader only passes the surface on. The other also moves its vertices and looks behind itself. The pairs cover one and four samples, native and 67% reconstruction, the sun map, shadow pages with a lamp, reversed depth, prepared materials, fog, screen reflections, a mirrored floor, ambient occlusion, contact shadows, light probes, reserved baked light, a render target, blended glass, maps that a browser cannot pack, and lobes switched off. Others change the row between two frames with `Pipeline::edit`: lobes that come and go, a shader that takes over, maps that no longer pack, a new image and a row of new objects. Each must be the same byte for byte as one from a new pipeline that saw only the result. Pictures named `look` have bands and bumps from the shader and are there to look at.
 
 ## Volumetric fog
 

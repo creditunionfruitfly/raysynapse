@@ -17,6 +17,7 @@ Notable changes to the RaySynapse developer preview are recorded here.
 
 ### Changed
 
+- Small changes to a scene are cheap enough for every frame. On Windows [`Pipeline::edit`](engine/device/README.md#edit-a-scene-under-its-pipeline) takes less than 0.1 ms on the processor for a material, 100 vertices or one object more, where it took 0.2 to 0.6 ms and now and then 9. With [probe light](docs/indirect-light.md) the frame after a change no longer stalls for 10 to 15 ms, in a browser neither.
 - [Virtual geometry](docs/virtual-geometry.md) takes up to 0.13 ms less of the graphics card in a browser, most where little stands behind something else. The picture stays the same.
 - Animated models cost less to pose. A frame poses the vertices that its view and its shadows draw, and a body that nothing draws costs only its joints. [Import a model again](docs/lod.md#cost) to get all of it. The picture stays the same.
 - `virtualGeometry().waiting` no longer says 0 while pieces are still on their way: not before the first answer of a view, not in a frame of a browser without an answer, and not when a second view has all it needs.

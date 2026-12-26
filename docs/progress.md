@@ -44,6 +44,109 @@ Median of the path on the graphics card in ms at High, before and after in the s
 
 **Checks.** `kit-check --clusters` opens three doors in three frames and brings the camera round from the side in three frames, once with every look and three times with a browser that looks in two of three frames. One of the three pictures comes from a frame that did not look. All must be the same byte for byte. The tests of the lists take 2,240 random views of 40 random models and compare what they take with what the processor expects.
 
+## Keep glass and cloth under your own shader
+
+26 December 2026 · [Surface shaders](shaders.md#keep-glass-cloth-and-lacquer) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** A material can have its own shader and stay glass, velvet, brushed metal, lacquer, wax or hair. Before this a shader of its own took all of that away. The shader is staged with `LOBES`. It changes the surface that the glass or cloth starts from and gets the finished light, with what shows through, to change again.
+
+**Checks.** `kit-check --kept` draws twelve balls of such materials with the stock surface and with two shaders that change nothing. One of them also moves vertices and looks behind itself. 53 pairs of pictures agree within one step of 255, with no pixel left out. They cover one and four samples, both reconstructions, the sun map, shadow pages and a lamp, reversed depth, prepared materials, fog, screen reflections, a mirrored floor, occlusion, contact shadows, light probes, a render target, blended glass, maps that a browser cannot pack, lobes that come or go while the game runs, and bodies that shade. Another 18 pairs change the row with `Pipeline::edit` between two frames: lobes arrive or leave, a shader takes over, maps no longer pack, an image changes, or the row itself is new. Each is the same byte for byte as a picture from a new pipeline, shadows too. `--clusters` draws the same picture from pieces with such a shader and without it. All 346 programs that the same build had before are the same byte for byte.
+
+**What the pictures found.** Brushed metal came out too rough: the renderer stretched its highlight before the shader ran and again after it. It now does so once, for the roughness that the shader leaves. A stock ball that turned to glass while the game ran kept its old shadow in shadow pages. The page now draws again.
+
+**Size.** Four more programs for each shader in a browser, 218 KB compressed, and 258 KB more with light probes. A game that does not ask gets none.
+
+**Not drawn.** Direct3D 12. CI builds its C++ on Windows, and nothing was drawn there. The programs of such a shader compile to HLSL here and were not built in CI.
+
+## Look behind a surface
+
+26 December 2026 · [Surface shaders](shaders.md#look-behind-the-surface), [lake recipe](recipes/clear-water.md) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** A surface shader can ask for the colour, distance, depth and place of the solid scene behind it. A game can now have water that shows its ground and foams at the shore, heat haze and soft edges with a shader of its own. Before this only glass saw what lies behind it.
+
+**Checks.** `kit-check --behind` compares 91 pairs of pictures. In most of them one picture asks and the other works out the same answer from known planes, or has no surface there at all. They agree within the limits set beforehand: 1 to 4 steps of 255, and up to 1500 colour values at edges where four samples or frames are averaged. All 346 programs that the same build had before are the same byte for byte, so a game without such a shader draws and loads as it did. `--options` allows such a surface beside every option it tried, and `--clusters` draws the same picture through one.
+
+**Time on the graphics card** at 1920 × 1080 at High, with the lake of the recipe over about half of the picture. Other programs were running, so take these as a rough size.
+
+| Part | ms |
+|---|---:|
+| Copy of the scene | 0.17 to 0.36 |
+| Distances | 0.07 |
+| The lake, without looking behind it | 8.5 to 8.6 |
+| The lake as in the recipe | 9.4 to 11.3 |
+
+Most of the cost is the light on a large see-through surface, and not the look behind it.
+
+**What a look showed.** A first version shifted the picture by the depth at the pixel itself. Things under water then showed twice. The ray now follows the picture. Two later versions guessed what lies behind an object from its own side and left dark or pale columns above it. The third takes the surface beside the edge. Columns are left above things that stand in the water, clearly visible where a second thing stands close behind the first, and the picture smears along its lower edge. A fourth version took the length from the depth of the place beside the edge, a fifth took colour and depth from straight behind the pixel. Both were worse and are not in: the ground behind a tall thing lies metres further out, and deeper.
+
+**Not drawn.** Direct3D 12. CI builds its C++ on Windows, and nothing was drawn there. The programs of such a shader compile to HLSL here and were not built in CI.
+
+## Make small changes to a scene cheap
+
+26 December 2026 · [`Pipeline::edit`](../engine/device/README.md#edit-a-scene-under-its-pipeline), used by every [stage](stage.md) · D3D12 and Chromium WebGPU · RTX 4090 at 960 × 540 · [How it works](engineering/how-it-works.md#load-and-spawn-models)
+
+**Outcome.** A game can change a material, some vertices or a few objects in every frame. On Windows the call takes 0.03 to 0.08 ms where it took 0.2 to 0.6, and up to 9 ms now and then. With [probe light](indirect-light.md) the frame after a change stalled for 10 to 15 ms, on both players. That is gone.
+
+`kit-check --edits-cost` changes one small thing in every frame of a town of 4,000 draws. Plain has a sun and shadow maps. Full adds probe light, layered materials, ambient occlusion and a render target. Medians of 1,000 edits on the processor in ms, before and after in turns, three rounds on Direct3D 12 and two in Chromium, with a third of the new engine alone. The longest of all rounds is in brackets:
+
+| | Plain, before | Plain, after | Full, before | Full, after |
+|---|---:|---:|---:|---:|
+| **Direct3D 12** · one place | 0.18 to 0.22 (1.20) | 0.03 to 0.04 (0.19) | 0.20 to 0.22 (0.47) | 0.05 to 0.06 (0.25) |
+| 100 vertices | 0.51 to 0.57 (8.76) | 0.05 to 0.08 (0.79) | 0.57 to 0.59 (8.83) | 0.07 to 0.08 (0.26) |
+| One material | 0.18 to 0.22 (0.86) | 0.04 to 0.05 (1.76) | 0.20 to 0.22 (0.52) | 0.06 to 0.07 (0.19) |
+| One draw in, one out | 0.18 to 0.21 (0.83) | 0.03 to 0.05 (1.23) | 0.19 to 0.22 (0.75) | 0.05 to 0.06 (0.28) |
+| The frame after an edit | 2.1 to 2.8 | 2.2 to 2.7 | 17.2 to 21.7 | 5.0 to 6.2 |
+| A frame without one | 1.9 to 2.4 | 2.2 to 2.4 | 5.6 to 6.0 | 5.4 to 6.1 |
+| **Chromium** · one place | 0.040 to 0.045 (0.40) | 0.030 to 0.035 (0.43) | 0.110 (0.29) | 0.060 to 0.065 (0.31) |
+| 100 vertices | 0.050 to 0.060 (0.95) | 0.040 to 0.050 (0.98) | 0.120 to 0.125 (0.29) | 0.075 to 0.080 (8.19) |
+| One material | 0.055 to 0.070 (0.65) | 0.045 to 0.055 (0.49) | 0.115 (0.35) | 0.080 to 0.085 (0.40) |
+| One draw in, one out | 0.040 to 0.045 (0.21) | 0.030 to 0.035 (0.20) | 0.110 (0.38) | 0.060 to 0.065 (0.39) |
+| The frame after an edit | 2.0 to 2.3 | 2.0 to 2.4 | 21.2 to 22.0 | 6.1 to 6.8 |
+| A frame without one | 1.9 to 2.1 | 1.9 to 2.1 | 6.4 to 6.5 | 6.1 to 6.5 |
+
+Other programs used the processor in these rounds. In the calmest one, before the merge with the rest of the engine, an edit went from 0.10 to 0.46 ms down to 0.02 to 0.03, and the frame after it from 14 to 3.4 ms.
+
+**Where the time went.** The unchanged engine on Direct3D 12 with everything on, mean of 300 edits of 100 vertices in ms, largest first:
+
+| | |
+|---|---:|
+| Trees of all meshes for probe light, built again in the next frame | 9.4 to 11 |
+| A staging buffer for each range, made and thrown away | 0.35, once 7.8 |
+| A command allocator and a list for each edit | 0.10 |
+| A submission of its own | 0.01 to 0.04 |
+| Checks of the scene, some of them twice | 0.015 |
+| Descriptors, draw records and the views that follow | 0.03 |
+
+**What changed.** The copies of an edit go into memory that stays mapped and into one list, which runs right before the next frame in the same submission. A tree of probe light stays unless the edit names its vertices or triangles. In a browser only the second applies.
+
+| Limit, set before the work | Result |
+|---|---|
+| At most 0.2 ms for a place, 100 vertices or a material on Direct3D 12 | Met, 0.03 to 0.08 |
+| At most 0.5 ms for one draw in and one out | Met, 0.03 to 0.06 |
+| The longest of 1,000 edits at most 1 ms | Direct3D 12: met in the last two rounds, 0.43 at most in 16,000 edits. Missed in the round before, 3 of 8,000 with 1.76 at most. Chromium: met in two rounds with 0.93 at most, missed in the first by one edit of 8,000 with 8.2 |
+| No slower in a browser | Met. An edit takes 25 to 40% less, and the frame after it 6.5 ms where it took 21.6 |
+| No extra memory for a game that never edits | Met. The memory and the lists come with the first edit |
+| The same pictures as before | Met wherever two runs of one engine agree |
+
+**The long edits.** The last two rounds on Direct3D 12 also counted the cycles that the thread worked, and none of the 16,000 edits took more than 1 ms by the clock or in work. The round before them counted no cycles, so its three long edits stay unexplained. Few cycles alone would not have cleared them: in the plain town every 88th edit of 100 vertices takes 4 to 9 ms on the unchanged engine, with only 0.3 to 1.3 ms of work in it. The profile puts them where a staging buffer is made. That is gone, because the memory of an edit is now used again. Each round has 26 such places. In Chromium the one edit of 8.2 ms changed 100 vertices. It did not come back in two more rounds of 8,000 and stays unexplained. An edit there makes no buffer. The page counted none in 8,000 edits, and 25 and 57 when the two pipelines began. That count ran beside a compiler, so its times do not count. It had three more edits over 1 ms, each of another kind, with 3.3 ms at most. They are not explained either.
+
+**Checks.** Each picture after an edit has a twin from a new pipeline that never saw one, on both players, with the debug layer of Direct3D 12 silent and no error from WebGPU.
+
+- *The same byte for byte.* All pairs without probe light. Against the engine before this change also 44 of 48 pictures of the edit test on Direct3D 12 and 40 of 44 in Chromium, where the other four have probe light, and every picture of the tests for ray-traced shadows (37), baked light (38), painted terrain (26), scatter (26), terrain (177), vectors (20), culling (128) and the stage (156, drawn twice).
+- *Probe light does not repeat to the byte.* Two new pipelines without any edit are 0.005 to 0.008 of 255 apart in the mean. A wall that sinks and a wall with holes are 0.015 to 0.021 from a new pipeline, on the unchanged engine and on this one. The limit for these pairs is 0.05. It was chosen after the first pictures and judged on new ones. A renderer that keeps every tree by mistake is 1.3 off there.
+- *Not proven by a picture.* Many small changes with probe light, one frame after the other. One pair tried it: 40 frames of changes and then 240 in which nothing moves. The renderer that keeps every tree was 0.053 off there and the right one 0.007. That is too close to the limit to decide anything, so the pair is gone.
+- *Other pictures that differ from the engine before.* 35 of 112 for several views and 1 of 130 for the options, all with probe light and by one step. 18 of 48 for clusters, where two runs of the unchanged engine differ in 17 to 19. One of them, a board whose images come from disk, was farther off between the two engines than between two runs. The last image had arrived in a later frame, because frames are shorter now, and the picture had less time to settle. 600 frames after the last image it agrees within what two runs of one engine do. In milliseconds the images are not later: 42, 14 and 23 before, 44, 14 and 15 after.
+
+**Found on the way.**
+
+- Our first version closed a command list whose images a refused edit had already destroyed. The debug layer said so. The list is now dropped, and a test fails without that.
+- A cached shadow keeps the old outline when vertices move and the edit does not list their draws. It was so before. The guide now says it.
+- The [stage test](../examples/stage-check/README.md) fails on `shown-again`: a character that comes back is drawn differently on the graphics card and on the processor. It fails the same way without this change. The last run on record that passed is from 22 December. The test needs a graphics card, so CI never runs it and nobody saw it. Open.
+
+**Dropped rows.** Two other programs used the card without our lock from 02:20 to 02:36, so nothing measured from 02:26 to 02:29 counts. In the repeat a profile and one round of the unchanged engine began with the card at 99 to 100% and do not count either. Rows were chosen by the clock and the card's load alone.
+
+**Open.** The game that reported 1.78 ms an edit has not measured again. The town here took 0.2 to 0.6 ms before the change. With probe light one spot of 24 pixels on a wall was up to 19 of 255 off after an edit, on the unchanged engine. The first edit of a game still builds the trees of probe light again once. We found no published time for such an edit in another engine, so the bar is our own limit. AMD and NVIDIA advise [five to ten submissions a frame and at least 200 µs of work in each](https://gpuopen.com/wp-content/uploads/2016/03/Practical_DX12_Programming_Model_and_Hardware_Capabilities.pdf), which an edit with a submission of its own does not meet.
+
 ## Draw animated models from clusters
 
 25 December 2026 · [Virtual geometry](virtual-geometry.md#animated-models), [simpler versions](lod.md#animated-models-on-a-stage), on by default for models from a file · D3D12 and Chromium WebGPU on an RTX 4090 at 1920 × 1080 · [Plan, sources, all tables and misses](engineering/virtual-characters.md)

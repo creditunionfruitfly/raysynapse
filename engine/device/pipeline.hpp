@@ -855,10 +855,11 @@ class Pipeline final {
     // The caller appended to the scene or rewrote part of it. Call between frames, after
     // changing the arrays and before the next draw. Returns without waiting for the GPU:
     // frames already submitted finish with the old data, and storage they still read is
-    // released when they are done. Buffers and tables grow by doubling. Throws
+    // released when they are done. Buffers and tables grow by doubling. D3D12 runs the copies
+    // of small changes with the next frame, so several edits before it cost one submission. Throws
     // std::invalid_argument before anything changes when the edit is not usable, and
     // std::length_error naming the limit when the scene outgrows the device. D3D12 reports
-    // texture data that does not match its size as std::runtime_error, also before any change.
+    // texture data that it cannot decode as std::runtime_error, also before any change.
     // Needs Tracing::raster, Quality::computeBend = false and Quality::materialMaps = false.
     // With Quality::skinning, add or remove the actor before the call. A setup that did not
     // follow a moved tail throws std::invalid_argument, and on WebGPU one that outgrew a
@@ -1019,6 +1020,11 @@ class Pipeline final {
             collect(receivers, opaque);
             collect(panes, transparent);
         }
+        // The host shaders whose surfaces keep their lobes in this view, by Quality::shaders index. See detail::lobedShaders.
+        std::span<const uint8_t> lobedHosts;
+        [[nodiscard]] bool keepsLobes(const render::Material& m) const {
+            return m.shader >= 0 && size_t(m.shader) < lobedHosts.size() && lobedHosts[size_t(m.shader)] && m.lobes.active();
+        }
         void retainBounds(render::DrawQueue& queue, bool ordered) {
             if (collectMirror)
                 queue.retain(mirrorBounds, mirrorDraws, ordered);
@@ -1040,6 +1046,7 @@ class Pipeline final {
         // comes and goes does not change the camera program each time.
         bool coated = false;
         unsigned shadeOffset = 0; // First word of the body shade behind the lights, 0 for none.
+        unsigned lobeOffset = 0;  // First word of the lobes of such surfaces behind both, 0 for none.
         unsigned patchOffset = 0;
         unsigned diffuseOffset = 0, diffuseCells = 0;
         std::uint64_t diffuseStorage = 0;
@@ -1056,7 +1063,7 @@ class Pipeline final {
         unsigned diffuseField = 0; // Passes over the probe field, 0 for the surface grid.
         bool lampMoved = false;    // A mesh light moved in the last frames. Traced occlusion forgets faster.
         bool diffuseMasks = false;
-        bool hasLocalLights() const { return (shadeOffset ? shadeOffset : diffuseOffset ? diffuseOffset : patchOffset ? patchOffset : lightWords.size()) > 4; }
+        bool hasLocalLights() const { return (shadeOffset ? shadeOffset : lobeOffset ? lobeOffset : diffuseOffset ? diffuseOffset : patchOffset ? patchOffset : lightWords.size()) > 4; }
         bool reconstructSpots = false;
         bool plainSpots = false;
         detail::VolumePlan* volumes = nullptr; // Null without Quality::volumes.
@@ -1182,7 +1189,9 @@ class Pipeline final {
     std::vector<render::shade::Capsule> shadeCapsules;
     render::shade::Options shadeOptions;
     render::shade::Set shadeSet;
-    std::vector<uint32_t> shadeWords;
+    std::vector<uint32_t> shadeWords; // The lights, the body shade and the lobes of host surfaces.
+    std::vector<uint8_t> lobedHosts;  // Packet::lobedHosts of every view that draws lobes.
+    void prepareLobes(Packet& packet, const render::Scene& scene);
     DiffuseTechnique activeDiffuse = DiffuseTechnique::off;
     std::uint64_t activeDiffuseBytes = 0, surfaceBytes = 0;
     using DiffuseKey = std::array<unsigned, 10>;
@@ -1215,6 +1224,11 @@ class Pipeline final {
     DiffuseLight windowLight = DiffuseLight::off;
     std::map<DiffuseKey, DiffuseMesh> diffuseMeshes;
     unsigned diffuseUploaded = 0;
+    // From the first edit on: Scene::indices and Scene::levelIndices as the keys know them, and what each tree came from.
+    const std::uint32_t* diffuseIndices = nullptr;
+    std::pair<const std::uint32_t*, std::size_t> diffuseLevels{};
+    std::map<DiffuseKey, detail::DiffuseUse> diffuseUses;
+    void editDiffuse(const render::SceneEdit& change);
     unsigned fieldUpdate = 0; // Updates since the probe field last started again.
     unsigned fieldView = UINT32_MAX, fieldIdle = 0, fieldRest = 0;
     std::uint64_t fieldPixels = 0;
@@ -1538,6 +1552,7 @@ class Pipeline final {
             input.jitterScale *= .25f;
         // The policy is caller code. Replacing targets or shadow options from it
         // would destroy or desynchronize the view being prepared.
+        output.lobedHosts = std::span(std::as_const(lobedHosts)).first(effects.disableLobes ? 0 : lobedHosts.size());
         output.outlined.clear();
         output.outline.clear();
         output.bodies.clear();
@@ -1594,6 +1609,9 @@ class Pipeline final {
                     active.output().shadeOffset = shadeSet.append(shadeWords, shadeCapsules, shadeOptions);
                     active.output().lightWords = shadeWords;
                 }
+                active.output().lobeOffset = 0;
+                if (!output.lobedHosts.empty())
+                    prepareLobes(active.output(), active.source());
                 if (diffuse)
                     prepareDiffuse(active.output(), lighting, effects);
                 else if (patchesReserved)

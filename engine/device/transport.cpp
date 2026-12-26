@@ -429,6 +429,16 @@ const char* detail::cullingObstacle(const Quality& quality, const render::Scene&
     return std::filesystem::exists(shaders / program) ? nullptr : "Its shaders are not staged. Call engine_stage_occlusion_culling";
 }
 
+void Pipeline::prepareLobes(Packet& packet, const render::Scene& scene) {
+    const auto keeps = [&](const render::Material& m) { return packet.keepsLobes(m); };
+    if (std::ranges::none_of(scene.materials, keeps))
+        return;
+    // Behind the lights, and behind the body shade where there is some, which stands in the same list.
+    if (packet.lightWords.data() != shadeWords.data())
+        shadeWords.assign(packet.lightWords.begin(), packet.lightWords.end());
+    packet.lobeOffset = detail::appendLobes(shadeWords, scene, packet.instances, keeps);
+    packet.lightWords = shadeWords;
+}
 void Pipeline::prepareHidden(Packet& packet, const Effects& effects) {
     const auto& scene = renderer.source();
     auto& plan = packet.hidden;
@@ -1121,18 +1131,14 @@ SceneStorage Pipeline::edit(const render::SceneEdit& change) {
     detail::checkShaders(scene, shaderCount);
     detail::checkImages(scene, change.textures);
     // Everything that can refuse the edit has to do it before the device changes.
-    renderer.checkGrowth();
+    renderer.checkGrowth(true);
     for (const auto& view : views)
-        view->renderer.checkGrowth();
+        view->renderer.checkGrowth(true);
     const auto storage = store(change);
     poseNeed.edited(change);
-    lastDiffuse.clear();
-    diffuseRoots.clear();
-    diffuseGeometry.clear();
-    diffuseMeshes.clear();
-    diffuseUploaded = 0;
+    editDiffuse(change);
     const auto refresh = [&](render::Renderer<1, Packet>& view) {
-        view.grow();
+        view.grow(true);
         view.output().diffuseCells = 0; // Even an unchanged draw ID can now name another mesh.
         for (const auto& r : change.draws)
             for (auto id = r.first; id < r.first + r.count; ++id)
@@ -1235,8 +1241,8 @@ void detail::checkShaders(const render::Scene& scene, std::size_t count) {
     for (const auto& material : scene.materials) {
         if (material.shader < -1 || (material.shader >= 0 && size_t(material.shader) >= count))
             throw std::invalid_argument("Material shader index is outside Quality::shaders");
-        // A host surface shader owns the instance lanes, so it draws the material without its
-        // lobes. A game can switch a lobed model to a host shader and back.
+        // Lobes beside a host shader are fine: without LOBES it draws the material without them. A game
+        // can switch a lobed model to a host shader and back.
         render::lobes::validate(material.lobes, material.name);
     }
 }

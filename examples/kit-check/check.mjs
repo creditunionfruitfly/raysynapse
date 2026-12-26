@@ -29,11 +29,15 @@
 // Shade behind bodies made of capsules, the same way: --shade instead of --baked.
 // Temporal antialiasing behind blended panes, the same way: --panes instead of --baked.
 // Pictures that the game paints, the same way: --painted.
+// Host shaders that look behind their surface, the same way: --behind.
+// Host shaders whose material keeps its lobes, the same way: --kept.
 // A panorama behind the scene, the same way: --sky instead of --baked.
 // Light layers and outlines, the same way: --marks instead of --baked. See marks.mjs.
 // Focus blur, the same way: --focus. See focus.mjs.
 // Models drawn from clusters, the same way: --clusters. See clusters.mjs.
 // A walk that leaves out hidden objects, the same way: --culling. See culling.mjs.
+// Small changes during play against a new pipeline, the same way: --edits. See edits.mjs.
+//   node check.mjs --edits --cost <player folder>   times them in the browser. On Windows run kit-check --edits-cost
 // Probe light among detailed models, the same way: --dense-light. See dense-light.mjs.
 // HUD quads against a CPU drawing of the same quads, the same way: --hud instead of --baked. See hud.mjs.
 // A window beside the render targets its HUD shows, the same way: --views instead of --baked. See views.mjs.
@@ -628,7 +632,7 @@ if (args[0] === '--vectors') {
   if (args[1] === '--web' && args.length === 4) await capture(serve, args[2], args[3]);
   else if (args.length !== 2) throw Error('Usage: node check.mjs --indirect [--web <player folder>] <directory>');
   check(args.at(-1));
-} else if (args[0] === '--baked' || args[0] === '--shade' || args[0] === '--rays' || args[0] === '--panes' || args[0] === '--painted' || args[0] === '--sky' || args[0] === '--marks') {
+} else if (args[0] === '--baked' || args[0] === '--shade' || args[0] === '--rays' || args[0] === '--panes' || args[0] === '--painted' || args[0] === '--behind' || args[0] === '--kept' || args[0] === '--sky' || args[0] === '--marks') {
   const { capture, check } = await import('./baked.mjs');
   const kind = args[0].slice(2);
   if (args[1] === '--web' && args.length === 4) await capture(serve, args[2], args[3], kind);
@@ -651,6 +655,13 @@ if (args[0] === '--vectors') {
   if (args[1] === '--web' && args.length === 4) await capture(serve, args[2], args[3], 'culling');
   else if (args.length !== 2) throw Error('Usage: node check.mjs --culling [--web <player folder>] <directory>');
   checkCulling(args.at(-1));
+} else if (args[0] === '--edits' && args[1] === '--cost' && args.length === 3) {
+  await (await import('./edits.mjs')).cost(serve, args[2]);
+} else if (args[0] === '--edits') {
+  const [{ capture }, { checkEdits }] = await Promise.all([import('./baked.mjs'), import('./edits.mjs')]);
+  if (args[1] === '--web' && args.length === 4) await capture(serve, args[2], args[3], 'edits');
+  else if (args.length !== 2) throw Error('Usage: node check.mjs --edits [--web <player folder>] <directory> | --edits --cost <player folder>');
+  checkEdits(args.at(-1));
 } else if (args[0] === '--dense-light') {
   const [{ capture }, { checkDenseLight }] = await Promise.all([import('./baked.mjs'), import('./dense-light.mjs')]);
   if (args[1] === '--web' && args.length === 4) await capture(serve, args[2], args[3], 'denselight');
@@ -721,4 +732,4 @@ else if (args[0] === '--web' && args.length === 3) {
   await captureReceiver(args[1], args[2]);
   await check(args[2]);
 } else if (args.length === 1 && !args[0].startsWith('-')) await check(args[0]);
-else throw Error('Usage: node check.mjs <capture directory> | --web <player folder> <new directory> | --exposure [--web <player folder>] <directory> | --agree <directory> <directory> | --fog [--web <player folder>] <directory> | --bloom [--web <player folder>] <directory> | --terrain [--web <player folder>] <directory> | --lobes <directory> | --lobes --web <player folder> <new directory> <native lobes directory> | --receiver [--web <player folder>] <directory> | --temporal [--gates] [--web <player folder>] <directory> | --vectors [--web <player folder>] <directory> | --options [--web <player folder>] <directory> | --indirect [--web <player folder>] <directory> | --indirect-cost [--web <player folder>] <directory> | --occlusion [--web <player folder>] <directory> | --reflections [--web <player folder>] <directory> | --baked [--web <player folder>] <directory> | --views [--web <player folder>] <directory> | --views --cost <player folder>');
+else throw Error('Usage: node check.mjs <capture directory> | --web <player folder> <new directory> | --exposure [--web <player folder>] <directory> | --agree <directory> <directory> | --fog [--web <player folder>] <directory> | --bloom [--web <player folder>] <directory> | --terrain [--web <player folder>] <directory> | --lobes <directory> | --lobes --web <player folder> <new directory> <native lobes directory> | --receiver [--web <player folder>] <directory> | --temporal [--gates] [--web <player folder>] <directory> | --vectors [--web <player folder>] <directory> | --options [--web <player folder>] <directory> | --indirect [--web <player folder>] <directory> | --indirect-cost [--web <player folder>] <directory> | --occlusion [--web <player folder>] <directory> | --reflections [--web <player folder>] <directory> | --baked [--web <player folder>] <directory> | --views [--web <player folder>] <directory> | --views --cost <player folder> | --edits [--web <player folder>] <directory> | --edits --cost <player folder>');

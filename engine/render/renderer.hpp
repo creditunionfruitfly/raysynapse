@@ -338,9 +338,10 @@ class Renderer {
 
     // After the caller appended nodes, draws or materials to the scene. Earlier draws keep
     // their history and appended draws start without motion. Trailing host instances are
-    // not moved, so use this only with extraInstances == 0.
-    void grow() {
-        checkGrowth();
+    // not moved, so use this only with extraInstances == 0. `checked` says that checkTopology() has
+    // passed the whole scene as it is now, so that several renderers need not repeat it.
+    void grow(bool checked = false) {
+        checkGrowth(checked);
         const auto count = scene.draws.size(), before = depths.size();
         reborn.reserve(reborn.size() + count - before);
         depths.resize(count);
@@ -360,14 +361,15 @@ class Renderer {
     }
     // Throws what grow() would throw and changes nothing. Call it before committing other
     // state to the grown scene.
-    void checkGrowth() const {
+    void checkGrowth(bool checked = false) const {
         const auto count = scene.draws.size(), before = depths.size();
         if (count < before || scene.nodes.size() < visible.size() ||
             scene.materials.size() < packet.wireframe.size() || packet.instances.size() != before)
             throw std::invalid_argument("A scene can only grow under a renderer without trailing instances");
         if (count > UINT32_MAX)
             throw std::invalid_argument("Too many render instances");
-        checkTopology(scene, visible.size());
+        if (!checked)
+            checkTopology(scene, visible.size());
     }
     // The draw shows another mesh from the next frame. It starts without motion.
     void restart(unsigned id) {
@@ -481,6 +483,11 @@ class Renderer {
             style.parameters = m.parameters;
             style.padding = displacementPadding(m, world);
             policy.configure(id, m, style);
+            if constexpr (requires { packet.keepsLobes(m); }) {
+                // The shadow program of a host shader knows no lobes, so clear glass is left out here.
+                if (packet.keepsLobes(m) && lobes::shadowStrength(m.lobes.transmission, m.metallic) == 0)
+                    style.castsShadow = false;
+            }
             if (m.wireframe || packet.gpuDriven)
                 style.indexCount = 0;
             if (style.indexCount) {
