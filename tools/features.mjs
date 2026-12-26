@@ -48,7 +48,7 @@ const rows = [
   ['Sample geometry four times','lighting-motion','Opt-in','Q.sceneSamples','Use 4 in your own loop. More sample storage. A temporal edge can flash by 78 codes.'],
   ['Light only chosen objects','many-lights#light-only-chosen-objects','With scene data','','16 layers on lamps, the sun and draws. Shadows, probes and baked light ignore them.'],
   ['Light from many lamps','many-lights','With scene data','P.setLights','Upload light lists. Finite range and per-view selection.'],
-  ['Bake bounce and lamp shadows','baked-light','Opt-in','Q.bakedLight','Supply values per vertex, or per draw with the side the light comes from. 12 bytes per vertex. Detail follows the mesh. Stage engine_stage_baked_light last.'],
+  ['Bake bounce and lamp shadows','baked-light','Opt-in','Q.bakedLight','Supply values per vertex, or per draw with the side the light comes from. 12 bytes per vertex. Detail follows the mesh. Models with values per vertex draw from detail levels and not from clusters. Stage engine_stage_baked_light last.'],
   ['Sample baked light','local-probes','Opt-in','Q.probeEnvironment E.probes','Supply a box and a matching prefiltered room atlas. A static bake cannot follow a moving lamp.'],
   ['Put a picture behind the scene','sky','Opt-in','Q.sky','Supply a panorama and the environment baked from it. Takes 43 MiB at 4096 × 2048. One picture per Pipeline.'],
   ['Draw a sky with clouds, storms and night','open-sky','Opt-in','Q.openSky E.openSky','State the sun, the clouds and the time each frame. Sets the sun and the light of the sky. TBD ms at medium and 1080p. Low draws softer clouds from one picture of the whole sky. Read openSkyState().'],

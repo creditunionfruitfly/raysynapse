@@ -550,7 +550,11 @@ Varying vsScene(Input v,uint object:TEXCOORD6
 ) {
     Varying o=vertexOf(v,object,frame.vp);
 #endif
-#ifdef BAKED_LIGHT
+#if defined(BAKED_LIGHT) && defined(CLUSTERS)
+    // Draws with other values than these keep their triangles. See BakedDraws.
+    o.baked=float4(0,0,0,1);
+    o.lamps=1.;
+#elif defined(BAKED_LIGHT)
     o.baked=float4(bakedBounce(bounce),skyShare);
     o.lamps=lamps;
 #endif

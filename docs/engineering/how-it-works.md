@@ -177,6 +177,8 @@ One triangle covers the screen on the far plane, after the opaque draws. Its dep
 
 **Scaled pictures.** The sky moves as the camera turns, so the [temporal resolve](../../engine/device/shaders/temporal.slang) follows it like a surface. That costs most where nothing can be gained. Where all nine pixels around one are sky and differ by 1% at most, it takes the picture of this frame and reads no history. A wire thinner than a pixel is the exception: where history still holds one, it is read as before. Games without an open sky get programs without this test.
 
+**Even skies on 8 bits.** A clear sky changes by less than one step of an 8-bit display from pixel to pixel, so the steps would show as bands. The last program that writes the codes of the display adds half a step of a [fixed pattern](../../engine/device/shaders/steps.slang). That is the output pass where a game has one, the resolve elsewhere. The history never sees the pattern, and HDR output does not get it. Games without an open sky use the programs without it.
+
 **Low clouds.** Maps around the camera say how far the next cloud is, so a ray crosses empty air in a few steps. Inside a cloud it takes short ones. Each cloud grows and dissolves by itself. Heaps cover at most a third of the ground. What more cover asks for starts as single small clouds between them and grows together into a layer above them. A volume around the camera holds how much light reaches each place in the clouds. The picture is traced at a part of the pixels and completed from the frames before, moved by the drift. On `medium`, about half of the rays rest in each frame, where the picture already knows what is there. On `high` every ray runs.
 
 **Light in clouds.** Light that has turned once to three times in a cloud still knows where it came from, so rims shine around the sun. Light that has turned many times comes back evenly, and a thick cloud that faces the sun is as bright as a white wall. How much cloud lies before and behind a place says how much of each it sends. The light of the sky comes from above and from below at eight heights. Under a low sun more of it comes from the sun's side. A closed layer hides the sky: what falls out of it is grey and darker toward the horizon than overhead, and land and layer throw it back and forth. These rules were fitted to light traced along millions of paths through the same clouds.
@@ -257,7 +259,7 @@ One step of a direction is 0.048 of the mean, about two display codes in the mid
 
 ### Off path
 
-`Quality::bakedLight` selects `baked-` camera programs from its own staging call. Without it every stock D3D12 program is byte-identical to the build before the feature. The pipeline then refuses a scene with values.
+`Quality::bakedLight` selects `baked-` camera programs from its own staging call. Without it every stock D3D12 program is byte-identical to the build before the feature. The pipeline then refuses a scene with values. [Virtual geometry](#virtual-geometry) has variants of its own from the same call.
 
 ### Cost
 
@@ -911,7 +913,7 @@ Guide: [GPU skeletal skinning](../skinning.md).
 
 **Rig tags.** Because `animation::skinActor` tags the actor with its `Rig` address, `writePose` returns `GpuPose::invalid` for any other rig, even one of the same size.
 
-**Hidden actors.** `Skinning::show(actor, false)` takes an actor out of the list of runs. A run is a stretch of the tail that belongs to neighbouring shown actors, and gets one dispatch and one copy. With nobody hidden the whole tail is one run, as before. A hidden actor's last output goes stale, so when it is shown again that frame computes every actor's earlier position from the palettes, and the returning one starts without motion.
+**Hidden actors.** `Skinning::show(actor, false)` takes an actor out of the list of runs. A run is a stretch of the tail that belongs to neighbouring shown actors, and gets one dispatch and one copy. With nobody hidden the whole tail is one run, as before. A hidden actor's last output goes stale, so when it is shown again it starts without motion. The others take their earlier position from the palettes in that frame, except those with another shape.
 
 **Only what a frame reads.** Before a frame is submitted, the pipeline lists the triangles that its view, its mirror, its outlines and the changed pages of its shadows draw from the shared vertices ([pose-need.hpp](../../engine/device/pose-need.hpp)). Each version of a draw uses the vertices between its lowest and its highest index. Runs with fewer than 256 vertices between them join. The importer puts the vertices of the simplest version first, so a version is a short run at the start of its part. Parts that come from clusters read none, because those pose their own corners.
 
@@ -925,7 +927,7 @@ Motion stays right for vertices that the last frame left out. Those take their e
 
 **Packed motion.** The prior pose is the last one successfully submitted. The first frame and a direct window reset use the current pose instead.
 
-**Shape changes.** With temporal reconstruction and packed motion, each thread reads the previous position from its own output slot before replacing it. This needs 48 bytes per joint plus the profile, with no second position buffer. On buffer growth, an actor restart or addition, or a retry after an interrupted dispatch, the whole batch uses both palettes again. A simultaneous change of shape then has no vector of its own.
+**Shape changes.** Yesterday's joints cannot tell where a vertex was that had another shape. So with packed motion each thread reads the previous position from its own output slot before replacing it, with no second position buffer. With temporal reconstruction every actor does, which needs 48 bytes per joint plus the profile. Without it only those do whose shape changed since the last submitted frame, and the others keep the arithmetic of the two palettes. An actor that is new, restarted or shown again has no earlier position. On buffer growth, or for a retry after an interrupted dispatch, the whole batch uses both palettes, and a change of shape then has no vector of its own.
 
 **Ray tracing.** The D3D12 code refits the tail BLAS after a copy. This combination is unverified.
 
@@ -999,7 +1001,7 @@ Guide: [Load, spawn and remove models while the game runs](../stage.md).
 
 **Handles.** A model or object belongs to the stage that issued it. A different stage rejects it even if the slot matches or a new stage uses the old address.
 
-**Shape keys on the GPU.** When a copy's weights change the stage sends that copy's vertices again in their new shape. The change of shape itself leaves no motion blur. A copy that was hidden appears in its new pose without a streak, as on the CPU.
+**Shape keys on the GPU.** When a copy's weights change the stage sends that copy's vertices again in their new shape. The change of shape is part of its [motion](#skinning). A copy that was hidden appears in its new pose without a streak, as on the CPU.
 
 **Signal Crossing.** [Signal Crossing](../../examples/stage-check/README.md#signal-crossing) loads and spawns the rig as usual. The example recolours a model and changes its surface properties. It does not replace a texture binding in flight.
 
@@ -1252,6 +1254,8 @@ Guide: [Draw scanned and sculpted models](../virtual-geometry.md).
 **One draw for each material.** The passes write the corners of all chosen triangles into one index buffer, sorted by material and view, and fill in the arguments of the draws. An index holds the number of the cluster and of the corner. The vertex program reads the vertex from a buffer and then goes on as for any other mesh, so every opaque material, fog, probes and reflections work unchanged. The clusters of one material take one indirect draw, however many objects there are.
 
 **Wind.** A shader with `materialVertex` gets a second pair of vertex programs that read clusters. `Material::displacement` widens every sphere that the walk tests, so nothing leaves the list because it moved, and such triangles skip the test above. The last position comes from the same function with the last time, which gives motion to the resolve.
+
+**Baked light.** A corner of a cluster does not know which vertex it came from, so the cluster programs for the camera give every corner a neutral value. `engine_stage_baked_light` builds those variants, `baked-cluster-scene-vs` and one for each host shader that moves vertices. What a draw adds, `DrawStyle::baked` and its lean, lies in the instance and reaches the pixels as ever. A draw with another value in `Scene::baked` keeps its triangles. [`BakedDraws`](../../engine/device/baked-draws.hpp) finds those draws. It looks through the vertices of a mesh when the first of its copies draws, keeps the answer for all of them, and looks again after an edit that lists one of its vertices, its indices or the draw. Shadow pages read no baked light and need no variant.
 
 **Bodies.** A cluster of an animated model keeps the joints and weights of its corners, and the tree keeps the joints of every record. Each frame sends the matrices of the bodies in view, those of this frame and of the last, behind the list of objects. That is 96 bytes a joint. They have room for 262,144 joints there. The draws of a view fill it in their own order, so that the camera never decides who fits. A corner is posed where it is read: once for the index pass and again in the vertex program, with the same steps as [the skinning pass](#skinning). A corner that follows several joints lies between the places to which each of them would take it. So the walk moves a sphere by every joint it follows, and leaves it out only if all places lie behind one side of the view. Its error counts as much as the joint that stretches it most. Nothing hides a body yet, and its shadow comes from its ordinary triangles. [The plan](virtual-characters.md).
 

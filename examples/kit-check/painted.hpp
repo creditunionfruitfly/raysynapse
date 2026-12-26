@@ -174,7 +174,8 @@ struct Check {
         if (f.target)
             pipeline->setTargets(std::span(&shape, 1));
         const int frames = f.pieces ? f.step + 1 : temporal ? 24 : 2;
-        auto& look = scene.materials[scene.draws[board].material].parameters;
+        // Looked up each time, because grow() moves the materials.
+        const auto look = [&]() -> glm::vec4& { return scene.materials[scene.draws[board].material].parameters; };
         for (int i = 0; i < frames; ++i) {
             const int step = f.pieces ? i : f.step;
             if (!f.kept && f.touched && f.surface == painted && (f.pieces || i == 0))
@@ -183,12 +184,12 @@ struct Check {
                 (void)pipeline->paint(0, {0, 0, side, side}, stark());
             if (f.grown && i == 0) {
                 const render::ViewInput early{.camera = lens(), .width = width, .height = height, .cut = true};
-                look = {0, float(step), 0, 0};
+                look() = {0, float(step), 0, 0};
                 pipeline->draw(early, light, fx, policy); // The parts are on the card, and gone from the list.
                 grow();
             }
             // The step in the parameters also redraws the cached shadow of a painted hole.
-            look = {f.surface == worked ? 1.f : 0.f, float(step), float(f.look), f.touched ? 0.f : 1.f};
+            look() = {f.surface == worked ? 1.f : 0.f, float(step), float(f.look), f.touched ? 0.f : 1.f};
             const render::ViewInput view{.camera = lens(), .width = width, .height = height, .time = float(i) / 60,
                                          .sampling = temporal ? render::Sampling::temporal : render::Sampling::single, .cut = i == 0};
             if (f.target) {

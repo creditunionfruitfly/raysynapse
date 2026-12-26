@@ -40,7 +40,7 @@ const off = {
 const small = 'width=480 height=270 ev=-.7', solid = `${small} lobes=0`;
 const windows = {
   solid: [`${solid} sun=35 frames=4`, 'checked'], low: [`${solid} sun=35 clouds=.4 cirrus=.5 tier=1 frames=4`, 'checked'], settled: [`${solid} sun=35 clouds=.4 cirrus=.5 tier=1 frames=40`],
-  turning: [`width=480 height=270 lobes=0 sun=34 azimuth=75 clouds=.5 pitch=14 tier=2 auto=1 output=1 yaw-step=.0833 frames=40`], // Rays that last must follow an exposure that moves, or dots show in the clouds.
+  turning: [`width=480 height=270 lobes=0 sun=34 azimuth=75 clouds=.5 pitch=14 tier=2 auto=1 film=1 yaw-step=.0833 frames=40`],
   medium: [`${solid} sun=20 clouds=.4 cirrus=.4 ripples=.3 tier=2 frames=8`, 'checked'], high: [`${solid} sun=35 clouds=.4 cirrus=.4 tier=3 frames=8`],
   storm: [`${solid} sun=35 clouds=.1 storm=5000 storm-z=-25000 tier=2 frames=8`],
   storms: [`${solid} sun=35 clouds=.1 storm=5000 storm-x=-8000 storm-z=-25000 joins=8 tier=2 frames=14`, 'checked'], // The array of storms grows in play.
@@ -59,6 +59,26 @@ const windows = {
 const cards = {
   clear: [`${small} sun=35 frames=3`, 'checked'], 'glass-alone': [`${small} nosky=1 baked=1 frames=3`, 'checked'],
   'cloth-alone': [`${small} nosky=1 baked=1 cloth=1 frames=3`, 'checked'],
+};
+
+// What is wrong in a picture of even places, in the browser and on Windows.
+// Rays through clouds that last must follow an exposure that moves, or dark dots show in the clouds. And the pattern of steps.slang must be
+// in the picture, also behind the output pass of a new game: `share` is about 1 with it and 0 without.
+function marks({ width, height, data }) {
+  const light = Float32Array.from({ length: width * height }, (_, i) => luma(data.subarray(4 * i, 4 * i + 3))), near = new Float32Array(25);
+  const pattern = (x, y) => { const v = 52.9829189 * ((x * .06711056 + y * .00583715) % 1); return v % 1 - .5; };
+  let dots = 0, both = 0, own = 0;
+  for (let y = 2; y < height - 2; ++y) for (let x = 2; x < width - 2; ++x) {
+    let sum = 0;
+    for (let i = 0; i < 25; ++i) sum += near[i] = light[(y + Math.floor(i / 5) - 2) * width + x + i % 5 - 2];
+    const middle = near.sort()[12], here = light[y * width + x];
+    if (middle - here > 6 && near.filter((v) => Math.abs(v - middle) < 3).length > 17) ++dots;
+    if (near[24] - near[0] < 4) both += (here - sum / 25) * pattern(x, y), own += pattern(x, y) ** 2;
+  }
+  return { dots, share: both / own };
+}
+const wrong = {
+  turning: (picture) => { const { dots, share } = marks(picture); return [dots > 9 && `${dots} dots`, !(share > .5) && `the pattern that hides steps is not in it (${share.toFixed(2)})`].filter(Boolean); },
 };
 
 // Opens a player in a browser and hands its page to `use`.
@@ -157,7 +177,8 @@ async function onWindows(players, out, ...names) {
     for (const line of new Set(output.split('\n').filter((text) => /D3D12 \[\d+\]/.test(text)))) found.push(line.trim());
     if (/^fault /m.test(output)) found.push(...output.split('\n').filter((text) => /^fault |^ {2}(ax|r8|code) /.test(text)).slice(0, 12));
     try {
-      const picture = lookAt(PNG.sync.read(readFileSync(join(folder, `${name}.png`))));
+      const drawn = PNG.sync.read(readFileSync(join(folder, `${name}.png`))), picture = lookAt(drawn);
+      found.push(...wrong[shot]?.(drawn) ?? []);
       if (picture.colours < 1000 || picture.brightness < 3 || picture.brightness > 95) found.push(`it has ${picture.colours} colours and a brightness of ${picture.brightness}%`);
     } catch { found.push('it was not drawn'); }
     console.log(`${found.length ? 'FAILED' : 'ok'}  sky on Windows, ${name}, ${Math.round((Date.now() - began) / 1000)} s`);
@@ -310,8 +331,13 @@ else if (way === '--web' && rest.length > 2) {
   const [player, out, ...names] = rest;
   mkdirSync(out);
   const all = { ...off, ...Object.fromEntries(Object.entries({ ...windows, ...cards }).map(([name, [settings]]) => [name, settings])) };
-  for (const name of names)
-    await visit(player, async (page) => console.log(name, JSON.stringify((await shoot(page, all[name], join(out, `${name}.png`))).state)));
+  const bad = [];
+  for (const name of names) await visit(player, async (page) => {
+    const { state, picture } = await shoot(page, all[name], join(out, `${name}.png`)), found = wrong[name]?.(picture) ?? [];
+    console.log(name, JSON.stringify(state));
+    bad.push(...found.map((text) => `${name}: ${text}`));
+  });
+  assert.equal(bad.length, 0, bad.join(', '));
 } else {
   console.error('Usage: node open-sky.mjs --off <player> <player of the engine before> <new folder> | --web <player> <new folder> <name>... | --light <player> [<name>...] | --deck <player> | --windows <folder of the players> <new folder> [<name>...]');
   process.exitCode = 2;

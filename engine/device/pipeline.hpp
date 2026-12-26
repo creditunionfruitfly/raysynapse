@@ -5,6 +5,7 @@
 #include "clusters.hpp"
 #include "diffuse-set.hpp"
 #include "hidden.hpp"
+#include "baked-draws.hpp"
 #include "light-points.hpp"
 #include "device.hpp"
 #include "frame-stats.hpp"
@@ -1133,6 +1134,7 @@ class Pipeline final {
         std::vector<render::shadows::State> casters;
         // Quality::virtualGeometry: what each draw asks for, and the lists of this frame.
         std::vector<clusters::Choice> choices;
+        detail::BakedDraws* baked = nullptr; // Quality::bakedLight: which of them have values that clusters cannot show.
         clusters::Lists picked;
         clusters::Store* store = nullptr; // Null when this frame draws detail levels alone.
         clusters::Store* feed = nullptr;  // Pages wait there for a frame, whether or not this one draws clusters.
@@ -1199,6 +1201,7 @@ class Pipeline final {
                                             : dynamic && moves               ? "Its shader moves a body that follows joints"
                                             : dynamic && !joints             ? "DrawStyle::joints is empty"
                                             : joints && !dynamic             ? "It has DrawStyle::joints and is not in Scene::deform"
+                                            : baked && (*baked)(id)          ? "Scene::baked has values for its vertices"
                                                                              : nullptr;
                 const clusters::Choice next{refused ? clusters::NONE : style.clusters, (std::max)(style.clusterError, 1e-3f),
                                             clusters::SHADOW * (style.levelError > 0 ? style.levelError : 1.f), moves ? material.displacement : 0.f,
@@ -1232,6 +1235,7 @@ class Pipeline final {
     void switchRaster();
     size_t bendSize{};
     bool bakedLight = false;
+    detail::BakedDraws bakedDraws; // For Quality::virtualGeometry.
     const render::Skinning* skinningSetup{}; // Quality::skinning, to compare with Scene::poser.
     detail::PoseNeed poseNeed;
     bool stripWidths = false, solidWidths = false, radialWidths = false;
@@ -1582,6 +1586,7 @@ class Pipeline final {
         history.lightsChanged = history.lightsChanged && !(history.frames && history.selection == selection &&
                                                            std::ranges::equal(history.lights, sources));
         output.choices.resize(clusterStore ? active.source().draws.size() : 0);
+        output.baked = bakedLight ? &bakedDraws : nullptr;
         if (cullingAsked && !cullingRuns) {
             const auto* const wait = cullingWaits();
             cullingRuns = !wait;

@@ -44,9 +44,11 @@ constexpr std::array phases{"empty",      "step0",     "step1",   "step2", "step
                             "step5",      "step6",     "step7",   "step8", "step9", "grown-feed",
                             "grown",      "grown-alt", "cleared", "again", "fresh", "fresh-feed",
                             "fresh-alt",  "history-edit", "history-plain", "some-hidden", "shown-again",
-                            "shown-settled", "plain-grown", "plain-fresh"};
+                            "shown-settled", "shape-starts", "shape-moves", "shape-plain", "shape-stops",
+                            "shape-returns", "plain-grown", "plain-fresh"};
 enum Phase { empty, firstStep, grownFeed = firstStep + steps, grown, grownAlt, cleared, again, fresh, freshFeed,
-             freshAlt, historyEdit, historyPlain, someHidden, shownAgain, shownSettled, plainGrown, plainFresh };
+             freshAlt, historyEdit, historyPlain, someHidden, shownAgain, shownSettled, shapeStarts,
+             shapeMoves, shapePlain, shapeStops, shapeReturns, plainGrown, plainFresh };
 constexpr gpu::RasterProfile alternate{1, 512};
 
 std::vector<std::byte> read(const fs::path& path) {
@@ -126,6 +128,8 @@ struct Check {
     std::vector<std::pair<int, stage::Model>> models;
     std::vector<Live> live;
     double worst = 0;
+    bool close = false;  // The camera stands before one animated copy.
+    float stretched = 0; // The shape key of that copy.
 
     Check(const fs::path& root, bool pages, bool skinned, bool debug, void* window = nullptr, bool fitted = false)
         : pages(pages), skinned(skinned), fitted(fitted), root(root) {
@@ -269,9 +273,20 @@ struct Check {
         stage->update(0);
         stage->update(0);
     }
+    // A frame in which only a shape key moves, by so much. No joint knows of it.
+    void stretch(float by, bool temporal = true) {
+        stretched += by;
+        auto& player = *stage->player(live.back().object);
+        const std::vector<animation::Transform> joints(player.locals().begin(), player.locals().end());
+        if (!player.drive(joints, std::span(&stretched, 1)))
+            throw std::logic_error("The fixture has one shape key");
+        stage->update(1 / 60.f);
+        draw(Route::window, temporal);
+    }
     render::ViewInput camera(bool temporal = false) const {
-        const glm::vec3 eye(0, 7.5f, 9.5f);
-        return {.camera = {eye, glm::normalize(glm::vec3(0, .2f, -.5f) - eye), .8f, float(width) / height, .1f, 60},
+        const auto eye = close ? glm::vec3(1.8f, 1.6f, 1.8f) : glm::vec3(0, 7.5f, 9.5f);
+        const auto target = close ? glm::vec3(0, 1.1f, .5f) : glm::vec3(0, .2f, -.5f);
+        return {.camera = {eye, glm::normalize(target - eye), .8f, float(width) / height, .1f, 60},
                 .width = width, .height = height,
                 .sampling = temporal ? render::Sampling::temporal : render::Sampling::single, .jitter = temporal};
     }
@@ -503,6 +518,35 @@ struct Check {
         case shownSettled:
             settle();
             return draw();
+        // The edge of one body moves by five to ten pixels a frame, and its joints rest.
+        case shapeStarts:
+            renew();
+            close = true, stretched = 0;
+            put({1000, {0, 0, 0}, {1, 1, 1}, 0});
+            put({5, {-.7f, 0, -.6f}, {1, 1, 1}, 0});
+            put({-1, {0, .7f, 0}, {1, 1, 1}, 0});
+            for (int i = 0; i < 6; ++i)
+                stretch(0);
+            return stretch(.25f);
+        case shapeMoves:
+            for (int i = 0; i < 6; ++i)
+                stretch(.25f);
+            return;
+        case shapePlain:
+            return stretch(0, false);
+        case shapeStops:
+            for (int i = 0; i < 6; ++i)
+                stretch(-.25f);
+            return stretch(0);
+        case shapeReturns:
+            (void)stage->show(live.back().object, false);
+            for (int i = 0; i < 3; ++i)
+                stretch(.25f);
+            (void)stage->show(live.back().object, true);
+            for (int i = 0; i < 2; ++i)
+                stretch(.25f);
+            close = false;
+            return;
         case plainGrown:
             return drawPlain(false);
         default:
