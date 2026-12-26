@@ -98,7 +98,7 @@ float reflectDeep(float2 p,float d,float2 extent,float most) {
     return min(most,lerp(narrow,most,smoothstep(.2,.7,narrow)));
 }
 // How far behind a surface a ray may still end.
-float reflectReach() { return reflection.march.y<0. ? max(reflection.limits.z,3.) : reflection.limits.z; }
+float reflectReach() { return REFLECT_WET ? max(reflection.limits.z,3.) : reflection.limits.z; }
 
 ReflectionHit reflectionMarch(float3 origin,float3 direction,float2 extent,float dither,uint steps) {
     ReflectionHit none;
@@ -166,7 +166,7 @@ ReflectionHit reflectionMarch(float3 origin,float3 direction,float2 extent,float
             float hiRay=reflectRayDepth(z0,z1,k0,k1,hi);
             float from=min(.5*reflection.limits.z,abs(reflectRayDepth(z0,z1,k0,k1,min(sEnd,hi+1.5*perPixel))-hiRay));
             float bound=thickness;
-            if(reflection.march.y<0.) {
+            if(REFLECT_WET) {
                 if(h>0 && behind>from) bound=reflectDeep(p0+delta*hi,h,extent,thickness);
             } else if(behind>0) bound=localThickness(p0+delta*hi,h,extent,delta,thickness);
             if(!(h>0) || behind<-h*(1./512) || behind>bound+h*(1./512)) {
@@ -260,7 +260,7 @@ ReflectionHit hierarchicalMarch(float3 origin,float3 direction,float2 extent,flo
                 float hiRay=reflectRayDepth(z0,z1,k0,k1,hi);
                 float behind=hiRay-d;
                 float from=min(.5*reflection.limits.z,abs(reflectRayDepth(z0,z1,k0,k1,min(sEnd,hi+1.5*perPixel))-hiRay));
-                if(reflection.march.y<0. && behind>from) {
+                if(REFLECT_WET && behind>from) {
                     // It passed behind something. From here on the ray looks only for what is as deep as that.
                     float bound=reflectDeep(p0+delta*hi,d,extent,thickness);
                     if(behind>bound+d/512.) {
