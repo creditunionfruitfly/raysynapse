@@ -803,7 +803,17 @@ void posed() {
     expect(all.asks.y == 8, "the matrices lie behind the entries");
     f.lists.page(0, 10, 1000);
     expect(f.add({4, 5, 6}) == std::vector<unsigned>{4, 5, 6} && !f.lists.of(1).size(), "its shadow is the one of its triangles");
-    expect(Lists::weight(f.store, f.choices, std::vector<unsigned>{4, 5}) == 0, "and counts as such");
+    expect(f.lists.weight(f.store, f.choices, std::vector<unsigned>{4, 5}) == 0, "and counts as such");
+    // The pages may take bodies too. One that the camera does not see gets its matrices after the camera's view.
+    f.lists.casts = true;
+    expect(!pose(6, other) && f.lists.weight(f.store, f.choices, std::vector<unsigned>{4, 5, 6}) == 3 * f.store.triangles(1), "a page counts the bodies that it takes");
+    const auto cast = f.add({4, 5, 6});
+    expect(cast == std::vector<unsigned>{4, 5} && f.lists.of(2).size() == 2 && entries.size() == 5, "its shadow comes from clusters");
+    expect(entries[4].place.x == 6 && entries[4].place.z == 2 * JOINT, "with the matrices that the camera's view has");
+    f.lists.begin(8, 2, 100);
+    expect(!f.lists.casts && !pose(4, palette) && f.add({0}) == std::vector<unsigned>{0}, "each frame says so again");
+    f.lists.page(0, 10, 1000);
+    expect(f.add({4}) == std::vector<unsigned>{4} && !f.lists.of(1).size(), "or its triangles cast");
     // No matrices, although its mesh follows joints.
     f.choices[4].joints = false;
     f.lists.begin(8, 2, 100);

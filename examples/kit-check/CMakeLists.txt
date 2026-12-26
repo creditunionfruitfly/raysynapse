@@ -219,6 +219,7 @@ if(NOT KIT_CHECK_RECORD_INPUTS AND NOT KIT_CHECK_TEMPORAL_CEILING AND NOT KIT_CH
     engine_stage_material(kit-check-bodies NAME kept_seen SOURCE kept-seen.slang)
     engine_stage_material(kit-check-bodies NAME kept_behind SOURCE kept-behind.slang VERTEX OCCLUSION LOBES)
     engine_stage_baked_light(kit-check-bodies)
+    engine_stage_diffuse_grid(kit-check-bodies)
     if(MSVC)
         target_compile_options(kit-check-bodies PRIVATE /W4 /utf-8)
     endif()
