@@ -4,18 +4,20 @@
 // does the cloud. Sheets are a layer with cells or rolls. All of it follows from the state, a seed and the time: the
 // CPU gets the same answer from the same whole numbers.
 //
-// Three maps hold the large shapes, so a march pays the same for any weather. They rest in the moving air:
+// Four maps hold the large shapes, so a march pays the same for any weather. The first three rest in the moving air:
 //   cloudNear  up to three boxes around the camera, each with wider voxels. It holds the distance to the surface, .5
 //              on it. A layer has four heights in xyzw and shares the last with the next layer, so one lookup is enough.
 //   cloudFar   two squares around the camera, by columns. x: base. y: top, outside that of the nearest cloud.
 //              z: distance to the outline. Inside, below zero, how level the top is. w: how far it has dissolved.
 //   cloudHigh  the widest square. x: thickness of the anvil of a storm, below zero the distance to it. y: sheet or heap. z: kilometres without any
 //              cloud. w: falling water, millimetres an hour.
+//   cloudBodies  a volume for each storm, a set of layers after the other, only as many as there are. The distance as a byte,
+//              see stormPacked.
 // The billows and wisps that a march adds come from cloudNoise. x: round bumps. y: strands. Two bytes for each texel:
 // reads that miss the cache cost most of a march, and they cost by the byte.
 //
 // Passes: csCloudNoise and csCloudNoiseLevel once at the start, csCloudNear, csCloudFar and csCloudHigh for some
-// tiles in every frame. Bindings 0 to 9 belong to this file.
+// tiles in every frame, and csCloudStorm where there are storms. Bindings 0 to 9 and 22 belong to this file.
 #ifndef OPEN_SKY_CLOUD_SHAPE
 #define OPEN_SKY_CLOUD_SHAPE
 #include "open-sky.slang"
@@ -23,9 +25,9 @@
 struct CloudFrame {
     float4 place;     // xy: add to x and z of the scene to come to the air frame. z: part of a second. w: near boxes, 0 off.
     int4 unit;        // xy: which square of 24 km of the air holds the origin of the air frame. z: whole seconds. w: seed.
-    float4 drift;     // xy: how far the air has moved since the last frame, along x and z. z: how far billows have risen, wrapped at 24 km. w: unused.
+    float4 drift;     // xy: how far the air has moved since the last frame, along x and z. z: how far billows have risen, wrapped at 24 km. w: heights that the volume of a storm holds, 1 + 3 n.
     float4 eye;       // xy: the camera in the air frame. z: columns along the side of a near box. w: number of near boxes.
-    float4 nearRise;  // x: lowest height of the near boxes. y: their height. z: power of the spacing. w: heights, 1 + 3 n.
+    float4 nearRise;  // x: lowest height of the near boxes, which do not count storms. y: their height. z: power of the spacing. w: heights, 1 + 3 n.
     float4 near[3];   // xy: add to the air frame for this box. z: its width. w: the largest distance that it knows.
     float4 farPlace;  // xy: add for the finer far map. z: its width. w: texels along a side.
     float4 farWide;   // The same for the wider one.
@@ -43,7 +45,7 @@ struct CloudFrame {
     float4 rain;      // x: millimetres an hour below the thick clouds. y: extinction of an anvil. z: heaps.x that covers as much as heaps
                       // can. w: how much of the clouds are heaps, for the map.
     float4 map;       // Share of the ground with clouds, from the caller. xy: add to the air frame. z: width. w: how much it counts.
-    float4 storms[8]; // Two for each of four: x and z in the air frame, radius, age 0 to 1; top, length of the anvil, rain, seed.
+    float4 storms[8]; // Two for each of four: x and z in the air frame, radius, age 0 to 1; top, length of the anvil, rain, how much of its body is there.
 };
 [[vk::binding(1,0)]] ConstantBuffer<CloudFrame> cloud : register(b1);
 [[vk::binding(2,0)]] SamplerState smooth : register(s0);
@@ -53,11 +55,15 @@ struct CloudFrame {
 [[vk::binding(6,0)]] Texture2DArray<float4> cloudFar : register(t2);
 [[vk::binding(7,0)]] Texture2D<float4> cloudHigh : register(t3);
 [[vk::binding(8,0)]] Texture2D<float4> cloudMap : register(t4);
+[[vk::binding(22,0)]] Texture2DArray<float4> cloudBodies : register(t5);
 
 static const float CLOUD_ANVIL=4.6;  // The most that an anvil and its pouches are thick, kilometres.
 static const float CLOUD_UNIT=24.;   // All that repeats in the air frame repeats after half this many kilometres.
 static const float CLOUD_BILLOW=.15; // The large billows move the surface by this much at most.
 static const float CLOUD_DETAIL=.06; // The detail that a march adds, at most.
+// Heads push the skin of a storm out of its volume by so much at most: those of 400 m and those of 150 m.
+static const float STORM_HEADS=.24, STORM_SMALL=.08, STORM_PUSH=STORM_HEADS+STORM_SMALL, STORM_OUT=.4;
+static const float STORM_BACK=2.4; // Mirrors cloudStormBack.
 static const float CLOUD_FRINGE=.1;  // Nothing is added farther than this from the surface that the maps hold.
 
 // Whole numbers in, whole numbers out: the same on every graphics card and on the CPU.
@@ -82,8 +88,7 @@ float3 cloudDrift(float height) { return float3(cloud.drift.x,0,cloud.drift.y); 
 float3 cloudAnchor() { return float3(cloud.place.x,0,cloud.place.y); }
 
 // Distance to the surface in one of the near boxes, kilometres, at most the largest that it knows.
-// The boxes around the camera have a set of layers each. One more set, only there while there are storms, holds a storm in
-// each quarter.
+// The boxes around the camera have a set of layers each.
 float cloudHeld(float2 at,float y,int set,float most) {
     float up=pow(saturate((y-cloud.nearRise.x)/cloud.nearRise.y),1./cloud.nearRise.z)*(cloud.nearRise.w-1.);
     float layers=(cloud.nearRise.w-1.)/3., layer=min(floor(up/3.),layers-1.), f=up-3.*layer;
@@ -91,9 +96,14 @@ float cloudHeld(float2 at,float y,int set,float most) {
     float d=f<1. ? lerp(s.x,s.y,f) : f<2. ? lerp(s.y,s.z,f-1.) : lerp(s.z,s.w,f-2.);
     return (.5-d)*2.*most;
 }
+float4 cloudFarAt(float2 air);
+float cloudColumn(float y,float4 f);
 float cloudNearAt(float3 air,int box) {
     float4 m=cloud.near[box];
-    return cloudHeld((air.xz+m.xy)/m.z,air.y,box,m.w);
+    float gap=cloudHeld((air.xz+m.xy)/m.z,air.y,box,m.w);
+    // Scraps and shelves below a storm hang lower than the boxes. The columns of the far map know their ends.
+    [branch] if(cloud.reach.w>0. && air.y<cloud.nearRise.x) gap=min(cloudColumn(air.y,cloudFarAt(air.xz)),max(abs(gap),.1));
+    return gap;
 }
 // The square that holds a storm: its middle in the air frame and its width.
 float3 cloudStormPlace(int i) {
@@ -110,29 +120,38 @@ float cloudStormAway(int i,float3 air) {
     float wide=max(2.4*a.z-slim*up,1.2*a.z)+.15;
     return (length(air.xz-a.xy-cloud.wind.xy*cloud.habit.w*up)-wide)/sqrt(1.+lean*lean); // Its side is not upright.
 }
-// x: distance to what the maps of the storms hold, other clouds in their squares too. At most 1 km inside a square, and the
-// way to it outside. y: to the body of a storm alone, which can be longer. `low`: other clouds can be at this height.
-float2 cloudStormGap(float3 air,bool low=true) {
-    float2 gap=1e3; uint left=cloud.reach.w>0. ? cloudStorms : 0u;
+// The volume of a storm leans with it and gets narrower toward its top. Its middle and its width at a height.
+float3 cloudStormBox(int i,float y) {
+    float4 a=cloud.storms[2*i]; float up=y-cloud.heaps.y, tall=max(.1,cloud.storms[2*i+1].x-cloud.heaps.y);
+    return float3(a.xy+cloud.wind.xy*cloud.habit.w*up,a.z*lerp(4.8,3.4,saturate(up/tall)));
+}
+// A distance as a byte: steps of 2 m at the surface and wider ones away from it, up to 2 km.
+static const float CLOUD_HELD=.3, CLOUD_KNOWN=2.;
+float stormPacked(float d) { return .5-.5*clamp(d*(1.+CLOUD_HELD/CLOUD_KNOWN)/(abs(d)+CLOUD_HELD),-1.,1.); }
+float stormUnpacked(float v) { float s=(1.-2.*v)/(1.+CLOUD_HELD/CLOUD_KNOWN); return CLOUD_HELD*s/(1.-abs(s)); }
+// The heights that the volume of a storm holds, evenly: from below its shelf and its scraps to above its anvil.
+float2 cloudStormRise() { return float2(cloud.heaps.y-.8,cloud.reach.w+1.7); }
+// Distance to the storms without the heads on their skin, below zero inside.
+float cloudStormGap(float3 air) {
+    float gap=1e3; uint left=cloud.reach.w>0. ? cloudStorms : 0u;
     [loop] for(int n=0;n<4;++n) {
         if(left==0u) break;
         int i=int(firstbitlow(left)); left&=left-1u;
-        if(cloud.storms[2*i].z<=0.) continue;
-        float body=cloudStormAway(i,air), held;
-        [branch] if(body>1. && !low) held=body;
-        else {
-            float3 place=cloudStormPlace(i);
-            float2 at=(air.xz-place.xy)/place.z, out_=max(0.,abs(at)-.49)*place.z;
-            float away=length(out_);
-            if(away>0.) held=away+.25; // Near zero the billows would make cloud of the border.
-            else held=cloudHeld(.5*(at+.5+float2(i&1,i>>1)),air.y,int(cloud.eye.w),1.);
-            if(body<=1.) body=held;
+        float there=cloud.storms[2*i+1].w; // Less of it at both ends of its life, and while its volume is still being made.
+        if(cloud.storms[2*i].z<=0. || there<=0.) continue;
+        float held=cloudStormAway(i,air);
+        [branch] if(held<=.6) {
+            float3 box=cloudStormBox(i,air.y); float2 at=(air.xz-box.xy)/box.z;
+            float2 rise=cloudStormRise(); float up=saturate((air.y-rise.x)/(rise.y-rise.x))*(cloud.drift.w-1.);
+            float layers=(cloud.drift.w-1.)/3., layer=min(floor(up/3.),layers-1.), f=up-3.*layer;
+            float4 s=cloudBodies.SampleLevel(wrap,float3(clamp(at,-.49,.49)+.5,layer+layers*float(i)),0);
+            held=max(held,stormUnpacked(f<1. ? lerp(s.x,s.y,f) : f<2. ? lerp(s.y,s.z,f-1.) : lerp(s.z,s.w,f-2.))+STORM_BACK*(1.-there));
         }
-        gap=min(gap,float2(held,body));
+        gap=min(gap,held);
     }
     return gap;
 }
-float cloudBeyond(float3 air) { return min(cloudColumn(air.y,cloudFarAt(air.xz)),cloudStormGap(air).x); }
+float cloudBeyond(float3 air) { return cloudColumn(air.y,cloudFarAt(air.xz)); }
 int cloudBox(float2 air,out float next) {
     float away=max(abs(air.x-cloud.eye.x),abs(air.y-cloud.eye.y));
     next=0.;
@@ -194,17 +213,17 @@ float cloudAnvil(float3 air,float thick) {
 // Distance to the surface with the largest lobes only, below zero inside.
 float cloudGap(float3 air) {
     float next; int box=cloudBox(air.xz,next);
-    if(box>2) return cloudBeyond(air);
+    if(box>2) return min(cloudBeyond(air),cloudStormGap(air));
     float gap=cloudNearAt(air,box);
     if(next>0.) {
         float other=box+1<int(cloud.eye.w) ? cloudNearAt(air,box+1) : cloudBeyond(air);
         gap=lerp(gap,min(other,cloud.near[box].w),next);
     }
-    return gap;
+    return min(gap,cloudStormGap(air));
 }
 
 // The body of a storm, by its place alone. x: 1 there, 0 away from it. y: 1 on the side where the wind goes. There it
-// dissolves, while new towers grow on the other one.
+// dissolves, while new towers grow on the other one. At the end of its life all of it does.
 float2 cloudStormy(float3 air) {
     float2 o=0;
     if(cloud.reach.w<=0.) return o;
@@ -213,10 +232,15 @@ float2 cloudStormy(float3 air) {
         if(a.z<=0.) continue;
         float2 d=(air.xz-a.xy-cloud.wind.xy*cloud.habit.w*max(0.,air.y-cloud.heaps.y))/a.z;
         float here=1.-smoothstep(2.,2.6,length(d));
-        if(here>o.x) o=float2(here,smoothstep(.2,1.2,dot(d,cloud.wind.xy)));
+        if(here>o.x) o=float2(here,max(smoothstep(.2,1.2,dot(d,cloud.wind.xy)),smoothstep(.72,.95,a.w)*(1.+.65*smoothstep(.84,1.,a.w))));
     }
     return o;
 }
+// Farther than this from the storm that its volume holds, nothing is added to it. `much`: how strong its heads are. They
+// shrink with the distance, so less than the sum of both reaches.
+float cloudStormEdge(float much) { return (CLOUD_FRINGE+STORM_PUSH*much)/(1.+STORM_PUSH*much/STORM_OUT); }
+// How far a head stands out at a place of the noise, 0 to 1: a steep side between a round top and a level border.
+float stormHead(float v) { v=(v-.55)/.2; return .5+.5*v/(1.+abs(v)); }
 // Patches of some kilometres where a storm is calm, 0, or boils, 1.
 float cloudBoils(float3 air) {
     float3 p=6.2831853/CLOUD_UNIT*float3(air.x,cloudRisen(air.y),air.z);
@@ -260,14 +284,13 @@ CloudNearby cloudNearby(float3 air,float s,CloudWay way,bool free) {
         float base=cloud.heaps.x>0. ? min(f.x,cloud.heaps.y-.04) : f.x;
         if(low) way_=length(float2(max(0.,f.z-cloud.farWide.z/cloud.farWide.w),max(0.,.9*(base-air.y))));
     }
-    [branch] if(cloudStorms!=0u && (box>2 || (free && !low))) {
-        float2 storm=cloudStormGap(air,low);
-        o.gap=min(o.gap,storm.x); way_=min(way_,.9*storm.y-.1);
+    [branch] if(cloudStorms!=0u) { // What is taken off below does not hold for a storm.
+        float storm=cloudStormGap(still);
+        o.gap=min(o.gap,storm); way_=min(way_,.95*storm-cloudStormEdge(cloud.matter.w)+CLOUD_FRINGE+o.push);
     }
     [branch] if(free) {
-        // The form of a storm stands out farther.
         float4 high=cloudHighAt(air.xz);
-        o.reach=way_-CLOUD_FRINGE-o.push-(cloud.sheet.x>0. ? .03 : 0.)-(cloudStorms!=0u ? .3*cloudStormy(air).x : 0.);
+        o.reach=way_-CLOUD_FRINGE-o.push-(cloud.sheet.x>0. ? .03 : 0.);
         if(s<way.low.x) o.reach=min(o.reach,way.low.x-s);
         o.reach=max(o.reach,high.z);
         // The distance in the map of the high air does not know anvils, so they come last.
@@ -291,18 +314,23 @@ CloudSeen cloudDetailed(float3 air,float gap,float push,float width) {
     CloudSeen o; o.loss=0.; o.gap=gap; o.fold=.5;
     float2 stormy=0; [branch] if(cloudStorms!=0u) stormy=cloudStormy(air); // A storm is a hundred times as large as a heap, so its skin has another scale.
     float vast=saturate(2.*stormy.x-1.), slight=saturate(1.-2.*stormy.x), form=0., crest=1.;
-    if(gap>CLOUD_FRINGE+.2*vast) return o;
+    float much=vast*cloud.matter.w;
+    if(gap>cloudStormEdge(much)) { o.gap-=STORM_PUSH*much*saturate(1.-gap/STORM_OUT); return o; }
     float4 column=cloudFarAt(air.xz); float kind=cloudHighAt(air.xz).y;
     float up=max(0.,air.y-column.x), rise=cloudRisen(air.y), soft=column.w, inner=smoothstep(0.,.05,-column.z), uneven=cloudUneven(up,inner,lerp(.35,.1,kind))*cloud.matter.w; // A layer has lumps below.
     // Billows on billows: the small ones stand on the large ones and hardly in the creases between them. Less of all
     // away from the body, or bits would float beside it.
     float2 rough=cloudBillows(air,width);
     float large=cloudCrease(rough.r-.5), curl=rough.g;
-    [branch] if(vast>0.) { // Billows of 700 to 200 m carry the form. Heads of 400 to 100 m stand on them everywhere, the largest on their
-        // crests and where it boils. In the shade only the creases between heads show that there is a cloud.
-        form=cloudCrease(cloudNoise.SampleLevel(wrap,float3(air.xz,rise)/(CLOUD_UNIT/9.),cloudLevel(width,.0208)).r-.5,9.);
-        gap-=.75*vast*cloud.matter.w*smoothstep(0.,.3,up)*saturate(1.-gap/.4)*form;
-        crest=lerp(1.,1.3*lerp(.65,1.,saturate(.5+2.5*form))*lerp(.75,1.,cloudBoils(air)),vast); large=lerp(large,cloudCrease(rough.r-.5,1.5),vast);
+    [branch] if(vast>0.) { // Heads push the skin of a storm outward. Between them it stays where it is.
+        float3 q=float3(.6*air.x-.8*air.z,.8*air.x+.6*air.z,rise);
+        float small=cloudNoise.SampleLevel(wrap,q/.6,cloudLevel(width,.0047)).r;
+        float calm=cloudBoils(air)*(1.-.7*smoothstep(cloud.reach.w-3.,cloud.reach.w-.5,air.y)*(1.-smoothstep(cloud.reach.w-.1,cloud.reach.w+.3,air.y)));
+        // Round on top, and between them a line that is no deeper where three of them meet, or the skin would have pores.
+        // The small ones stand on half of the large ones only. The others are smooth.
+        float head=stormHead(rough.r), knob=stormHead(small)*cloudBoils(3.7*air.zxy);
+        form=.4*(head-.6); crest=1.-vast;
+        gap-=vast*cloud.matter.w*smoothstep(0.,.25,up)*lerp(.35,1.,calm)*saturate(1.-gap/STORM_OUT)*(STORM_HEADS*head+STORM_SMALL*knob*head);
     }
     o.gap=gap;
     if(gap>CLOUD_FRINGE) return o;
@@ -329,8 +357,8 @@ CloudSeen cloudDetailed(float3 air,float gap,float push,float width) {
     float torn=saturate(1.3*soft+.35*(1.-smoothstep(0.,.08,up))*inner);
     float grows=lerp(smoothstep(.45,.8,up/max(.1,column.y-column.x))*(1.-smoothstep(.1,.5,soft)),1.-stormy.y,vast), thins=.08*(1.-grows)*smoothstep(0.,.06,air.y-column.x);
     float shed=soft*kind; // Layers shed no shreds.
-    float reaches=.14*(lerp(.25,.5,shed)-curl*lerp(.95,1.35,shed)); // How far outside wisps begin.
-    float thin=saturate((reaches-gap)/(.14*.3));
+    float strands=.14*(1.+2.*vast), reaches=strands*(lerp(.25,.5,shed)-curl*lerp(.95,1.35,shed)); // How far outside wisps begin.
+    float thin=saturate((reaches-gap)/(.3*strands));
     o.gap-=thins*(.3-curl); // Mostly inward, so a cloud keeps its size.
     float dense=saturate(-o.gap/(cloud.matter.z+width+thins));
     o.gap=lerp(o.gap,min(o.gap,gap-reaches),torn); // The march goes by it, so it is the way to the first thin cloud.
@@ -355,7 +383,7 @@ float cloudCoarse(float3 p,out float clear) {
     if(p.y<cloud.reach.x || p.y>cloud.reach.y) return 0.;
     float3 air=p+cloudAnchor();
     float2 stormy=cloudStormy(air); float vast=saturate(2.*stormy.x-1.);
-    float gap=cloudGap(air)-.04*vast, ice=0.; // The billows of a storm make it larger.
+    float gap=cloudGap(air)-.08*vast, ice=0.; // The billows of a storm make it larger.
     if(cloud.reach.w>0. && air.y>cloud.reach.w-CLOUD_ANVIL) { float thick=cloudHighAt(air.xz).x; ice=lerp(.75,1.,smoothstep(.7,1.6,thick))*cloud.rain.y*smoothstep(0.,.9,thick)*saturate(-cloudAnvil(air,thick)/.35); }
     if(gap>.069) { if(cloud.reach.w<=0. || air.y<cloud.reach.w-CLOUD_ANVIL-1.) clear=min(gap-.069,.95); return ice; }
     float4 column=cloudFarAt(air.xz);

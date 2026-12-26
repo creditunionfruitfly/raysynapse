@@ -26,15 +26,21 @@ using CloudFrame = render::detail::CloudFrame;
 struct CloudSizes {
     int boxes = 3;                                 // Around the camera, each twice as wide as the last.
     int columns = 384, heights = 43;               // Of one box. Four heights share a texel and neighbours share one: 1 + 3 n.
+    int stormHeights = 85;                         // The same of a storm, whose volume has half as many columns along its side.
+    static constexpr int stormParts = 7;           // Its heights are made in so many parts.
     double box = 15.36, known = .25;               // Kilometres: width of the first box, and the longest distance that it holds.
     int across = 1024, high = 512;                 // Columns along the side.
     double farWide = 65.536, farWider = 262.144, highWide = 262.144;
-    [[nodiscard]] int layers(bool storms) const { return (boxes + (storms ? 1 : 0)) * (heights - 1) / 3; }
-    [[nodiscard]] std::uint64_t bytes(bool storms) const {
+    [[nodiscard]] int layers() const { return boxes * (heights - 1) / 3; }
+    // Of the volumes for so many storms.
+    [[nodiscard]] int stormLayers(int storms) const { return storms * (stormHeights - 1) / 3; }
+    [[nodiscard]] int stormColumns() const { return columns / 2; }
+    [[nodiscard]] std::uint64_t bytes(int storms) const {
         std::uint64_t noise = 0;
         for (std::uint64_t n = noiseSize; n > 0; n /= 2)
             noise += n * n * n * 2;
-        return noise + std::uint64_t(columns) * std::uint64_t(columns) * std::uint64_t(layers(storms)) * 4 +
+        return noise + std::uint64_t(columns) * std::uint64_t(columns) * std::uint64_t(layers()) * 4 +
+               std::uint64_t(stormColumns()) * std::uint64_t(stormColumns()) * std::uint64_t(stormLayers(storms)) * 4 +
                std::uint64_t(across) * std::uint64_t(across) * 2 * 8 + std::uint64_t(high) * std::uint64_t(high) * 8;
     }
     static constexpr int noiseSize = 128, noiseLevels = 8;
@@ -53,13 +59,13 @@ struct CloudSizes {
 struct CloudTiles {
     static constexpr int most = 15;
     glm::ivec4 size{0}; // Texels along the side of a tile, number of tiles, first layer or slab, texels of the map.
-    std::array<glm::vec4, most> tiles{}; // First texel, corner in the air frame.
+    std::array<glm::vec4, most> tiles{}; // First texel, corner in the air frame. For a storm first texel, part of the heights and which storm: its volume goes with it.
 };
 static_assert(sizeof(CloudTiles) == 256);
 
-enum class CloudStep { noise, noiseLevel, boxes, columns, high };
+enum class CloudStep { noise, noiseLevel, boxes, storms, columns, high };
 // `groups` for dispatch. noiseLevel writes level `level` from the one before, boxes writes layers `tiles.size.z` times
-// the layers of a box and on, columns writes layer tiles.size.z.
+// the layers of a box and on, storms writes the volumes of storms, columns writes layer tiles.size.z.
 struct CloudTask {
     CloudStep pass = CloudStep::noise;
     int level = 0;
@@ -76,17 +82,17 @@ inline CloudFrame cloudFrame(const render::OpenSky& sky, glm::dvec3 eye, const C
     f.place.w = z.boxes > 0 ? ready : 0;
     const glm::dvec2 moved = (glm::dvec2(sky.driftX, sky.driftZ) - lastDrift) / 1000.;
     f.drift.x = float(moved.x), f.drift.y = float(moved.y);
-    f.eye.z = float(z.columns), f.eye.w = float(z.boxes);
+    f.eye.z = float(z.columns), f.eye.w = float(z.boxes), f.drift.w = float(z.stormHeights);
     const auto shift = [&](double wide) { return glm::vec2(cloudMod(f.unit.x * cloudUnit, wide), cloudMod(f.unit.y * cloudUnit, wide)); };
     // The heights of the boxes come in few sizes, so that a change of the weather rarely makes them anew.
     constexpr std::array<glm::vec2, 7> tall{{{1.5f, 1.2f}, {2.5f, 1.25f}, {4, 1.3f}, {6, 1.4f}, {9, 1.6f}, {13, 1.75f}, {20, 1.9f}}};
     glm::vec2 rise = tall.back();
     for (const auto& t : tall)
-        if (t.x >= f.reach.y - f.reach.x) {
+        if (t.x >= f.reach.z - f.nearRise.x) { // Storms have volumes of their own, so one far away leaves the boxes alone.
             rise = t;
             break;
         }
-    f.nearRise = {f.reach.x, rise.x, rise.y, float(z.heights)};
+    f.nearRise = {f.nearRise.x, rise.x, rise.y, float(z.heights)};
     for (int i = 0; i < 3; ++i) {
         const double wide = z.box * double(1 << i);
         f.boxes[std::size_t(i)] = {shift(wide), wide, z.known * double(1 << i)};
@@ -198,30 +204,11 @@ class CloudSchedule {
                 out.push_back(w);
     }
     [[nodiscard]] int across() const { return z_.columns / 32; }
-    [[nodiscard]] int quarter() const { return across() / 2; }
-    void storms(std::vector<CloudTask>& out, const CloudFrame& f, int from, int count) const {
-        const int h = quarter();
-        auto w = work(CloudStep::boxes, 32, z_.boxes, z_.columns);
-        int k = 0;
-        for (int i = 0; i < 4; ++i) {
-            const auto &a = f.storms[std::size_t(2 * i)], &b = f.storms[std::size_t(2 * i + 1)];
-            if (a.z <= 0)
-                continue;
-            const glm::vec2 lean = glm::vec2(f.wind) * f.habit.w * std::max(0.f, b.x - f.heaps.y); // cloudStormPlace.
-            const float wide = 5.2f * a.z + glm::length(lean);
-            for (int j = 0; j < h * h; ++j, ++k)
-                if (k >= from && k < from + count)
-                    put(out, w, {glm::vec2((i % 2 * h + j % h) * 32, (i / 2 * h + j / h) * 32),
-                                 glm::vec2(a) + .5f * lean + wide * (glm::vec2(j % h, j / h) / float(h) - .5f)});
-        }
-        if (w.tiles.size.y > 0)
-            out.push_back(w);
-    }
-    [[nodiscard]] int stormTiles(const CloudFrame& f) const {
-        int n = 0;
-        for (std::size_t i = 0; i < 4; ++i)
-            n += f.storms[2 * i].z > 0 ? quarter() * quarter() : 0;
-        return n;
+    [[nodiscard]] int stormAcross() const { return z_.stormColumns() / 32; }
+    // Tile `k` of storm `i`. In scattered order, so that the busy ones in the middle of a storm do not follow each other.
+    void put(std::vector<CloudTask>& out, CloudTask& w, int i, int k) const {
+        const int h = stormAcross(), n = k * 787 % stormTiles(), j = n / CloudSizes::stormParts; // A prime that no number of tiles shares.
+        put(out, w, {j % h * 32, j / h * 32, n % CloudSizes::stormParts, i});
     }
 
 public:
@@ -251,8 +238,18 @@ public:
             out.push_back(w);
         }
     }
-    // Step 0 to startSteps - 1 of making all maps. The far maps and the high one are whole after farSteps, the boxes and
-    // storms after the last. Run one step a frame, or several at once behind a cut.
+    // All of the volume of storm `i` is stormTiles() tiles. Some of them, for one that has just come.
+    [[nodiscard]] int stormTiles() const { return stormAcross() * stormAcross() * CloudSizes::stormParts; }
+    void storm(int i, int from, int count, std::vector<CloudTask>& out) const {
+        out.clear();
+        auto w = work(CloudStep::storms, 32, 0, z_.stormColumns());
+        for (int k = from; k < std::min(stormTiles(), from + count); ++k)
+            put(out, w, i, k);
+        if (w.tiles.size.y > 0)
+            out.push_back(w);
+    }
+    // Step 0 to startSteps - 1 of making all maps but those of storms. The far maps and the high one are whole after
+    // farSteps, the boxes after the last. Run one step a frame, or several at once behind a cut.
     static constexpr int farSteps = 4, startSteps = 16;
     void start(const CloudFrame& f, int step, std::vector<CloudTask>& out) {
         out.clear();
@@ -276,8 +273,6 @@ public:
                 held_[std::size_t(i)][std::size_t(at.y * grid.n + at.x)] = {t, int(turn_) - int((turned - std::floor(turned)) * period(i)), false};
             }
         }
-        const auto [from, to] = part(stormTiles(f));
-        storms(out, f, from, to - from);
     }
     // The share of one frame. Near clouds in view are new after 144 frames, distant ones and those behind the camera
     // later, the far maps after 640 and the high one after 320. Never more than two tiles of the boxes. `ahead`: X and Z of the way the camera looks, of length 1 when it looks level. Without
@@ -291,9 +286,16 @@ public:
             square(out, f, CloudStep::high, z_.highWide, z_.high, 64, 0, round % (high * high), 1);
         else
             square(out, f, CloudStep::columns, slow % 2 ? z_.farWider : z_.farWide, z_.across, 64, slow % 2, (2 * round + slow / 2) % (wide * wide), 1);
-        if (const int n = stormTiles(f)) // All new after 144 frames, like the clouds near by.
-            if (const int every = std::max(1, 144 / n); int(turn % unsigned(every)) == 0)
-                storms(out, f, int(turn / unsigned(every) % unsigned(n)), 1);
+        // All new after 288 frames: a storm is far away, and its bubbles rise by a few metres a second. Storms take turns.
+        constexpr int stormRound = 288;
+        auto w = work(CloudStep::storms, 32, 0, z_.stormColumns());
+        for (int i = 0; i < 4; ++i) {
+            const int at = (int(turn % stormRound) + i * stormRound / 4) % stormRound, all = stormTiles();
+            for (int k = at * all / stormRound; k < (at + 1) * all / stormRound && f.storms[std::size_t(2 * i)].z > 0; ++k)
+                put(out, w, i, k);
+        }
+        if (w.tiles.size.y > 0)
+            out.push_back(w);
         overdue(out, f, ahead, 2);
     }
 };
