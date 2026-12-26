@@ -177,7 +177,7 @@ On Windows the sky builds one more variant of each camera program that you stage
 - **Up to four storms.** Fair weather fills the rest of the sky by itself.
 - **Glass, fire and particles** show in front of a cloud that hangs before them.
 - **One sky for all views of a frame.** A second camera high above the first gets the light of the first.
-- **Cloud shadows** reach 24 km from the camera. Farther away the ground is evenly lit.
+- **Cloud shadows** reach 24 km from the camera. Farther away the ground is evenly lit. They dim light that bounces too, but no [baked light](baked-light.md). Leave the sun out of a bake.
 - **Clouds are not solid.** They stop no bullet and no ray of your own.
 - **The stars are invented.** They turn as the real ones do, but players will find no constellation in them.
 - **Parallel cameras** see the sky in one direction only, so it looks like one colour.

@@ -613,15 +613,18 @@ void csCloudRebuild(uint3 id:SV_DispatchThreadID) {
         float differs=max(4.*abs(now.a-kept.seen.a),2.*abs(now.g-kept.seen.g)/max(max(now.g,kept.seen.g),1e-5));
         float share=same ? max(1./(kept.age+1.),saturate(differs)) : 1.;
         kept.seen=lerp(kept.seen,now,share); kept.spot=lerp(kept.spot,beside,share); kept.age=same ? min(kept.age+1.,max(1.,lamp.rebuilt.w)) : 1.; kept.land=land;
-    } else if(kept.age<=0.) {
-        // New in the picture: what lies between the rays of this frame.
-        float weight=0.; int2 base=int2(floor(at));
+    } else if(kept.age<.15) {
+        // New in the picture, and no ray went through it yet. At first it shows what lies between the rays of this frame. Those
+        // of the next frames mix in by how near they pass, so it gets sharper from frame to frame and no ray stands out alone.
+        // `had`: how much the rays so far count together. Its three steps are ages that the packed form keeps.
+        float had=kept.age<=0. ? 0. : kept.age<.05 ? .02 : kept.age<.1 ? .1 : .5, weight=had; int2 base=int2(floor(at)); kept.seen*=had;
         [loop] for(int k=0;k<4;++k) {
-            int2 n=base+int2(k&1,k>>1); int3 p=int3(clamp(n,0,end),0); float2 far=1.-abs(at-float2(n));
-            float w=(far.x*far.y+1e-4)*step(1e-6,tracePlaces.Load(p).w); if((tracePlaces.Load(p).y<0.)!=(land>0.)) w*=1e-3;
+            int2 n=base+int2(k&1,k>>1); int3 p=int3(clamp(n,0,end),0); float2 far=abs(at-float2(n)), side=1.-far; float4 q=tracePlaces.Load(p);
+            float w=((had>0. ? exp(-24.*dot(far,far)) : side.x*side.y)+1e-4)*step(1e-6,q.w)*((q.y<0.)==(land>0.) ? 1. : 1e-3);
             kept.seen+=w*trace.Load(p); weight+=w;
         }
-        kept.seen=weight>0. ? kept.seen/weight : f16tof32(around.Load(nearest)&65535u); kept.age=.05; kept.land=land;
+        kept.seen=weight>0. ? kept.seen/weight : f16tof32(around.Load(nearest)&65535u);
+        kept.age=had<=0. || weight<.045 ? .0323 : weight<.22 ? .0726 : .129; kept.spot=0.; kept.land=land;
     }
     raysOut.Store(id.xy,cloudPack(kept,frac(52.9829189*frac(dot(float2(id.xy)+5.588238*float(uint(sky.clock.z)&63u),float2(.06711056,.00583715))))));
 }

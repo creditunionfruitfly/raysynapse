@@ -61,7 +61,7 @@ const nameOf = values => parts.map(([part, text]) => {
 const configure = (folder, ...options) => {
   const run = spawnSync('cmake', ['-S', join(project, 'cameras'), '-B', folder, ...options], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
-  return Object.fromEntries([...run.stdout.matchAll(/^-- (\w+): (\S+\.dxil .*)$/gm)].map(([, name, files]) => [name, files.trim().split(' ')]));
+  return Object.fromEntries([...run.stdout.matchAll(/^-- (\w+): (\S+\.(?:dxil|wgsl) .*)$/gm)].map(([, name, files]) => [name, files.trim().split(' ')]));
 };
 
 test('On Windows the build makes each camera that a pipeline can ask for, and no other', { skip: !cmake && 'needs CMake' }, () => {
@@ -92,6 +92,34 @@ test('On Windows the build makes each camera that a pipeline can ask for, and no
         assert.deepEqual([...new Set(made)], list, `${where}, ${name}`);
         const own = made.filter(f => /^(sky|weather)-|rays-/.test(f));
         assert.equal(new Set(own).size, own.length, `${where}, ${name}: none twice`);
+      }
+    }
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+// A browser downloads one text for each program. A game with a sky or with weather gets the one that knows both, under the same name.
+test('In a browser the build replaces a program by the one that knows the sky, and only for a game that has one', { skip: !cmake && 'needs CMake' }, () => {
+  const folder = mkdtempSync(join(tmpdir(), 'raysynapse-browser-'));
+  try {
+    const source = configure(join(folder, 'source'), '-DBROWSER=ON');
+    const installed = configure(join(folder, 'installed'), '-DBROWSER=ON', `-DPACKAGE=${join(folder, 'source', 'package')}`);
+    for (const [where, lists] of Object.entries({ source, installed })) {
+      // Files are copied in this order into one folder, so the last one of a name stays.
+      const kept = files => Object.fromEntries(files.map(file => [file.replace('air/', ''), file]));
+      const plain = kept(lists.plain), names = Object.keys(plain).sort();
+      assert.deepEqual(Object.values(plain).filter(f => f.startsWith('air/')), [], `${where}: a game without a sky gets no text of one`);
+      assert.deepEqual(kept(lists.rays), plain, `${where}: rays bring nothing`);
+      // Cameras that light a surface, light that bounces there, and the fog, fire and smoke that stand in the same air.
+      const lit = names.filter(f => (/(scene|pages|joint)-ps\.wgsl$/.test(f) && !/atmosphere-/.test(f)) ||
+        /^(ambient-occlusion-(point-rays|traced)4?|diffuse-(field|seed|wide)|fog-(inject|integrate|pages-inject|sky-ps|temporal)|volume-(light|light-pages|march|spark-ps4?))\.wgsl$/.test(f));
+      assert(lit.length > 50, `${where}: ${lit.length} programs`);
+      for (const name of ['sky', 'weather', 'both', 'first', 'between']) {
+        const files = kept(lists[name]), missing = names.filter(f => !(f in files)), air = Object.keys(files).filter(f => files[f].startsWith('air/')).sort();
+        assert.deepEqual(missing, [], `${where}, ${name}: nothing is lost`);
+        assert.deepEqual(air.filter(f => !(f in plain)), [], `${where}, ${name}: each replaces a plain one`);
+        assert.deepEqual(air, lit, `${where}, ${name}`);
       }
     }
   } finally {

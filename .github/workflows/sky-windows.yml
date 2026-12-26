@@ -62,7 +62,9 @@ jobs:
           '
       - name: Draw
         shell: bash
-        run: node examples/kit-check/open-sky.mjs --windows out/kit-check out/drawn/sky
+        run: |
+          node examples/kit-check/open-sky.mjs --windows out/kit-check out/drawn/sky
+          node examples/kit-check/open-sky.mjs --rays out/kit-check out/drawn/rays --software
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
