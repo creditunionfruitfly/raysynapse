@@ -537,7 +537,7 @@ class CloudWork {
             auto l = lamp;
             l.block = block;
             list.before.push_back(SkyList::pass(CLOUD_MAKE_DEPTHS, {{sky}, {full}, {CLOUD_NOISE}, {CLOUD_NEAR}, {CLOUD_FAR}, {CLOUD_HIGH}, {list.add(l)}, {CLOUD_DEPTHS}},
-                                                {CloudDepths::side / 8, CloudDepths::side / 8, 1}));
+                                                {CloudDepths::side / 2, CloudDepths::side, 1}));
         }
     }
     void makeHigh(const render::OpenSky& s, const SkyFrame& frame, bool once) {

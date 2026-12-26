@@ -28,7 +28,7 @@ struct CloudDepths {
         }
         return all;
     }
-    // CloudLamp::block for the passes of a frame, side x side x 1 each. They come in an order that jumps, so no edge
+    // CloudLamp::block for the passes of a frame, side x side columns each. They come in an order that jumps, so no edge
     // travels through the sky. A turn takes blocks / count frames. The first frame and one after a cut want them all.
     static std::vector<glm::vec4> due(unsigned frame, unsigned count = 1) {
         std::vector<glm::vec4> some;
