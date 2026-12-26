@@ -283,7 +283,7 @@ jobs:
         working-directory: ${{ runner.temp }}/archive-game
         run: |
           node "$GITHUB_WORKSPACE/tools/turn-on.mjs" . open-sky rain-and-snow
-          ./dev build --${{ matrix.player }}
+          ./dev build --${{ matrix.player }} --timeout 1500
 
       - name: Draw that game with Direct3D 12
         if: matrix.player == 'windows'

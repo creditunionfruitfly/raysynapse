@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { deflateSync } from 'node:zlib';
-import { AUTO_RUN_SENTINEL, absoluteBasisMessage, acquireProjectLock, buildPlayer, defaultShotTarget, fitJsonBudget, pruneRunDirs, selectPreferredWindowsAdapter } from './agent.mjs';
+import { AUTO_RUN_SENTINEL, DEFAULT_TIMEOUT, absoluteBasisMessage, acquireProjectLock, buildPlayer, defaultShotTarget, fitJsonBudget, pruneRunDirs, runBuild, selectPreferredWindowsAdapter } from './agent.mjs';
 import { classifyWebFailure, detectSoftwareAdapter, launchArgs, runWebScript, runWebSmoke } from './browser.mjs';
 import { check as checkWebSupport } from './template/host/web/support.js';
 import { comparePngFiles, decodePng, encodePng } from './compare.mjs';
@@ -1692,4 +1692,22 @@ test('G3: every new AGENTS.md & recipe statement matches code constants with one
   assert.deepEqual(webShot.shots[0].game, mockSnap.game);
   // UTF-8 round-trip preservation in saved state JSON
   assert.equal(JSON.parse(readFileSync(webShot.shots[0].state, 'utf8')).hud.lines[0], 'Γειά σου!');
+});
+
+test('A build that takes too long says how far it got and how to go on', async () => {
+  // It counts its steps as Ninja does and then sleeps.
+  const slow = ['-e', "console.log('[1/9] Compiling a'); console.log('[3/9] Compiling b'); setTimeout(() => {}, 60000)"], seen = [], began = Date.now();
+  const stopped = await runBuild(process.execPath, slow, { timeoutMs: 1500, limitSeconds: 40, mirror: (text) => seen.push(text) });
+  assert.ok(Date.now() - began < 20000, 'It ends at the limit');
+  assert.equal(stopped.timedOut, true);
+  assert.equal(stopped.problem.message, 'Build timed out (limit 40 s) after step 3 of 9.');
+  assert.equal(stopped.problem.fix, `Run the same command again, it goes on where it stopped. Or give it more time with --timeout ${DEFAULT_TIMEOUT}.`);
+  assert.match(seen.join(''), /\[3\/9\] Compiling b/, 'The steps show while it builds');
+
+  const silent = await runBuild(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { timeoutMs: 300, limitSeconds: DEFAULT_TIMEOUT, clean: true });
+  assert.equal(silent.problem.message, `Build timed out (limit ${DEFAULT_TIMEOUT} s).`);
+  assert.match(silent.problem.fix, /again without --clean, .* --timeout 2400\.$/);
+
+  const done = await runBuild(process.execPath, ['-e', "console.log('[1/1] Done')"], { timeoutMs: 20000 });
+  assert.deepEqual([done.code, done.timedOut, done.problem], [0, false, undefined]);
 });

@@ -6,7 +6,7 @@ Sun, moon, stars, clouds, storms and lightning that you state as numbers. The sk
 
 **The open sky is off** because it replaces the sun and the sky light of your level. Add `engine_stage_open_sky(game)` to CMakeLists.txt. In `raster.hpp` add `q.openSky = true;` after `q.shaders = looks::shaders;` in `prepared`. In `effects` add `fx.openSky.tier = engine::render::SkyTier::low;` before `return fx;`, or `medium` or `high` for a faster card. Set the tier to `off` to return to your own light.
 
-This gives a clear day. Keep one `OpenSky` beside your game, change it as you like and copy it into the effects of each frame.
+This gives a clear day. Keep one `OpenSky` beside your game, change it and copy it into the effects of each frame.
 
 ```cmake
 engine_stage_pipeline(my_game)
@@ -39,7 +39,7 @@ pipeline.draw(view, light, fx);
 
 The sky sets `Lighting::direction` and `Lighting::radiance` for the picture, so yours no longer count. Read them from `pipeline.openSkyState().light`. `sky.sunlight` is the strength of the sun above the air, in the unit of your lamps. Use [automatic exposure](exposure.md) for a day that turns to night.
 
-Clouds are ready some frames after the first picture. Like the starters, draw behind your loading screen while `pipeline.openSkyState().cloudsComing` is true, for two seconds at most.
+The first 20 to 40 frames have no clouds, so the sun shines unshaded even in rain. Like the starters, draw them behind your loading screen while `pipeline.openSkyState().cloudsComing` is true, for two seconds at most.
 
 ### Set the hour
 
@@ -66,7 +66,7 @@ Sun, moon, its phase and the stars stand where they do on earth. The moon takes 
 | A hazy or a very clear day | `air.visibility = 15000` or `150000` |
 | Mist that glows far around the sun | `air.hazeSize = 4`. At .4, dry air, the glow stays close to the sun |
 
-Heights are metres above `air.seaLevel`. When you change a number, the clouds go over to it in about four seconds. Another `clouds.seed` gives another sky of the same kind. The [header](../engine/render/open-sky.hpp) lists every field with its unit and its range.
+Heights are metres above `air.seaLevel`. When you change a number, the clouds go over to it in about four seconds. Another `clouds.seed` gives another sky of the same kind. The [header](../engine/render/open-sky.hpp) lists every field with unit and range.
 
 ### Give it your own look
 
@@ -171,7 +171,7 @@ Clouds take memory when you first ask for them, and each storm adds a map of its
 
 On the processor the sky takes TBD ms a frame. `openSkyState().bytes` is the memory of your own setup.
 
-On Windows the sky adds a variant of each camera program, also for [ray-traced shadows](ray-traced-shadows.md). The starter grows by about 120 programs or 11 MB, 8 MB packed, and a full build takes about 80 seconds longer on four cores.
+On Windows the sky adds a variant of each camera program. The starter grows by about 120 programs or 11 MB, 8 MB packed, and a full build takes about 80 seconds longer on four cores.
 
 ## Limits
 

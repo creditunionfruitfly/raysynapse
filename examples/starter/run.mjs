@@ -9,6 +9,7 @@ import { join, relative, resolve } from 'node:path';
 import { SLANG, ToolError as Stop } from '../../tools/toolchain.mjs';
 import { fetchAllBasis, hasCachedBasis } from '../../engine/assets/basis.mjs';
 import {
+  DEFAULT_TIMEOUT,
   absoluteBasisMessage,
   acquireProjectLock,
   basisFetchFix,
@@ -65,7 +66,7 @@ export const usage = `./dev [command] [options] [-- player options]        (Powe
   --against NAME  With measure, play this build and the kept one in turns. Fails when slower
   --tolerance N   With --against, percent of change that does not matter (default 5)
   --budget MS     With measure, fail when slow frames take longer than this
-  --timeout SEC   Whole-command timeout in seconds across build and run (default 300)
+  --timeout SEC   Whole-command timeout in seconds across build and run (default 1200)
   --locale TAG    Pin capture locale tag for check/shot (default en-US)
   --no-debug      With check or shot on Windows, skip the D3D12 debug layer
   --disable-webgpu With check or shot on Web, launch Chromium without WebGPU
@@ -302,8 +303,8 @@ async function packageGame(project, options, context) {
         clean: options.clean,
         capture: options.json,
         textures: 'compressed',
-        timeoutMs: (options.timeout ?? 300) * 1000,
-        limitSeconds: options.timeout ?? 300,
+        timeoutMs: (options.timeout ?? DEFAULT_TIMEOUT) * 1000,
+        limitSeconds: options.timeout ?? DEFAULT_TIMEOUT,
         log: (chunk) => process.stderr.write(String(chunk)),
         json: options.json,
       });
@@ -483,8 +484,8 @@ async function run(project, options, context) {
         const built = await buildPlayer(project, context, target, {
           clean: options.clean,
           capture: options.json,
-          timeoutMs: (options.timeout ?? 300) * 1000,
-          limitSeconds: options.timeout ?? 300,
+          timeoutMs: (options.timeout ?? DEFAULT_TIMEOUT) * 1000,
+          limitSeconds: options.timeout ?? DEFAULT_TIMEOUT,
           log: (chunk) => process.stderr.write(String(chunk)),
           json: options.json,
         });
@@ -519,8 +520,8 @@ async function run(project, options, context) {
   const built = await withSignalCleanup(() => buildPlayer(project, context, target, {
     clean: options.clean,
     capture: false,
-    timeoutMs: (options.timeout ?? 300) * 1000,
-    limitSeconds: options.timeout ?? 300,
+    timeoutMs: (options.timeout ?? DEFAULT_TIMEOUT) * 1000,
+    limitSeconds: options.timeout ?? DEFAULT_TIMEOUT,
     json: options.json,
   }), { json: options.json, command: 'run' });
   if (typeof built === 'number') return built;
