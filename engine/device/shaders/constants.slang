@@ -17,9 +17,10 @@ struct Constants {
     float4 spare[4];
 };
 [[vk::binding(0,0)]] ConstantBuffer<Constants> frame : register(b0);
-// The camera programs that know the air of the open sky, clouds and weather. See fog.slang. On Windows they are programs
-// of their own, SKY and WEATHER, and all others stay as they are. The browser leaves the same code out without PART_AIR.
-#if defined(PHOTOMETRIC) && !defined(ATMOSPHERE) && !defined(RAY) && (defined(WEB) || defined(SKY) || defined(WEATHER))
+// The programs that know the air of the open sky, clouds and weather. See fog.slang. A game that stages neither has none
+// of them, and its programs hold nothing of all this. Windows has cameras with SKY and with WEATHER beside its plain
+// ones. In the browser WEATHER takes the place of the plain ones, and a pipeline leaves out what a frame does not need.
+#if defined(PHOTOMETRIC) && !defined(ATMOSPHERE) && !defined(RAY) && (defined(SKY) || defined(WEATHER))
 #define OPEN_AIR 1
 #endif
 // What a camera program holds, one bit each. detail::cameraParts in transport.hpp picks them for a

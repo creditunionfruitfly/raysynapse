@@ -240,6 +240,9 @@ D3D12_STATIC_SAMPLER_DESC resolveSampler(UINT slot, ResolveSampler mode) {
     throw std::invalid_argument("Invalid resolve sampler");
 }
 
+// The cameras, fog, fire and smoke that know the air of the open sky, or that and weather. Named as stage.cmake stages them.
+const char* airPrefix(const Quality& quality) { return quality.weather ? "weather-" : quality.openSky ? "sky-" : ""; }
+
 struct TransportStates {
     using Sides = std::array<Pipeline, 2>;
     ComPtr<ID3D12RootSignature> mesh, screen;
@@ -412,8 +415,7 @@ struct TransportStates {
         // Every camera program has a variant that knows the air of the open sky, and one that knows wet, snowy and dusty
         // ground too. A dry frame skips that by a branch. Reading rays takes time in every pixel even while they are off, so
         // those cameras are programs of their own as well.
-        const detail::CameraVariant seen{quality.weather ? "weather-" : quality.openSky ? "sky-" : "",
-                                         quality.rayShadows && ctx.raytracing && early && !trace, variant};
+        const detail::CameraVariant seen{airPrefix(quality), quality.rayShadows && ctx.raytracing && early && !trace, variant};
         const auto cameraProgram = [&](const std::string& name) {
             const auto file = dir / name;
             if (seen.rays && !std::filesystem::exists(file))
@@ -1352,7 +1354,7 @@ struct Pipeline::Impl {
             readableDepth = true;
         }
         if (quality.volumes) {
-            volumes.create(context, config.shaderDirectory, quality.shadowPages != 0, quality.sceneSamples, quality.volumes);
+            volumes.create(context, config.shaderDirectory, d3d12::airPrefix(quality), quality.shadowPages != 0, quality.sceneSamples, quality.volumes);
             readableDepth = true;
         }
         clearHint = config.offscreenClear;
@@ -1371,7 +1373,7 @@ struct Pipeline::Impl {
         if (primary.states.fogVolume)
             air.create(context);
         if (quality.fogTile)
-            fog.create(context, config.shaderDirectory, quality.shadowPages != 0, *primary.states.mesh.Get(),
+            fog.create(context, config.shaderDirectory, d3d12::airPrefix(quality), quality.shadowPages != 0, *primary.states.mesh.Get(),
                        quality.sceneSamples, quality.fogTile, quality.fogSlices);
         if (quality.weather) {
             if (quality.environment)
