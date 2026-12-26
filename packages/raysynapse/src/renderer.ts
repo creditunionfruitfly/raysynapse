@@ -410,6 +410,8 @@ export class Renderer {
       register(renderer);
       renderer.#finished = finished;
       await applySky(native, options.sky === undefined ? {} : options.sky, { visible: options.sky !== undefined, ...options.skyOptions }, assetBase, signal);
+      // Clouds belong to a pipeline, and a second one would make them again while the player looks. So the first has it all.
+      if (renderer.#quality.openSky) renderer.#reserve([...renderer.#missing(), ...(levels[level].reflections ? ['screenReflections'] : [])]);
       await native.shaders(groupsFor(renderer.#quality, native.run('drawsSky'), false, native.names.behind));
       signal?.throwIfAborted();
       if (options.resize !== 'manual') renderer.#follow();
@@ -1017,6 +1019,10 @@ export class Renderer {
     if (this.#preparing || !this.#missing().length) return;
     void this.#remake().catch((error: unknown) => { if (error instanceof RaySynapseError) this.#report(error); else throw error; });
   }
+  #reserve(names: readonly string[]): void {
+    const quality = this.#quality as unknown as Record<string, unknown>;
+    for (const name of names) quality[name] = name === 'fogTile' ? (this.#level === 'high' ? 8 : 16) : name === 'outlineSamples' ? 4 : name === 'volumes' ? Math.min(16, Math.max(4, this.#native.run('firesToReserve'))) : true;
+  }
   /** Start a pipeline for the current quality. `when` picks the moment. */
   #make(when: (run: () => void) => void | Promise<void>): Promise<void> {
     return this.#native.withShaders(groupsFor(this.#quality, this.#native.run('drawsSky'), this.#ground, this.#native.names.behind), () => when(() => this.#native.run('prepare', '#raysynapse', this.#width, this.#height, false, this.#tracked)));
@@ -1033,7 +1039,7 @@ export class Renderer {
     this.#rebuild = false;
     const wanted = this.#missing(), quality = this.#quality as unknown as Record<string, unknown>, before = new Map(wanted.map((name) => [name, quality[name]]));
     try {
-      for (const name of wanted) quality[name] = name === 'fogTile' ? (this.#level === 'high' ? 8 : 16) : name === 'outlineSamples' ? 4 : name === 'volumes' ? Math.min(16, Math.max(4, this.#native.run('firesToReserve'))) : true;
+      this.#reserve(wanted);
       await this.#make((run) => this.#between(run));
       while (!this.#disposed && !this.#lost && this.#native.run('preparing')) await wait(8);
       await this.#between(() => { this.#native.run('adopt'); this.#select(); });
