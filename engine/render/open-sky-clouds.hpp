@@ -37,13 +37,13 @@ inline double cloudEase(double a, double b, double x) {
 // The level of the field of a layer that leaves `share` of the ground above it, for cells and for rolls: quantiles that
 // were measured over 24 skies. A layer shows where it is thicker than about 60 m, so a thin one starts lower. The more it
 // covers, the lower: its last gaps close where the field has no lumps.
-inline double cloudLevel(double share, double rolls, double thick) {
+inline double cloudLevel(double share, double rolls, double thick, double patchy) {
     constexpr std::size_t n = 14;
     constexpr std::array<double, n> shares{1, .995, .95, .9, .8, .7, .6, .5, .4, .3, .2, .1, .05, .005};
     constexpr std::array<double, n> cells{-.3, .142, .227, .269, .329, .380, .432, .491, .553, .609, .662, .724, .765, .848};
     constexpr std::array<double, n> waves{-.3, .209, .290, .331, .387, .432, .472, .513, .553, .594, .639, .693, .733, .813};
     const auto at = [&](std::size_t i) { return cells[i] * (1 - rolls) + waves[i] * rolls; };
-    const double thin = std::pow((.05 + (.085 - .02 * rolls) * cloudEase(.3, .8, share)) / thick, 2) / 3.5;
+    const double thin = std::pow((.05 + (.085 - .02 * rolls) * cloudEase(.3, .8, share)) / thick, 1 / std::lerp(.5, .85, patchy)) / 3.5;
     for (std::size_t i = 1; i < n; ++i)
         if (share >= shares[i])
             return at(i - 1) + (at(i) - at(i - 1)) * (shares[i - 1] - share) / (shares[i - 1] - shares[i]) - thin;
@@ -54,6 +54,7 @@ inline double cloudLevel(double share, double rolls, double thick) {
 struct CloudNumbers {
     double heaps = 0, full = 0;       // How many heaps there are, and how many cover all that heaps can.
     double sheet = 0;                 // Share of the rest under a layer.
+    double patchy = 0;                // How much that layer is still single clouds: 1 where it covers little between heaps.
     double sheetBase = 0, sheetThick = 0, level = 0;
     std::array<double, 4> sizes{};    // Of the clouds in the four sizes of cell.
     double skew = 2, aspect = 1;      // Power of the sizes, height over width.
@@ -101,8 +102,11 @@ inline CloudNumbers cloudNumbers(const SkyClouds& c) {
     n.heaps = heaped > 0 ? demand(heaped) : 0;
     n.full = demand(most);
     n.sheetThick = std::lerp(std::max(.28, deep), std::clamp(.3 * deep, .28, .45), double(c.heaps)); // Thinner ones would never close.
-    n.sheetBase = c.height / 1000. + c.heaps * .3 * deep;
-    n.level = cloudLevel(n.sheet, c.rolls, n.sheetThick);
+    // It begins as small flat clouds near the base of the heaps and grows into the layer above them.
+    n.patchy = c.heaps * (1 - cloudEase(.2, .7, n.sheet));
+    n.sheetThick *= 1 - .5 * n.patchy * (1 - cloudEase(0, .25, n.sheet));
+    n.sheetBase = c.height / 1000. + c.heaps * .3 * deep * (1 - .7 * n.patchy);
+    n.level = cloudLevel(n.sheet, c.rolls, n.sheetThick, n.patchy);
     return n;
 }
 
@@ -437,7 +441,15 @@ struct CloudReader {
     [[nodiscard]] glm::vec2 sheet(glm::vec2 air) const {
         if (cloud.sheet.x <= 0)
             return {0, -1e3f};
-        const glm::vec2 bent = air + .5f * (glm::vec2(field(air, 1.2f, 60), field(air, 1.2f, 61)) - .5f);
+        const float wanted = cloud.map.w > 0 ? asked(air).y : 0;
+        const float patchy = cloud.rain.w * ease(.7f, .2f, mix(cloud.sheet.x, wanted, cloud.map.w));
+        glm::vec2 bent = air + .5f * (glm::vec2(field(air, 1.2f, 60), field(air, 1.2f, 61)) - .5f);
+        float heads = 1;
+        if (patchy > 0) {
+            const glm::vec2 large(field(air, .6f, 90), field(air, .6f, 91)), tiny(field(air, .3f, 92), field(air, .3f, 93));
+            bent += patchy * (.45f * (large - .5f) + .25f * (tiny - .5f));
+            heads = mix(1, .5f + .55f * large.x + .35f * tiny.y, patchy);
+        }
         const float broad = field(air, 8, 67), middle = field(air, 2.4f, 65), fine = field(air, .8f, 66), size = 1.6f;
         const glm::ivec2 home(glm::floor(bent / size));
         float first = 1e3f, second = 1e3f;
@@ -458,14 +470,15 @@ struct CloudReader {
             const float waves = mix(roll(bent, {cloud.streets.x, cloud.streets.y}, bend), roll(bent, {cloud.streets.z, cloud.streets.w}, bend), which);
             lump = mix(lump, .15f + .75f * waves, cloud.sheet.w);
         }
+        const float slope = mix(.5f, .85f, patchy);
         float level = cloud.weave.w;
         if (cloud.map.w > 0) {
-            const float s = asked(air).y, most = std::clamp(s, .001f, .999f);
+            const float s = wanted, most = std::clamp(s, .001f, .999f);
             const float thin = (.12f + (.115f - .035f * cloud.sheet.w) * ease(.3f, .8f, s)) / cloud.sheet.z;
-            level = mix(level, .5f - .32f * std::tanh(.42f * std::log(most / (1 - most))) - .55f * ease(.97f, 1, s) + .3f * ease(.02f, 0, s) - thin * thin / 3.5f, cloud.map.w);
+            level = mix(level, .5f - .32f * std::tanh(.42f * std::log(most / (1 - most))) - .55f * ease(.97f, 1, s) + .3f * ease(.02f, 0, s) - std::pow(thin, 1 / slope) / 3.5f, cloud.map.w);
         }
         const float over = .42f * lump + .33f * broad + .15f * middle + .1f * fine - level;
-        const float thick = over > 0 ? cloud.sheet.z * std::sqrt(share(over * 3.5f)) * mix(.5f, 1.25f, lump) : over * .8f;
+        const float thick = over > 0 ? cloud.sheet.z * std::pow(share(over * 3.5f), slope) * mix(.5f, 1.25f, lump) * heads : over * .8f;
         const float relief = cloud.weave.x * (field(bent, 1.2f, 68) + .5f * field(bent, .6f, 69) - .75f);
         return {relief - .2f * std::min(thick, .4f) * (1 - share(over * 3.5f)), thick};
     }
