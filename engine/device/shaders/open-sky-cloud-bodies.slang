@@ -333,7 +333,7 @@ float cloudStormRain(float2 air) {
         float4 a=cloud.storms[2*i], b=cloud.storms[2*i+1];
         if(a.z<=0. || b.z<=0.) continue;
         float d=length(air-a.xy-cloud.wind.xy*.35*a.z)/a.z;
-        wet=max(wet,b.z*smoothstep(.2,.4,a.w)*(1.-smoothstep(.85,1.,a.w))*(1.-smoothstep(.25,1.2,d)));
+        wet=max(wet,b.z*smoothstep(.2,.4,a.w)*(1.-smoothstep(.74,.86,a.w))*(1.-smoothstep(.25,1.2,d)));
     }
     return wet;
 }
