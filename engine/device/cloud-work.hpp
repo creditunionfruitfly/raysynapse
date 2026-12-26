@@ -645,17 +645,17 @@ class CloudWork {
         }
     }
     void makeHigh(const render::OpenSky& s, const SkyFrame& frame, bool once) {
-        const auto due = bake.due(s, once);
+        const auto steps = bake.due(s, once);
         for (std::uint32_t i = 0; i < highMaps; ++i) {
             const auto map = HighMap(i);
             const auto [size, levels] = highSize(map, s.tier);
-            const bool there = highLasts(map) || !due.empty();
+            const bool there = highLasts(map) || !steps.empty();
             items[HIGH_SEED + i] = {"Map of high clouds", SkyShape::flat, SkyFormat::byte4, there ? glm::uvec3(size, size, 1) : glm::uvec3(0), levels};
         }
-        if (due.empty())
+        if (steps.empty())
             return;
         const auto f = highFrame(s, frame);
-        for (const auto& step : due) {
+        for (const auto& step : steps) {
             const std::uint32_t to = HIGH_SEED + std::uint32_t(step.map);
             const glm::uvec3 groups{step.groups(), step.groups(), 1};
             const auto block = list.add(highStep(f, step, s.highClouds.seed));
