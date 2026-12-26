@@ -419,7 +419,7 @@ void cloudMaps() {
     namespace render = engine::render;
     struct Held {
         glm::dvec2 place{1e30};
-        glm::vec2 rise{0};
+        glm::vec3 rise{0};
     };
     for (const auto tier : {render::SkyTier::low, render::SkyTier::medium, render::SkyTier::high}) {
         const auto called = std::string("tier ") + std::to_string(int(tier)) + ": ";
@@ -432,6 +432,7 @@ void cloudMaps() {
         const auto sizes = cloudSizes(tier);
         std::map<std::array<int, 4>, Held> tiles; // By item, layer and first texel.
         std::array<glm::uvec3, 3> made{};
+        int astray = 0; // Tiles that were read at other heights than they hold.
         const auto step = [&](bool cut, bool ready = true) {
             sky.time += 1 / 60., sky.driftX += .2, sky.driftZ -= .1;
             SkyWork::Inputs in{.size = {640, 360}, .cut = cut};
@@ -452,8 +453,17 @@ void cloudMaps() {
                     for (int i = 0; i < block.size.y; ++i) {
                         const auto& t = block.tiles[std::size_t(i)];
                         tiles[{int(p.uses[4].id), block.size.z, int(t.x), int(t.y)}] = {glm::dvec2(t.z, t.w) + glm::dvec2(glm::ivec2(shape.unit)) * render::detail::cloudUnit,
-                                                                                         {shape.nearRise.y, shape.nearRise.z}};
+                                                                                         {shape.nearRise.x - shape.heaps.y, shape.nearRise.y, shape.nearRise.z}};
                     }
+                }
+            // What draws the boxes must look for each height where it was written, also while they fade out.
+            for (const auto& p : list.after)
+                if (p.program == CLOUD_MARCH) {
+                    CloudFrame shape;
+                    std::memcpy(&shape, list.constants.data() + p.uses[1].id, sizeof(shape));
+                    const glm::vec3 rise(shape.nearRise.x - shape.heaps.y, shape.nearRise.y, shape.nearRise.z);
+                    for (const auto& [at, held] : tiles)
+                        astray += shape.place.w > 0 && at[0] == int(CLOUD_NEAR) && glm::distance(held.rise, rise) > 1e-4f;
                 }
         };
         // The share of the tiles that hold what belongs there.
@@ -468,7 +478,7 @@ void cloudMaps() {
                     const glm::dvec2 t = glm::floor(eye / across + .5) - double(n / 2) + glm::dvec2(k % n, k / n), at = t - glm::floor(t / double(n)) * double(n);
                     const auto held = tiles.find({int(item), layer, int(at.x) * side, int(at.y) * side});
                     good += held != tiles.end() && glm::distance(held->second.place, t * across) < 1e-3 &&
-                            (item != CLOUD_NEAR || held->second.rise == glm::vec2(f.nearRise.y, f.nearRise.z));
+                            (item != CLOUD_NEAR || glm::distance(held->second.rise, glm::vec3(f.nearRise.x - f.heaps.y, f.nearRise.y, f.nearRise.z)) < 1e-4f);
                 }
             };
             for (int i = 0; i < sizes.boxes; ++i)
@@ -496,12 +506,17 @@ void cloudMaps() {
         for (int i = 0; i < 35; ++i) // The boxes fade out first.
             step(false);
         wait("when the clouds grow tall");
+        sky.clouds.rain = 4; // Scraps hang below the bases.
+        for (int i = 0; i < 35; ++i)
+            step(false);
+        wait("when it begins to rain");
         sky.clouds.cover = .5f;
         camera.eye.x += 20000;
         step(true);
         expect(!work.clouds.coming && share() == 1, called + "at once behind a cut to a place 20 km away: " + std::to_string(share()));
         camera.eye.z -= 20000;
         wait("after 20 km without a cut");
+        expect(astray == 0, called + "tiles read at other heights than they hold: " + std::to_string(astray));
     }
 }
 

@@ -369,7 +369,7 @@ class CloudWork {
         int box = 0;     // Of CloudSchedule::startSteps.
         float ready = 0; // How much the boxes count.
         float grown = 0; // How far the clouds have appeared.
-        glm::vec2 rise{0}; // The heights that the boxes hold: see CloudFrame::nearRise.
+        glm::vec3 rise{0}; // The heights that the boxes hold, see CloudFrame::nearRise, but the lowest is above the base of the heaps.
         bool begun = false;
         bool coming = false; // A storm whose volume is not whole yet.
         [[nodiscard]] bool whole() const { return begun && box >= CloudSchedule::startSteps && !coming; }
@@ -395,11 +395,13 @@ class CloudWork {
     void grow(std::uint32_t id, const char* name, SkyFormat format, glm::uvec2 size) {
         items[id] = {name, SkyShape::flat, format, {glm::max(size, glm::uvec2(items[id].size)), 1}};
     }
+    // The heights of the boxes as they were made. They move up and down with the base.
+    glm::vec4 held(const CloudFrame& f) const { return {f.heaps.y + low.rise.x, low.rise.y, low.rise.z, f.nearRise.w}; }
     // Where the clouds stand now. The maps lie around the window for every view.
     void place(const render::OpenSky& s, const SkyFrame& frame, const Inputs& in, glm::dvec2 lastDrift) {
         cloud = cloudFrame(s, {centre.x, 0, centre.y}, low.schedule.sizes(), lastDrift, low.ready);
         if (low.ready > 0) // Clouds of another height wait until the boxes have faded out.
-            cloud.nearRise.y = low.rise.x, cloud.nearRise.z = low.rise.y;
+            cloud.nearRise = held(cloud);
         for (std::size_t i = 0; i < low.storms.size(); ++i)
             cloud.storms[2 * i + 1].w *= low.storms[i].shown;
         const bool sunny = frame.sun.y > -.06f;
@@ -485,10 +487,10 @@ class CloudWork {
         const bool stormy = std::ranges::any_of(s.clouds.storms, [](const render::SkyStorm& storm) { return storm.radius > 0; });
         const unsigned depth = unsigned(std::max(1, sizes.layers(stormy))), columns = depth > 1 ? unsigned(sizes.columns) : 1;
         auto& boxes = items[CLOUD_NEAR];
-        const auto higher = cloudFrame(s, {centre.x, 0, centre.y}, sizes, {s.driftX, s.driftZ}).nearRise;
-        const glm::vec2 rise(higher.y, higher.z);
+        const auto now = cloudFrame(s, {centre.x, 0, centre.y}, sizes, {s.driftX, s.driftZ});
+        const glm::vec3 rise(now.nearRise.x - now.heaps.y, now.nearRise.y, now.nearRise.z);
         const bool grows = boxes.size.z < depth;
-        bool waits = grows || low.rise != rise;
+        bool waits = grows || low.rise.y != rise.y || std::abs(low.rise.x - rise.x) > .1f; // There is more room than that.
         if (waits) {
             low.ready = once || !boxes.wanted() ? 0.f : std::max(0.f, low.ready - 4 * FADE);
             if (low.ready <= 0) {
@@ -496,10 +498,10 @@ class CloudWork {
                 low.box = CloudSchedule::farSteps, low.rise = rise;
                 if (grows)
                     low.storms = {};
-                cloud.nearRise = higher;
                 waits = false;
             }
         }
+        cloud.nearRise = held(cloud);
         const bool made = low.step >= Low::STEPS;
         cloud.place.w = sizes.boxes > 0 ? low.ready : 0;
         const auto shape = list.add(cloud); // What makes a storm does not ask how much of it is there.
