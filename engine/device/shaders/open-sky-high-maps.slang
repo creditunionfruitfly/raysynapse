@@ -86,8 +86,11 @@ void csHighSeed(uint3 id:SV_DispatchThreadID) {
     float tufts=high.iceLook.y, turrets=saturate(.5+.9*waves(u*44.+rough*.7,44,4u,t*2.,5));
     float r=large*lerp(.45+.35*turrets,1.4*turrets*turrets,tufts)*lerp(.25,1.,region);
     float g=small*(.05+.95*region)*(.3+.7*turrets);
-    float turn=.6*wave(u*3.,3,31u,t*.4)+.2*wave(u*7.,7,32u,t*.6)+.03*wave(u*19.,19,33u,t);
-    seedOut.Store(at,float4(sqrt(r),sqrt(g),saturate(.5+.5*turn/FAN),saturate(.5+.2*waves(u*70.+rough*.4,70,5u,t*2.,5,1.2))));
+    // Trails bend over some kilometres, and spread like a fan away from the middle of the head that they come from.
+    float turn=.6*wave(u*3.,3,31u,t*.4)+.34*wave(u*7.,7,32u,t*.6)+.1*wave(u*19.,19,33u,t);
+    float2 across=float2(-high.iceWind.w,high.iceWind.z)*.012;
+    turn+=.5*(bumps((u-across)*9.+bend*.3,9,2u,t,.7)-bumps((u+across)*9.+bend*.3,9,2u,t,.7));
+    seedOut.Store(at,float4(sqrt(r),sqrt(g),saturate(.5+.5*turn/FAN),saturate(.5+.27*waves(u*40.+rough*.3,40,5u,t*2.,6,.78))));
 }
 #endif
 
@@ -107,7 +110,7 @@ void csHighStrands(uint3 id:SV_DispatchThreadID) {
     if(any(at>=size)) return;
     float2 u=(at+.5)/size; float3 sum=0; float all=0;
 #if STRANDS==2
-    const int steps=48; const float way=7.;
+    const int steps=48; const float way=5.;
 #else
     const int steps=24; const float way=.5;
 #endif
@@ -130,7 +133,7 @@ void csHighStrands(uint3 id:SV_DispatchThreadID) {
     float3 v=saturate(.5+(sum/all-.5)*float3(3.6,4.7,1.9));
 #else
     float3 v=saturate(.5+(sum/all-float3(.5,.515,.5))*float3(3.,4.5,0.));
-    v.b=saturate(.5+.7*waves(u*26.,26,6u,high.bake.w,3)); // Bundles, in which strands lie closer.
+    v.b=saturate(.5+.75*waves(u*18.,18,6u,high.bake.w,4,.8)); // Bundles, from 3 km to 300 m wide.
 #endif
     strandsOut.Store(at,float4(v,1));
 }
@@ -158,22 +161,27 @@ void csHighFibres(uint3 id:SV_DispatchThreadID) {
         float2 along=turned(high.iceWind.zw,(seed.SampleLevel(wrap,p,2.).b*2.-1.)*FAN+.7*(q-.5));
         p-=along*(gone-last)*length; last=gone;
         float4 v=seed.SampleLevel(wrap,p,3.*sqrt(q)); v.rg*=v.rg;
-        float hair=strands.SampleLevel(wrap,p,0.).r;
-        // What was much at the start lasts longest, so a trail thins out in points and has no edge.
-        float2 left=max(0.,v.rg*(.3+1.4*hair)-float2(.3,.28)*q*q);
+        float3 hair=strands.SampleLevel(wrap,p,0.).rgb;
+        // What was much at the start lasts longest, and each bundle has its own length, so a trail thins out in points and
+        // has no edge.
+        float way=q/lerp(.4,1.1,saturate(.75*hair.b+.35*hair.r)), end=saturate(2.-2.*way);
+        float2 left=max(0.,v.rg*(.3+1.4*hair.r)-float2(.22,.24)*way*way)*end*end;
         left*=left/(left+.05);
         sheets[min(int(q*HIGH_SHEETS),HIGH_SHEETS-1)]+=(left.x*2.8+left.y*1.2)*(1.-.5*q)*HIGH_SHEETS/steps;
     }
-    // Each strand has its own strength: most are faint, some are bright, and no two lie equally far apart. The less
-    // ice there is and the farther it fell, the more of it hangs in single strands.
+    // Bundles of all widths have gaps between them. Fine hair shows in some of them only, or they would look combed. The
+    // less ice there is and the farther it fell, the more of it hangs in single strands.
     float3 h=strands.SampleLevel(wrap,u,0.).rgb*2.-1.;
-    float region=smoothstep(-.3,.9,waves(u*4.,4,36u,t*.5,4)), haze=.09*region*region*exp(1.6*h.z);
+    float2 fine=saturate(.5+1.3*float2(wave(u*13.,13,37u,t),wave(u*17.,17,38u,t)));
+    float strand=2.1*h.z+lerp(.4,1.2,fine.x*fine.x)*h.x+1.3*fine.y*fine.y*h.y;
+    // Thin hair between the trails. Each strand of it begins and ends in a place of its own.
+    float2 bent=u+.03*float2(wave(u*6.,6,39u,t),wave(u*6.,6,40u,t));
+    float region=smoothstep(-.1,1.1,waves(bent*4.,4,36u,t*.5,4)+.45*h.z+.25*h.x), haze=.16*region*region*exp(.7*strand-.6);
     [unroll] for(int s=0;s<HIGH_SHEETS;++s) {
         float thick=smoothstep(.1,1.3,sheets[s]), pull=lerp(1.,.5,thick)*(.8+.15*s);
-        float strand=dot(h,float3(1.1,1.4,1.6));
-        sheets[s]=sheets[s]*exp(pull*strand-pull*pull*.4)+(s==1 || s==2 ? haze*exp(.6*(h.x+1.3*h.y)-.1) : 0.);
+        sheets[s]=sheets[s]*exp(pull*strand-pull*pull*.4)+(s==1 || s==2 ? haze : 0.);
     }
-    fibresOut.Store(at,sqrt(saturate(sheets*2.2/HIGH_MOST)));
+    fibresOut.Store(at,sqrt(saturate(sheets*2.7/HIGH_MOST)));
 }
 #endif
 
