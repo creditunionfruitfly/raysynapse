@@ -546,11 +546,13 @@ float stormAnvil(int i,float2 air) {
     float fibre=cloudNoise.SampleLevel(wrap,float3(x/26.,fan/2.2,float(i)*.291),0).g-.5;
     float lobe=cloudNoise.SampleLevel(wrap,float3(d/9.,float(i)*.413),1.).r-.5; // Near the tower the rim is a row of lobes.
     float torn=saturate(far/20.); // A young one has no streaks yet.
-    float s=min((far-x)*.7,half-length(float2(min(0.,x)*half/up,y)))+torn*(streak*(1.4+.16*down)+fibre*(.7+.12*down))+1.6*lobe*(1.-.7*out_);
+    float s=min((far-x)*.7,half-length(float2(min(0.,x)*half/up,y)))+torn*(streak*(1.4+.16*down)+fibre*(.7+.12*down))+1.6*lobe*(1.-smoothstep(.05,.35,out_));
     // Its underside climbs from the tower to a blunt lip. Downwind it is level and gets thin, and its rim is soft there.
     float deep=ANVIL_DEEP-ANVIL_THINS*out_*out_+ANVIL_FUNNEL*exp(-dot(d,d)/(.3*r*r));
     float soft=saturate(3.*out_), rim=smoothstep(0.,lerp(.6,1.8,soft),s); rim=lerp(sqrt(rim),rim,soft);
-    return s>0. ? min(ANVIL_LIP*rim+ANVIL_CLIMB*s,deep)*smoothstep(.25,.4,a.w)*(1.-smoothstep(.85,1.,a.w))*lerp(1.,saturate(.5+1.8*fibre+streak)*1.4+.3,torn*out_) : s;
+    // Far behind the tower it is a veil of fibres along the wind, thin enough to see through.
+    float veil=(ANVIL_VEIL+.45*(1.-out_))*smoothstep(0.,.6*r+.08*down,s), thick=lerp(min(ANVIL_LIP*rim+ANVIL_CLIMB*s,deep),veil,smoothstep(.12,.5,out_));
+    return s>0. ? thick*smoothstep(.25,.4,a.w)*(1.-smoothstep(.85,1.,a.w))*lerp(1.,saturate(.5+1.8*fibre+streak)*1.4+.3,torn*out_) : s;
 }
 // The body of a storm: a heap of rising bubbles. Large ones follow each other up the towers, smaller ones ride on
 // their upper skin, and a grid of heads that rises with them covers the skin of both.
@@ -561,7 +563,7 @@ groupshared Bubble bigs[BIGS];
 groupshared float4 smalls[SMALLS], heads[HEADS];
 groupshared Atomic<uint> bigCount, smallCount, headCount;
 groupshared uint bigAll, smallAll, headAll;
-static float stormR, stormHigh;
+static float stormR, stormHigh, stormFall;
 // The bubbles of a storm: heaps that carry the base, a shelf ahead of it, a core that reaches the anvil, turrets that stand
 // around it, a line of younger ones that step down to where the wind comes from, and low ones around the other sides of the foot.
 static const int STORM_HEAPS=16, STORM_SHELF=8, STORM_CORE=14, STORM_TURRETS=7, STORM_LINE=5, STORM_LOW=4, STORM_STAGES=5;
@@ -574,6 +576,7 @@ bool stormBubble(int index,int n,out Bubble o) {
     o=(Bubble)0;
     float4 a=cloud.storms[2*index], b=cloud.storms[2*index+1];
     float low=cloud.heaps.y, r=stormR, high=stormHigh; int2 whole=int2(index);
+    float own=cloudRand(cloudDice(int2(index,n),1302u)).x;
     float2 lean=cloud.wind.xy*cloud.habit.w, along=cloud.wind.xy, across=float2(-along.y,along.x);
     float2 foot; float z, ball, tail=0.; bool stands=true;
     if(n<STORM_HEAPS) {
@@ -610,6 +613,8 @@ bool stormBubble(int index,int n,out Bubble o) {
         z=tall*stormRisen(f); foot+=(e.yz-.5)*.6*wide; stands=z<1.6*ball;
         tail=max(.3*ball,z-tall*stormRisen(f-1./float(stages))-.6*ball); // Down to the one below.
     }
+    // As the storm ends, its bubbles shrink from the base upward, each in its own time, so what is left of it is ragged.
+    ball*=1.-.9*smoothstep(0.,1.,3.*stormFall-2.*z/high+.9*(own-.5)*saturate(4.*stormFall));
     if(ball<.05) return false;
     float y=max(z-ball,-.25*ball), from=max(0.,y-tail);
     o.ball=float4(foot.x+lean.x*max(0.,y),low+y,foot.y+lean.y*max(0.,y),ball);
@@ -689,7 +694,7 @@ void csCloudStorm(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint membe
     float half=float(tiles.size.w); int index=int(tile.w+.5), part=int(tile.z+.5);
     float4 a=cloud.storms[2*index], b=cloud.storms[2*index+1];
     float grow=smoothstep(0.,.3,a.w), fall=smoothstep(.7,1.,a.w); bool flat=part==STORM_PARTS, stands=a.z>0. && a.w>0. && a.w<1. && !flat;
-    stormR=a.z*lerp(.45,1.,grow)*(1.-.3*fall); stormHigh=(b.x-cloud.heaps.y)*lerp(.2,1.,grow);
+    stormFall=fall; stormR=a.z*lerp(.45,1.,grow)*(1.-.3*fall); stormHigh=(b.x-cloud.heaps.y)*lerp(.2,1.,grow);
     float2 own=(tile.xy+float2(id.xy)+.5)/half-.5, middle=(tile.xy+float2(group.xy)*8.+4.)/half-.5, reaches=cloudStormRise();
     int layers=(int(cloud.next.w)-1)/3, first=(layers+1)*index, each=(layers+STORM_PARTS-1)/STORM_PARTS, count=min(each,layers-each*part);
     float step=(reaches.y-reaches.x)/(cloud.next.w-1.), foot=cloudStormBox(index,cloud.heaps.y).z, corner=1.42*4./half*foot;

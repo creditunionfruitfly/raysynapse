@@ -141,9 +141,9 @@ inline float cloudStormThere(float age) {
 
 // The proportions of a storm, see open-sky-cloud-shape.slang.
 struct StormForm {
-    static constexpr float stem = .24f, root = .92f, source = 1.25f, hours = 3.1f, still = 3.2f, lip = .9f, climb = .5f, deep = 2.8f, thins = 1.8f, funnel = 1.2f;
+    static constexpr float stem = .24f, root = .92f, source = 1.25f, hours = 3.1f, still = 3.2f, lip = .9f, climb = .5f, deep = 2.8f, thins = 1.8f, funnel = 1.2f, veil = .25f;
     [[nodiscard]] static float core(float r, float high) { return std::max(.46f * r, std::min(stem * high, .9f * r)); }
-    [[nodiscard]] static float foot(float r, float high) { return core(r, high) + (root - .46f) * r; } // Of the anvil: radius of the tower below it.
+    [[nodiscard]] static float foot(float r, float high) { return root * r + 2 * (core(r, high) - .46f * r); } // Of the anvil: radius of the tower below it.
     [[nodiscard]] static float top(float r, float high) { return 1.2f * r + 1.4f * (core(r, high) - .46f * r); }
 };
 // The part of the constants that says what the clouds are. `eye` is a place in the scene, in metres: the numbers are
@@ -416,10 +416,10 @@ struct CloudReader {
     static constexpr int stormHeaps = 16, stormShelf = 8, stormCore = 14, stormTurrets = 7, stormLine = 5, stormLow = 4, stormStages = 5, stormRiders = 14;
     static constexpr int stormBubbles = stormHeaps + stormShelf + stormCore + (stormTurrets + stormLine + stormLow) * stormStages;
     struct Bubble { glm::vec3 head{0}, foot{0}; float size = 0, base = 0; };
-    [[nodiscard]] Bubble stormBubble(int index, int n, float r, float high) const {
+    [[nodiscard]] Bubble stormBubble(int index, int n, float r, float high, float fall) const { // `fall`: how far the storm has ended.
         const auto& a = cloud.storms[std::size_t(2 * index)];
         const glm::ivec2 w(index);
-        const float low = cloud.heaps.y;
+        const float low = cloud.heaps.y, own = rand(dice({index, n}, 1302u)).x;
         const glm::vec2 at(a), lean = wind() * cloud.habit.w, along = wind(), across(-along.y, along.x);
         glm::vec2 foot;
         float z, ball, tail = 0;
@@ -461,6 +461,7 @@ struct CloudReader {
             z = risen(f), foot += (glm::vec2(e.y, e.z) - .5f) * .6f * wide, stands = z < 1.6f * ball;
             tail = std::max(.3f * ball, z - risen(f - 1 / float(stages)) - .6f * ball);
         }
+        ball *= 1 - .9f * ease(0, 1, 3 * fall - 2 * z / high + .9f * (own - .5f) * share(4 * fall)); // From the base upward, each in its own time.
         if (ball < .05f)
             return {};
         const float y = std::max(z - ball, -.25f * ball), from = std::max(0.f, y - tail);
@@ -484,7 +485,7 @@ struct CloudReader {
                 s0 > 0 ? capsule(o, air, from, y0, s0, to, y1, s1, low, fall) : capsule(o, air, to, y1, s1, to, y1, s1, low, fall);
         };
         for (int n = 0; n < stormBubbles; ++n) {
-            const auto m = stormBubble(index, n, r, high);
+            const auto m = stormBubble(index, n, r, high, fall);
             const glm::vec2 head(m.head.x, m.head.z);
             if (m.size <= 0)
                 continue;
@@ -598,7 +599,8 @@ struct CloudReader {
             if (s <= 0)
                 continue;
             const float deep = F::deep - F::thins * out * out + F::funnel * std::exp(-glm::dot(d, d) / (.3f * r * r)), soft = share(3 * out), rim = ease(0, mix(.6f, 1.8f, soft), s);
-            most = std::max(most, std::min(F::lip * mix(std::sqrt(rim), rim, soft) + F::climb * s, deep) * ease(.25f, .4f, a.w) * (1 - ease(.85f, 1, a.w)));
+            const float veil = (F::veil + .45f * (1 - out)) * ease(0, .6f * r + .08f * down, s);
+            most = std::max(most, mix(std::min(F::lip * mix(std::sqrt(rim), rim, soft) + F::climb * s, deep), veil, ease(.12f, .5f, out)) * ease(.25f, .4f, a.w) * (1 - ease(.85f, 1, a.w)));
         }
         return most;
     }

@@ -75,7 +75,8 @@ static const float ANVIL_SOURCE=1.25; // Kilometres that the ice of a storm of 1
 static const float ANVIL_HOURS=3.1;   // Kilometres of anvil for each m/s of that wind,
 static const float ANVIL_STILL=3.2;   // and radii of the storm that it reaches without any.
 static const float ANVIL_LIP=.9, ANVIL_CLIMB=.5; // Kilometres: at its rim, and how much more for each one inside, up to the next.
-static const float ANVIL_DEEP=2.8, ANVIL_THINS=1.8, ANVIL_FUNNEL=1.2; // Kilometres: beside the tower, less at the far end, more over the core.
+static const float ANVIL_DEEP=2.8, ANVIL_THINS=1.8, ANVIL_FUNNEL=1.2; // Kilometres: beside the tower, less behind it, more over the core.
+static const float ANVIL_VEIL=.25;    // Kilometres: at the far end, where it is a veil of fibres.
 static const float CLOUD_FRINGE=.1;  // Nothing is added farther than this from the surface that the maps hold.
 
 // Whole numbers in, whole numbers out: the same on every graphics card and on the CPU.
@@ -135,7 +136,8 @@ float cloudStormAway(int i,float3 air) {
 }
 // Radius of the bubbles of the core, for a storm of that radius and height.
 float cloudStormCore(float r,float high) { return max(.46*r,min(STORM_STEM*high,.9*r)); }
-float cloudStormRoot(float r,float high) { return cloudStormCore(r,high)+(ANVIL_ROOT-.46)*r; }
+// Radius of the tower where its anvil begins. A stout core has a wide head, and the anvil starts from the width of that.
+float cloudStormRoot(float r,float high) { return ANVIL_ROOT*r+2.*(cloudStormCore(r,high)-.46*r); }
 // How far its towers reach from the axis at the top.
 float cloudStormTop(float r,float high) { return 1.2*r+1.4*(cloudStormCore(r,high)-.46*r); }
 // The volume of a storm leans with it and gets narrower toward its top. Its middle and its width at a height.

@@ -156,7 +156,7 @@ void storms() {
         for (float age : {.05f, .1f, .3f, .5f, .7f, .9f})
             for (int n = 0; n < render::detail::CloudReader::stormBubbles; ++n) {
                 const float grow = render::detail::CloudReader::ease(0, .3f, age), fall = render::detail::CloudReader::ease(.7f, 1, age);
-                const auto m = storm.stormBubble(2, n, at.z * std::lerp(.45f, 1.f, grow) * (1 - .3f * fall), high * std::lerp(.2f, 1.f, grow));
+                const auto m = storm.stormBubble(2, n, at.z * std::lerp(.45f, 1.f, grow) * (1 - .3f * fall), high * std::lerp(.2f, 1.f, grow), fall);
                 if (m.size <= 0)
                     continue;
                 const float up = std::max(0.f, m.head.y - state.heaps.y), wide = std::max(std::lerp(2.4f * at.z, tip, up / high), tip);
