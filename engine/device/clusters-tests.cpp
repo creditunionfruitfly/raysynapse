@@ -856,6 +856,11 @@ void room() {
     expect(next(1, .6f) == 1 && next(1, .74f) == 1 && next(6, .72f) == 6, "a steady scene keeps its error");
     expect(next(6, .1f) == 1 && next(6, .5f) < 6 && next(6, .5f) > 3, "room to spare brings detail back at once");
     expect(aim(PICTURE, room) == room.triangles && aim(SHADOWS, room) == AIM && aim(TURNS - 1, Room(Room::LEAST)) == Room::LEAST, "each turn has its aim");
+    Frame early; // The first frame of a browser plans its pages before there are lists.
+    early.lists.begin(8, 2);
+    early.lists.page(0, 100'000, aim(SHADOWS, Room(0)));
+    early.lists.page(1, 100'000, aim(SHADOWS, Room(0)));
+    expect(early.lists.turns() == SHADOWS + 1 && early.lists.parts[SHADOWS].error == 1, "shadows start with the error asked for before there are lists");
     // A scene whose need falls as the error grows comes to rest instead of swinging.
     const auto need = [](float error) { return 2.4f / error; };
     const auto turn = [&](float error) { // What the graphics card does with it.

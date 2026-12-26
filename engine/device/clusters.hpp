@@ -63,8 +63,9 @@ inline float share(std::span<const unsigned> last, const Room& room) {
     return (std::max)({float(last[TRIANGLES]) / float(room.triangles), float(last[DRAWN_TAIL]) / float(room.drawn),
                        float(last[QUEUE_TAIL]) / float(room.queue), float(last[GROUP_TAIL]) / float(room.groups)});
 }
-// The triangles to aim for in a turn.
-inline unsigned aim(unsigned turn, const Room& room) { return turn >= SHADOWS ? (std::min)(AIM, room.triangles) : room.triangles; }
+// The triangles to aim for in a turn. A browser makes its lists after the shadow pages of the first frame are planned. They are
+// never shorter than LEAST, so that frame has no reason to start with more error.
+inline unsigned aim(unsigned turn, const Room& room) { return turn >= SHADOWS ? std::clamp(room.triangles, Room::LEAST, AIM) : room.triangles; }
 // The error to start the picture with, after one that needed `last`. `seeds` are the entries of its first queue.
 // Rather guess too low. That costs time and no detail, because the turn then takes more by itself.
 inline float coarser(std::span<const unsigned> last, const Room& room, std::size_t seeds) {
