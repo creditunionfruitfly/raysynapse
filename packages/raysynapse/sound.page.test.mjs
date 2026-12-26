@@ -137,6 +137,29 @@ for (const name of skip ? ['no browser'] : ENGINE_SOUND_BROWSERS.split(',')) des
     assert.deepEqual([got.layer, got.none, got.music, got.changed, got.ended, got.driven], [true, false, 'calm/pad', true, true, true]);
     assert(got.beat > 0 && got.beat < 4 && got.still[0] < 1e-4 && Math.abs(got.fast[0] - 0.125) < 0.005, JSON.stringify(got));
   });
+  test('a mouth follows a voice', async () => {
+    const got = await run(async () => {
+      // Half a second of silence, and then an "ah": the overtones of a deep voice, louder near 750, 1200 and 2600 hertz.
+      const file = tone(1, 1.5), view = new DataView(file), near = (f, at, wide) => 1 / (1 + ((f - at) / wide) ** 2);
+      for (let i = 0; i < 72000; ++i) {
+        let x = 0;
+        if (i > 24000) for (let f = 120; f < 4000; f += 120) x += (near(f, 750, 90) + 0.5 * near(f, 1200, 110) + 0.2 * near(f, 2600, 160)) * Math.sin(2 * Math.PI * f * i / 48000 + f);
+        view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x / 4)) * 24000, true);
+      }
+      await sounds.load('ah', file);
+      const line = sounds.play('ah', { group: groups.speech }), start = performance.now(), shut = [], open = [], sums = [];
+      while (sounds.playing(line)) {
+        const mouth = sounds.mouth(line), now = (performance.now() - start) / 1000;
+        if (now > 0.1 && now < 0.35) shut.push(mouth[0]);
+        if (now > 0.7 && now < 1.3) open.push(mouth[0]), sums.push(mouth.reduce((a, b) => a + b));
+        await new Promise((wake) => setTimeout(wake, 20));
+      }
+      const after = sounds.mouth(line), mean = (list) => list.reduce((a, b) => a + b, 0) / list.length;
+      return { size: after.length, after: after[0], none: sounds.mouth(null)[0], shut: mean(shut), open: mean(open), sum: mean(sums), counts: [shut.length, open.length] };
+    });
+    assert.deepEqual([got.size, got.after, got.none], [15, 1, 1]);
+    assert(got.counts[0] > 2 && got.counts[1] > 5 && got.shut > 0.8 && got.open < 0.3 && Math.abs(got.sum - 1) < 0.05, JSON.stringify(got));
+  });
   test('rooms and walls', async () => {
     const got = await run(async () => {
       sounds.rooms([{ at: [0, 0, 0], half: [5, 5, 5], room: { seconds: 1.5 } }]);

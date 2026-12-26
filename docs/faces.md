@@ -32,7 +32,7 @@ In [TypeScript](typescript.md) the face is a part of the object: `hero.face.set(
 | The 15 mouth shapes `viseme_sil` to `viseme_ou` | Speech |
 | Joints called `head`, `neck` and `leftEye`, `eye.L` or similar | Gaze, also without any shape key |
 
-A model without clips stays posable when it has a skin and shape keys. Give `model.mjs` the option `--animated` to keep any skeleton.
+A model without clips stays posable when it has a skin and shape keys. To keep any other skeleton, set `GAME_KEEP_SKELETONS` to `ON` in the CMakeLists.txt of the starter, import with `--animated`, or load with `animated: true` in TypeScript.
 
 ### Change how it behaves
 
@@ -79,6 +79,6 @@ Make an `animation::Face` for each character. Call `face.apply(player, frame)` a
 - **The eyes look the wrong way.** The model faces another way than its eyes say, or left and right are mixed up. Set `setup.forward`, `leftEye` and `rightEye`.
 - **It does not blink.** The lids are called something else. Fill `setup.blinkLeft` and `setup.blinkRight`.
 - **The face never moves at all.** The clip that plays has keys for the same shapes. That is fine: the face adds to them. Check that `stage.update` runs and that the copy is visible.
-- **`Stage::face` returns null.** The model was imported without joints. Import it again with `--animated`.
+- **`Stage::face` returns null.** The model was imported without joints. [Keep its skeleton](#models-that-work-at-once).
 
 How it works inside is in the [engineering record](engineering/how-it-works.md#faces-that-live).

@@ -45,6 +45,9 @@ set(GAME_VIRTUAL_GEOMETRY ON)
 # Models leave the detail of such geometry and of large images in a .pages file beside them, and the game reads what the
 # camera needs while it plays. It starts sooner and needs less memory.
 set(GAME_STREAM_MODELS OFF)
+# Models without clips keep their skeleton, for faces, swinging parts and poses of your own. Avatars and models with
+# shape keys on a skeleton keep it anyway.
+set(GAME_KEEP_SKELETONS OFF)
 
 set(GAME_TEXTURES "fast" CACHE STRING "Texture packing mode: fast or compressed")
 if(NOT GAME_TEXTURES STREQUAL "fast" AND NOT GAME_TEXTURES STREQUAL "compressed")
@@ -142,6 +145,10 @@ if(GAME_STREAM_MODELS)
     endif()
     list(APPEND import_options --stream)
 endif()
+set(model_options ${import_options})
+if(GAME_KEEP_SKELETONS)
+    list(APPEND model_options --animated)
+endif()
 # Your surface shaders. List the same names in looks.hpp, used by raster.hpp.
 engine_stage_material(game NAME toon SOURCE shaders/toon.slang)
 engine_stage_material(game NAME dissolve SOURCE shaders/dissolve.slang)
@@ -223,10 +230,10 @@ foreach(model IN LISTS models)
     set(source "${CMAKE_CURRENT_SOURCE_DIR}/models/${model}")
     # Replacing a GLB from an archive can move its modification time backwards.
     file(SHA256 "${source}" digest)
-    file(GENERATE OUTPUT "${stage}/${pack}.sha256" CONTENT "${digest}:${GAME_TEXTURES}:${tool_revision_digest}${part_names}${import_options}")
+    file(GENERATE OUTPUT "${stage}/${pack}.sha256" CONTENT "${digest}:${GAME_TEXTURES}:${tool_revision_digest}${part_names}${model_options}")
     # game.json names the player and the clips its actions need. A missing clip stops here.
     add_custom_command(OUTPUT "${stage}/${pack}"
-        COMMAND "${NODE_EXECUTABLE}" "${importer}" "${source}" "${stage}/${pack}" --project "${CMAKE_CURRENT_SOURCE_DIR}" --textures "${GAME_TEXTURES}" ${import_options}
+        COMMAND "${NODE_EXECUTABLE}" "${importer}" "${source}" "${stage}/${pack}" --project "${CMAKE_CURRENT_SOURCE_DIR}" --textures "${GAME_TEXTURES}" ${model_options}
         DEPENDS "${source}" ${parts} "${stage}/${pack}.sha256" "${importer}" ${import_writers} "${CMAKE_CURRENT_SOURCE_DIR}/game.json"
         COMMENT "Importing models/${model}" VERBATIM)
     list(APPEND packs "${stage}/${pack}")

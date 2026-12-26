@@ -2713,6 +2713,11 @@ export interface LoadOptions {
      * address finds the file next to it by itself.
      */
     readonly pages?: string | URL;
+    /**
+     * Keep the skeleton of a model without clips, for `face`, `swing` and poses of your own. VRM avatars
+     * and models with shape keys on a skeleton keep it anyway.
+     */
+    readonly animated?: boolean;
     readonly signal?: AbortSignal;
 }
 /** Settings of the sun shadows that follow the camera. The quality level decides the rest. */

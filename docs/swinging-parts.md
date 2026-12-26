@@ -65,6 +65,6 @@ A copy that you [teleport](stage.md) takes its hair along without a whip. `swing
 - **The part stands still.** Its joints have no weight on the mesh, or the first joint has nothing below it. The last joint of a part marks its end and does not bend.
 - **It trembles or stands off the body.** It starts inside a capsule. Lower `radius` or set `.collides = false`.
 - **It hangs like a rope.** Raise `stiffness`. For short, stiff hair use 2 to 4.
-- **`Stage::swing` returns null.** The model has no joints. Import it with `--animated`.
+- **`Stage::swing` returns null.** The model has no joints. [Keep its skeleton](faces.md#models-that-work-at-once).
 
 How it works inside is in the [engineering record](engineering/how-it-works.md#hair-and-straps-that-swing).

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 namespace engine::animation {
 namespace {
@@ -213,12 +214,12 @@ FaceSetup findFace(const Rig& rig) {
         const std::string name(shapes[i]);
         bool has = add(out.mouth[i], "viseme" + name, 0) || add(out.mouth[i], "v" + name, 0) || add(out.mouth[i], "vrcv" + name, 0);
         if (!has && i >= 12) // Some tools write i, o and u.
-            has = add(out.mouth[i], "viseme" + name.substr(0, 1), 0);
+            has = add(out.mouth[i], std::string("viseme") + "iou"[i - 12], 0);
         found += has;
     }
     if (found >= 8)
         return out;
-    out.mouth = {};
+    const auto few = std::exchange(out.mouth, {});
     const auto from = [&](std::span<const Move> moves, const auto& place) {
         bool any = false;
         for (const auto& move : moves)
@@ -235,12 +236,19 @@ FaceSetup findFace(const Rig& rig) {
         });
         return out;
     }
-    (void)from(VOWELS, [&](auto& to, std::string_view key, float weight) {
-        const auto vowel = parts(key);
+    const bool vowels = from(VOWELS, [&](auto& to, std::string_view key, float weight) {
+        auto vowel = parts(key);
+        if (vowel.empty()) // Some models have shapes for speech, but only for the vowels.
+            vowel = few[std::size_t(std::ranges::find(shapes, key == "ee" ? "e" : key) - shapes.begin())];
         for (const auto& part : vowel)
             to.push_back({part.shape, part.weight * weight});
         return !vowel.empty();
     });
+    // And some have one that opens the mouth.
+    if (!vowels && out.jaw < 0)
+        for (std::size_t i = 1; i < 15; ++i)
+            if (JAW[i] > 0)
+                (void)(add(out.mouth[i], "mouthopen", 0, JAW[i]) || add(out.mouth[i], "openmouth", 0, JAW[i]));
     return out;
 }
 

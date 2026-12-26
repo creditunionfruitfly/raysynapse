@@ -313,6 +313,26 @@ void faceShows() {
     }
 }
 
+// Models whose mouth has only a few shapes for speech, or one.
+void fewShapes() {
+    Rig rig = person();
+    const auto named = [&](std::initializer_list<const char*> names) {
+        rig.morphs.clear();
+        for (const auto* name : names)
+            rig.morphs.push_back({name, 0, {{0, {0, .01f, 0}, {}, {}}}});
+        return findFace(rig).mouth;
+    };
+    const auto is = [](const std::vector<ExpressionPart>& parts, const char* name, float least) {
+        return parts.size() == 1 && parts[0].shape == name && parts[0].weight >= least;
+    };
+    const auto vowels = named({"viseme_aa", "viseme_E", "viseme_I", "viseme_O", "viseme_U"});
+    check(is(vowels[10], "viseme_aa", .8f) && is(vowels[13], "viseme_O", .8f) && is(vowels[14], "viseme_U", .8f), "Vowels alone speak");
+    check(vowels[7].size() == 2 && vowels[7][0].shape == "viseme_I" && vowels[1].empty(), "and stand in for sounds that are made alike");
+    const auto open = named({"mouthOpen", "mouthSmile"});
+    check(is(open[10], "mouthOpen", 1) && is(open[14], "mouthOpen", .2f) && open[1].empty(), "One shape opens the mouth");
+    check(named({"mouthSmile"})[10].empty(), "A smile does not speak");
+}
+
 void eyesLook() {
     for (const bool turned : {false, true}) {
         const Rig rig = person(turned);
@@ -436,6 +456,7 @@ int main(int argc, char** argv) {
         hairCollides();
         faceShows();
         eyesLook();
+    fewShapes();
         nothingToDo();
         costs(argc > 1 && std::string(argv[1]) == "--bench");
         std::cout << "Swinging parts and faces pass\n";

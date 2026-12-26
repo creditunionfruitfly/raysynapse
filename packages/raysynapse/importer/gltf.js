@@ -30,12 +30,12 @@ function wantsTangents(bytes) {
 }
 
 /** Returns { bytes, notes }, or throws an Error whose message says what to do. With `level` the file becomes a level of many models. */
-export async function importFile(bytes, name, { base, address, files: given = [], level = false } = {}) {
+export async function importFile(bytes, name, { base, address, files: given = [], level = false, animated = false } = {}) {
   setBase(base);
   const input = 'in/' + name.replaceAll('/', ' '), output = 'out/model.pack';
   const read = finder(address, given), run = async () => {
     files.set(input, bytes);
-    const options = { read, virtualGeometry: false }; // See clusters.js.
+    const options = { read, virtualGeometry: false, animated }; // See clusters.js.
     return level ? importLevel(input, output, { ...options, name }) : importModel(input, output, options);
   };
   tangents.missed = false;

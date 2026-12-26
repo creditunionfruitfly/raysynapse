@@ -31,8 +31,8 @@ renderer.start(() => hero.face.mouth(sounds.mouth(line)));
 | --- | --- |
 | The 15 shapes `viseme_sil` to `viseme_ou` | Each sound has its own shape. The best result |
 | The 52 shape keys of ARKit | The same 15 shapes, made of lips and jaw |
-| A `.vrm` avatar with `aa`, `ih`, `ou`, `ee` and `oh` | Vowels, and lips that close |
-| Only a joint for the jaw | The mouth opens and closes |
+| A `.vrm` avatar with `aa`, `ih`, `ou`, `ee` and `oh`, or only those of the 15 | Vowels |
+| Only a joint for the jaw, or a shape key `mouthOpen` | The mouth opens and closes |
 
 ### Use the shapes yourself
 
