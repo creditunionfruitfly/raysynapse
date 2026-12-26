@@ -348,14 +348,35 @@ bool turnNow(uint2 group) {
     uint k=((group.x+group.y)&1u)+2u*(group.x&1u);
     return (frame+k+frame/(under.x*under.y))%turns==0u;
 }
-// Does the place that this ray goes through have a ray from before?
-bool rayKept(uint2 id,float2 pixel,float3 d) {
-    if(lamp.rebuilt.w<=0. || sky.previousEye.w<=0.) return false;
+// Where the clouds of this ray were in the last picture, from 0 to 1, or less than 0 if they were not in it.
+float2 rayBefore(uint2 id,float3 d) {
+    if(lamp.rebuilt.w<=0. || sky.previousEye.w<=0.) return -1.;
     float3 v=(sky.eye.xyz-sky.previousEye.xyz)*.001-cloudDrift(0.)+d*lastPlaces.Load(int3(id,0)).x;
     float z=dot(v,sky.previousForward.xyz);
     float2 was=float2(dot(v,sky.previousRight.xyz)/dot(sky.previousRight.xyz,sky.previousRight.xyz),dot(v,sky.previousUp.xyz)/dot(sky.previousUp.xyz,sky.previousUp.xyz))/max(z,1e-6)*float2(.5,-.5)+.5;
-    if(z<=0. || any(was<=0.) || any(was>=1.)) return false;
-    return cloudUnpack(lastRays.Load(int3(int2(was*lamp.rebuilt.xy),0))).age>=.9;
+    return z<=0. || any(was<=0.) || any(was>=1.) ? -1. : was;
+}
+// Does the place that this ray goes through have a ray from before?
+bool rayKept(uint2 id,float3 d) {
+    float2 was=rayBefore(id,d);
+    return was.x>=0. && cloudUnpack(lastRays.Load(int3(int2(was*lamp.rebuilt.xy),0))).age>=.9;
+}
+// Kilometres along this ray that were clear in the last frame, also for the rays around it. Every fourth turn of a group
+// looks at all of the way, for clouds that are new in it. 0 where anything is not known.
+float rayClear(uint2 id,float3 d,uint2 group) {
+    uint turns=max(1u,uint(lamp.block.z));
+    if(((uint(sky.clock.z)/turns+group.x+2u*group.y)&3u)==0u) return 0.;
+    float2 was=rayBefore(id,d);
+    if(was.x<0.) return 0.;
+    int2 middle=int2(was*lamp.trace.xy), end=int2(lamp.trace.xy)-1; float first=1e4;
+    [loop] for(int k=0;k<9;++k) {
+        float4 place=lastPlaces.Load(int3(clamp(middle+int2(k%3,k/3)-1,0,end),0));
+        if(place.w<=0.) return 0.;
+        first=min(first,place.y);
+    }
+    if(first>=1e3) return 0.;
+    float moves=length((sky.eye.xyz-sky.previousEye.xyz)*.001-cloudDrift(0.));
+    return max(0.,.96*first-.1-2.*turns*moves);
 }
 [[vk::binding(30,0)]] [format("rgba16f")] WTexture2D<float4> traceOut : register(u0);
 [[vk::binding(31,0)]] [format("rgba16f")] WTexture2D<float4> tracePlacesOut : register(u1);
@@ -388,7 +409,7 @@ void csCloudMarch(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint membe
     [loop] for(int i=0;i<9;++i) far=max(far,cover.Load(int3(clamp(int2(id.xy)+int2(i%3,i/3)-1,0,int2(lamp.trace.xy)-1),0)));
     GroupMemoryBarrierWithGroupSync();
     bool turn=turnNow(group.xy) || flashes();
-    if(!turn && all(float2(id.xy)<lamp.trace.xy) && (far*stretch>=span.x || rainFalls()) && !rayKept(id.xy,pixel,d)) wanted.or(1u);
+    if(!turn && all(float2(id.xy)<lamp.trace.xy) && (far*stretch>=span.x || rainFalls()) && !rayKept(id.xy,d)) wanted.or(1u);
     GroupMemoryBarrierWithGroupSync();
     turn=turn || wanted.load()!=0u;
     if(turn) {
@@ -419,6 +440,7 @@ void csCloudMarch(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint membe
     [branch] if(wet.y>wet.x) falls=rainTrace(h,eye,d,wet,foot,rainStart(id.xy,uint(sky.clock.z)));
     // Nothing is seen of a cloud behind land or behind dense rain.
     span=far*stretch<span.x || (falls.left<.01 && !falls.behind) ? float2(0,-1) : span;
+    if(span.y>span.x) span.x=min(span.y,max(span.x,rayClear(id.xy,d,group.xy)));
     CloudRay o=cloudTrace(h,eye,d,span,foot,int(lamp.march.x),falls);
     if(closes) cloudsBeyond(o,h,eye,d,reach);
     traceOut.Store(id.xy,float4(o.light,o.left));
