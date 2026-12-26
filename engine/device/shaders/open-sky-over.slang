@@ -54,12 +54,18 @@ CloudResult psCloudsWhole(SkyVarying i) {
 // The clouds between the eye and something `far` kilometres away along the ray: light, and what is left behind them.
 float4 cloudsOver(float2 uv,float far) {
     float ends; float4 c=cloudMix(clouds,uv,over.rays.xy,over.rays.zw,far>RAY_LAND && far<1e5 ? 1. : 0.,ends), p=places.SampleLevel(smooth,uv+over.spot.xy,0);
-    c.rgb+=p.z*over.flash.rgb;
-    if(far>=1e5 || c.a>=1.) return c;
+    if(far>=1e5 || c.a>=1.) return float4(c.rgb+p.z*over.flash.rgb,c.a);
     // Thinned evenly from the first cloud on, so that the mean place is right.
     // A ray that ended at the land knows it already.
-    float share=lerp(saturate(1.02-1.02*exp(-max(0.,far-p.y)/max(.01,p.x-p.y))),1.,ends);
-    return float4(c.rgb*share,lerp(1.,c.a,share));
+    float thin=saturate(1.02-1.02*exp(-max(0.,far-p.y)/max(.01,p.x-p.y))), share=lerp(thin,1.,ends);
+    float3 flash=p.z*over.flash.rgb*share;
+    // Before what stands near, rays go on into the clouds or end a little behind it, half of what they found on each side of
+    // their mean place. Neither tells what the rain in between hides. That is even so close to the eye, so it is known.
+    if(far<RAY_LAND && over.spot.z>0.) {
+        float own=1.-exp(-over.spot.z*far);
+        share=max(lerp(thin,saturate(.5*(far-p.y)/max(.01,p.x-p.y)),ends),own/max(own,1.-c.a));
+    }
+    return float4(c.rgb*share+flash,lerp(1.,c.a,share));
 }
 // Weather and fog lie in front of the clouds, and they are in the picture already.
 float4 cloudsBehindFog(float4 c,float2 pixel,float depth) {

@@ -8,6 +8,9 @@
 [[vk::binding(21,0)]] RWStructuredBuffer<uint2> packed : register(u0);
 static const uint SHELTER_ACROSS=768u, SHELTER_HEADER=8u, SHELTER_SQUARE=8u; // detail::shelterAcross, shelterSquare.
 static const float SHELTER_LEVEL=.4; // As in weather-shelter.slang.
+// As in weather-shelter.slang.
+float shelterTall(float above) { return saturate(2.*above-2.5); }
+float shelterFoot(float open,float reach) { return smoothstep(.5-.114/reach,.5,open); }
 float above1(int2 at) { return above.Load(int3(clamp(at,0,int(SHELTER_ACROSS)-1),0)); }
 
 uint height(uint2 at) {
@@ -47,16 +50,21 @@ void csMask(uint3 id:SV_DispatchThreadID) {
     float range=asfloat(packed[4].x), low=float(max(both&0xffffu,1u)-1u)/65534.+SHELTER_LEVEL/range;
     float above=(float(max(both>>16u,1u)-1u)/65534.-low)*range;
     if(above>0. && (both&0xffffu)!=0u) {
-        float reach=clamp(asfloat(packed[1].y)*float(SHELTER_ACROSS)*(.2+.12*above)*(1.+2.*length(asfloat(packed[2]))),1.,7.); // As in shelterOpen.
+        // As in shelterOpen, with an edge of its own for what is low.
+        float metre=asfloat(packed[1].y)*float(SHELTER_ACROSS), stirred=metre*(1.+2.*length(asfloat(packed[2])));
+        float far=clamp(stirred*(.2+.12*above),1.,7.), close=clamp(stirred*(.2+.12*min(above,1.5)),1.,7.);
         mask=0u;
         [loop] for(uint k=0u;k<8u;++k) {
-            uint open=0u;
-            [loop] for(uint t=0u;t<16u;++t) {
-                float a=2.3999632*float(t)+.4;
-                int2 q=int2(floor(float2(at.x+k,at.y)+.5+float2(cos(a),sin(a))*(reach*sqrt((float(t)+.5)*.0625))));
-                if(above1(q)<=low) ++open;
+            float low1=0., tall=0.;
+            [loop] for(uint t=0u;t<48u;++t) {
+                bool wide=t>=32u; float n=float(wide ? t-32u : t), a=2.3999632*n+.4;
+                int2 q=int2(floor(float2(at.x+k,at.y)+.5+float2(cos(a),sin(a))*(wide ? far*sqrt((n+.5)*.0625) : close*sqrt((n+.5)*.03125))));
+                float over=(above1(q)-low)*range;
+                if(over<=0.) continue;
+                if(wide) tall+=shelterTall(over); else low1+=1.-shelterTall(over);
             }
-            mask[k>>2u]|=uint(smoothstep(0.,16.,float(open))*255.+.5)<<(8u*(k&3u));
+            float open=min(shelterFoot(1.-low1/32.,close/metre),smoothstep(0.,16.,16.-tall));
+            mask[k>>2u]|=uint(open*255.+.5)<<(8u*(k&3u));
         }
     }
     packed[squares+n*n/2u+id.x+SHELTER_ACROSS/8u*id.y]=mask;

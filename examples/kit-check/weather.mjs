@@ -4,7 +4,7 @@
 //     measures in a browser what makes rain and snow believable: roofs keep drops off, rain hardly shows against the sky,
 //     puddles lie level, snow lies on what faces up, a moment looks the same played or sought, dry weather changes nothing,
 //     a rainy noon is as bright as real ones, and falling snow does not colour the light
-//   node weather.mjs --web <player> <new folder> <name>...   draws some of its pictures
+//   node weather.mjs --web <player> <new folder> <name>...   draws some of its pictures, or "blue hour", the one of the guide
 // Windows draws the weather with the sky, see open-sky.mjs.
 // Needs Playwright. Set PLAYWRIGHT_PATH if it is installed elsewhere.
 import assert from 'node:assert/strict';
@@ -33,6 +33,10 @@ const measured = {
   ...Object.fromEntries([0, 1, 2].flatMap((quality) => ['', ' without'].map((without) => [`floor ${quality}${without}`, `width=640 height=360 closed=0 sun=35 x=55 y=2 z=21.5 yaw=0 pitch=-14 frames=8 mirror-quality=${quality}${without && ' noweather=1'}`]))),
   sky: 'width=960 height=540 step=0 temporal=0 mirrors=0 ao=0 bloom=0 closed=0 sun=50 time=100 frames=2 rain=20 splashes=0',
   'sky without': 'width=960 height=540 step=0 temporal=0 mirrors=0 ao=0 bloom=0 closed=0 sun=50 time=100 frames=2 rain=20 splashes=0 detail=0',
+};
+// The picture of the guide. The sun is as much stronger than the lamps as a real one, and the sky gives half of their light.
+const shown = {
+  'blue hour': 'width=1920 height=1080 time=1500 step=.04 frames=200 auto=1 far=100000 x=-1.2 y=1.65 z=8 rain=10 wind=3 wind-z=1 wet=1 puddles=.5 lamps=1 sunlight=4000 sun=-2.8 azimuth=180 compensation=0',
 };
 
 // Light on a white card in the open at noon, in lux, for millimetres of rain an hour. Real days lie around these numbers.
@@ -155,7 +159,7 @@ else if (way === '--web' && rest.length > 2) {
   const [player, out, ...names] = rest;
   mkdirSync(out);
   await visit(player, async (page) => {
-    for (const name of names) console.log(name, JSON.stringify((await shoot(page, measured[name], join(out, `${name.replaceAll(' ', '-')}.png`))).state));
+    for (const name of names) console.log(name, JSON.stringify((await shoot(page, { ...measured, ...shown }[name], join(out, `${name.replaceAll(' ', '-')}.png`))).state));
   });
 } else {
   console.error('Usage: node weather.mjs --check <player> <new folder> | --web <player> <new folder> <name>...');

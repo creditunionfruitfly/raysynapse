@@ -93,13 +93,17 @@ function marks({ width, height, data }) {
 }
 // A grey roof under a grey deck has few colours. So the light of its parts is compared with that of the land far away, which no
 // bounced light reaches: the land behind the roof and near it is as bright, and the roof from below and its posts, which the
-// land lights, a little darker. Where a part gets no light it is black. The numbers are shares of what the screen shows.
+// land lights, a little darker. Where a part gets no light it is black. A part is left, top, right and bottom in a picture of
+// 480 by 270, and the least and most that it may have of the brightness that the screen shows of the far land.
 const parts = {
   'the roof from below': [180, 70, 300, 98, .7, 1.05], 'a post': [60, 80, 74, 230, .7, 1.05],
-  'the land behind the roof': [180, 146, 300, 184, .85, 1.1], 'the land near the roof': [180, 190, 300, 262, .8, 1.1],
+  'the land 40 m away': [180, 144, 300, 148, .85, 1.1], 'the land 25 m away': [180, 149, 300, 156, .85, 1.1],
+  'the land 15 m away': [180, 158, 300, 168, .85, 1.1], 'the land 10 m away': [180, 172, 300, 184, .85, 1.1],
+  'the land near the roof': [180, 190, 300, 262, .8, 1.1],
 };
 const even = ({ width, data }) => {
-  const light = ([left, top, right, bottom]) => {
+  const light = (place) => {
+    const [left, top, right, bottom] = place.slice(0, 4).map((at) => at * width / 480);
     let sum = 0;
     for (let y = top; y < bottom; ++y) for (let x = left; x < right; ++x) sum += luma(data.subarray(4 * (y * width + x)));
     return sum / (right - left) / (bottom - top);
@@ -117,8 +121,15 @@ const beside = (seams) => ({ width, data }) => seams.flatMap(([what, seam, top, 
   });
   return Math.abs(right / left - 1) < .02 ? [] : [`what blends ${what} has ${(right / left).toFixed(3)} of the brightness of what is solid (${left.toFixed(1)})`];
 });
+// The plate fills the picture. Dry it shows a brightness of 89, half wet 74 and wet 61.
+const wetPlate = (picture) => {
+  let sum = 0;
+  for (let y = 90; y < 180; ++y) for (let x = 180; x < 300; ++x) sum += luma(picture.data.subarray(4 * (y * picture.width + x)));
+  const now = sum / 90 / 120;
+  return [...beside([['in the rain', 240, 90, 180]])(picture), ...now > 50 && now < 68 ? [] : [`the plate has a brightness of ${now.toFixed(1)}, not that of a wet one (50 to 68)`]];
+};
 const wrong = {
-  panes: beside([['at 400 m', 146, 102, 122], ['at 1500 m', 240, 102, 122], ['at 5000 m', 334, 102, 122]]), 'wet-panes': beside([['in the rain', 240, 90, 180]]),
+  panes: beside([['at 400 m', 146, 102, 122], ['at 1500 m', 240, 102, 122], ['at 5000 m', 334, 102, 122]]), 'wet-panes': wetPlate,
   bounce: even, grid: even, patches: even,
   turning: (picture) => { const { dots, share } = marks(picture); return [dots > 9 && `${dots} dots`, !(share > .5) && `the pattern that hides steps is not in it (${share.toFixed(2)})`].filter(Boolean); },
 };
@@ -221,7 +232,7 @@ async function onWindows(players, out, ...names) {
     try {
       const drawn = PNG.sync.read(readFileSync(join(folder, `${name}.png`))), picture = lookAt(drawn);
       found.push(...wrong[shot]?.(drawn) ?? []);
-      if ((picture.colours < 1000 && wrong[shot] !== even) || picture.brightness < 3 || picture.brightness > 95) found.push(`it has ${picture.colours} colours and a brightness of ${picture.brightness}%`);
+      if ((picture.colours < 1000 && ![even, wetPlate].includes(wrong[shot])) || picture.brightness < 3 || picture.brightness > 95) found.push(`it has ${picture.colours} colours and a brightness of ${picture.brightness}%`);
     } catch { found.push('it was not drawn'); }
     console.log(`${found.length ? 'FAILED' : 'ok'}  sky on Windows, ${name}, ${Math.round((Date.now() - began) / 1000)} s`);
     for (const line of new Set(found)) console.log(`  ${line.slice(0, 1500)}`);
