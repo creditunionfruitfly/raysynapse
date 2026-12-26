@@ -77,7 +77,7 @@ The largest jump of a block between two frames that every triangle does not make
 | Scan, virtual geometry | **22.2** | **10.5** | **14.1** |
 | Scan, Nanite | 66.8 (24.0) | 13.9 (13.9) | 21.4 (14.2) |
 
-**What it says.** Virtual geometry takes less time than Nanite on all six paths. On the town it is also closer to every triangle. On the scan it is not: Nanite changes about half as many blocks and makes fewer small jumps. With `stage.detail(0.5)` the scan is as close as with Nanite and takes 2.16, 2.32 and 1.72 ms, which is 12% more than Nanite over the roofs. So no single setting meets both limits on the scan. Unreal's own detail levels are the fastest on the town. They change 6% of the view over the roofs, so they are not the bar.
+**What it says.** Virtual geometry takes less time than Nanite on all six paths. On the town it is also closer to every triangle. On the scan it is not: Nanite changes about half as many blocks and makes fewer small jumps. With `stage.detail(0.5)` the scan is as close as with Nanite and takes [2.24, 2.40 and 1.76 ms](../progress.md#dense-scans-at-half-a-pixel-of-error-timed-again), which is 16% more than Nanite over the roofs. So no single setting meets both limits on the scan. Unreal's own detail levels are the fastest on the town. They change 6% of the view over the roofs, so they are not the bar.
 
 **Corrected twice on 25 December 2026.** The first version of this table compared Nanite with its own finest setting, which is not every triangle of the scan. The second one compared stills, gave the two engines different tone curves and let the noise of two Unreal runs count as detail. It said that the scan meets its limit. It does not. [How it is measured now](../progress.md#film-nanite-beside-virtual-geometry).
 
@@ -151,7 +151,7 @@ The owner closed this work on 25 December 2026, with these limits missed or not 
 
 | Limit | State |
 |---|---|
-| Changed blocks no more than Nanite, on the scan | [Missed](../progress.md#film-nanite-beside-virtual-geometry) at the default error, 0.205, 0.591 and 0.124% against 0.115, 0.329 and 0.044%. `stage.detail(0.5)` meets it and is 12% over the time limit above the roofs |
+| Changed blocks no more than Nanite, on the scan | [Missed](../progress.md#film-nanite-beside-virtual-geometry) at the default error, 0.205, 0.591 and 0.124% against 0.115, 0.329 and 0.044%. `stage.detail(0.5)` meets it and is [16% over the time limit](../progress.md#dense-scans-at-half-a-pixel-of-error-timed-again) above the roofs |
 | Less time than detail levels in a browser | [Missed](../progress.md#time-a-browser-without-its-waits) on two of six paths, by 26% in the street and 20% along the wall of the town. This said five of six until 26 December, from a clock that was wrong |
 | The town and an open scene at Medium on a MacBook Air M5 | Not measured |
 

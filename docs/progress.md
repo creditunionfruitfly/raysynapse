@@ -46,6 +46,24 @@ Median of the path on the graphics card in ms at High, before and after in the s
 
 **Checks.** `kit-check --clusters` opens three doors in three frames and brings the camera round from the side in three frames, once with every look and three times with a browser that looks in two of three frames. One of the three pictures comes from a frame that did not look. All must be the same byte for byte. The tests of the lists take 2,240 random views of 40 random models and compare what they take with what the processor expects.
 
+## Dense scans at half a pixel of error, timed again
+
+26 December 2026 · [Dense scenes](engineering/dense-scenes.md#where-we-stand) · Direct3D 12 and Chromium WebGPU · 1920 × 1080 · RTX 4090
+
+**Outcome.** The default stays at one pixel. `stage.detail(0.5)` draws a dense scan as closely as Nanite, but still takes more time than Nanite allows: 16% more over the roofs and 2% in the street. It is 12% faster along the wall. So there is no way to make it the default for scans yet.
+
+Median of the path on the graphics card in ms, both runs of each, in turns:
+
+| | Street | Roofs | Close |
+|---|---:|---:|---:|
+| Nanite, the limit | 2.19 | 2.07 | 2.01 |
+| Direct3D 12, half a pixel | 2.23, 2.24 | 2.39, 2.40 | 1.76, 1.76 |
+| Direct3D 12, one pixel | 1.80, 1.81 | 1.97, 1.98 | 1.38, 1.39 |
+| Browser, half a pixel | 2.95, 2.94 | 3.09, 3.10 | 2.40, 2.40 |
+| Browser, one pixel | 2.32, 2.26 | 2.41, 2.41 | 1.76, 1.76 |
+
+At half a pixel the lists fill up. Shadows then take 1.5 to 1.6 times the error, and over the roofs the picture takes 1.6 times too. More room would bring more triangles and more time.
+
 ## Ray-traced shadows cost only the games that have them
 
 26 December 2026 · [Ray-traced shadows](ray-traced-shadows.md), [how it works](engineering/how-it-works.md) · Direct3D 12 on an RTX 4090 at 1920 × 1080
