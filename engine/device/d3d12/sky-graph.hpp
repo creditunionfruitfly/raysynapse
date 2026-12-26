@@ -128,10 +128,15 @@ class SkyGraph {
                 enter(from, 0, D3D12_RESOURCE_STATE_COPY_SOURCE, false);
                 enter(to, 0, D3D12_RESOURCE_STATE_COPY_DEST, false);
                 flush(list);
-                const D3D12_TEXTURE_COPY_LOCATION source{from.resource.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {}},
+                D3D12_TEXTURE_COPY_LOCATION source{from.resource.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {}},
                     target{to.resource.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {}};
-                const D3D12_BOX box{0, 0, 0, pass.groups.x, pass.groups.y, pass.groups.z};
-                list.CopyTextureRegion(&target, pass.origin.x, pass.origin.y, pass.origin.z, &source, &box);
+                const bool layers = from.made.shape == detail::SkyShape::layers; // Each layer is a picture of its own here.
+                const D3D12_BOX box{0, 0, 0, pass.groups.x, pass.groups.y, layers ? 1 : pass.groups.z};
+                for (UINT i = 0; i < (layers ? pass.groups.z : 1); ++i) {
+                    source.SubresourceIndex = i * from.made.levels;
+                    target.SubresourceIndex = layers ? (pass.origin.z + i) * to.made.levels : 0;
+                    list.CopyTextureRegion(&target, pass.origin.x, pass.origin.y, layers ? 0 : pass.origin.z, &source, &box);
+                }
                 before = pass.program;
                 continue;
             }
