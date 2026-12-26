@@ -378,7 +378,7 @@ class CloudWork {
     static constexpr unsigned SHARES = 16;  // Parts of the map of cloud shadow and of the picture of the whole sky.
     static constexpr unsigned PACE = 2;     // Frames for each part of that picture.
     static constexpr double WRAP = 48;      // Kilometres after which the map of cloud shadow repeats.
-    static constexpr float FADE = 1 / 30.f; // Of the boxes in each frame.
+    static constexpr float FADE = 1 / 120.f; // Of the boxes in each frame. Places whose rays are of other frames would show it as a raster if it was quick.
 
     // Views share what lives for one frame. It grows to the largest one.
     void grow(std::uint32_t id, const char* name, SkyFormat format, glm::uvec2 size) {
@@ -475,7 +475,7 @@ class CloudWork {
         const glm::vec2 rise(higher.y, higher.z);
         bool waits = boxes.size.z < depth || low.rise != rise;
         if (waits) {
-            low.ready = once || !boxes.wanted() ? 0.f : std::max(0.f, low.ready - 2 * FADE);
+            low.ready = once || !boxes.wanted() ? 0.f : std::max(0.f, low.ready - 4 * FADE);
             if (low.ready <= 0) {
                 boxes = {"Clouds near the camera", SkyShape::layers, SkyFormat::byte4, {columns, columns, std::max(depth, boxes.size.z)}};
                 low.box = CloudSchedule::farSteps, low.rise = rise;
@@ -665,7 +665,7 @@ class CloudWork {
         l.rebuilt = {kept, tier.rebuilt, view.rays > 0 ? tier.kept : 0.f};
         l.march = tier.march;
         // Rays that take turns leave clouds behind that appear or fade within a second.
-        l.block.z = view.rays > 0 && low.grown >= 1 ? float(tier.turns) : 1.f;
+        l.block.z = view.rays > 0 && low.grown >= 1 && low.ready >= 1 ? float(tier.turns) : 1.f;
         const auto light = list.add(l);
         const std::uint32_t now = view.frames & 1, last = 1 - now;
         const glm::uvec3 traced{(traces + 7u) / 8u, 1};

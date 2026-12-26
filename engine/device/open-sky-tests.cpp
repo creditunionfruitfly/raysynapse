@@ -493,7 +493,7 @@ void cloudMaps() {
             step(false);
         expect(share() == 1, called + "and they stay");
         sky.clouds.thickness = 3200;
-        for (int i = 0; i < 20; ++i)
+        for (int i = 0; i < 35; ++i) // The boxes fade out first.
             step(false);
         wait("when the clouds grow tall");
         sky.clouds.cover = .5f;
@@ -586,6 +586,9 @@ void clouds() {
     for (int i = 0; i < 40; ++i)
         step(0, {1920, 1080});
     near(density(), 120, 1e-3, "after a second they are all there");
+    expect(turns() == 1, "but the boxes fade in for two seconds");
+    for (int i = 0; i < 60; ++i)
+        step(0, {1920, 1080});
     expect(turns() == 2, "then half of the rays do");
     step(0, {1600, 900});
     expect(turns() == 1, "all of them in a picture of another size");
