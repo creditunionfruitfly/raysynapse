@@ -105,17 +105,22 @@ struct CloudRay {
 };
 // Light of the air from the eye to `end` kilometres under and between the clouds. `less`: 1 for what they change in it.
 // The sum follows shade and sky light in proportion, so a part needs one step of the air and many looks at the shade.
+// Under a low sun shadows lie in the air like level sheets, and each look would draw the edge of one as a line across the
+// picture. The disc of the sun blurs such an edge by .0046 of its way, so the looks spread over that height, more of them
+// then. Each ray moves its looks by less than the gap between them: enough to hide the lines, too little for grain.
+static float airTurn=.5; // From 0 to 1, for each ray of the picture another.
 float3 airUnder(float h,float2 eye,float3 d,float end,float less,inout float3 open) {
     AirPhases p; p.sun=phaseHaze(dot(d,sky.sun.xyz)); p.moon=phaseHaze(dot(d,sky.moon.xyz));
     float2 l=cloudLevels(); float3 air=0; skyReach=less>0. ? 1. : sky.airTint.w;
     float3 grey=skylight[16].rgb*skyUnder(d.y);
-    const int parts=4, looks=4;
+    const int parts=4; int looks=int(lerp(16.5,4.5,smoothstep(.08,.2,lamp.toLight.y)));
     [loop] for(int i=0;i<parts;++i) {
         float a=float(i)/parts, b=float(i+1)/parts; a*=a*end; b*=b*end;
         float shade=0.;
         [loop] for(int k=0;k<looks;++k) {
             float s=lerp(a,b,(k+.5)/looks), up=skyHeight(h,d.y,s);
-            shade+=cloudShade(float3(eye.x+d.x*s,up,eye.y+d.z*s),lerp(1.,skylight[17].w,1.-smoothstep(l.x,l.y,up)))/looks;
+            float edge=.0046*min(33.,max(0.,l.y-up)/max(.03,lamp.toLight.y))*(2.*frac(.618034*(i*looks+k)+.5)-1.+2.*(airTurn-.5)/looks);
+            shade+=cloudShade(float3(eye.x+d.x*s,up+edge,eye.y+d.z*s),lerp(1.,skylight[17].w,1.-smoothstep(l.x,l.y,up)))/looks;
         }
         float under=1.-smoothstep(l.x,l.y,skyHeight(h,d.y,.5*(a+b)));
         skyShade=shade-less; skyPass=lerp(1.,skylight[16].w,under)-less; skyGrey=lerp(skylight[17].rgb,grey,under);
@@ -235,7 +240,7 @@ CloudRay cloudTrace(float h,float2 eye,float3 d,float2 span,float foot,int steps
             // farther before the volume takes over.
             float reach=.5*cloudDepthsWidth(q);
             float4 beyond=cloudDepths(depths,q+sun*(at+reach)+aside), around=cloudDepths(depths,q);
-            float own=deep+last*reach+beyond.x, all=max(own,around.x+around.y);
+            float own=deep+last*reach+beyond.x, all=max(own,around.y), rest=max(0.,around.y-around.x);
             float up=saturate((q.y-l.x)/(l.y-l.x));
             float tilt=clamp(((sky.ground.w+h)*sun.y+s*c)/(sky.ground.w+q.y),-1.,1.);
             float3 beam=lamp.power.rgb*skyBeam(through,smooth,q.y,tilt,lamp.toLight.w);
@@ -253,7 +258,7 @@ CloudRay cloudTrace(float h,float2 eye,float3 d,float2 span,float foot,int steps
             float3 even=lerp(skylightAt(8,up),skylightAt(0,up)*lerp(lerp(sent.w*falls,1.,around.z),1.,cloud.rain.w),around.z);
             // Under a low sun the horizon is far brighter on its side. That light comes in by what lies in its way on both
             // sides, and goes on forward.
-            even+=around.z*skylightAt(18,up)*((around.y-own)/(own+around.y+11.8)+.5*c);
+            even+=around.z*skylightAt(18,up)*((rest-own)/(own+rest+11.8)+.5*c);
             [branch] if(any(sky.cloudShade.rgb!=1.)) even*=sky.cloudShade.rgb;
             source+=even;
             light+=w*source;
@@ -478,6 +483,7 @@ void csCloudMarch(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint membe
     // Nothing is seen of a cloud behind land or behind dense rain.
     span=min(far*stretch,land)<span.x || (falls.left<.01 && !falls.behind) ? float2(0,-1) : float2(span.x,min(span.y,land));
     if(span.y>span.x) span.x=min(span.y,max(span.x,rayClear(id.xy,d,group.xy)));
+    uint mixed=id.x*1664525u+id.y*22695477u+1013904223u; mixed=(mixed^mixed>>15u)*2246822519u; airTurn=float((mixed^mixed>>13u)>>8u)/16777216.;
     CloudRay o=cloudTrace(h,eye,d,span,foot,int(lamp.march.x),falls);
     if(closes) cloudsBeyond(o,h,eye,d,reach);
     traceOut.Store(id.xy,float4(o.light,o.left));
@@ -515,7 +521,9 @@ void wholeStore(uint2 at,float4 v) {
 void csCloudWhole(uint3 id:SV_DispatchThreadID) {
     uint2 at=uint2(id.x,id.y+uint(lamp.part.x));
     if(any(float2(at)>=lamp.trace.xy)) return;
-    float3 d=skyUnfold((at+.5)/lamp.trace.xy); float h=max(.0005,sky.eye.w), foot=3.545/lamp.trace.x;
+    // A third of a texel of the smaller map. At the width of a whole one the shapes lose their thin parts, and mirrors a seventh
+    // of the light of broken clouds.
+    float3 d=skyUnfold((at+.5)/lamp.trace.xy); float h=max(.0005,sky.eye.w), foot=.0046;
     float2 span=cloudSpan(h,d.y), eye=float2(sky.eye.x,sky.eye.z)*.001; float reach=span.y>span.x ? span.x : 0.; span.y=min(span.y,lamp.march.z);
     float4 high=behind.Load(int3(id.xy,0));
     if(skyGround(h,d.y)>0.) { float4 land=landUnder(); high.rgb+=land.rgb*(1.-high.a); high.a=1.-(1.-high.a)*land.a; }
