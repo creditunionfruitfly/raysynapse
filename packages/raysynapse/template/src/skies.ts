@@ -1,4 +1,4 @@
-// Fifteen skies with their weather, ready to use and yours to change: the same as in the C++ starter.
+// Sixteen skies with their weather, ready to use and yours to change: the same as in the C++ starter.
 //   const renderer = await createRenderer({ canvas, ...settings(looks.afternoon), sky: undefined, pipeline: { openSky: true, weather: true } });
 //   show(renderer, skies.fairWeather);
 //   blend(renderer, skies.fairWeather, skies.downpour, t); // In each frame, with t from 0 to 1 over 20 seconds or more.
@@ -107,6 +107,12 @@ export const skies = {
   deepBlueNight: {
     sky: { sun: toward(-40, 60), moon: toward(-30, 240), starTurn: 4.9, stars: 6, look: blueNight, air: { visibility: 150000 } },
     weather: { temperature: 8 },
+    darkest: -9.1,
+  },
+  /** The same hour as a photographer shows it, with a long exposure over a dark land. */
+  brightGalaxy: {
+    sky: { sun: toward(-40, 60), moon: toward(-30, 240), starTurn: 4.9, stars: 10, look: { nightLight: 0.6, galaxy: 3.6, starGlow: 2, starColor: 1.4, galaxyContrast: 1.2 }, air: { visibility: 200000 } },
+    weather: { temperature: 5 },
     darkest: -9.1,
   },
   /** Stealth and ghosts, with enough light to play by. Sun and moon stand opposite each other: a full moon. */

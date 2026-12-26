@@ -95,7 +95,7 @@ Heights are metres above `air.seaLevel`. Clouds grow, thin out or close up when 
 
 ### Start from a finished sky
 
-The starter brings fifteen skies with their weather in [skies.hpp](../examples/starter/template/skies.hpp), from a clear day to a thunderstorm, a blizzard and a deep blue night. Copy the file into any game and change what you like.
+The starter brings sixteen skies with their weather in [skies.hpp](../examples/starter/template/skies.hpp), from a clear day to a thunderstorm, a blizzard and a bright galaxy. Copy the file into any game and change what you like.
 
 ```cpp
 const auto now = skies::blend(skies::fairWeather(), skies::downpour(), t); // t goes from 0 to 1 over the change.
