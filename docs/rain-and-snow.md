@@ -97,15 +97,19 @@ White snow under a grey sky looks grey to a camera, as in real life. Add `render
 
 ## Cost
 
-A dry day draws nothing extra. On a wet one most of the time goes to the ground, and with [reflections](reflections.md) most of that to them.
+A dry day draws nothing extra. A street in rain of 10 millimetres an hour that fills the view at 1080p takes about 10 ms more than a dry one on a laptop. You can leave out each part:
 
-| More than on a dry day, at 1080p on a laptop | Damp | Rain, 10 mm/h | Downpour, 50 mm/h | Snow |
-|---|---:|---:|---:|---:|
-| Medium, without reflections | 2.3 ms | 3.5 ms | 4.6 ms | 3.5 ms |
-| Medium, what reflections add | 4.6 ms | 9.1 ms | 7.2 ms | 1.0 ms |
-| Low, without reflections | 1.7 ms | 2.5 ms | 1.8 ms | 2.7 ms |
+| Part | Medium | High | Leave it out with |
+|---|---:|---:|---|
+| Haze of the rain | 1.5 to 3 ms | 1.5 to 4 ms | Nothing, it is the rain far away. It is less where you have [fog](fog.md) already |
+| Drops | 0.5 to 1.5 ms | up to 1.5 ms | `fx.weatherLook.detail = 0` |
+| Splashes | up to 0.5 ms | up to 1 ms | `fx.weatherLook.splashes = false` |
+| Wet ground | 1 to 1.5 ms | up to 2 ms | An empty `fx.groundWater` |
+| What it mirrors | 4.5 ms | 3.5 to 4.5 ms | `Quality::screenReflections = false`, and a wet street mirrors the sky alone |
 
-These are for a street that fills the view, good to about a millisecond. The drops alone take about 1 ms or less at 10 millimetres an hour. Leave `Quality::screenReflections` off and a wet street mirrors the sky alone. `ReflectionQuality::low` saves about 2 ms.
+The columns are the tier of the [sky](open-sky.md), with [reflections](reflections.md) at medium quality. The map of what is sheltered is too small to measure here. Without reflections damp ground takes about 1.5 ms, a downpour 4 ms and snow 3.5 ms. Low takes about 2 ms.
+
+Keep reflections at `ReflectionQuality::medium` in wet weather. Wet ground then takes one ray for four pixels, and fine glitter on wet asphalt can flicker a little when nothing moves. `ReflectionQuality::high` traces every pixel there, for about 5 ms more and a difference that is hard to see. Choose it for stills and strong graphics cards.
 
 The first use takes about 7 MB of graphics memory. The map of what is sheltered is drawn again when something within 48 metres comes to rest or leaves, or when the camera has gone 8 metres, not every frame.
 
