@@ -59,7 +59,7 @@ static const float CLOUD_UNIT=24.;   // All that repeats in the air frame repeat
 static const float CLOUD_BILLOW=.15; // The large billows move the surface by this much at most.
 static const float CLOUD_DETAIL=.06; // The detail that a march adds, at most.
 // Heads push the skin of a storm out of its volume by so much at most: those of 400 m and those of 150 m.
-static const float STORM_HEADS=.2, STORM_SMALL=.07, STORM_PUSH=STORM_HEADS+STORM_SMALL;
+static const float STORM_HEADS=.24, STORM_SMALL=.08, STORM_PUSH=STORM_HEADS+STORM_SMALL;
 static const float CLOUD_FRINGE=.1;  // Nothing is added farther than this from the surface that the maps hold.
 
 // Whole numbers in, whole numbers out: the same on every graphics card and on the CPU.
@@ -212,7 +212,7 @@ float cloudGap(float3 air) {
 }
 
 // The body of a storm, by its place alone. x: 1 there, 0 away from it. y: 1 on the side where the wind goes. There it
-// dissolves, while new towers grow on the other one.
+// dissolves, while new towers grow on the other one. At the end of its life all of it does.
 float2 cloudStormy(float3 air) {
     float2 o=0;
     if(cloud.reach.w<=0.) return o;
@@ -221,10 +221,12 @@ float2 cloudStormy(float3 air) {
         if(a.z<=0.) continue;
         float2 d=(air.xz-a.xy-cloud.wind.xy*cloud.habit.w*max(0.,air.y-cloud.heaps.y))/a.z;
         float here=1.-smoothstep(2.,2.6,length(d));
-        if(here>o.x) o=float2(here,smoothstep(.2,1.2,dot(d,cloud.wind.xy)));
+        if(here>o.x) o=float2(here,max(smoothstep(.2,1.2,dot(d,cloud.wind.xy)),smoothstep(.72,.95,a.w)));
     }
     return o;
 }
+// How far a head stands out at a place of the noise, 0 to 1. What lies deep in the noise is nearly level.
+float stormHead(float v) { v=(v-.6)/.4; return saturate(.55+.45*(v<0. ? v/(1.-v) : v)); }
 // Patches of some kilometres where a storm is calm, 0, or boils, 1.
 float cloudBoils(float3 air) {
     float3 p=6.2831853/CLOUD_UNIT*float3(air.x,cloudRisen(air.y),air.z);
@@ -309,11 +311,12 @@ CloudSeen cloudDetailed(float3 air,float gap,float push,float width) {
     [branch] if(vast>0.) { // Heads push the skin of a storm outward. Between them it stays where it is.
         float3 q=float3(.6*air.x-.8*air.z,.8*air.x+.6*air.z,rise);
         float small=cloudNoise.SampleLevel(wrap,q/.6,cloudLevel(width,.0047)).r;
-        float calm=cloudBoils(air)*(1.-.7*smoothstep(cloud.reach.w-3.,cloud.reach.w-.5,air.y));
-        // A head is a third as deep as it is wide, and the small ones crowd on top of the large ones.
-        float head=saturate((rough.r-.3)/.45), knob=saturate((small-.3)/.45);
-        form=.6*(head-.5)+.3*(knob-.5)*head; crest=1.-vast;
-        gap-=vast*cloud.matter.w*smoothstep(0.,.25,up)*lerp(.35,1.,calm)*saturate(1.-gap/.4)*(STORM_HEADS*head+STORM_SMALL*knob*lerp(.35,1.,head));
+        float calm=cloudBoils(air)*(1.-.7*smoothstep(cloud.reach.w-3.,cloud.reach.w-.5,air.y)*(1.-smoothstep(cloud.reach.w-.1,cloud.reach.w+.3,air.y)));
+        // Round on top, and between them a line that is no deeper where three of them meet, or the skin would have pores.
+        // The small ones stand on half of the large ones only. The others are smooth.
+        float head=stormHead(rough.r), knob=stormHead(small)*cloudBoils(3.7*air.zxy);
+        form=.4*(head-.6); crest=1.-vast;
+        gap-=vast*cloud.matter.w*smoothstep(0.,.25,up)*lerp(.35,1.,calm)*saturate(1.-gap/.4)*(STORM_HEADS*head+STORM_SMALL*knob*head);
     }
     o.gap=gap;
     if(gap>CLOUD_FRINGE) return o;
@@ -340,8 +343,8 @@ CloudSeen cloudDetailed(float3 air,float gap,float push,float width) {
     float torn=saturate(1.3*soft+.35*(1.-smoothstep(0.,.08,up))*inner);
     float grows=lerp(smoothstep(.45,.8,up/max(.1,column.y-column.x))*(1.-smoothstep(.1,.5,soft)),1.-stormy.y,vast), thins=.08*(1.-grows)*smoothstep(0.,.06,air.y-column.x);
     float shed=soft*kind; // Layers shed no shreds.
-    float reaches=.14*(lerp(.25,.5,shed)-curl*lerp(.95,1.35,shed)); // How far outside wisps begin.
-    float thin=saturate((reaches-gap)/(.14*.3));
+    float strands=.14*(1.+2.*vast), reaches=strands*(lerp(.25,.5,shed)-curl*lerp(.95,1.35,shed)); // How far outside wisps begin.
+    float thin=saturate((reaches-gap)/(.3*strands));
     o.gap-=thins*(.3-curl); // Mostly inward, so a cloud keeps its size.
     float dense=saturate(-o.gap/(cloud.matter.z+width+thins));
     o.gap=lerp(o.gap,min(o.gap,gap-reaches),torn); // The march goes by it, so it is the way to the first thin cloud.

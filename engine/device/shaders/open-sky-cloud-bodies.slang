@@ -5,6 +5,7 @@
 
 #define STORM_RIDERS 14
 #define STORM_CELL .75
+#define STORM_GULLY .08
 #define STORM_BLEND .04
 #define STORM_CREASE .035
 struct CloudTiles {
@@ -578,7 +579,7 @@ groupshared uint bigAll, smallAll;
 static float stormR, stormHigh;
 // The bubbles of a storm: heaps that carry the base, a shelf ahead of it, a core that reaches the anvil, turrets that stand
 // around it, and a line of younger ones that step down to where the wind comes from.
-static const int STORM_HEAPS=12, STORM_SHELF=6, STORM_CORE=10, STORM_TURRETS=7, STORM_LINE=5, STORM_STAGES=5;
+static const int STORM_HEAPS=12, STORM_SHELF=6, STORM_CORE=14, STORM_TURRETS=7, STORM_LINE=5, STORM_STAGES=5;
 static const int STORM_BUBBLES=STORM_HEAPS+STORM_SHELF+STORM_CORE+(STORM_TURRETS+STORM_LINE)*STORM_STAGES;
 float stormRisen(float f) { return 1.-pow(1.-saturate(f),1.5); }
 bool stormBubble(int index,int n,out Bubble o) {
@@ -606,14 +607,15 @@ bool stormBubble(int index,int n,out Bubble o) {
         if(k==0) wide=max(wide,.12*high);
         // Slimmer ones would be pillars. They are taller toward the middle.
         float tall=min(5.5*wide,high*(line ? lerp(.55,.1,part)*lerp(.8,1.15,c.z) : lerp(.92,.34,part)*lerp(.78,1.08,c.y)));
-        if(k==0) tall=1.03*high;
+        if(k==0) tall=high;
         foot=a.xy+float2(cos(turn),sin(turn))*out_*r;
         uint span=k==0 ? 2400u : 1500u;
         float f=frac((float((uint(cloud.unit.z)+uint(k)*311u)%span)+cloud.place.z)/float(span)+(float(j)+.5*c.z)/float(stages));
         float3 e=cloudRand(cloudDice(whole,1000u+uint(k*16+j)));
-        // Wide at the foot, slim above it, and round again at the top. The core opens into the anvil.
-        float form=lerp(1.2,.82,smoothstep(0.,.5,f))+(k==0 ? .75 : .28)*smoothstep(.5,.88,f);
+        // Wide at the foot, slim above it, and round again at the top. Those of the core part below the anvil, as the air does.
+        float form=lerp(1.2,.82,smoothstep(0.,.5,f))+(k==0 ? .1 : .28)*smoothstep(.5,.88,f);
         ball=wide*lerp(.8,1.2,e.x)*form*smoothstep(0.,.12,f)*(1.-smoothstep(.88,1.,f));
+        if(k==0) { float w=2.39996323*float(j)+c.x; foot+=float2(cos(w),sin(w))*.6*r*smoothstep(.45,.85,f); }
         z=tall*stormRisen(f); foot+=(e.yz-.5)*.6*wide; stands=z<1.6*ball;
         tail=max(.3*ball,z-tall*stormRisen(f-1./float(stages))-.6*ball); // Down to the one below.
     }
@@ -626,19 +628,20 @@ bool stormBubble(int index,int n,out Bubble o) {
 }
 // Distance to the bubbles on the list, below zero inside, and the way out of them.
 float stormBody(float3 p,float blend,out float3 way) {
-    float sum=1e-30; way=0;
+    float sum=1e-30, walls=1e-30, close=STORM_GULLY*stormR; float3 open=0; way=0;
     [loop] for(uint i=0u;i<BIGS;++i) {
         if(i>=bigAll) break;
         Bubble b=bigs[i]; float3 up=b.ball.xyz-b.foot, d=p-b.foot;
         float t=saturate(dot(d,up)/max(1e-8,dot(up,up))); d-=up*t; float l=length(d);
-        float w=exp(clamp(-(l-lerp(b.base,b.ball.w,t))/blend,-60.,60.)); sum+=w; way+=w*d/max(l,1e-4);
+        float far=l-lerp(b.base,b.ball.w,t), w=exp(clamp(-far/blend,-60.,60.)); sum+=w; way+=w*d/max(l,1e-4);
+        w=exp(clamp(-far/close,-8.,8.)); walls+=w; open+=w*d/max(l,1e-4);
     }
     [loop] for(uint k=0u;k<SMALLS;++k) {
         if(k>=smallAll) break;
         float3 d=p-smalls[k].xyz; float l=length(d), w=exp(clamp(-(l-smalls[k].w)/blend,-60.,60.)); sum+=w; way+=w*d/max(l,1e-4);
     }
     way/=max(1e-4,length(way));
-    return -blend*log(sum);
+    return -blend*log(sum)-close*smoothstep(.4,.9,1.-length(open)/walls);
 }
 float3 stormDirection(int k,int n,float turn) { // Even over a ball, from its top down.
     float y=1.-2.*(float(k)+.5)/float(n), s=sqrt(max(0.,1.-y*y)), a=2.39996323*float(k)+6.2831853*turn;
@@ -693,7 +696,7 @@ void csCloudStorm(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint membe
                 if(length(p-m)>1.3*size) continue;
                 float3 n; float deep=stormBody(m,STORM_BLEND,n);
                 float here=1.-smoothstep(.45*size,.75*size,abs(deep)); if(here<=0.) continue;
-                float r=size*lerp(.22,.8,pow(frac(v.x*17.3),3.))*lerp(.35,1.,cloudBoils(m))*here*lerp(.55,1.,smoothstep(-.7,.2,n.y))*(1.-.85*smoothstep(cloud.reach.w-2.6,cloud.reach.w-.6,m.y));
+                float r=size*lerp(.22,.8,pow(frac(v.x*17.3),3.))*lerp(.35,1.,cloudBoils(m))*here*lerp(.55,1.,smoothstep(-.7,.2,n.y))*(1.-.85*smoothstep(cloud.reach.w-2.6,cloud.reach.w-.6,m.y)*(1.-smoothstep(cloud.reach.w-.2,cloud.reach.w+.2,m.y)));
                 m-=n*(deep+.3*r); deep=stormBody(m,STORM_BLEND,n)+.3*r; // Once more, or heads would float beside a crease.
                 r*=1.-smoothstep(.2,.5,abs(deep)/max(r,.01)); if(r<.02) continue;
                 m-=n*deep;
