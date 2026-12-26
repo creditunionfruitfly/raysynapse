@@ -10,6 +10,12 @@ Glow and occlusion now share texture decoding and sampling. Each pass still has 
 
 `node --test tools/textures.test.mjs` checks every 11-bit ASTC mode. Both decoders accepted the same 216 of 2,048 modes, and the software decoder matched Basis on all 349,524 reference texels. Editor, material I/O, pack and rig stability and golden asset tests passed. Physical ASTC and ETC2 hardware remain open.
 
+## Check the player helpers against existing output
+
+26 December 2026 · Adoption P0.1 · Compared with `31b4b93e` on Windows.
+
+Removed unused code in the MP3 reader, Night Shift, the Windows viewer and the reference generator. Both ticket variants kept all 1,572,909 bytes, including mip levels. The 20 generated reference files matched. Run `node --test tools/digest.test.mjs` to check the reference. The sound tests passed on Windows and under Node with Emscripten. The Windows builds passed all 15 viewer tests and the Night Shift gameplay test.
+
 ## Ray-traced shadows cost only the games that have them
 
 26 December 2026 · [Ray-traced shadows](ray-traced-shadows.md), [how it works](engineering/how-it-works.md) · Direct3D 12 on an RTX 4090 at 1920 × 1080
