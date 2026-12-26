@@ -60,7 +60,7 @@ struct SkyClouds {
     float cover = 0;        // Share of the ground with cloud above it. 0 draws none, .3 is a fine day, 1 is overcast. [0, 1].
     float heaps = 1;        // 1: single clouds that rise and dissolve. 0: a layer. Between them both. [0, 1].
     float height = 1500;    // Metres above the sea of their flat base. [100, 15000].
-    float thickness = 1200; // Metres to the highest tops. 300 are small fair-weather clouds, 4000 great towers. [50, 15000].
+    float thickness = 1200; // Metres to the highest tops. 300 are small fair-weather clouds, 4000 great towers. A layer stays below 1200 while it has gaps. [50, 15000].
     float density = 1;      // How much light they hold back. 1 is ordinary cloud. [0, 10].
     float size = .5f;       // 0: many small clouds, 1: few wide ones. [0, 1].
     float groups = .7f;     // How much they gather and leave wide gaps. [0, 1].
