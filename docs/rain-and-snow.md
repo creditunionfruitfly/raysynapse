@@ -79,7 +79,7 @@ A `weather::Front` moves the border of two weathers over the land.
 
 ### Wet and snowy surfaces
 
-Every opaque material takes part. Rough stone gets dark, a film fills its pits, hollows become puddles with rings where drops land, and water runs down walls. Snow lies on what faces up. `fx.groundWater` holds what the ground remembers, so you can have a wet street after the rain.
+Every opaque material takes part. Rough stone gets dark, a film fills its pits, hollows on level ground become puddles with rings where drops land, and water runs off slopes and down walls. Snow lies on what faces up. `fx.groundWater` holds what the ground remembers, so you can have a wet street after the rain.
 
 Switch it off for somebody indoors and for water with `stage::Look::weathers = false`, or `DrawStyle::weathers` in your own policy. A surface shader that defines `OWN_WEATHER` is left alone and can call `groundCover` itself.
 
@@ -97,17 +97,19 @@ White snow under a grey sky looks grey to a camera, as in real life. Add `render
 
 ## Cost
 
-A dry day costs nothing. Rain and wet ground are paid apart, so you can have one without the other.
+A dry day draws nothing extra. On a wet one most of the time goes to the ground, and with [reflections](reflections.md) most of that to them.
 
-| At 1080p | GPU time |
-|---|---|
-| Drops at 10 millimetres an hour | TBD ms |
-| Wet ground over the whole view | TBD ms |
-| Reflections that wet ground switches on | TBD ms |
+| More than on a dry day, at 1080p on a laptop | Damp | Rain, 10 mm/h | Downpour, 50 mm/h | Snow |
+|---|---:|---:|---:|---:|
+| Medium, without reflections | 2.3 ms | 3.5 ms | 4.6 ms | 3.5 ms |
+| Medium, what reflections add | 4.6 ms | 9.1 ms | 7.2 ms | 1.0 ms |
+| Low, without reflections | 1.7 ms | 2.5 ms | 1.8 ms | 2.7 ms |
+
+These are for a street that fills the view, good to about a millisecond. The drops alone take about 1 ms or less at 10 millimetres an hour. Leave `Quality::screenReflections` off and a wet street mirrors the sky alone. `ReflectionQuality::low` saves about 2 ms.
 
 The first use takes about 7 MB of graphics memory. The map of what is sheltered is drawn again when something within 48 metres comes to rest or leaves, or when the camera has gone 8 metres, not every frame.
 
-Most of a wet street is its [reflections](reflections.md). Leave `Quality::screenReflections` off and it mirrors the sky alone. On Windows the weather builds one more variant of each camera program that you stage.
+On Windows the weather builds one more variant of each camera program that you stage.
 
 ## Limits
 
@@ -115,9 +117,10 @@ Most of a wet street is its [reflections](reflections.md). Leave `Quality::scree
 - **Shelter reaches 48 metres** from the camera on each side, with an edge as fine as a hand. Farther out everything counts as open.
 - **What moves shelters nothing** until it has stood still for about a second. A roof on wheels stays leaky.
 - **Lamps without shadows light the drops** behind a wall too, and the dry patch under a parked car.
-- **Snow has no depth.** It colours and rounds the surface and leaves no tracks. Paint those with [painted pictures](painted-pictures.md).
+- **Snow has no depth.** It colours and smooths the surface, ends in a line at its edges and leaves no tracks. Paint those with [painted pictures](painted-pictures.md).
 - **No drops on the lens, no sounds and no presets.** They belong to your game.
 - **Glass, hair and eyes stay dry.**
+- **Grass is told by its colour.** Rough green ground carries no water. A dry, brown lawn gets puddles like bare earth. Set `weathers = false` for it, or lower `puddles`.
 - **Photometric raster only.** `Quality::atmosphere` and `Quality::tracing` are refused by name.
 - **Both devices draw the same.** `pipeline.weatherState()` says how many drops there are, how far one sees, and in `reason` why something is missing.
 
