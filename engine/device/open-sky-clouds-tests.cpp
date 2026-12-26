@@ -160,6 +160,9 @@ void layers() {
     }
     expect(apart > 20, "a layer stands over some of the heaps");
     expect(render::detail::cloudNumbers(day(.35f).clouds).sheet < .01, "a few scraps of a layer are left out");
+    const auto patchy = [](float cover, float heaps) { return render::detail::cloudNumbers(day(cover, heaps).clouds).patchy; };
+    expect(patchy(.4f, 1) > .95 && patchy(.55f, 1) > .7, "between heaps a layer starts as single clouds");
+    expect(patchy(.9f, 1) == 0 && patchy(1, 1) == 0 && patchy(.4f, 0) == 0, "a deck, and a layer without heaps, is none of that");
 }
 
 void maps() {

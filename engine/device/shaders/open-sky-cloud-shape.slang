@@ -9,8 +9,8 @@
 //              on it. A layer has four heights in xyzw and shares the last with the next layer, so one lookup is enough.
 //   cloudFar   two squares around the camera, by columns. x: base. y: top, outside that of the nearest cloud.
 //              z: distance to the outline. Inside, below zero, how level the top is. w: how far it has dissolved.
-//   cloudHigh  the widest square. x: thickness of the anvil of a storm, below zero the distance to it. y: sheet or heap. z: kilometres without any
-//              cloud. w: falling water, millimetres an hour.
+//   cloudHigh  the widest square. x: thickness of the anvil of a storm, below zero the distance to it. y: 0 a layer, 1 a heap, between them a
+//              layer that is still single clouds. z: kilometres without any cloud. w: falling water, millimetres an hour.
 // The billows and wisps that a march adds come from cloudNoise. x: round bumps. y: strands. Two bytes for each texel:
 // reads that miss the cache cost most of a march, and they cost by the byte.
 //
