@@ -52,7 +52,7 @@ The [site thumbnail](website/media/tidal-relay.webp) was encoded as WebP from a 
 
 ### Rain and snow
 
-The [street in the rain](docs/rain-blue-hour.webp) is a project image of 26 December 2026 from the browser player of the [weather check](examples/kit-check/weather.cpp), whose street is original code in that file. Build the player and run `node examples/kit-check/weather.mjs --web <player> <new folder> "blue hour"`. It was encoded as WebP. The SHA-256 is `d4c4f43f30cfb0e6a5fe4052d01c1cd8999374fba41c5970334e774147429bd3`.
+The [street in the rain](docs/rain-blue-hour.webp) is a project image of 27 December 2026 from the browser player of the [weather check](examples/kit-check/weather.cpp), whose street is original code in that file. Build the player and run `node examples/kit-check/weather.mjs --web <player> <new folder> "blue hour"`. It was encoded as WebP. The SHA-256 is `76769807db6ee644730c2a3da30ed317dda445f76e161fc6579e23b7e349863e`.
 
 ### Pocket Cosmos
 
