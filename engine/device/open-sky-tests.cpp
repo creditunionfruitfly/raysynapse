@@ -304,6 +304,21 @@ void packing() {
     auto v = f;
     sky.air.seaLevel = 500;
     gpu::detail::skyView(v, sky, view, nullptr, {640, 480}, {.25f, -.25f}, {0, 0}, .016f, 70000, 2);
+    // The faintest stars fade in a picture that is too wide for its pixels, by the pixel in its middle.
+    const auto faintest = [&](float fov, unsigned width, unsigned height, SkyTier tier) {
+        const float t = std::tan(glm::radians(fov) / 2);
+        gpu::detail::FogBasis eye = view;
+        eye.right = {t * float(width) / float(height), 0, 0}, eye.up = {0, t, 0};
+        sky.tier = tier;
+        auto one = gpu::detail::skyFrame(sky);
+        gpu::detail::skyView(one, sky, eye, nullptr, {width, height}, {0, 0}, {0, 0}, .016f, 1, 1);
+        sky.tier = OpenSky{}.tier;
+        return one.optics.z;
+    };
+    near(faintest(74, 1920, 1080, SkyTier::medium), 1, 1e-6, "all of them in a wide picture of full size");
+    const float some = faintest(74, 1280, 720, SkyTier::medium);
+    expect(some > .2f && some < .9f && faintest(100, 960, 540, SkyTier::high) == 0, "fewer in a small one and none in a tiny one");
+    expect(faintest(40, 1920, 1080, SkyTier::low) == 0, "none on the low tier");
     near(v.eye.w, 1, 1e-6, "height above the sea");
     expect(v.previousEye.w == 0 && glm::vec3(v.previousForward) == view.forward, "a first frame has no history");
     near(v.clock.z, 70000 % 65536, 0, "the frame number wraps");

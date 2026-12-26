@@ -46,7 +46,7 @@ struct SkyFrame {
     glm::vec4 glow;                  // horizonGlow less 1, twinkle.
     glm::vec4 cloudColor;            // w: cloudContrast.
     glm::vec4 cloudShade;            // w: silver.
-    glm::vec4 optics;                // halo, rainbow, 1 if the picture of the sky holds the faintest stars.
+    glm::vec4 optics;                // halo, rainbow, how much of the faintest stars the picture of the sky holds.
     glm::vec4 starLook;              // faintStars, starSize, starColor, starGlow.
     glm::vec4 galaxyLook;            // w: galaxyContrast.
     glm::vec4 nightLook;             // nebulae, aureole, sunEdge, OpenSky::shootingStars.
@@ -112,6 +112,9 @@ inline void skyView(SkyFrame& f, const render::OpenSky& s, const FogBasis& view,
     f.previousRight = {p.right, 0};
     f.previousUp = {p.up, 0};
     f.screen = {float(screen.x), float(screen.y), 1.f / float(screen.x), 1.f / float(screen.y)};
+    // A cell of the faintest stars needs some pixels, from 2.4 across for none of them to 3.15 for all.
+    const float cell = 1.5708f / 264, pixel = 4 * glm::length(view.right) * glm::length(view.up) * f.screen.z * f.screen.w;
+    f.optics.z *= std::clamp((cell * cell / std::max(pixel, 1e-12f) - 5.8f) / 4.1f, 0.f, 1.f);
     f.jitter = {jitter, lastJitter};
     f.clock = {float(s.time - std::floor(s.time / skyHour) * skyHour), step, float(frame % 65536), exposure};
 }

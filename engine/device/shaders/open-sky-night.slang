@@ -298,9 +298,9 @@ float starSpot(float2 away,float wings,float reach) {
 
 // Stars that are too many and too faint to draw one by one, from magnitude 6.8 to 10: one in each cell of a cube around
 // the earth. A pixel looks at the four cells that can reach it, so the cost is the same for every pixel. An eye sees no
-// colour in them. `m`: the direction in the star map, `f`: that of the camera in it. `size`: solid angle of a pixel. In
-// a picture so wide that a cell is only a few pixels large they fade away.
-static const float CARPET=264.; // Cells along an edge of the cube.
+// colour in them. `m`: the direction in the star map, `f`: that of the camera in it. `size`: solid angle of the pixel.
+// optics.z lets them fade in a picture so wide that a cell is only a few pixels large, all over it alike.
+static const float CARPET=264.; // Cells along an edge of the cube, as skyView() has it.
 struct Carpet {
     float2 inside,wide;   // From the pixel to its first cell, in cells, and their size on the face of the cube.
     float2 along,stretch; // What a way on that face loses toward the eye, and what the edge of a flat picture adds.
@@ -316,8 +316,7 @@ float carpetStar(Carpet k,uint n,float2 cell) {
     return spot*spot*(.1*z+.9*z4*z4);
 }
 float starCarpet(float3 m,float3 f,float size,float band) {
-    const float turn=.5*SKY_PI/(3.*CARPET);
-    float shown=saturate((turn*turn/size-1.)/3.), facing=dot(m,f); // From 3 to 6 pixels for a cell.
+    float facing=dot(m,f);
     float3 a=abs(m); bool x=a.x>=max(a.y,a.z), y=a.y>=a.z;
     float3 q=x ? m : y ? m.yzx : m.zxy, g=x ? f : y ? f.yzx : f.zxy;
     // The place on a face of the cube in cells, which all have nearly the same size in the sky.
@@ -330,7 +329,7 @@ float starCarpet(float3 m,float3 f,float size,float band) {
     const uint odd=2654435761u;
     float sum=carpetStar(k,n*odd,0.)+carpetStar(k,(n+1u)*odd,float2(1,0))+carpetStar(k,(n+row)*odd,float2(0,1))+carpetStar(k,(n+row+1u)*odd,1.);
     // In the band many stand so close that they add up.
-    return sky.stars[0].w*1.9e-3*sky.starLook.x*sky.starLook.y*sky.starLook.y*(1.+2.*saturate(2.*band-.2))*shown*sum/(.72*SKY_PI*size);
+    return sky.stars[0].w*1.9e-3*sky.starLook.x*sky.starLook.y*sky.starLook.y*(1.+2.*saturate(2.*band-.2))*sky.optics.z*sum/(.72*SKY_PI*size);
 }
 
 #ifdef GALAXY_PASS
