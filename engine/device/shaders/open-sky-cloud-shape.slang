@@ -294,6 +294,8 @@ CloudSeen cloudDetailed(float3 air,float gap,float push,float width) {
     if(gap>CLOUD_FRINGE+.2*vast) return o;
     float4 column=cloudFarAt(air.xz); float kind=cloudHighAt(air.xz).y;
     float up=max(0.,air.y-column.x), rise=cloudRisen(air.y), soft=column.w, inner=smoothstep(0.,.05,-column.z), uneven=cloudUneven(up,inner,lerp(.35,.1,kind))*cloud.matter.w; // A layer has lumps below.
+    // How close the eye is, for looks into a cloud and not for the way to it, and how far the body that the maps hold.
+    float close=slight*(1.-smoothstep(.006,.012,width))*(1.-smoothstep(.5,1.2,length(air-float3(cloud.eye.x,sky.eye.w,cloud.eye.y)))), bare=max(0.,gap-.005);
     // Billows on billows: the small ones stand on the large ones and hardly in the creases between them. Less of all
     // away from the body, or bits would float beside it.
     float2 rough=cloudBillows(air,width);
@@ -318,7 +320,7 @@ CloudSeen cloudDetailed(float3 air,float gap,float push,float width) {
             float3 s=float3(5.*air.x+12.*air.z,5.*air.z-12.*air.x,13.*rise)/13.;
             float2 m=cloudNoise.SampleLevel(wrap,s/(24./13./20.),cloudLevel(width,.00072));
             float k=1.-smoothstep(.006,.012,width);
-            lump+=.9*k*cloudCrease(m.r-.5)*saturate(1.+2.*lump); curl+=.4*k*(m.g-.5);
+            lump+=.9*k*cloudCrease(m.r-.5)*saturate(1.+2.*lump); curl+=.4*k*(m.g-.5)+close*(1.2*(m.g-.5)+.15);
         }
         o.gap-=2.*CLOUD_DETAIL*uneven*(cloud.reach.w>0. ? slight : 1.)*saturate(1.-gap/.05)*crowd*lump;
         o.fold=saturate(o.fold+crowd*lump);
@@ -330,7 +332,9 @@ CloudSeen cloudDetailed(float3 air,float gap,float push,float width) {
     float grows=lerp(smoothstep(.45,.8,up/max(.1,column.y-column.x))*(1.-smoothstep(.1,.5,soft)),1.-stormy.y,vast), thins=.08*(1.-grows)*smoothstep(0.,.06,air.y-column.x);
     float shed=soft*kind; // Layers shed no shreds.
     float reaches=.14*(lerp(.25,.5,shed)-curl*lerp(.95,1.35,shed)); // How far outside wisps begin.
-    float thin=saturate((reaches-gap)/(.14*.3));
+    // From a few hundred metres wisps that fade over 40 m are a smooth veil, and a bit of cloud that a billow lifts off the
+    // body stands on a cone of it. So close up they are finer, have sharper edges and hold to the body.
+    float thin=saturate((reaches-3.5*close*bare-gap)/(.14*lerp(.3,.12,close)));
     o.gap-=thins*(.3-curl); // Mostly inward, so a cloud keeps its size.
     float dense=saturate(-o.gap/(cloud.matter.z+width+thins));
     o.gap=lerp(o.gap,min(o.gap,gap-reaches),torn); // The march goes by it, so it is the way to the first thin cloud.

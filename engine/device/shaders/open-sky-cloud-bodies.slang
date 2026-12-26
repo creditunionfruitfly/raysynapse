@@ -102,7 +102,8 @@ static uint puffs[PUFFS];
 static int puffCount;
 static float puffTop;  // The highest point of the puffs in the list.
 static float puffBlend; // Width of the creases between puffs: wide ones have wide creases.
-static float puffFree; // No puff that is missing from the list is nearer than this.
+static float puffFree; // No puff that is missing from the list is nearer than this. One that found no room counts as
+    // just out of reach: with zero there would be cloud in the whole column, a rope from the ground up.
 
 float2 cloudCell(int2 cell,float size) { return float2(cell)*size; }
 int2 cloudWhole(int2 cell,float size) { return cell+cloud.unit.xy*int(CLOUD_UNIT/size+.5); }
@@ -197,7 +198,7 @@ void cloudPuff(float2 foot,float floorHere,float z,float r,float soft,bool stand
     float away=cloudAway(p,air);
     if(away>margin) { puffFree=min(puffFree,away); return; }
     uint n=listedCount.add(1u);
-    if(n<LISTED) listed[n]=p; else puffFree=min(puffFree,max(0.,away));
+    if(n<LISTED) listed[n]=p; else puffFree=min(puffFree,margin);
 }
 // How torn a part of a cloud is: more with its age and on the side where the wind goes.
 float cloudAged(Heap h,float2 off) {
@@ -410,7 +411,7 @@ void cloudKeep(float2 air,float margin) {
         if(i>=all) break;
         float away=cloudAway(listed[i],air), w=exp(-3.*max(-2.,away)/max(.1,listed[i].head.w));
         size+=w*listed[i].head.w; sum+=w;
-        if(away<=margin && puffCount<PUFFS) { puffs[puffCount++]=i; puffTop=max(puffTop,max(listed[i].head.y+listed[i].head.w,listed[i].foot.y+listed[i].foot.w)); } else puffFree=min(puffFree,max(0.,away));
+        if(away<=margin && puffCount<PUFFS) { puffs[puffCount++]=i; puffTop=max(puffTop,max(listed[i].head.y+listed[i].head.w,listed[i].foot.y+listed[i].foot.w)); } else puffFree=min(puffFree,margin);
     }
     puffBlend=clamp(.07*size/sum,.025,.16);
 }
