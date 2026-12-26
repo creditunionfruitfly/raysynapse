@@ -25,10 +25,11 @@ using CloudFrame = render::detail::CloudFrame;
 struct CloudSizes {
     int boxes = 3;                                 // Around the camera, each twice as wide as the last.
     int columns = 384, heights = 43;               // Of one box. Four heights share a texel and neighbours share one: 1 + 3 n.
+    int stormHeights = 85;                         // The same of a storm, which has a quarter of the columns to itself.
     double box = 15.36, known = .25;               // Kilometres: width of the first box, and the longest distance that it holds.
     int across = 1024, high = 512;                 // Columns along the side.
     double farWide = 65.536, farWider = 262.144, highWide = 262.144;
-    [[nodiscard]] int layers(bool storms) const { return (boxes + (storms ? 1 : 0)) * (heights - 1) / 3; }
+    [[nodiscard]] int layers(bool storms) const { return (boxes * (heights - 1) + (storms ? stormHeights - 1 : 0)) / 3; }
     [[nodiscard]] std::uint64_t bytes(bool storms) const {
         std::uint64_t noise = 0;
         for (std::uint64_t n = noiseSize; n > 0; n /= 2)
@@ -52,13 +53,13 @@ struct CloudSizes {
 struct CloudTiles {
     static constexpr int most = 15;
     glm::ivec4 size{0}; // Texels along the side of a tile, number of tiles, first layer or slab, texels of the map.
-    std::array<glm::vec4, most> tiles{}; // First texel, corner in the air frame.
+    std::array<glm::vec4, most> tiles{}; // First texel, corner in the air frame. The volume of a storm goes with it, so its tiles have no corner.
 };
 static_assert(sizeof(CloudTiles) == 256);
 
-enum class CloudStep { noise, noiseLevel, boxes, columns, high };
+enum class CloudStep { noise, noiseLevel, boxes, storms, columns, high };
 // `groups` for dispatch. noiseLevel writes level `level` from the one before, boxes writes layers `tiles.size.z` times
-// the layers of a box and on, columns writes layer tiles.size.z.
+// the layers of a box and on, storms writes those after the last box, columns writes layer tiles.size.z.
 struct CloudTask {
     CloudStep pass = CloudStep::noise;
     int level = 0;
@@ -75,7 +76,7 @@ inline CloudFrame cloudFrame(const render::OpenSky& sky, glm::dvec3 eye, const C
     f.place.w = z.boxes > 0 ? ready : 0;
     const glm::dvec2 moved = (glm::dvec2(sky.driftX, sky.driftZ) - lastDrift) / 1000.;
     f.drift.x = float(moved.x), f.drift.y = float(moved.y);
-    f.eye.z = float(z.columns), f.eye.w = float(z.boxes);
+    f.eye.z = float(z.columns), f.eye.w = float(z.boxes), f.drift.w = float(z.stormHeights);
     const auto shift = [&](double wide) { return glm::vec2(cloudMod(f.unit.x * cloudUnit, wide), cloudMod(f.unit.y * cloudUnit, wide)); };
     // The heights of the boxes come in few sizes, so that a change of the weather rarely makes them anew.
     constexpr std::array<glm::vec2, 7> tall{{{1.5f, 1.2f}, {2.5f, 1.25f}, {4, 1.3f}, {6, 1.4f}, {9, 1.6f}, {13, 1.75f}, {20, 1.9f}}};
@@ -200,18 +201,14 @@ class CloudSchedule {
     [[nodiscard]] int quarter() const { return across() / 2; }
     void storms(std::vector<CloudTask>& out, const CloudFrame& f, int from, int count) const {
         const int h = quarter();
-        auto w = work(CloudStep::boxes, 32, z_.boxes, z_.columns);
+        auto w = work(CloudStep::storms, 32, 0, z_.columns);
         int k = 0;
         for (int i = 0; i < 4; ++i) {
-            const auto &a = f.storms[std::size_t(2 * i)], &b = f.storms[std::size_t(2 * i + 1)];
-            if (a.z <= 0)
+            if (f.storms[std::size_t(2 * i)].z <= 0)
                 continue;
-            const glm::vec2 lean = glm::vec2(f.wind) * f.habit.w * std::max(0.f, b.x - f.heaps.y); // cloudStormPlace.
-            const float wide = 5.2f * a.z + glm::length(lean);
             for (int j = 0; j < h * h; ++j, ++k)
                 if (k >= from && k < from + count)
-                    put(out, w, {glm::vec2((i % 2 * h + j % h) * 32, (i / 2 * h + j / h) * 32),
-                                 glm::vec2(a) + .5f * lean + wide * (glm::vec2(j % h, j / h) / float(h) - .5f)});
+                    put(out, w, {(i % 2 * h + j % h) * 32, (i / 2 * h + j / h) * 32, 0, 0});
         }
         if (w.tiles.size.y > 0)
             out.push_back(w);

@@ -225,8 +225,8 @@ float2 cloudStormy(float3 air) {
     }
     return o;
 }
-// How far a head stands out at a place of the noise, 0 to 1. What lies deep in the noise is nearly level.
-float stormHead(float v) { v=(v-.6)/.4; return saturate(.55+.45*(v<0. ? v/(1.-v) : v)); }
+// How far a head stands out at a place of the noise, 0 to 1: a steep side between a round top and a level border.
+float stormHead(float v) { v=(v-.55)/.2; return .5+.5*v/(1.+abs(v)); }
 // Patches of some kilometres where a storm is calm, 0, or boils, 1.
 float cloudBoils(float3 air) {
     float3 p=6.2831853/CLOUD_UNIT*float3(air.x,cloudRisen(air.y),air.z);

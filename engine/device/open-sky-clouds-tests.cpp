@@ -135,6 +135,36 @@ void storms() {
     for (int i = 0; i < 14400; ++i)
         lowestFloor = std::min(lowestFloor, reader.stormFloor(glm::vec2(levels.storms[4]) + glm::vec2(i % 120 - 60, i / 120 - 60) * .2f));
     expect(levels.heaps.y + lowestFloor - .04f > levels.reach.x, "the maps hold the shelf: " + std::to_string(lowestFloor));
+    // A crowd of turrets: it gets lower away from the core, stays within the volume that holds it, and grows without a jump.
+    const auto& body = levels.storms[4];
+    const auto top = [&](float x, float z) { render::detail::CloudReader::Column o; reader.storm(o, glm::vec2(body) + glm::vec2(x, z), 2); return o.solid > 0 ? o.top : 0.f; };
+    float middle = 0, upwind = 0;
+    for (int i = -4; i <= 4; ++i)
+        middle = std::max(middle, top(1.5f, float(i) * .5f)), upwind = std::max(upwind, top(-7.5f, float(i)));
+    expect(middle > 11 && upwind > 1.5f && upwind < 8, "lower towers stand where the wind comes from: " + std::to_string(upwind) + " and " + std::to_string(middle));
+    for (float age : {.05f, .1f, .3f, .5f, .7f, .9f})
+        for (int n = 0; n < render::detail::CloudReader::stormBubbles; ++n) {
+            const float grow = render::detail::CloudReader::ease(0, .3f, age), fall = render::detail::CloudReader::ease(.7f, 1, age);
+            const auto m = reader.stormBubble(2, n, body.z * std::lerp(.45f, 1.f, grow) * (1 - .5f * fall), (levels.storms[5].x - levels.heaps.y) * std::lerp(.2f, 1.f, grow) * (1 - .35f * fall));
+            if (m.size <= 0)
+                continue;
+            const float up = std::max(0.f, m.head.y - levels.heaps.y), wide = std::max(2.4f * body.z - 1.2f * body.z * up / (levels.storms[5].x - levels.heaps.y), 1.2f * body.z);
+            const glm::vec2 off = glm::vec2(m.head.x, m.head.z) - glm::vec2(body) - glm::vec2(levels.wind) * levels.habit.w * up;
+            expect(glm::length(off) + m.size < wide + .15f, "bubble " + std::to_string(n) + " stays in the volume at age " + std::to_string(age) + ": " + std::to_string(glm::length(off) + m.size) + " of " + std::to_string(wide));
+            expect(m.head.y + m.size < levels.reach.y - .15f, "and below its ceiling: " + std::to_string(m.head.y + m.size) + " of " + std::to_string(levels.reach.y));
+        }
+    // Mean thickness of cloud over many places: one alone jumps where an overhang passes, and the anvil begins thin at its full height.
+    double last = 0;
+    for (int i = 1; i < 1000; ++i) {
+        s.clouds.storms[2].age = float(i) * .001f;
+        const SkyCloudField now(s);
+        double thick = 0;
+        for (int k = 0; k < 100; ++k)
+            if (const auto here = now.at(20000 + (k % 10 - 5) * 900., -3000 + (k / 10 - 5) * 900.); here.cover > 0)
+                thick += (here.top - here.base - (here.clearTo - here.clearFrom)) / 100;
+        expect(i == 1 || std::abs(thick - last) < 200, "a storm grows and goes without a jump at age " + std::to_string(i) + ": " + std::to_string(last) + " to " + std::to_string(thick));
+        last = thick;
+    }
     s.clouds.storms[2].age = 1;
     expect(SkyCloudField(s).at(20000, -3000).cover == 0, "a storm of age 1 is gone");
     auto wet = day(1, 0, 2500);
@@ -190,7 +220,12 @@ void tiles() {
     using namespace gpu::detail;
     const auto medium = cloudSizes(render::SkyTier::medium), low = cloudSizes(render::SkyTier::low);
     near(double(medium.columns) * medium.columns * medium.layers(false) * 4 / 1e6, 24.8, .1, "megabytes of the boxes on medium");
-    expect(low.layers(false) == 0 && low.layers(true) == 14, "low has no boxes, only room for storms");
+    expect(low.layers(false) == 0 && low.layers(true) == 28, "low has no boxes, only room for storms");
+    for (const auto tier : {render::SkyTier::low, render::SkyTier::medium, render::SkyTier::high}) {
+        const auto z = cloudSizes(tier);
+        expect((z.heights - 1) % 3 == 0 && (z.stormHeights - 1) % 3 == 0, "four heights share a texel and neighbours share one");
+        expect(double(z.bytes(true) - z.bytes(false)) / 1e6 < (tier == render::SkyTier::high ? 30 : tier == render::SkyTier::low ? 7.5 : 16.6), "megabytes of the storms");
+    }
     auto s = day(.3f);
     s.clouds.storms[1] = {.x = 9000, .z = 9000, .radius = 4000};
     const auto f = cloudFrame(s, {5000, 60, -9000}, medium, {});
@@ -226,7 +261,7 @@ void tiles() {
             for (int k = 0; k < w.tiles.size.y; ++k) {
                 const auto t = w.tiles.tiles[std::size_t(k)];
                 seen[{int(w.pass), w.tiles.size.z}].insert({int(t.x), int(t.y)});
-                if (w.pass != CloudStep::boxes || w.tiles.size.z >= medium.boxes)
+                if (w.pass != CloudStep::boxes)
                     continue;
                 ++renewed;
                 const glm::vec2 d = glm::max(glm::vec2(0), glm::max(glm::vec2(t.z, t.w) - glm::vec2(f.eye), glm::vec2(f.eye) - glm::vec2(t.z, t.w) - 1.28f));
@@ -238,7 +273,8 @@ void tiles() {
     expect(close.size() >= 16, "the near tiles are new after 144 frames: " + std::to_string(close.size()));
     for (int i = 0; i < 3; ++i)
         expect(seen[{int(CloudStep::boxes), i}].size() == 144, "every tile of every box comes round: " + std::to_string(seen[{int(CloudStep::boxes), i}].size()));
-    expect(seen[{int(CloudStep::boxes), 3}].size() == 36, "and those of a storm");
+    expect(seen[{int(CloudStep::storms), 0}].size() == 36, "and those of a storm");
+    near(f.drift.w, medium.stormHeights, 0, "the shaders know the heights of a storm");
     expect(seen[{int(CloudStep::columns), 0}].size() == 256 && seen[{int(CloudStep::columns), 1}].size() == 256 && seen[{int(CloudStep::high), 0}].size() == 64, "so do the far maps");
     // The way of the camera only makes tiles later that lie behind it.
     const auto count = [&](glm::vec2 ahead) {

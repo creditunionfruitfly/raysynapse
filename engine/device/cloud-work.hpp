@@ -88,7 +88,7 @@ enum CloudItem : std::uint32_t {
 // clouds in it are.
 enum CloudOwn : std::uint32_t { CLOUD_RAYS, CLOUD_TRACE = 2, CLOUD_PLACES, CLOUD_SPOTS, CLOUD_OWN };
 enum CloudPass : std::uint32_t {
-    CLOUD_MAKE_NOISE, CLOUD_NOISE_LEVEL, CLOUD_MAKE_NEAR, CLOUD_MAKE_FAR, CLOUD_MAKE_HIGH, CLOUD_MAKE_DEPTHS, CLOUD_MAKE_SHADOW,
+    CLOUD_MAKE_NOISE, CLOUD_NOISE_LEVEL, CLOUD_MAKE_NEAR, CLOUD_MAKE_STORM, CLOUD_MAKE_FAR, CLOUD_MAKE_HIGH, CLOUD_MAKE_DEPTHS, CLOUD_MAKE_SHADOW,
     CLOUD_MAKE_SKYLIGHT, CLOUD_SHADOW_HEAD, CLOUD_MAKE_WHOLE, CLOUD_MAKE_COVER, CLOUD_COVER_MANY, CLOUD_MARCH, CLOUD_MAKE_SHAFTS, CLOUD_MAKE_AROUND, CLOUD_REBUILD,
     HIGH_MAKE_SEED, HIGH_MAKE_HAIR, HIGH_MAKE_STRANDS, HIGH_MAKE_FIBRES, HIGH_MAKE_CELLS, HIGH_MAKE_WIDE, HIGH_MAKE_LEVEL, HIGH_MAKE_AIR,
     HIGH_PICTURE, HIGH_WHOLE, HIGH_SHADOW,
@@ -139,6 +139,7 @@ inline constexpr std::array<SkyProgram, CLOUD_PASSES> programs{{
     {"open-sky-cloud-noise", "csCloudNoise", noise},
     {"open-sky-cloud-noise-level", "csCloudNoiseLevel", noiseLevel},
     {"open-sky-cloud-near", "csCloudNear", boxes},
+    {"open-sky-cloud-storm", "csCloudStorm", boxes},
     {"open-sky-cloud-far", "csCloudFar", columns},
     {"open-sky-cloud-high", "csCloudHigh", kinds},
     {"open-sky-cloud-depths", "csCloudDepths", depths},
@@ -450,6 +451,7 @@ class CloudWork {
             list.before.push_back(SkyList::place(CLOUD_NOISE_WORK, {CLOUD_NOISE, level}, glm::uvec3(unsigned(task.tiles.size.w))));
             break;
         case CloudStep::boxes: map(CLOUD_MAKE_NEAR, CLOUD_NEAR); break;
+        case CloudStep::storms: map(CLOUD_MAKE_STORM, CLOUD_NEAR); break;
         case CloudStep::columns: map(CLOUD_MAKE_FAR, CLOUD_FAR); break;
         case CloudStep::high: map(CLOUD_MAKE_HIGH, CLOUD_HIGH); break;
         }
