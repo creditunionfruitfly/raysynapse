@@ -240,7 +240,7 @@ class CloudWork {
 
         // The maps rest in the moving air around the window. All of them are made at once where nobody sees the picture
         // stand still: in the very first frame and behind a cut.
-        const bool once = in.cut || first;
+        bool once = in.cut || first;
         first = false;
         const glm::dvec2 drift(s.driftX, s.driftZ);
         const bool began = low.begun;
@@ -256,6 +256,8 @@ class CloudWork {
                     low.restart();
                     low.begun = false;
                 }
+                if (sizes.noise != old.noise) // As a cut: one longer frame where a player chooses another quality.
+                    low.step = 0, once |= began;
                 low.ready = 0;
                 items[CLOUD_NEAR].size = {};
             }
@@ -364,6 +366,7 @@ class CloudWork {
         int step = 0;    // Of STEPS.
         int box = 0;     // Of CloudSchedule::startSteps.
         float ready = 0; // How much the boxes count.
+        unsigned fair = 0; // Frames since the last storm.
         float grown = 0; // How far the clouds have appeared.
         glm::vec2 rise{0}; // The heights that the boxes hold: see CloudFrame::nearRise.
         bool begun = false;
@@ -439,7 +442,7 @@ class CloudWork {
         };
         switch (task.pass) {
         case CloudStep::noise: {
-            const auto n = unsigned(CloudSizes::noiseSize);
+            const auto n = unsigned(low.schedule.sizes().noise);
             list.before.push_back(SkyList::pass(CLOUD_MAKE_NOISE, {{block}, {CLOUD_NOISE_WORK}}, task.groups));
             list.before.push_back(SkyList::place(CLOUD_NOISE_WORK, {CLOUD_NOISE, 0}, {n, n, n / Low::SLABS}, {0, 0, unsigned(task.tiles.size.z)}));
             break;
@@ -459,8 +462,8 @@ class CloudWork {
     }
     void makeLow(const render::OpenSky& s, const SkyFrame& frame, bool once) {
         const auto& sizes = low.schedule.sizes();
-        const auto n = unsigned(CloudSizes::noiseSize), across = unsigned(sizes.across), kinds = unsigned(sizes.high);
-        items[CLOUD_NOISE] = {"Cloud noise", SkyShape::volume, SkyFormat::byte2, {n, n, n}, unsigned(CloudSizes::noiseLevels)};
+        const auto n = unsigned(sizes.noise), across = unsigned(sizes.across), kinds = unsigned(sizes.high);
+        items[CLOUD_NOISE] = {"Cloud noise", SkyShape::volume, SkyFormat::byte2, {n, n, n}, unsigned(sizes.noiseLevels())};
         items[CLOUD_NOISE_WORK] = {"Cloud noise in work", SkyShape::numbers, SkyFormat::half4, {low.step <= Low::SLABS ? 256 * n * n / 4 : 0, 1, 1}};
         items[CLOUD_FAR] = {"Columns of clouds", SkyShape::layers, SkyFormat::half4, {across, across, 2}};
         items[CLOUD_HIGH] = {"Kinds of clouds", SkyShape::flat, SkyFormat::half4, {kinds, kinds, 1}};
@@ -473,11 +476,14 @@ class CloudWork {
         auto& boxes = items[CLOUD_NEAR];
         const auto higher = cloudFrame(s, {centre.x, 0, centre.y}, sizes, {s.driftX, s.driftZ}).nearRise;
         const glm::vec2 rise(higher.y, higher.z);
-        bool waits = boxes.size.z < depth || low.rise != rise;
+        // A storm that has been gone for a minute gives its layers back in the same way.
+        low.fair = stormy ? 0 : low.fair + 1;
+        const bool spare = low.fair > 3600 && boxes.size.z > depth;
+        bool waits = boxes.size.z < depth || low.rise != rise || spare;
         if (waits) {
             low.ready = once || !boxes.wanted() ? 0.f : std::max(0.f, low.ready - 4 * FADE);
             if (low.ready <= 0) {
-                boxes = {"Clouds near the camera", SkyShape::layers, SkyFormat::byte4, {columns, columns, std::max(depth, boxes.size.z)}};
+                boxes = {"Clouds near the camera", SkyShape::layers, SkyFormat::byte4, {columns, columns, spare ? depth : std::max(depth, boxes.size.z)}};
                 low.box = CloudSchedule::farSteps, low.rise = rise;
                 cloud.nearRise = higher;
                 waits = false;
@@ -490,7 +496,7 @@ class CloudWork {
         while (low.step < Low::STEPS) {
             const int step = low.step++, wide = step - Low::SLABS - 1, lights = wide - Low::WIDE;
             if (step <= Low::SLABS) {
-                CloudSchedule::noise(tasks);
+                low.schedule.noise(tasks);
                 if (step < Low::SLABS) {
                     run(shape, tasks[std::size_t(step)]);
                 } else {

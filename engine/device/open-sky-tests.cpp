@@ -690,9 +690,9 @@ void clouds() {
         }
         expect(work.clouds.own && work.clouds.marched, "each tier has clouds of its own for a view");
         near(density(), 120, 1e-3, "clouds behind a cut are all there");
-        const unsigned limit = tier == render::SkyTier::low ? 70 : tier == render::SkyTier::medium ? 117 : 225; // Wanted: 45, 110 and 220.
-        // The air alone takes 8 MB.
-        expect(peak < (limit - 8) * MB, "megabytes of a tier with everything: " + std::to_string(peak / MB + 8) + " of " + std::to_string(limit));
+        const unsigned limit = tier == render::SkyTier::low ? 47 : tier == render::SkyTier::medium ? 110 : 200;
+        // The air alone takes 8.4 MB, and the milky way one at night.
+        expect(peak < (limit - 9.5) * 1e6, "megabytes of a tier with everything: " + std::to_string(peak / 1e6 + 9.5) + " of " + std::to_string(limit));
     }
     // A cut to another place draws the whole sky again, one at the same place does not.
     const auto strips = [&] { return std::ranges::count_if(work.clouds.list.before, [](const auto& p) { return p.program == CLOUD_MAKE_WHOLE; }); };
@@ -736,6 +736,23 @@ void clouds() {
         const auto w = work.clouds.over.whole;
         near(w.x + w.y, 1, 1e-5, "shares of the whole sky");
         near(w.y, w.z, 1e-5, "its light and what it leaves fade together");
+    }
+    // A storm has layers of its own, which go a minute after it. The other clouds stay.
+    {
+        sky.clouds.cover = .4f;
+        for (int i = 0; i < 200; ++i)
+            step(0, {1280, 720});
+        const auto stormy = memory();
+        sky.clouds.storms = {};
+        for (int i = 0; i < 3500; ++i)
+            step(0, {1280, 720});
+        expect(memory() == stormy, "the layers of a storm wait for the next one");
+        for (int i = 0; i < 400; ++i) {
+            step(0, {1280, 720});
+            expect(work.clouds.on, "clouds stay while the layers of a storm go");
+        }
+        const auto size = cloudSizes(sky.tier);
+        expect(stormy - memory() == 4ull * size.columns * size.columns * (size.layers(true) - size.layers(false)), "and go when none comes");
     }
     sky.clouds = {}, sky.highClouds = {};
     for (int i = 0; i < 200; ++i)

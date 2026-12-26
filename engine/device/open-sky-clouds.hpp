@@ -12,6 +12,7 @@
 #include "../render/open-sky-clouds.hpp"
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -29,21 +30,24 @@ struct CloudSizes {
     double box = 15.36, known = .25;               // Kilometres: width of the first box, and the longest distance that it holds.
     int across = 768, high = 384;                  // Columns along the side: 64 and 256 metres wide in the two far maps, 512 in the high one.
     double farWide = 49.152, farWider = 196.608, highWide = 196.608; // On the ground, clouds 98 kilometres away stand half a degree high.
+    int noise = 128; // Texels along a side of the noise, 1.6 kilometres wide. Every tier has the smaller levels of the same one.
     [[nodiscard]] int layers(bool storms) const { return (boxes + (storms ? 1 : 0)) * (heights - 1) / 3; }
     [[nodiscard]] std::uint64_t bytes(bool storms) const {
-        std::uint64_t noise = 0;
-        for (std::uint64_t n = noiseSize; n > 0; n /= 2)
-            noise += n * n * n * 2;
-        return noise + std::uint64_t(columns) * std::uint64_t(columns) * std::uint64_t(layers(storms)) * 4 +
+        std::uint64_t texels = 0;
+        for (auto n = std::uint64_t(noise); n > 0; n /= 2)
+            texels += n * n * n;
+        return texels * 2 + std::uint64_t(columns) * std::uint64_t(columns) * std::uint64_t(layers(storms)) * 4 +
                std::uint64_t(across) * std::uint64_t(across) * 2 * 8 + std::uint64_t(high) * std::uint64_t(high) * 8;
     }
-    static constexpr int noiseSize = 128, noiseLevels = 8;
+    [[nodiscard]] int noiseLevels() const { return std::bit_width(unsigned(noise)); }
     bool operator==(const CloudSizes&) const = default;
 };
 [[nodiscard]] inline CloudSizes cloudSizes(render::SkyTier tier) {
     CloudSizes s;
-    if (tier == render::SkyTier::low)
-        s.boxes = 1, s.columns = 256, s.heights = 43, s.box = 30.72, s.known = .75;
+    if (tier == render::SkyTier::low) {
+        s.boxes = 1, s.columns = 256, s.heights = 43, s.box = 30.72, s.known = .75, s.noise = 64;
+        s.across = 512, s.high = 256, s.farWide = 32.768, s.farWider = s.highWide = 131.072; // Its rays end after 60 kilometres.
+    }
     if (tier == render::SkyTier::high)
         s.columns = 512, s.heights = 64, s.box = 16.384;
     return s;
@@ -76,6 +80,7 @@ inline CloudFrame cloudFrame(const render::OpenSky& sky, glm::dvec3 eye, const C
     f.place.w = z.boxes > 0 ? ready : 0;
     const glm::dvec2 moved = (glm::dvec2(sky.driftX, sky.driftZ) - lastDrift) / 1000.;
     f.drift.x = float(moved.x), f.drift.y = float(moved.y);
+    f.drift.w = std::log2(128.f / float(z.noise));
     f.eye.z = float(z.columns), f.eye.w = float(z.boxes);
     const auto shift = [&](double wide) { return glm::vec2(cloudMod(f.unit.x * cloudUnit, wide), cloudMod(f.unit.y * cloudUnit, wide)); };
     // The heights of the boxes come in few sizes, so that a change of the weather rarely makes them anew.
@@ -233,17 +238,17 @@ public:
 
     // The noise, all of it. Its levels must run one after the other. The passes write into a buffer, one texel of two bytes
     // after the other in rows of 256 bytes, and `tiles.size.w` rows in a slice. After each task it must be copied into
-    // `level` of the volume, from slice `tiles.size.z` on: 16 slices of the first level, or all of a smaller one.
-    static void noise(std::vector<CloudTask>& out) {
+    // `level` of the volume, from slice `tiles.size.z` on: an eighth of the first level, or all of a smaller one.
+    void noise(std::vector<CloudTask>& out) const {
         out.clear();
-        constexpr int n = CloudSizes::noiseSize;
+        const int n = z_.noise;
         for (int k = 0; k < 8; ++k) {
             CloudTask w;
             w.groups = {unsigned(n) / 16, unsigned(n) / 8, unsigned(n) / 8 / 8};
             w.tiles.size = {0, 0, n / 8 * k, n};
             out.push_back(w);
         }
-        for (int level = 1; level < CloudSizes::noiseLevels; ++level) {
+        for (int level = 1; level < z_.noiseLevels(); ++level) {
             CloudTask w;
             w.pass = CloudStep::noiseLevel, w.level = level;
             w.groups = {unsigned(std::max(1, (n >> level) / 16)), unsigned(std::max(1, (n >> level) / 4)), unsigned(std::max(1, (n >> level) / 4))};

@@ -422,7 +422,7 @@ float cloudCrest(float r) { return .35*min(r,CLOUD_LOBED); } // The highest lobe
 float cloudLobes(float3 air,float r) {
     // The maps of a storm are too coarse for lobes below a kilometre: they would become pits and icicles. cloudAt has them.
     float level=1.+2.*smoothstep(.7,1.5,r);
-    return cloud.matter.w*min(r,CLOUD_LOBED)*cloudCrease(cloudNoise.SampleLevel(wrap,float3(air.xz,cloudRisen(air.y))/4.8,level).r-.5,8.);
+    return cloud.matter.w*min(r,CLOUD_LOBED)*cloudCrease(cloudNoiseAt(float3(air.xz,cloudRisen(air.y))/4.8,level).r-.5,8.);
 }
 // Distance to the heaps, how far the nearest has dissolved, and its radius. The sums do not depend on the order of the
 // list, which differs from group to group.
