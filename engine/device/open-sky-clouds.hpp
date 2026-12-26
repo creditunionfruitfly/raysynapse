@@ -265,23 +265,23 @@ public:
             out.push_back(w);
     }
     // Step 0 to startSteps - 1 of making all maps but those of storms. The far maps and the high one are whole after
-    // farSteps, the boxes after the last. Run one step a frame, or several at once behind a cut.
+    // farSteps, the boxes after the last. Run one step a frame, or several at once behind a cut, or `part` of so many `parts` of one.
     static constexpr int farSteps = 4, startSteps = 16;
     static constexpr int stormRound = 288; // Frames in which frame() makes a storm anew.
-    void start(const CloudFrame& f, int step, std::vector<CloudTask>& out) {
+    void start(const CloudFrame& f, int step, std::vector<CloudTask>& out, int part = 0, int parts = 1) {
         out.clear();
         if (step < farSteps) {
             const int wide = z_.across / 64, high = z_.high / 64, some = wide * wide / farSteps;
+            const int from = step * some + some * part / parts, count = some * (part + 1) / parts - some * part / parts;
             if (step == 0)
-                square(out, f, CloudStep::high, z_.highWide, z_.high, 64, int(f.maps.x), 0, high * high);
-            square(out, f, CloudStep::columns, z_.farWide, z_.across, 64, 0, step * some, some);
-            square(out, f, CloudStep::columns, z_.farWider, z_.across, 64, 1, step * some, some);
+                square(out, f, CloudStep::high, z_.highWide, z_.high, 64, int(f.maps.x), high * high * part / parts, high * high * (part + 1) / parts - high * high * part / parts);
+            square(out, f, CloudStep::columns, z_.farWide, z_.across, 64, 0, from, count);
+            square(out, f, CloudStep::columns, z_.farWider, z_.across, 64, 1, from, count);
             return;
         }
-        constexpr int steps = startSteps - farSteps;
-        const auto part = [&](int total) { return std::pair(total * (step - farSteps) / steps, total * (step - farSteps + 1) / steps); };
+        const int steps = (startSteps - farSteps) * parts, now = (step - farSteps) * parts + part;
         for (int i = 0; i < z_.boxes; ++i) {
-            const auto [from, to] = part(across() * across());
+            const int total = across() * across(), from = total * now / steps, to = total * (now + 1) / steps;
             square(out, f, CloudStep::boxes, z_.box * double(1 << i), z_.columns, 32, i, from, to - from);
             const Grid grid = box(f, i);
             for (int k = from; k < to; ++k) { // As if they had been written one after the other, or all would be due at once.

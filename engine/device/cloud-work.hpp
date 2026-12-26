@@ -446,6 +446,8 @@ class CloudWork {
         std::array<Maps, 2> maps;
         std::uint32_t at = 0; // The set that is drawn.
         int change = 0;       // Steps of making the other one, 0 without a change.
+        int part = 0;         // Of FINER in that step.
+        int shaded = 0;       // Shares of its shadow.
         float share = 0;      // How far the picture has gone over to it.
         float rate = 0;       // By how much in the last frame.
         // The change of the game in the last frame, how much of it passes in a second, where that began and how long ago, seconds
@@ -461,7 +463,7 @@ class CloudWork {
         // Not told: the game does not say where it goes.
         struct Way {
             render::SkyChange change;
-            float began = 0, goal = 1, first = 0, end = 1;
+            float began = 0, goal = 1, first = 0, end = 1, made = 1; // `made`: the share when the second set was begun.
             bool told = false, open = false;
         } way;
         bool left = false; // The last set was given up on the way.
@@ -504,6 +506,14 @@ class CloudWork {
     // Steps of a change: room for the maps, their tiles, the light in them with the map of shadow, and then rays through them
     // that nobody sees yet, so that their picture begins without grain.
     static constexpr int ROOM = 3, TILES = ROOM + CloudSchedule::startSteps, LIT = TILES + int(SHARES), DRAWN = LIT + 16;
+    // Tiles and light come in so many parts of a step, one in a sixtieth of a second, so that a frame hardly gets longer.
+    static constexpr int FINER = 3;
+    static int parts(float seconds) { return std::clamp(int(std::lround(60 * seconds)), 1, FINER); }
+    // Frames until the picture can begin to go over.
+    [[nodiscard]] int ahead(float seconds) const {
+        const int at = std::max(1, low.change), many = parts(seconds), fine = std::max(0, (LIT + 1 - std::max(at, ROOM + 1)) * FINER - low.part);
+        return std::max(0, ROOM + 1 - at) + (fine + many - 1) / many + std::max(0, DRAWN - std::max(at, LIT + 1));
+    }
     static constexpr unsigned ROUND = 2304;  // Frames that CloudSchedule::lasts allows a tile at most.
 
     // Views share what lives for one frame. It grows to the largest one.
@@ -639,8 +649,10 @@ class CloudWork {
             const auto end = goes ? aloft(low.pace > 0 ? s.change.to : s.change.from, s, -1) : now;
             const bool from = keeps(maps, end), to = keeps(after, end);
             const bool nearer = goes && !from && !to && low.share < .5f && !low.left;
-            way = {.change = s.change, .began = t, .goal = low.pace > 0 ? 1.f : 0.f, .first = low.share, .end = (from && !to) || nearer ? 0.f : 1.f, .told = goes && (from || to), .open = true};
+            way = {.change = s.change, .began = t, .goal = low.pace > 0 ? 1.f : 0.f, .first = low.share, .end = (from && !to) || nearer ? 0.f : 1.f, .made = low.pace > 0 ? 1.f : 0.f, .told = goes && (from || to), .open = true};
         }
+        if (way.told && low.pace == 0 && way.made != way.goal) // It stands still: the picture comes as far as the game is.
+            way.began = t, way.first = std::clamp((t - way.made) / (way.goal - way.made), 0.f, 1.f);
         float aim = way.end;
         if (way.told && low.since > PATIENCE) // To the nearer end, where the other maps are free again.
             way.began = t, way.first = low.share, way.end = way.end > 0 && low.share >= .5f ? 1.f : 0.f, aim = way.end;
@@ -654,6 +666,8 @@ class CloudWork {
             low.at = low.left ? low.at : 1 - low.at, low.change = 0, low.share = low.rate = 0, low.calm = 0;
         }
     }
+    // Since the last frame. The clock of a sky may stand still.
+    static float secondsOf(const SkyFrame& frame) { return frame.clock.y > 0 ? std::min(frame.clock.y, .1f) : 1 / 60.f; }
     // Which weather the maps are of in this frame, and how far the picture has gone over to another one.
     void weather(const render::OpenSky& s, const SkyFrame& frame, bool once) {
         auto& maps = low.maps[low.at];
@@ -666,7 +680,7 @@ class CloudWork {
             return;
         const std::uint32_t other = 1 - low.at;
         auto& after = low.maps[other];
-        const float seconds = frame.clock.y > 0 ? std::min(frame.clock.y, .1f) : 1 / 60.f, t = s.change.share; // The clock of a sky may stand still.
+        const float seconds = secondsOf(frame), t = s.change.share;
         const bool known = t < 1 && render::detail::blendClouds(s.change.from, s.change.to, t) == s.clouds;
         low.since += seconds, low.runs += seconds;
         if (const float by = t - low.last.share; !known || low.last.share >= 1 || !(low.last.to == s.change.to)) {
@@ -703,9 +717,9 @@ class CloudWork {
             return;
         // The rest of a change in as many parts as it needs.
         auto then = s;
-        Low::Way way{.change = s.change, .began = t, .goal = t, .told = low.pace != 0};
+        Low::Way way{.change = s.change, .began = t, .goal = t, .made = t, .told = low.pace != 0};
         if (way.told) {
-            const float end = low.pace > 0 ? 1.f : 0.f, wait = float(DRAWN + int(SHARES * PACE) / 2) * seconds;
+            const float end = low.pace > 0 ? 1.f : 0.f, wait = float(ahead(seconds) + int(SHARES * PACE) / 2) * seconds;
             const float parts = std::max(1.f, std::round(low.lasts(t, end) / (wait + PART)));
             way.goal = parts > 1 ? glm::mix(t, end, 1 / parts) : end;
             then.clouds = way.goal >= 1 ? s.change.to : way.goal <= 0 ? s.change.from : render::detail::blendClouds(s.change.from, s.change.to, way.goal);
@@ -715,7 +729,7 @@ class CloudWork {
         low.way = way, low.asked = 0;
         after.schedule = CloudSchedule(maps.schedule.sizes(), maps.schedule.turn());
         hold(after, then, &maps);
-        low.change = items[CLOUD_SHADOWS].wanted() ? ROOM + 1 : 1;
+        low.change = items[CLOUD_SHADOWS].wanted() ? ROOM + 1 : 1, low.part = low.shaded = 0;
     }
     // Where the clouds stand now. The maps lie around the window for every view.
     void place(const render::OpenSky& s, const SkyFrame& frame, const Inputs& in, glm::dvec2 lastDrift) {
@@ -818,7 +832,7 @@ class CloudWork {
     [[nodiscard]] static SkyItem lightItem() {
         return {"Light in clouds", SkyShape::volume, SkyFormat::byte4, {CloudDepths::wide, CloudDepths::wide, CloudDepths::high * CloudDepths::levels}};
     }
-    // One step of the second set of maps. The memory comes in parts, so no frame waits for all of it.
+    // The next parts of the second set of maps. The memory comes in parts too, so no frame waits for all of it.
     void makeNext(const render::OpenSky& s, const SkyFrame& frame) {
         const std::uint32_t other = 1 - low.at;
         auto& after = low.maps[other];
@@ -833,25 +847,33 @@ class CloudWork {
         }
         const auto f = shape(other, s, {s.driftX, s.driftZ});
         const auto block = list.add(f);
-        const bool stormy = low.change <= ROOM || makeStorms(other, block, false);
+        const bool stormy = low.change <= ROOM || makeStorms(other, block, 12 * FINER / parts(secondsOf(frame)));
         if (low.change > TILES) { // Air that has come in since.
             after.schedule.frame(f, tasks, {}, true, false);
             run(block, other);
         }
-        if (low.change > ROOM && low.change <= TILES) {
-            after.schedule.start(f, low.change - ROOM - 1, tasks);
-            run(block, other);
-        } else if (low.change > TILES && low.change <= LIT) {
-            constexpr unsigned some = CloudDepths::blocks / SHARES;
-            light(frame, f, other, CloudDepths::due(unsigned(low.change - TILES - 1) * some, some));
+        for (int left = parts(secondsOf(frame)); left > 0; --left) {
+            const bool tiles = low.change > ROOM && low.change <= TILES, lights = low.change > TILES && low.change <= LIT;
+            if (tiles && low.part < FINER) {
+                after.schedule.start(f, low.change - ROOM - 1, tasks, low.part, FINER);
+                run(block, other);
+            } else if (lights) {
+                const auto upTo = [&](int part) { return CloudDepths::blocks * unsigned((low.change - TILES - 1) * FINER + part) / (SHARES * FINER); };
+                light(frame, f, other, CloudDepths::due(upTo(low.part), upTo(low.part + 1) - upTo(low.part)));
+            }
+            if ((tiles || lights) && ++low.part < FINER)
+                continue;
+            if (low.change == TILES && !stormy) // The light waits for a storm.
+                break;
+            low.change += low.change <= DRAWN, low.part = 0;
+            if (!(low.change > ROOM + 1 && low.change <= LIT))
+                break;
         }
-        if (low.change != TILES || stormy) // The light waits for a storm.
-            low.change += low.change <= DRAWN;
     }
-    // The volumes of the storms of a set, a twelfth in each frame. True when all are whole.
-    bool makeStorms(std::uint32_t set, std::uint32_t shape, bool once) {
+    // The volumes of the storms of a set in so many frames. True when all are whole.
+    bool makeStorms(std::uint32_t set, std::uint32_t shape, int frames) {
         auto& maps = low.maps[set];
-        const int tiles = maps.schedule.stormTiles(), some = once ? tiles : (tiles + 11) / 12;
+        const int tiles = maps.schedule.stormTiles(), some = (tiles + frames - 1) / frames;
         bool all = true;
         for (std::size_t i = 0; i < maps.made.size(); ++i) {
             if (maps.clouds.storms[i].radius <= 0)
@@ -919,7 +941,7 @@ class CloudWork {
         const auto block = low.change > 0 ? shape(at, s, {s.driftX, s.driftZ}) : cloud;
         const auto maps = list.add(block);
         // Storms come with the boxes, and the light waits for them. Those of another quality come at once.
-        const bool stormy = once || (low.step > Low::SLABS + Low::WIDE && makeStorms(at, maps, made));
+        const bool stormy = once || (low.step > Low::SLABS + Low::WIDE && makeStorms(at, maps, made ? 1 : 12));
         std::vector<glm::vec4> blocks; // Of the light volume.
         // Behind a cut to another light all of it is new, before the picture of the stormy sky is made with it. So is one that
         // was half made.
@@ -947,7 +969,7 @@ class CloudWork {
                 break;
         }
         if (once)
-            makeStorms(at, maps, true);
+            makeStorms(at, maps, 1);
         low.begun = low.step >= Low::STEPS;
         // The boxes, and then a few tiles of every map in each frame.
         if (low.step > Low::SLABS + Low::WIDE) {
@@ -1037,11 +1059,11 @@ class CloudWork {
             }
         };
         const int made = low.change - 1 - TILES; // Shares of the shadow of the next maps, with that of this frame.
-        if (!with.lows || fresh || made < 1) {
+        if (!with.lows || fresh || (made <= int(SHARES) && low.shaded >= made)) {
             make(low.at, with.shape, CLOUD_SHADOW, l.shadow.w, fresh ? 0 : turn % SHARES * rows);
-        } else if (made <= int(SHARES)) {
+        } else if (made <= int(SHARES)) { // A frame begins at most one of the steps.
             const auto after = shape(1 - low.at, s, {s.driftX, s.driftZ});
-            make(1 - low.at, list.add(after), CLOUD_SHADOWS + 1, after.heaps.y, unsigned(made - 1) * rows);
+            make(1 - low.at, list.add(after), CLOUD_SHADOWS + 1, after.heaps.y, unsigned(low.shaded++) * rows);
         } else { // In turns, so both follow the sun while the picture goes over.
             const auto& look = with.sets[turn % 2];
             make(turn % 2, look.shape, look.shadow, look.plane, turn / 2 % SHARES * rows);
@@ -1096,7 +1118,7 @@ class CloudWork {
             return;
         }
         if (fresh || row == 0) // One picture shows one moment: that in which it will be seen, after its making and the fade from the last one.
-            pictured = std::clamp(low.share + (fresh ? 0 : low.rate * float(int(2 * SHARES * PACE) - std::max(0, DRAWN - low.change))), 0.f, 1.f);
+            pictured = std::clamp(low.share + (fresh ? 0 : low.rate * float(int(2 * SHARES * PACE) - ahead(secondsOf(frame)))), 0.f, 1.f);
         if (low.change <= LIT)
             pictured = 0;
         const bool blends = with.lows && pictured > 0 && pictured < 1;
