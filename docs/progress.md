@@ -22,6 +22,18 @@ Scene pass at High with rays off, median of twelve alternating rounds in ms:
 
 **Pictures.** All 138 programs of the check that read rays are byte for byte those from before, and all 185 camera programs of the browser are too. With rays on, 77 pictures of `kit-check --rays` are the same as before to the last bit. So are the five views of the table with rays off. The check also draws rays beside probe light, baked light, occlusion, reflections, skin, each of the three filters and shaders of the game, also those that keep their lobes or look behind their surface, 18 pairs in all.
 
+**The rest of the check, with rays off.** `kit-check` drew twelve modes with `main` and with this change. Eight are the same byte for byte, 9,817 shots: default 3,848, `--receiver` 3,182, `--occlusion` 2,389, `--fog` 294, `--baked` 38, `--scatter` 26, `--panes` 22 and `--hair` 18. In the other four 1,303 shots differ, all with probe light, and each of them also changes between two runs of `main`. So these shots prove nothing to the byte, in either direction. One pair of runs, and for `--shade` seven runs of each:
+
+| Mode | Shots | Equal | Most pixels, `main` twice | Most pixels, `main` and this | Largest, `main` twice | Largest, `main` and this |
+|---|---:|---:|---:|---:|---:|---:|
+| `--views` | 126 | 91 | 223 | 313 | 1 of 255 | 1 of 255 |
+| `--indirect`, 124 pictures that differ | 3,321 | 2,087 | 8,246 | 10,061 | 3 of 255 | 2 of 255 |
+| `--indirect`, 1,110 measuring shots that differ | | | 34,381 | 34,551 | 0.239 of the mean | 0.284 of the mean |
+| `--lobes` | 448 | 418 | 14,835 | 15,442 | 12 of 255 | 13 of 255 |
+| `--shade` | 41 | 37 | 15,773 | 15,442 | 0.0031 of the mean | 0.0031 of the mean |
+
+This change is the farther one in several rows. If it had an effect, runs of `main` would agree with each other more often than with it, and they do not: that is the rarest of the three ways to pair four runs in `--views`, `--indirect` and `--lobes`, and in `--shade` 44% of all ways to divide the 14 runs part them at least as well. An effect smaller than what a repeat changes cannot be ruled out.
+
 **Glass close to a floor.** Rays look from what wrote the depth, so glass and a shader that looks behind its surface have the shadow maps. The check now shows where that ends. Half a metre above the floor both kinds of pane read 0.99 of the light with rays and without, because the coarse map of this scene misses the shadow there. On the floor both read 0.00 with rays, the shade of the floor under them, and 0.77 to 0.89 without.
 
 **Without the staging call.** A pipeline that reserves rays and does not find their programs refuses with the name of the missing file and of the call. A game that makes it again without rays goes on with the maps. Both are in the check.
@@ -33,6 +45,8 @@ Scene pass at High with rays off, median of twelve alternating rounds in ms:
 **A check nobody ran.** The test of the installed package had never asked for baked light, ray-traced shadows, focus blur or the blur of skin, because no CI job builds that package. `tools/staging.test.mjs` now fails when an effect is missing there, without a build.
 
 **Tried first.** Keeping fewer values alive through the loop over the lamps, with the ray code still in the ordinary program. It took as long as before in every row.
+
+**What is left.** Probe light does not repeat to the byte on Direct3D 12, and `Config::repeatable` works in a browser only. A check of probe light there needs limits, not equal bytes.
 
 ## Release alpha 11
 
