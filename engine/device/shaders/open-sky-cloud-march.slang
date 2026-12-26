@@ -105,17 +105,22 @@ struct CloudRay {
 };
 // Light of the air from the eye to `end` kilometres under and between the clouds. `less`: 1 for what they change in it.
 // The sum follows shade and sky light in proportion, so a part needs one step of the air and many looks at the shade.
+// Under a low sun shadows lie in the air like level sheets, and each look would draw the edge of one as a line across the
+// picture. The disc of the sun blurs such an edge by .0046 of its way, so the looks spread over that height, more of them
+// then, and other ones for each ray, without any order that an eye could find.
+static float airTurn=0.; // From 0 to 1, for each ray another.
 float3 airUnder(float h,float2 eye,float3 d,float end,float less,inout float3 open) {
     AirPhases p; p.sun=phaseHaze(dot(d,sky.sun.xyz)); p.moon=phaseHaze(dot(d,sky.moon.xyz));
     float2 l=cloudLevels(); float3 air=0; skyReach=less>0. ? 1. : sky.airTint.w;
     float3 grey=skylight[16].rgb*skyUnder(d.y);
-    const int parts=4, looks=4;
+    const int parts=4; int looks=int(lerp(16.5,4.5,smoothstep(.08,.2,lamp.toLight.y)));
     [loop] for(int i=0;i<parts;++i) {
         float a=float(i)/parts, b=float(i+1)/parts; a*=a*end; b*=b*end;
         float shade=0.;
         [loop] for(int k=0;k<looks;++k) {
             float s=lerp(a,b,(k+.5)/looks), up=skyHeight(h,d.y,s);
-            shade+=cloudShade(float3(eye.x+d.x*s,up,eye.y+d.z*s),lerp(1.,skylight[17].w,1.-smoothstep(l.x,l.y,up)))/looks;
+            float edge=.0046*min(33.,max(0.,l.y-up)/max(.03,lamp.toLight.y))*(2.*frac(.618034*(i*looks+k)+.5+airTurn)-1.);
+            shade+=cloudShade(float3(eye.x+d.x*s,up+edge,eye.y+d.z*s),lerp(1.,skylight[17].w,1.-smoothstep(l.x,l.y,up)))/looks;
         }
         float under=1.-smoothstep(l.x,l.y,skyHeight(h,d.y,.5*(a+b)));
         skyShade=shade-less; skyPass=lerp(1.,skylight[16].w,under)-less; skyGrey=lerp(skylight[17].rgb,grey,under);
@@ -475,6 +480,7 @@ void csCloudMarch(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint membe
     // Nothing is seen of a cloud behind land or behind dense rain.
     span=min(far*stretch,land)<span.x || (falls.left<.01 && !falls.behind) ? float2(0,-1) : float2(span.x,min(span.y,land));
     if(span.y>span.x) span.x=min(span.y,max(span.x,rayClear(id.xy,d,group.xy)));
+    uint mixed=id.x*1664525u+id.y*22695477u+1013904223u; mixed=(mixed^mixed>>15u)*2246822519u; airTurn=float((mixed^mixed>>13u)>>8u)/16777216.;
     CloudRay o=cloudTrace(h,eye,d,span,foot,int(lamp.march.x),falls);
     if(closes) cloudsBeyond(o,h,eye,d,reach);
     traceOut.Store(id.xy,float4(o.light,o.left));
