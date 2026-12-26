@@ -19,7 +19,7 @@ struct CloudLamp {
     glm::vec4 toLight{0};              // Unit, toward the sun or the moon. w: radius of its disc.
     glm::vec4 power{0};                // Its illuminance above the air.
     std::array<glm::vec4, 3> place{};  // Light volume, one level each.
-    glm::vec4 block{0};                // The block of it that this pass renews. z: frames from turn to turn of a group of rays.
+    glm::vec4 block{0};                // The block of it that this pass renews. For the rays of a view, x: exposure over that of the last frame, z: frames from turn to turn of a group.
     glm::vec4 shadow{0};               // Map of cloud shadow: kilometres to add to the air frame, its width, height of its plane.
     glm::vec4 part{0};                 // First row that this frame renews, texels across, middle of the maps in the air frame.
     glm::vec4 march{0};                // Longest step count, factor on a step, range in kilometres, live steps to the light.
@@ -370,6 +370,7 @@ class CloudWork {
     struct View {
         unsigned frames = 0;
         unsigned rays = 0; // Frames that its picture holds.
+        float gain = 1;    // Exposure of the last one.
         glm::dvec2 drift{0};
         bool drifted = false;
     };
@@ -767,6 +768,9 @@ class CloudWork {
         l.trace = {traces, cloudRay(tier, view.frames)};
         l.rebuilt = {kept, tier.rebuilt, view.rays > 0 ? tier.kept : 0.f};
         l.march = tier.march;
+        // Rays that last hold exposed light. What automatic exposure did since the last frame counts for them too.
+        l.block.x = view.rays > 0 ? in.gain / view.gain : 1.f;
+        view.gain = in.gain;
         // Rays that take turns leave clouds behind that appear or fade within a second.
         l.block.z = view.rays > 0 && low.grown >= 1 && low.ready >= 1 && !low.fading ? float(tier.turns) : 1.f;
         const auto light = list.add(l);

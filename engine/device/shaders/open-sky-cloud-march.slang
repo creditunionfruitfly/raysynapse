@@ -577,7 +577,7 @@ void csCloudRebuild(uint3 id:SV_DispatchThreadID) {
             c.spot+=float2(n)+.5-to; float far=dot(c.spot*pixels,c.spot*pixels)+(c.age<.5 ? 1. : 0.);
             if(c.age>0. && far<best) { best=far; kept=c; }
         }
-        kept.spot=clamp(kept.spot,-1.5,1.5);
+        kept.spot=clamp(kept.spot,-1.5,1.5); kept.seen.rgb*=lamp.block.x;
         uint4 near=around.Load(nearest); float4 mean=f16tof32(near&65535u), room=f16tof32(near>>16u);
         // How far places that lie behind each other move apart, in pixels. Where they do not, history knows better than
         // the few rays of one frame, which miss what is thin.

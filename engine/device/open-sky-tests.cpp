@@ -602,10 +602,11 @@ void clouds() {
     SkyWork work;
     work.track = SkyTrack(3);
     work.clouds = CloudWork(3);
+    float gain = 1; // Exposure.
     const auto step = [&](unsigned slot, glm::uvec2 size, bool cut = false, bool ready = true) {
         sky.time += 1 / 60.;
         sky.driftX += .2;
-        SkyWork::Inputs in{.size = size, .cut = cut};
+        SkyWork::Inputs in{.size = size, .gain = gain, .cut = cut};
         in.ready = ready;
         work.plan(slot, sky, camera, in);
         const auto fault = skyListFault(work.clouds.list, gpu::detail::clouds::programs, work.clouds.items, CLOUD_GIVEN);
@@ -653,16 +654,17 @@ void clouds() {
         return -1.f;
     };
     expect(density() > 0 && density() < 1, "clouds that come in play begin thin");
-    // Frames from turn to turn of a group of rays, from the constants of the march. 0 without it.
-    const auto turns = [&] {
+    // What the constants of the march say of its rays. 0 without it.
+    const auto block = [&] {
         for (const auto& p : work.clouds.list.after)
             if (p.program == CLOUD_MARCH) {
                 CloudLamp l;
                 std::memcpy(&l, work.clouds.list.constants.data() + p.uses[6].id, sizeof(l));
-                return l.block.z;
+                return l.block;
             }
-        return 0.f;
+        return glm::vec4(0);
     };
+    const auto turns = [&] { return block().z; }; // Frames from turn to turn of a group.
     expect(turns() == 1, "every ray works while clouds come");
     for (int i = 0; i < 30; ++i)
         step(0, {1920, 1080});
@@ -681,6 +683,20 @@ void clouds() {
     expect(turns() == 2, "and half again behind it");
     step(0, {1600, 900}, true);
     expect(turns() == 1, "all of them behind a cut");
+    // Rays that last hold exposed light, so they follow automatic exposure, in each view by itself.
+    step(0, {1600, 900});
+    step(1, {512, 512});
+    gain = 3;
+    step(0, {1600, 900});
+    expect(block().x == 3, "kept rays get the new exposure");
+    step(0, {1600, 900});
+    expect(block().x == 1, "once");
+    step(1, {512, 512});
+    expect(block().x == 3, "and those of another view when it draws again");
+    gain = 1;
+    step(0, {1600, 900}, true);
+    expect(block().x == 1, "a cut keeps no rays");
+    step(1, {512, 512});
     for (int i = 0; i < 120; ++i) {
         step(0, {1920, 1080});
         if (i > 60)
