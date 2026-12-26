@@ -117,9 +117,11 @@ inline State thunderstorm() {
 inline State snowfall() {
     State s;
     s.sky.sun = toward(18, 60);
-    s.weather = {.temperature = -3, .humidity = .9f, .visibility = 8000, .precipitation = 1.2f, .wind = {1.5f, .5f}, .gustiness = .15f};
+    s.sky.clouds.height = 350, s.sky.clouds.thickness = 450, s.sky.clouds.heaps = .2f, s.sky.clouds.ragged = 1;
+    s.sky.look.cloudContrast = .4f;
+    s.weather = {.temperature = -3, .humidity = .9f, .visibility = 60000, .precipitation = .8f, .wind = {1.5f, .5f}, .gustiness = .15f};
     s.ground = {.snowWater = 12};
-    s.stops = 1.6f + render::weather::snowExposure(s.ground);
+    s.stops = 1.2f + render::weather::snowExposure(s.ground);
     return finished(s);
 }
 // Survival. Nobody sees farther than a few hundred metres.

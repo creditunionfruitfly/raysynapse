@@ -76,10 +76,10 @@ export const skies = {
   },
   /** Quiet winter: villages, holidays, tracks in fresh snow. */
   snowfall: {
-    sky: { sun: toward(18, 60) },
-    weather: { temperature: -3, humidity: 0.9, visibility: 8000, precipitation: 1.2, wind: [1.5, 0.5], gustiness: 0.15 },
+    sky: { sun: toward(18, 60), clouds: { height: 350, thickness: 450, heaps: 0.2, ragged: 1 }, look: { cloudContrast: 0.4 } },
+    weather: { temperature: -3, humidity: 0.9, visibility: 60000, precipitation: 0.8, wind: [1.5, 0.5], gustiness: 0.15 },
     ground: { snowWater: 12 },
-    stops: 1.6 + snowExposure(12),
+    stops: 1.2 + snowExposure(12),
   },
   /** Survival. Nobody sees farther than a few hundred metres. */
   blizzard: {
