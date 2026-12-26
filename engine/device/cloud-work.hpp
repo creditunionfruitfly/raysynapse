@@ -46,7 +46,7 @@ struct CloudOver {
     glm::vec4 flash{0}; // Light of lightning now, exposed.
     glm::vec4 used{0};  // Texels that belong to this view: of the high clouds, of the shafts of light.
     glm::vec4 rays{0};  // Places that keep a ray, across and down, and how many pixels one spans.
-    glm::vec4 spot{0};  // From a point of the view to where the rays of this frame hold their distances.
+    glm::vec4 spot{0};  // From a point of the view to where the rays of this frame hold their distances. z: extinction per kilometre around the eye.
 };
 static_assert(sizeof(CloudOver) == 112);
 
@@ -347,6 +347,8 @@ class CloudWork {
         }
         if (lows)
             march(slot, s, with, in, in.cut || began != low.begun);
+        if (marched)
+            over.spot.z = fallsHere(falling(s), glm::vec3(frame.eye) / 1000.f, frame.eye.w);
         for (std::size_t i = 0; i < s.clouds.storms.size() && marched && bolts.empty() && flash.color != glm::vec4(0); ++i)
             bolts = boltPieces(render::skyStorm(s, i), s.time, glm::dvec3(frame.eye));
     }
@@ -459,6 +461,22 @@ class CloudWork {
         r.snow = c.snow, r.speed = glm::mix(rainSpeed(rate), 1.2f, c.snow);
         r.any = rate > 0;
         return rainFrame(r, s.time, {s.driftX, s.driftZ});
+    }
+    // What of that falls around the eye, as rainTrace() finds it: extinction per kilometre. The rays read the rain of a cloud
+    // from a map with texels of half a kilometre and more, so this mixes the same four places.
+    float fallsHere(const RainFrame& rain, glm::vec3 eye, float height) const {
+        if (rain.streaks.w <= 0)
+            return 0;
+        const render::detail::CloudReader read{cloud};
+        const glm::vec2 air = glm::vec2(eye.x, eye.z) + glm::vec2(cloud.place);
+        const float fallen = read.at(air).base / 1000 - height, texel = cloud.highPlace.z / cloud.highPlace.w;
+        const glm::vec2 from = (air - glm::vec2(rain.lean) * (fallen * std::abs(fallen)) + glm::vec2(cloud.highPlace)) / texel - .5f, cell = glm::floor(from);
+        float rate = 0;
+        for (int i = 0; i < 4; ++i) {
+            const glm::vec2 at(float(i & 1), float(i >> 1)), share = glm::mix(1.f - (from - cell), from - cell, at);
+            rate += share.x * share.y * read.at((cell + at + .5f) * texel - glm::vec2(cloud.highPlace)).rain;
+        }
+        return rainNear(rain, rate, fallen);
     }
     // What the light in clouds and the pictures of the whole sky are made for.
     struct Seen {

@@ -339,10 +339,20 @@ Nothing trails. In a still view the edges of what the asphalt mirrors flicker mo
 
 | Rain | Wanted | Found |
 |---|---:|---:|
-| 0.5 mm/h | 13,000 lx | 12,810 lx |
-| 2 mm/h | 9,000 lx | 9,200 lx |
-| 10 mm/h | 3,700 lx | 3,800 lx |
-| 40 mm/h | 1,300 lx | 1,200 lx |
+| 0.5 mm/h | 13,000 lx | 13,050 lx |
+| 2 mm/h | 9,000 lx | 9,430 lx |
+| 10 mm/h | 3,700 lx | 4,010 lx |
+| 40 mm/h | 1,300 lx | 1,460 lx |
+
+**In front of the clouds.** Three flaws showed in a downpour seen from open land. All three came from how a ray through rain ends, not from the clouds.
+
+| Flaw at 40 mm/h | Cause | Repair | Before | After |
+|---|---|---|---:|---:|
+| Pale shapes with hard edges low in the sky | The open sky above the deck, 16 times as bright as the rain, came through the last hundredth of a ray | Such a ray is closed | 13% too bright | None seen |
+| A level line through near trees at the horizon | One mean place stood for the rain before a tree and the clouds behind it | The ray ends at the tree, and the rain at the eye gives its veil | 0.5% of veil above the line, 3.6% below | No line seen |
+| A strip beside trees while the player walks past, under a high deck | The next frames took over rays that had ended at the tree | No frame takes them over | 1,209 pixels | 27 |
+
+The last row counts pixels of 640 × 360 without the temporal resolve that are more than 20 codes away from the same place at rest, after 67 frames at 3 m/s. A low deck had 67 and has 3. Level ground shows no ring at 250 metres, where rays begin to end at the land of their own pixel, with 10 and with 40 mm/h.
 
 **Time on the graphics card** at 1920 × 1080 with the open sky at medium, on a street that fills the view. Each number is the middle of 7 turns with the same view on a dry day, with the middle half of them in brackets. Other programs were running, with a load of 4 to 16.
 
