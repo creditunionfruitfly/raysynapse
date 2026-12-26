@@ -103,6 +103,53 @@ float3 cloudShafts(float h,float2 eye,float3 d,float end) {
     float3 open=1., c=airUnder(h,eye,d,end,1.,open);
     return sky.clock.w*float3(dot(sky.colour[0].rgb,c),dot(sky.colour[1].rgb,c),dot(sky.colour[2].rgb,c));
 }
+// The storms whose squares are within `aside` kilometres of a ray, a bit each.
+uint stormsNear(float2 eye,float3 d,float end,float aside) {
+    uint near=0u;
+    [loop] for(int i=0;i<4;++i) {
+        if(cloud.storms[2*i].z<=0.) continue;
+        float3 place=cloudStormPlace(i); float2 to=place.xy-eye-cloudAnchor().xz;
+        if(length(to-d.xz*clamp(dot(to,d.xz)/max(1e-6,dot(d.xz,d.xz)),0.,end))<.71*place.z+aside) near|=1u<<uint(i);
+    }
+    return near;
+}
+#ifdef MARCH
+// The rays of a group lie in one narrow beam. Before they start, each thread asks the maps about one section of it, so no
+// ray looks where the whole beam is surely empty, and a beam without any cloud is done at once.
+static const int BEAM_PARTS=64;
+groupshared float4 beamWays[4]; groupshared float2 beamIces[4]; // Spans of the rays at its corners.
+groupshared Atomic<uint> beamClear[2]; // A bit for each section without cloud.
+static float2 beamSpan=0; static uint2 beamOpen=0u; // For the ray of this thread: what the beam covers, sections it has to look at.
+float beamStart(float i) { return lerp(beamSpan.x,beamSpan.y,i*i/(BEAM_PARTS*BEAM_PARTS)); }
+float2 spanBoth(float2 a,float2 b) { return a.y<=a.x ? b : b.y<=b.x ? a : float2(min(a.x,b.x),max(a.y,b.y)); }
+void beamLook(uint part,float h,float2 eye,float3 d,float wide) {
+    float2 all=float2(0,-1), low=float2(0,-1), ice=float2(0,-1);
+    [loop] for(int k=0;k<4;++k) { all=spanBoth(all,beamWays[k].xy); low=spanBoth(low,beamWays[k].zw); ice=spanBoth(ice,beamIces[k]); }
+    if(all.y<=all.x) return;
+    beamSpan=all;
+    float a=beamStart(part), b=beamStart(part+1.), s=.5*(a+b);
+    // Rays between the corners can enter a layer a little sooner.
+    CloudWay way; way.low=low.y>low.x ? low*float2(.98,1.02) : low; way.ice=ice.y>ice.x ? ice*float2(.98,1.02) : ice;
+    cloudStorms=cloud.reach.w>0. ? stormsNear(eye,d,all.y,1.+wide*all.y) : 0u;
+    float reach=cloudNearby(cloudOn(h,eye,d,s)+cloudAnchor(),s,way,true).reach;
+    // The reach looks ahead only. A section also begins behind its middle, and a layer may end there.
+    if(s>=way.low.y) reach=min(reach,s-way.low.y);
+    if(way.ice.y>way.ice.x && s>=way.ice.y) reach=min(reach,s-way.ice.y);
+    if(reach>length(float2(.5*(b-a),wide*b))+.02) beamClear[part>>5u].or(1u<<(part&31u));
+}
+// The first place from t on that is not surely empty.
+float beamNext(float t) {
+    float u=(t-beamSpan.x)/(beamSpan.y-beamSpan.x);
+    if(!(u>=0. && u<1.)) return t;
+    uint i=uint(min(sqrt(u)*BEAM_PARTS,BEAM_PARTS-1.)), to=0u;
+    uint rest=(i<32u ? beamOpen.x : beamOpen.y)>>(i&31u);
+    if((rest&1u)!=0u) return t;
+    if(rest!=0u) to=i+firstbitlow(rest);
+    else if(i<32u && beamOpen.y!=0u) to=32u+firstbitlow(beamOpen.y);
+    else return beamSpan.y;
+    return max(t,beamStart(to));
+}
+#endif
 // What the ray along d meets between span.x and span.y, for an eye at height h above the sea and at `eye` in kilometres.
 // `foot`: width of what the ray stands for at one kilometre. `falls`: the rain along the ray.
 CloudRay cloudTrace(float h,float2 eye,float3 d,float2 span,float foot,int steps,RainRay falls) {
@@ -115,12 +162,7 @@ CloudRay cloudTrace(float h,float2 eye,float3 d,float2 span,float foot,int steps
     CloudWay way; way.low=span; way.ice=float2(0,-1); cloudStorms=0u;
     [branch] if(cloud.reach.w>0.) {
         way.low=cloudSpan(h,d.y,cloud.reach.xz); way.ice=cloudSpan(h,d.y,cloud.reach.w-float2(CLOUD_ANVIL,0));
-        [loop] for(int i=0;i<4;++i) {
-            if(cloud.storms[2*i].z<=0.) continue;
-            // Half the diagonal of its square, and a kilometre more, as a look toward the light may leave the ray a little.
-            float3 place=cloudStormPlace(i); float2 to=place.xy-eye-cloudAnchor().xz;
-            if(length(to-d.xz*clamp(dot(to,d.xz)/max(1e-6,dot(d.xz,d.xz)),0.,span.y))<.71*place.z+1.) cloudStorms|=1u<<uint(i);
-        }
+        cloudStorms=stormsNear(eye,d,span.y,1.); // A look toward the light may leave the ray by a kilometre.
     }
     // Rays of a group wait for each other. So there is one loop and one look at the clouds in it, and every ray does
     // with it what it needs next: a step toward a cloud, its front, a step inside, or a look toward the light.
@@ -131,6 +173,9 @@ CloudRay cloudTrace(float h,float2 eye,float3 d,float2 span,float foot,int steps
     const float grows=live<4 ? 3. : 2.;
     float3 anchor=cloudAnchor(), sun=lamp.toLight.xyz;
     [loop] for(int i=0;i<500;++i) {
+#ifdef MARCH
+        if(state==OUTSIDE) { float next=beamNext(t); if(next>t) { t=next; before=float2(t,.0005); } }
+#endif
         // Late steps grow, as those of a wide lens do, so that nobody runs out of looks before the end of the way.
         float ds=cloudStride(t), late=max(used-.6*steps,.3*(i-300)), width=max(foot*t,.012);
         float least=.7*(ds+(.003+.0037*t)*lamp.march.y*(exp2(max(0.,late)/(.1*steps))-1.));
@@ -250,15 +295,26 @@ float2 rainClear(float h,float2 eye,float2 corner) {
 }
 [numthreads(8,8,1)]
 void csCloudMarch(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint member:SV_GroupIndex) {
+    float2 step=sky.screen.xy/lamp.trace.xy, eye=float2(sky.eye.x,sky.eye.z)*.001; float h=max(.0005,sky.eye.w);
     if(member<4u) {
-        float2 corner=float2(group.xy*8u+4u*uint2(member&1u,member>>1u)), at=float2(sky.eye.x,sky.eye.z)*.001;
-        [branch] if(rainFalls()) falling[member]=rainClear(max(.0005,sky.eye.w),at,corner);
+        float2 corner=float2(group.xy*8u+4u*uint2(member&1u,member>>1u));
+        [branch] if(rainFalls()) falling[member]=rainClear(h,eye,corner);
+        float mu=normalize(skyRay((float2(group.xy*8u)+8.*float2(member&1u,member>>1u))*step)).y;
+        float2 all=cloudSpan(h,mu), low=all, ice=float2(0,-1); all.y=min(all.y,lamp.march.z);
+        if(cloud.reach.w>0.) { low=cloudSpan(h,mu,cloud.reach.xz); ice=cloudSpan(h,mu,cloud.reach.w-float2(CLOUD_ANVIL,0)); }
+        beamWays[member]=float4(all,low); beamIces[member]=ice; if(member<2u) beamClear[member].store(0u);
     }
     GroupMemoryBarrierWithGroupSync();
+    {
+        float3 d=normalize(skyRay((float2(group.xy*8u)+4.)*step)); float wide=0.;
+        [loop] for(int k=0;k<4;++k) wide=max(wide,length(normalize(skyRay((float2(group.xy*8u)+8.*float2(k&1,k>>1))*step))-d));
+        beamLook(member,h,eye,d,wide);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    beamOpen=~uint2(beamClear[0].load(),beamClear[1].load());
     if(any(float2(id.xy)>=lamp.trace.xy)) return;
     float2 pixel=(float2(id.xy)+lamp.trace.zw)*sky.screen.xy/lamp.trace.xy;
     float3 ray=skyRay(pixel); float stretch=length(ray); float3 d=ray/stretch;
-    float h=max(.0005,sky.eye.w);
     float2 span=cloudSpan(h,d.y); span.y=min(span.y,lamp.march.z);
     // Surfaces in front of every cloud hide them. Nothing else shortens a ray, or the outline of a hill would stay
     // behind in the picture that lasts.
@@ -278,7 +334,6 @@ void csCloudMarch(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint membe
     }
     // Width of a rebuilt pixel at one kilometre.
     float foot=length(sky.up.xyz)*2.*sky.screen.w*lamp.rebuilt.z;
-    float2 eye=float2(sky.eye.x,sky.eye.z)*.001;
     RainRay falls=rainNone();
     [branch] if(wet.y>wet.x) falls=rainTrace(h,eye,d,wet,foot,rainStart(id.xy,uint(sky.clock.z)));
     // Nothing is seen of a cloud behind land or behind dense rain.
