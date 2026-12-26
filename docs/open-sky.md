@@ -37,9 +37,9 @@ fx.openSky = sky;
 pipeline.draw(view, light, fx);
 ```
 
-The sky sets `Lighting::direction` and `Lighting::radiance` for the picture, so what you put there no longer counts. Read them from `pipeline.openSkyState().light`. `sky.sunlight` is the strength of the sun above the air, in the unit of your lamps. Use [automatic exposure](exposure.md) for a day that turns to night.
+The sky sets `Lighting::direction` and `Lighting::radiance` for the picture, so yours no longer count. Read them from `pipeline.openSkyState().light`. `sky.sunlight` is the strength of the sun above the air, in the unit of your lamps. Use [automatic exposure](exposure.md) for a day that turns to night.
 
-Clouds are ready some frames after the first picture, and the starters keep their loading screen until then. To do the same, draw behind yours while `pipeline.openSkyState().cloudsComing` is true, for two seconds at most.
+Clouds are ready some frames after the first picture. Like the starters, draw behind your loading screen while `pipeline.openSkyState().cloudsComing` is true, for two seconds at most.
 
 ### Set the hour
 
@@ -50,7 +50,7 @@ const render::SkyPlace alps{.latitude = 47, .longitude = 8, .north = {0, 0, -1}}
 render::placeSky(sky, alps, {.year = 2026, .month = 6, .day = 21, .hour = 17.5}); // Universal time.
 ```
 
-Sun, moon, its phase and the stars then stand where they do on earth. Dusk needs no setting. The moon takes over the shadows once the sun is down. Raise `sky.moonlight` when players must see at night.
+Sun, moon, its phase and the stars stand where they do on earth. The moon takes over the shadows once the sun is down. Raise `sky.moonlight` when players must see at night.
 
 ### Choose the clouds
 
@@ -66,7 +66,7 @@ Sun, moon, its phase and the stars then stand where they do on earth. Dusk needs
 | A hazy or a very clear day | `air.visibility = 15000` or `150000` |
 | Mist that glows far around the sun | `air.hazeSize = 4`. At .4, dry air, the glow stays close to the sun |
 
-Heights are metres above `air.seaLevel`. Clouds grow, thin out or close up when you change a number. The sky takes about four seconds to go over to them, and behind a [camera cut](cameras.md) they stand at once. Another `clouds.seed` gives another sky of the same kind. The [header](../engine/render/open-sky.hpp) lists every field with its unit and its range.
+Heights are metres above `air.seaLevel`. When you change a number, the clouds go over to it in about four seconds. Another `clouds.seed` gives another sky of the same kind. The [header](../engine/render/open-sky.hpp) lists every field with its unit and its range.
 
 ### Give it your own look
 
@@ -89,14 +89,14 @@ Heights are metres above `air.seaLevel`. Clouds grow, thin out or close up when 
 
 ### Start from a finished sky
 
-The starter brings fifteen skies with their weather in [skies.hpp](../examples/starter/template/skies.hpp), from a clear day to a thunderstorm, a blizzard and a deep blue night. Copy the file into any game and change what you like.
+The starter brings fifteen skies with their weather in [skies.hpp](../examples/starter/template/skies.hpp), from a clear day to a thunderstorm, a blizzard and a deep blue night. Copy the file into any game.
 
 ```cpp
 const auto now = skies::blend(skies::fairWeather(), skies::downpour(), t); // t goes from 0 to 1 over the change.
 skies::show(now, fx, render::SkyTier::medium, seconds);
 ```
 
-Rain waits for its clouds and stops before they are gone. Take 20 seconds or more for a change that should look natural. `show` also sets how far automatic exposure may go, so that a night stays dark and snow white. The starter's `low` level has no automatic exposure, so turn on `autoExposure` in its line of [raster.hpp](../examples/starter/template/raster.hpp) too. Its nights are brighter than real ones, so that your lamps do not blind the camera.
+Rain waits for its clouds and stops before they are gone. `show` also sets how far automatic exposure may go, so a night stays dark and snow white. The starter's `low` level has no automatic exposure, so turn on `autoExposure` in its line of [raster.hpp](../examples/starter/template/raster.hpp) too. Its nights are brighter than real ones, so your lamps do not blind the camera.
 
 ### Go from one sky to another
 
@@ -108,7 +108,7 @@ Keep each mood as an `OpenSky` of your own and blend two of them.
 fx.openSky = render::blend(calm, wild, t); // t goes from 0 to 1 over your change.
 ```
 
-Sun and moon take the shorter way, and storms grow or fade. Clouds with another `seed` clear up before the new ones grow. `tier`, `time` and the drift stay those of the first sky, so keep them running there. The clouds take as long as your change, at least four seconds, and go over in steps that look even to the eye. Give a change 20 seconds or more if it should look natural. Set your own numbers for clouds before the blend and not after it, or the sky follows them a few seconds late.
+Sun and moon take the shorter way, and storms grow or fade. In a long change, clouds with another `seed` clear up before the new ones grow. `tier`, `time` and the drift stay those of the first sky, so keep them running there. Clouds take as long as your change, at least four seconds, in steps that look even to the eye. 20 seconds or more look natural. Set your own cloud numbers before the blend, or they come late.
 
 ### Bring a storm
 
@@ -118,9 +118,9 @@ A storm is a tower with an anvil, rain below it and lightning. Place up to four.
 sky.clouds.storms[0] = {.x = 0, .z = -20000, .radius = 5000, .age = .5f, .rain = 40, .flashes = 6};
 ```
 
-Place it far enough away: from near and below, a narrow storm looks like a funnel. A `radius` of 5000 or more, seen from 15 km or more, reads as a storm at once. Move `x` and `z` with the drift and let `age` run from 0 to 1 over the life of the storm. Curtains of rain hang below it, and a rainbow stands in them when the sun is low behind the camera.
+A `radius` of 5000 or more, seen from 15 km or more, reads as a storm at once. From near and below, a narrow one looks like a funnel. Move `x` and `z` with the drift and let `age` run from 0 to 1 over the life of the storm. Curtains of rain hang below it, and a rainbow stands in them when the sun is low behind the camera.
 
-The game gets the thunder from the same storm. Call this once a frame.
+The thunder comes from the same storm. Call this once a frame.
 
 ```cpp
 #include <engine/render/lightning.hpp>
@@ -165,11 +165,13 @@ The sky draws rain in the distance. [Rain, snow and wet ground](rain-and-snow.md
 | `medium` | Worked out for each view, at a quarter of its pixels across and down | TBD | 99 MB, 107 with a storm |
 | `high` | More pixels, more steps, every ray in every frame. For a fast graphics card | TBD | 175 MB, 197 with a storm |
 
-Clouds take memory when you first ask for them. They are made over some frames without a stop, and `openSkyState().cloudsComing` is true until they show. Until then the sky is clear, and then the first clouds stand at once, as behind a camera cut. While the weather changes, two sets of clouds are drawn, and the sky takes more time and memory. Each storm adds a map of its own. The first frame after a [camera cut](cameras.md) does more work than the next.
+Clouds take memory when you first ask for them, and each storm adds a map of its own. The first frame after a [camera cut](cameras.md) does more work than the next.
+
+**A change of weather costs more, steady weather does not.** While clouds change, the sky draws two sets of them. That takes about 2.5 ms a frame at 1080p on a small laptop, on `low` as on `medium`: for six seconds in a quick change, nearly all of one of a minute, half of one of five minutes. Without room for it, change the weather while nobody sees the sky, indoors or behind a black screen. With `view.cut = true` in that frame, the new clouds stand at once.
 
 On the processor the sky takes TBD ms a frame. `openSkyState().bytes` is the memory of your own setup.
 
-On Windows the sky builds one more variant of each camera program that you stage, also of those for [ray-traced shadows](ray-traced-shadows.md). For the starter that is about 120 programs and 11 MB, 8 MB of a packed download, and a full build takes about 80 seconds longer on four processor cores.
+On Windows the sky adds a variant of each camera program, also for [ray-traced shadows](ray-traced-shadows.md). The starter grows by about 120 programs or 11 MB, 8 MB packed, and a full build takes about 80 seconds longer on four cores.
 
 ## Limits
 
@@ -180,8 +182,8 @@ On Windows the sky builds one more variant of each camera program that you stage
 - **One sky for all views of a frame.** A second camera high above the first gets the light of the first.
 - **Cloud shadows** reach 24 km from the camera. Farther away the ground is evenly lit. They dim light that bounces too, but no [baked light](baked-light.md). Leave the sun out of a bake.
 - **Clouds are not solid.** They stop no bullet and no ray of your own.
-- **The stars are invented.** They turn as the real ones do, but players will find no constellation in them.
-- **Parallel cameras** see the sky in one direction only, so it looks like one colour.
+- **The stars are invented.** They turn as real ones do, but form no constellations.
+- **Parallel cameras** see the sky as one colour.
 - **Photometric raster only.** `Quality::sky`, `Quality::atmosphere` and `Quality::tracing` are refused by name. To paint your own sky, use [a picture](sky.md).
 
 ## When it fails
@@ -190,8 +192,8 @@ On Windows the sky builds one more variant of each camera program that you stage
 - **`Quality::openSky draws the sky itself. Leave out Quality::sky`.** Use the picture or the open sky, not both.
 - **Effects::openSky is refused.** Set `q.openSky = true` before the pipeline is created.
 - **`Missing shader open-sky-...`.** Call `engine_stage_open_sky(game)`, then rebuild and relink the player.
-- **`SkyClouds::cover must be in [0, 1]`** and messages like it name the field and its range. The last good frame stays until you correct it.
-- **`SkyLook::dusk must be in [0, 3]`** and the like work the same way. `render::blend needs a share in [0, 1]` asks you to clamp `t`.
+- **`SkyClouds::cover must be in [0, 1]`** and messages like it, also for `SkyLook`, name the field and its range. The last good frame stays until you correct it.
+- **`render::blend needs a share in [0, 1]`.** Clamp `t`.
 - **The picture is white or black.** Turn on [automatic exposure](exposure.md), or set `sky.sunlight` to the strength that your sun had.
 - **Clouds jump when the wind changes.** Add small steps to `driftX` and `driftZ` as above. Never multiply the wind by the whole time.
 - **Clouds do not change.** `sky.time` stands still.
