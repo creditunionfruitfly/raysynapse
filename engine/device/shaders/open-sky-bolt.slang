@@ -68,7 +68,7 @@ float boltSeen(Texture2D<uint2> clouds,Texture2D<float4> places,SamplerState smo
         float2 at=uv+off*sky.screen.zw; float4 p=places.SampleLevel(smooth,at+spot,0);
         share+=.125*saturate(1.02-1.02*exp(-max(0.,far-p.y)/max(.01,p.x-p.y))); left+=.125*cloudUnpack(clouds.Load(int3(clamp(int2(at*rays.xy),0,int2(rays.xy)-1),0))).seen.a;
     }
-    [branch] if(half>0.) return lerp(cloudMix(clouds,uv,rays.xy,rays.zw).a,1.,(1.-share)*(1.-share)); // A thin line is blurred before it is dark.
+    [branch] if(half>0.) { float ends; return lerp(cloudMix(clouds,uv,rays.xy,rays.zw,0.,ends).a,1.,(1.-share)*(1.-share)); } // A thin line is blurred before it is dark.
     float seen=lerp(1.,left,share);
     return .005*seen+.2*(sqrt(seen)-seen);
 }
