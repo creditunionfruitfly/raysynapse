@@ -5,13 +5,15 @@
 //     the first player draws it twice. Probes gather in the order that the card finishes, so a few pixels differ by one code
 //     from run to run. Such a picture may differ as much from the engine before. For the second player build this kit check
 //     with -DRAYSYNAPSE_ROOT=<folder of the other engine>
-//   node open-sky.mjs --web <player> <new folder> <name>...   draws some shots of the lists below
+//   node open-sky.mjs --web <player> <new folder> <name>...
+//     draws some shots of the lists below, each in a page of its own. Only such a picture compares with one from Windows: the
+//     rays through clouds take turns, which are counted from the first frame of the player that has clouds
 //   node open-sky.mjs --light <player> [<name>...]
 //     measures the light of the sky on white land, a wall, a ceiling and in a mirror against the sky that a camera sees there
 //   node open-sky.mjs --deck <player>
 //     looks at a thick closed deck, whose clouds come in play and behind a cut: no hole, no sun and no moon through it
 //   node open-sky.mjs --windows <folder of the players> <new folder> [<name>...]
-//     draws the sky, and rain on wet ground, with Direct3D 12 on the processor (WARP), for a computer without a graphics
+//     draws the sky, and rain, snow and mist in a street, with Direct3D 12 on the processor (WARP), for a computer without a graphics
 //     card. Every picture must show something, and the debug layer of Windows must have nothing to say. Takes 25 minutes
 // Needs Playwright. Set PLAYWRIGHT_PATH if it is installed elsewhere.
 import assert from 'node:assert/strict';
@@ -37,21 +39,46 @@ const off = {
 // because the processor draws them. `checked` ones run with the debug layer of Windows. None has a surface with lobes, see `cards`.
 const small = 'width=480 height=270 ev=-.7', solid = `${small} lobes=0`;
 const windows = {
-  solid: [`${solid} sun=35 frames=4`, 'checked'], low: [`${solid} sun=35 clouds=.4 cirrus=.5 tier=1 frames=4`, 'checked'],
+  solid: [`${solid} sun=35 frames=4`, 'checked'], low: [`${solid} sun=35 clouds=.4 cirrus=.5 tier=1 frames=4`, 'checked'], settled: [`${solid} sun=35 clouds=.4 cirrus=.5 tier=1 frames=40`],
+  turning: [`width=480 height=270 lobes=0 sun=34 azimuth=75 clouds=.5 pitch=14 tier=2 auto=1 film=1 yaw-step=.0833 frames=40`],
   medium: [`${solid} sun=20 clouds=.4 cirrus=.4 ripples=.3 tier=2 frames=8`, 'checked'], high: [`${solid} sun=35 clouds=.4 cirrus=.4 tier=3 frames=8`],
   storm: [`${solid} sun=35 clouds=.1 storm=5000 storm-z=-25000 tier=2 frames=8`],
+  storms: [`${solid} sun=35 clouds=.1 storm=5000 storm-x=-8000 storm-z=-25000 joins=8 tier=2 frames=14`, 'checked'], // The array of storms grows in play.
   dusk: [`width=480 height=270 ev=1 lobes=0 sun=4 clouds=.35 cirrus=.6 tier=2 frames=8`],
   night: [`width=480 height=270 ev=17 lobes=0 sun=-30 moon=40 clouds=.3 tier=2 frames=4`],
   above: [`${solid} sun=35 clouds=.4 y=3500 pitch=-15 tier=2 frames=8`],
   rain: [`${solid} sun=35 clouds=1 rain=10 wind=3 wet=1 puddles=.4 lamps=1 frames=4`, 'checked', 'weather'],
   many: [`${solid} sun=35 clouds=.4 tier=2 samples=4 temporal=0 reversed=1 frames=3`, 'checked'],
   partners: [`${solid} sun=20 clouds=.4 cirrus=.4 tier=2 fog=1 volumes=1 probes=1 mirrors=1 ao=1 contact=1 scale=67 bloom=.3 frames=4`, 'checked'],
+  snow: [`${solid} sun=30 rain=3 temperature=-3 cover=40 wind=1 frames=4`, 'checked', 'weather'],
+  mist: [`${solid} sun=20 closed=0 mist=.06 mist-top=2 dust=.002 fog=1 frames=4`, 'checked', 'weather'],
+  wet: [`width=480 height=270 nosky=1 ambient=.3 sunlight=1 rain=10 wet=1 puddles=.6 mirrors=0 ao=0 frames=3`, 'checked', 'weather'],
 };
 // For a real card, by name only. WARP of the runner takes minutes for the program that has lobes and shadow pages and
 // draws glass black or white and cloth grey (26 December 2026). An RTX 4090 draws the same files right in a second.
 const cards = {
   clear: [`${small} sun=35 frames=3`, 'checked'], 'glass-alone': [`${small} nosky=1 baked=1 frames=3`, 'checked'],
   'cloth-alone': [`${small} nosky=1 baked=1 cloth=1 frames=3`, 'checked'],
+};
+
+// What is wrong in a picture of even places, in the browser and on Windows.
+// Rays through clouds that last must follow an exposure that moves, or dark dots show in the clouds. And the pattern of steps.slang must be
+// in the picture, also behind the output pass of a new game: `share` is about 1 with it and 0 without.
+function marks({ width, height, data }) {
+  const light = Float32Array.from({ length: width * height }, (_, i) => luma(data.subarray(4 * i, 4 * i + 3))), near = new Float32Array(25);
+  const pattern = (x, y) => { const v = 52.9829189 * ((x * .06711056 + y * .00583715) % 1); return v % 1 - .5; };
+  let dots = 0, both = 0, own = 0;
+  for (let y = 2; y < height - 2; ++y) for (let x = 2; x < width - 2; ++x) {
+    let sum = 0;
+    for (let i = 0; i < 25; ++i) sum += near[i] = light[(y + Math.floor(i / 5) - 2) * width + x + i % 5 - 2];
+    const middle = near.sort()[12], here = light[y * width + x];
+    if (middle - here > 6 && near.filter((v) => Math.abs(v - middle) < 3).length > 17) ++dots;
+    if (near[24] - near[0] < 4) both += (here - sum / 25) * pattern(x, y), own += pattern(x, y) ** 2;
+  }
+  return { dots, share: both / own };
+}
+const wrong = {
+  turning: (picture) => { const { dots, share } = marks(picture); return [dots > 9 && `${dots} dots`, !(share > .5) && `the pattern that hides steps is not in it (${share.toFixed(2)})`].filter(Boolean); },
 };
 
 // Opens a player in a browser and hands its page to `use`.
@@ -150,7 +177,8 @@ async function onWindows(players, out, ...names) {
     for (const line of new Set(output.split('\n').filter((text) => /D3D12 \[\d+\]/.test(text)))) found.push(line.trim());
     if (/^fault /m.test(output)) found.push(...output.split('\n').filter((text) => /^fault |^ {2}(ax|r8|code) /.test(text)).slice(0, 12));
     try {
-      const picture = lookAt(PNG.sync.read(readFileSync(join(folder, `${name}.png`))));
+      const drawn = PNG.sync.read(readFileSync(join(folder, `${name}.png`))), picture = lookAt(drawn);
+      found.push(...wrong[shot]?.(drawn) ?? []);
       if (picture.colours < 1000 || picture.brightness < 3 || picture.brightness > 95) found.push(`it has ${picture.colours} colours and a brightness of ${picture.brightness}%`);
     } catch { found.push('it was not drawn'); }
     console.log(`${found.length ? 'FAILED' : 'ok'}  sky on Windows, ${name}, ${Math.round((Date.now() - began) / 1000)} s`);
@@ -164,7 +192,8 @@ async function onWindows(players, out, ...names) {
 }
 
 // The light of the sky must be that of the sky in the picture. The camera looks all around, and the sum of what it sees is
-// what white land gives back, a wall gets half of it and half of the light of the land, a ceiling the land alone.
+// what white land gives back, a wall gets half of it and half of the light of the land, a ceiling the land alone. The sky knows
+// the land by its mean over the 48 km that its map of shade spans, so under a storm that mean counts and not the shade close by.
 const yard = 'yard=1 land=.8 width=288 height=288 azimuth=40 ev=0 temporal=0 cascades=3';
 const skies = {
   clear: 'sun=35 tier=2', low: 'sun=8 tier=2', broken: 'sun=35 clouds=.5 tier=2', closed: 'sun=35 clouds=1 heaps=0 cloud-depth=1500 tier=2',
@@ -226,9 +255,19 @@ async function lightOf(page, name) {
   const land = mean(await see('x=0 z=0 y=2 pitch=-90 fov=10')), open = mean(await see('x=300 z=300 y=1200 pitch=-90 fov=120'), 1); // With the shade of many clouds.
   const above = mean(await see('x=0 z=40 y=1.7 pitch=90 fov=40')), mirror = mean(await see('x=0 z=40 y=1.7 pitch=-90 fov=40'));
   const wall = mean(await see('x=40 z=5 y=2 fov=20')), ceiling = mean(await see('x=-40 z=0 y=1 pitch=90 fov=20'));
-  const rows = [['land', land, level.map((v) => .8 * v)], ['mirror', mirror, above], ['wall', wall, upright.map((v, c) => .8 * (v + .5 * open[c]))], ['ceiling', ceiling, open.map((v) => .8 * v)]];
+  let wide = open;
+  if (name === 'storm') { // Each picture shows 8 km by 8 km, so 36 show all of it.
+    wide = [0, 0, 0];
+    for (let i = 0; i < 36; ++i) mean(await see(`x=${8000 * (i % 6) - 20000} z=${8000 * Math.floor(i / 6) - 20000} y=1200 pitch=-90 fov=${2 * Math.atan(4000 / 1200) * 180 / Math.PI}`), 1).forEach((v, c) => wide[c] += v / 36);
+  }
+  const onWall = (from) => upright.map((v, c) => .8 * (v + .5 * from[c])), onCeiling = (from) => from.map((v) => .8 * v);
+  const rows = [['land', land, level.map((v) => .8 * v)], ['mirror', mirror, above], ['wall', wall, onWall(wide)], ['ceiling', ceiling, onCeiling(wide)]];
   const show = (c) => c.map((v) => v.toFixed(4)).join(' ');
   console.log(`${name}: sky above ${show(above)}, open land ${show(open)}, sun ${show(state.light)}`);
+  if (wide !== open) {
+    console.log(`  land of the 48 km around ${show(wide)}, ${(luma(wide) / luma(open)).toFixed(3)} of the land close by`);
+    console.log(`  to the land close by, without a limit: wall ${(luma(wall) / luma(onWall(open))).toFixed(3)}, ceiling ${(luma(ceiling) / luma(onCeiling(open))).toFixed(3)}`);
+  }
   return rows.map(([what, is, wants]) => {
     // The land that a wall and a ceiling see is measured from high above, through more air than they have before them.
     const share = luma(is) / luma(wants), hue = is.map((v, c) => v / wants[c] / share), limit = (gaps.includes(name) ? .1 : .05) * (what === 'land' || what === 'mirror' ? 1 : name === 'low' ? 3 : 2);
@@ -292,9 +331,13 @@ else if (way === '--web' && rest.length > 2) {
   const [player, out, ...names] = rest;
   mkdirSync(out);
   const all = { ...off, ...Object.fromEntries(Object.entries({ ...windows, ...cards }).map(([name, [settings]]) => [name, settings])) };
-  await visit(player, async (page) => {
-    for (const name of names) console.log(name, JSON.stringify((await shoot(page, all[name], join(out, `${name}.png`))).state));
+  const bad = [];
+  for (const name of names) await visit(player, async (page) => {
+    const { state, picture } = await shoot(page, all[name], join(out, `${name}.png`)), found = wrong[name]?.(picture) ?? [];
+    console.log(name, JSON.stringify(state));
+    bad.push(...found.map((text) => `${name}: ${text}`));
   });
+  assert.equal(bad.length, 0, bad.join(', '));
 } else {
   console.error('Usage: node open-sky.mjs --off <player> <player of the engine before> <new folder> | --web <player> <new folder> <name>... | --light <player> [<name>...] | --deck <player> | --windows <folder of the players> <new folder> [<name>...]');
   process.exitCode = 2;

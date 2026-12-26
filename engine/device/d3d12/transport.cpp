@@ -1,4 +1,5 @@
 #include "../transport.hpp"
+#include "../camera-names.hpp"
 #include "../../materials/sky.hpp"
 #include "../../render/atmosphere.hpp"
 #include <cstring>
@@ -274,11 +275,12 @@ struct TransportStates {
             const auto add = [&](const std::string& own, const std::string& other) {
                 pairs.emplace_back(Shader(dir / (own + ".dxil")), Shader(dir / (other + ".dxil")));
             };
-            add("physical-scene-vs", "cluster-scene-vs");
+            const std::string camera = quality.bakedLight ? "baked-" : "";
+            add(camera + "physical-scene-vs", camera + "cluster-scene-vs");
             add("page-vs", "cluster-page-vs");
             for (const auto& name : quality.shaders)
-                if (detail::movesClusters(dir, name)) {
-                    add(detail::materialVertexProgram(name, "scene"), detail::materialVertexProgram(name, "cluster-scene"));
+                if (detail::movesClusters(dir, name, quality.bakedLight)) {
+                    add(camera + detail::materialVertexProgram(name, "scene"), camera + detail::materialVertexProgram(name, "cluster-scene"));
                     add(detail::materialVertexProgram(name, "page"), detail::materialVertexProgram(name, "cluster-page"));
                 }
         }
@@ -404,12 +406,20 @@ struct TransportStates {
         const std::string variant =
             bakedLight ? "baked-"
             : quality.diffuseGrid && physical && !trace && !quality.indirectSurfaces ? "grid-" : "";
-        const auto pixel = [&](const std::string& name, const std::string& prefix = {}) {
-            return dir / (prefix + (sky ? "atmosphere-" : physical ? "physical-" : "") + name + "-ps.dxil");
-        };
+        const std::string ordinary = sky ? "atmosphere-" : physical ? "physical-" : "";
+        const auto pixel = [&](const std::string& name) { return dir / (ordinary + name + "-ps.dxil"); };
+        const bool early = pages && !quality.directionalRefinement;
         // Every camera program has a variant that knows the air of the open sky, and one that knows wet, snowy and dusty
-        // ground too. A dry frame skips that by a branch.
-        const std::string airName = quality.weather ? "weather-" : quality.openSky ? "sky-" : "", seen = airName + variant;
+        // ground too. A dry frame skips that by a branch. Reading rays takes time in every pixel even while they are off, so
+        // those cameras are programs of their own as well.
+        const detail::CameraVariant seen{quality.weather ? "weather-" : quality.openSky ? "sky-" : "",
+                                         quality.rayShadows && ctx.raytracing && early && !trace, variant};
+        const auto cameraProgram = [&](const std::string& name) {
+            const auto file = dir / name;
+            if (seen.rays && !std::filesystem::exists(file))
+                throw std::runtime_error("Quality::rayShadows needs " + name + ". Call engine_stage_ray_shadows for the target and build again");
+            return Shader(file);
+        };
         // Ambient occlusion has its own camera programs. The stock ones stay as they are.
         const std::string scene = std::string(quality.indirectSurfaces ? "indirect-" : "") +
                                   (quality.ambientOcclusion ? "occlusion-" : "") +
@@ -420,7 +430,7 @@ struct TransportStates {
                             : physical                      ? "physical-scene-vs.dxil"
                                                             : "scene-vs.dxil";
         const auto passName = quality.differentialMotion ? "motion-" + scene : scene;
-        const Shader vs(dir / vertex), ps(pixel(passName, seen));
+        const Shader vs(dir / vertex), ps(cameraProgram(seen.name(ordinary + passName + "-ps.dxil")));
         std::optional<Shader> coverage, filter, featureVertex;
         if (hasThin) {
             featureVertex.emplace(dir / (bakedLight ? "baked-physical-thin-vs.dxil"
@@ -430,7 +440,7 @@ struct TransportStates {
             thin.emplace();
         }
         if (quality.jointFiltering) {
-            filter.emplace(pixel("joint", seen));
+            filter.emplace(dir / detail::CameraVariant{seen.air, false, variant}.name(ordinary + "joint-ps.dxil"));
             integrated.emplace();
         }
         if (quality.separateCoverage)
@@ -438,7 +448,7 @@ struct TransportStates {
         else if (quality.photometric)
             emitters.emplace();
         if (quality.sampleCutouts) {
-            coverage.emplace(pixel("coverage-" + scene, seen));
+            coverage.emplace(cameraProgram(seen.name(ordinary + "coverage-" + scene + "-ps.dxil")));
             masked.emplace();
         }
         if (quality.layerInspection) {
@@ -446,15 +456,14 @@ struct TransportStates {
             if (coverage)
                 maskedLayers.emplace();
         }
-        const bool early = pages && !quality.directionalRefinement;
         std::optional<Shader> cut, few, recording;
         if (early) {
             cut.emplace(dir / "cut-depth-ps.dxil"), cutDepth.emplace();
             solidDepth.emplace();
             paged.emplace();
-            if (const auto file = dir / (airName + "bare-" + pixel(passName, variant).filename().string()); std::filesystem::exists(file))
+            if (const auto file = dir / seen.name(ordinary + passName + "-ps.dxil", true); std::filesystem::exists(file))
                 few.emplace(file), bare.emplace();
-            if (const auto file = dir / (airName + "surface-ps.dxil"); quality.screenReflections && std::filesystem::exists(file))
+            if (const auto file = dir / detail::CameraVariant{seen.air}.name("surface-ps.dxil"); quality.screenReflections && std::filesystem::exists(file))
                 recording.emplace(file), records.emplace();
         }
         const auto sceneLayout = graphics(mesh.Get(), vs, ps.code(), false).InputLayout;
@@ -586,12 +595,17 @@ struct TransportStates {
             // The shared reflection and dual-atlas branches change the generated DXIL
             // even when idle. Prepare the plain program too if strength can drop to zero.
             const bool plain = !quality.probeEnvironment && !quality.indirectSurfaces && variant.empty();
-            const auto prefix = airName + (plain && !quality.screenReflections ? "plain-" : variant);
-            const Shader surface(program(camera.c_str(), prefix)), sunVs(vertexProgram("light", "light-vs.dxil")),
-                sun(program("light"));
+            auto prefixed = seen;
+            if (plain && !quality.screenReflections)
+                prefixed.light = "plain-";
+            const auto surfaceOf = [&](const detail::CameraVariant& kind) {
+                return cameraProgram(kind.name(detail::materialProgram(name, camera.c_str()) + ".dxil"));
+            };
+            const Shader surface(surfaceOf(prefixed)), sunVs(vertexProgram("light", "light-vs.dxil")), sun(program("light"));
             std::optional<Shader> unreflected;
             if (plain && quality.screenReflections) {
-                unreflected.emplace(program(camera.c_str(), airName + "plain-"));
+                prefixed.light = "plain-";
+                unreflected.emplace(surfaceOf(prefixed));
                 host.plain.emplace();
             }
             if (quality.layerInspection)
@@ -601,7 +615,7 @@ struct TransportStates {
             if (const auto file = dir / (detail::materialProgram(name, "cut-depth") + ".dxil"); std::filesystem::exists(file))
                 holes.emplace(file), host.cutDepth.emplace(), host.solidDepth.emplace();
             std::optional<Shader> brief; // Needs a build that staged it. Else the whole program records the surface.
-            if (const auto file = dir / (airName + detail::materialProgram(name, "surface") + ".dxil");
+            if (const auto file = dir / detail::CameraVariant{seen.air}.name(detail::materialProgram(name, "surface") + ".dxil");
                 quality.screenReflections && pages && std::filesystem::exists(file))
                 brief.emplace(file), host.records.emplace();
             for (size_t side = 0; side < 2; ++side) {
@@ -691,7 +705,7 @@ struct TransportStates {
             // One program serves with and without ambient occlusion, so the name has no occlusion prefix.
             const std::string lobePass = pages ? std::string(detail::pageProgram(quality)) : std::string("scene");
             const auto camera = [&](Host& own, const Shader& vertexShader, const std::string& prefix) {
-                const Shader surface(dir / (seen + prefix + lobePass + "-ps.dxil"));
+                const Shader surface(cameraProgram(seen.name(prefix + lobePass + "-ps.dxil")));
                 if (quality.layerInspection)
                     own.layers.emplace();
                 for (size_t side = 0; side < 2; ++side) {
@@ -728,7 +742,7 @@ struct TransportStates {
                 camera(own, moved ? *moved : vs, "material-" + name + "-lobes-");
             }
             if (quality.scatterBlur) {
-                const Shader apart(dir / (seen + "lobes-scatter-" + lobePass + "-ps.dxil"));
+                const Shader apart(cameraProgram(seen.name("lobes-scatter-" + lobePass + "-ps.dxil")));
                 scattering.emplace();
                 for (size_t side = 0; side < 2; ++side) {
                     auto desc = graphics(mesh.Get(), vs, apart.code(), side != 0);
@@ -772,9 +786,9 @@ struct TransportStates {
             prefix = "temporal-";
         }
         screen = signature(*ctx.gpu.Get(), chosen, std::span(samplers).first(samplerCount));
-        // With an open sky another program spares the history of an even sky.
+        // With an open sky another program hides the steps of 8 bits, unless the output pass does, and spares the history of an even sky.
         const auto resolved = [&](const std::string& name) {
-            return !prefix.empty() && quality.openSky ? dir / ("open-sky-" + prefix + name + "-ps.dxil") : pixel(prefix + name);
+            return quality.openSky && (!prefix.empty() || !name.starts_with("linear-")) ? dir / ("open-sky-" + prefix + name + "-ps.dxil") : pixel(prefix + name);
         };
         auto post = resolved(samples == 4 ? "resolve4" : "resolve");
         if (program)
@@ -1160,7 +1174,7 @@ struct Pipeline::Impl {
                       quality.reflectionTechnique == ReflectionTechnique::automatic;
             temporalMirror = mirrors && quality.temporalScale != TemporalScale::off;
             reflect.create(context, config.shaderDirectory, OutputPass::SLOTS, quality.sceneSamples, mirrors,
-                           temporalMirror);
+                           temporalMirror, quality.weather);
         }
         if (quality.sky) {
             sky.srv = firstMaterial;
@@ -1347,7 +1361,7 @@ struct Pipeline::Impl {
             noDetail = historyPair(16);
         resize(config.width, config.height);
         if (quality.outputPass)
-            mapping.create(context, config.shaderDirectory, quality.bloomPyramid);
+            mapping.create(context, config.shaderDirectory, quality.bloomPyramid, quality.openSky ? "open-sky-output-ps.dxil" : "output-ps.dxil");
         if (quality.focusBlur)
             focus.create(context, config.shaderDirectory, d3d12::OutputPass::SLOTS);
         if (quality.outlineSamples)
@@ -2210,8 +2224,9 @@ struct Pipeline::Impl {
             in.around = &openSky.shares();
             in.aroundAt = OpenSkyPass::FOG;
         }
-        if (falling.ready() && packet.weather.misty) {
-            in.weather = packet.weather.medium.air;
+        const auto weather = packet.weather.beside(effects.openSky, effects.openSky.enabled() && openSky.ready() ? openSky.carried() : 0);
+        if (falling.ready() && weather.misty) {
+            in.weather = weather.medium.air;
             in.weather.more.w = effects.fog.distance;
         }
         fog.record(context, list, slot, effects.fog, packet.camera, size, in);
@@ -2563,7 +2578,8 @@ struct Pipeline::Impl {
             }
             transition(list, *localData.Get(), D3D12_RESOURCE_STATE_COPY_DEST, READ);
         }
-        const bool misty = falling.ready() && packet.weather.misty, wetted = falling.ready() && packet.weather.ground;
+        const auto weather = packet.weather.beside(effects.openSky, opened ? openSky.carried() : 0);
+        const bool misty = falling.ready() && weather.misty, wetted = falling.ready() && packet.weather.ground;
         const bool fogged = fog.ready() && (effects.fog.enabled() || misty) && effects.measurement != Measurement::illuminance &&
                             effects.finish.debug != Finish::layers;
         VolumePass::Inputs gas;
@@ -2974,13 +2990,13 @@ struct Pipeline::Impl {
             const glm::uvec2 size{packet.temporal.width, packet.temporal.height};
             const auto airs = detail::airTable(fogged ? fog.froxelBytes(size) : 0,
                                                {clear ? detail::airFarBytes : 0, shade ? detail::cloudShadowBytes : 0,
-                                                wetted && packet.weather.shelter ? detail::shelterBytes : 0, wetted ? detail::groundBytes : 0,
+                                                falling.ready() && packet.weather.shelter ? detail::shelterBytes : 0, wetted ? detail::groundBytes : 0,
                                                 misty ? sizeof(detail::WeatherMediumFrame) : 0});
             air.begin(context, list, airs, fogged, &slot);
             if (shade)
                 list.CopyBufferRegion(&air.buffer(), 8ull * airs.at[std::size_t(detail::AirPart::clouds)], shade, 0, detail::cloudShadowBytes);
-            if (wetted || misty) {
-                auto work = packet.weather;
+            if (wetted || misty || (falling.ready() && packet.weather.shelter)) {
+                auto work = weather;
                 work.medium.air.more.w = fogged ? effects.fog.distance : 0.f;
                 work.medium.ambient += glm::vec4(exposed.ambient + (hasEnvironment ? fogSky * effects.environmentScale : glm::vec3(0)), 0);
                 falling.share(context, list, outputSlot, air, airs, work, opened ? &openSky.shares() : nullptr, OpenSkyPass::EVERYWHERE, &slot);
@@ -3084,7 +3100,7 @@ struct Pipeline::Impl {
                                                     viewWidth, viewHeight});
             cfg.march.w = float(ReflectionPass::levels(viewWidth, viewHeight));
             if (wetted)
-                cfg.march.y = -cfg.march.y;
+                detail::reflectWet(cfg);
             cfg.currentEye = {packet.camera.eye, packet.camera.orthographic() ? 1.f : 0.f};
             cfg.currentForward = {packet.camera.forward, accumulate ? 1.f : 0.f};
             // `after` says that the depth of all of them is there.
@@ -3574,7 +3590,7 @@ struct Pipeline::Impl {
             rain.frame.ambient = {exposed.ambient * gain, gain * (opened ? frame.reserved[0].w : effects.environmentScale)};
             for (unsigned i = 0; hasEnvironment && i < 4; ++i)
                 rain.frame.around[i] = {skyAround[i], 0};
-            WeatherPass::Lights in{.frame = base, .pageTable = localData->GetGPUVirtualAddress() + render::lights::MAX_BYTES,
+            WeatherPass::Lights in{.frame = base, .pageTable = localData->GetGPUVirtualAddress() + render::lights::MAX_BYTES, .air = air.address(),
                                    .lights = localData.Get(), .normals = surface(*raster, NORMALS, offscreen).Get()};
             if (shadowDepth) {
                 in.pageAtlas = shadowDepth.Get();
@@ -3582,7 +3598,7 @@ struct Pipeline::Impl {
             }
             if (opened)
                 in.around = &openSky.shares();
-            falling.drops(context, list, rain, in, feedback, linearTarget, outputSlot, &slot);
+            falling.drops(context, list, rain, in, feedback, linearTarget, &slot);
         }
         if (defocused) {
             const TimedPass pass(list, "Focus blur");

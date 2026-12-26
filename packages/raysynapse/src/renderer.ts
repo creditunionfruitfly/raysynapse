@@ -14,7 +14,8 @@ import { Profiler, readMemory, type MemoryReport } from './profiler.js';
 import { forget, register } from './registry.js';
 import { draftGround, Fires, Level as SceneLevel, Terrain, type Fire, type FireOptions, type LevelOptions, type TerrainOptions } from './scenery.js';
 import { groupsFor } from './shaders.js';
-import { applySky, type SkyOptions, type SkySource } from './sky.js';
+import { fetchSurfaces, type PaintedPart, type PaintedPicture } from './surfaces.js';
+import { applySky, type SkyMood, type SkyOptions, type SkyPlace, type SkySource, type SkyTime } from './sky.js';
 import { takeDevice, type Started, type Support } from './support.js';
 import type { Device, Input, Level, Vec3, Vector2Tuple, Vector3Tuple } from './types.js';
 import { download } from './wasm.js';
@@ -33,6 +34,10 @@ export interface RendererOptions {
   readonly budget?: Input<Budget>;
   /** Settings that are fixed when the pipeline is made. You rarely need them: effects reserve what they use by themselves. */
   readonly pipeline?: Input<Quality>;
+  /** Address of the file with your own surface shaders, which `npx raysynapse shaders` writes, such as `'./shaders.json'`. A material names one in `shader`. */
+  readonly shaders?: string | URL;
+  /** At most two pictures that your surface shaders read as `hostPicture0` and `hostPicture1`. {@link Renderer.paint} changes them while the game runs. */
+  readonly pictures?: readonly PaintedPicture[];
   /** Where animated copies are posed. `'gpu'` suits crowds. @defaultValue 'gpu' */
   readonly animation?: 'gpu' | 'cpu';
   /** `'auto'` follows the size of the canvas on the page. With `'manual'` you call `resize`. @defaultValue 'auto' */
@@ -84,6 +89,10 @@ export interface RendererStats {
   readonly outlines: Structs['OutlineState'] | null;
   /** What the fires of `addFire` cost, and which technique draws them. */
   readonly fires: Structs['VolumeState'] | null;
+  /** Which sky of `effects.openSky` draws, and the light that it gives. */
+  readonly openSky: Structs['OpenSkyState'] | null;
+  /** What followed from `effects.weather`, and why drops do not draw. */
+  readonly weather: Structs['WeatherState'] | null;
   /** What `virtualGeometry` does for packs imported with it. */
   readonly geometry: Structs['GeometryState'] | null;
   /** The images of packs made with `--stream`. */
@@ -255,6 +264,7 @@ export class Renderer {
   #level: Level;
   #auto: ReturnType<typeof tuner> | null;
   #sun: SunShadows = {};
+  #follows = false;
   #shadeDistance = 0;
   #disposed = false;
   #lost: RaySynapseError | null = null;
@@ -270,6 +280,7 @@ export class Renderer {
   #width = 16;
   #height = 16;
   #centre: Vector3Tuple | null = null;
+  readonly #pictures: readonly (PaintedPicture & PaintedPart)[];
   #ground = false; // Whether terrain with layers was made.
   #loading = 0; // Models, levels and skies on their way.
 
@@ -281,6 +292,7 @@ export class Renderer {
     this.#native = native;
     this.#ending = ending;
     this.#base = options.assetBase;
+    this.#pictures = [...options.pictures ?? []];
     this.#tracked = options.trackMemory === true;
     this.profiler = new Profiler(native);
     this.#limit = started.device.limits.maxTextureDimension2D;
@@ -359,11 +371,13 @@ export class Renderer {
     const { canvas, signal, assetBase } = options;
     if (typeof document === 'undefined') fail('unsupported', 'RaySynapse draws in a browser. Call createRenderer from code that runs in the page, not on the server');
     if (!(canvas instanceof HTMLCanvasElement)) fail('option', 'createRenderer needs { canvas } with a <canvas> element of the page');
-    const known: Record<keyof RendererOptions, true> = { canvas: true, quality: true, sky: true, skyOptions: true, effects: true, lighting: true, budget: true, pipeline: true, animation: true, resize: true, trackMemory: true, assetBase: true, signal: true, onError: true };
+    const known: Record<keyof RendererOptions, true> = { canvas: true, quality: true, sky: true, skyOptions: true, effects: true, lighting: true, budget: true, pipeline: true, shaders: true, pictures: true, animation: true, resize: true, trackMemory: true, assetBase: true, signal: true, onError: true };
     for (const key of Object.keys(options)) if (!Object.hasOwn(known, key)) fail('option', `createRenderer has no option ${key}. It takes ${Object.keys(known).join(', ')}`);
     for (const [name, allowed] of [['quality', ['auto', 'low', 'medium', 'high']], ['animation', ['gpu', 'cpu']], ['resize', ['auto', 'manual']]] as const)
       if (options[name] !== undefined && !(allowed as readonly string[]).includes(options[name]!)) fail('option', `${name} takes ${allowed.map((v) => `'${v}'`).join(', ')}, not '${options[name]}'`);
     signal?.throwIfAborted();
+    const surfaces = options.shaders === undefined ? null : fetchSurfaces(options.shaders);
+    surfaces?.catch(() => {}); // Asked for early and looked at later.
 
     // A canvas has one renderer at a time. One that is on its way out finishes first.
     const before = owners.get(canvas);
@@ -383,12 +397,22 @@ export class Renderer {
       const level = options.quality === undefined || options.quality === 'auto' ? started.support.quality : options.quality;
       preload(groupsFor({ ...reserved, diffuseGrid: bouncesWith(options.pipeline) && levels[level].bounceLight, ...options.pipeline } as Partial<Quality>, draws), assetBase);
       native = await Native.create(started.device, canvas, options.animation !== 'cpu', assetBase);
+      const own = await surfaces, reads = own?.shaders.find((shader) => shader.pictures > (options.pictures?.length ?? 0));
+      if (reads) fail('option', `The surface shader ${reads.name} reads hostPicture${reads.pictures - 1}. Give createRenderer({ pictures: [${Array(reads.pictures).fill('{ width: 256, height: 256 }').join(', ')}] })`);
+      if (options.pictures?.length && !own) fail('option', 'Only your own surface shaders read pictures. Give createRenderer({ shaders }) too');
+      if (own) await native.surfaces(own);
+      for (const { width, height, format = 'rgba8' } of options.pictures ?? []) {
+        if (!['rgba8', 'r8'].includes(format)) fail('option', `The format of a picture is 'rgba8' or 'r8', not '${String(format)}'`);
+        native.run('addPicture', width, height, format === 'r8');
+      }
       signal?.throwIfAborted();
       renderer = new Renderer(options, started, native, ending);
       register(renderer);
       renderer.#finished = finished;
       await applySky(native, options.sky === undefined ? {} : options.sky, { visible: options.sky !== undefined, ...options.skyOptions }, assetBase, signal);
-      await native.shaders(groupsFor(renderer.#quality, native.run('drawsSky')));
+      // Clouds belong to a pipeline, and a second one would make them again while the player looks. So the first has it all.
+      if (renderer.#quality.openSky) renderer.#reserve([...renderer.#missing(), ...(levels[level].reflections ? ['screenReflections'] : [])]);
+      await native.shaders(groupsFor(renderer.#quality, native.run('drawsSky'), false, native.names.behind));
       signal?.throwIfAborted();
       if (options.resize !== 'manual') renderer.#follow();
       else renderer.resize(canvas.width, canvas.height);
@@ -471,11 +495,25 @@ export class Renderer {
     this.#touched = true;
     return new Model(this, id, options.name ?? shape);
   }
+  /** Names of your surface shaders, for `shader` of a material. */
+  get shaders(): readonly string[] { return [...this.#native.names.list]; }
+  /**
+   * Change a picture of `createRenderer({ pictures })`: 0 is `hostPicture0` of your surface shaders. Give the bytes of `part`,
+   * or of the whole picture without it. The next frame shows it, and a small part costs little.
+   */
+  paint(picture: number, pixels: Uint8Array | Uint8ClampedArray, part?: PaintedPart): void {
+    this.#alive();
+    const whole: PaintedPart = this.#pictures[picture] ?? fail('option', `There is no picture ${String(picture)}. createRenderer({ pictures: [{ width: 256, height: 256 }] }) makes them, and the first is 0`);
+    if (!(pixels instanceof Uint8Array || pixels instanceof Uint8ClampedArray)) fail('option', 'paint takes its pixels as a Uint8Array or a Uint8ClampedArray');
+    const { x = 0, y = 0, width, height, stride = 0 } = part ?? whole;
+    for (const value of [x, y, width, height, stride]) if (!Number.isInteger(value) || value < 0) fail('option', `The part of a picture takes whole numbers from 0, not ${String(value)}`);
+    this.#native.lend([pixels], (at) => this.#native.run('paint', picture, x, y, width, height, at!, pixels.length, stride));
+  }
   /** Put a copy of a model in the scene. */
   spawn(model: Model, options: SpawnOptions = {}): SceneObject {
     this.#alive();
     if (!(model instanceof Model) || !model._belongs(this)) fail('option', 'spawn takes a model that this renderer loaded');
-    const allowed = ['position', 'rotation', 'scale', 'tint', 'glow', 'layers', 'outline', 'cutaway', 'opacity', 'visible', 'pickable', 'play'];
+    const allowed = ['position', 'rotation', 'scale', 'tint', 'glow', 'layers', 'outline', 'cutaway', 'weathers', 'opacity', 'parameters', 'visible', 'pickable', 'play'];
     for (const key of Object.keys(options)) if (!allowed.includes(key)) fail('option', `spawn has no option ${key}. It takes ${allowed.join(', ')}`);
     const id = this.#native.run('spawn', model._id), object = new SceneObject(this, model, id);
     this.#objects.set(id, object);
@@ -594,6 +632,48 @@ export class Renderer {
       await this.#remake();
     });
   }
+  /**
+   * Put sun, moon and stars of `effects.openSky` where they stand above a place on the earth. Degrees count north and east,
+   * the time is universal and not that of a time zone, and `north` is the direction of north in the scene.
+   */
+  placeSky({ latitude, longitude, north = [0, 0, -1] }: SkyPlace, { year, month, day, hour }: SkyTime): void {
+    this.#alive();
+    for (const value of [latitude, longitude, year, month, day, hour]) if (!Number.isFinite(value)) fail('option', 'placeSky takes { latitude, longitude } and { year, month, day, hour } as numbers');
+    const [x, y, z] = components(north, 3, 'north') as [number, number, number];
+    this.#native.run('placeSky', latitude, longitude, x, y, z, year, month, day, hour);
+  }
+  /** Whether the clouds and the air of `effects.openSky` follow `effects.weather`. Settings that you changed yourself stay. */
+  get skyFollowsWeather(): boolean { return this.#follows; }
+  set skyFollowsWeather(value: boolean) {
+    if (typeof value !== 'boolean') fail('option', `skyFollowsWeather takes true or false, not ${String(value)}`);
+    this.#native.run('followWeather', value);
+    this.#follows = value;
+  }
+  /** Let `effects.groundWater` get wet, dry, gather snow and melt it as `effects.weather` does in so many seconds. A `pace` of 0.1 is as slow as real ground. */
+  settleGround(seconds: number, pace = 1): void {
+    if (!(seconds >= 0 && pace >= 0)) fail('option', 'settleGround takes seconds and a pace from 0');
+    this.#native.run('settleGround', seconds, pace);
+  }
+  /**
+   * Put `effects.openSky`, `weather` and `groundWater` between two skies. `share` goes from 0, the first one, to 1. Call it in
+   * each frame of the change, with a `weatherShare` of its own when clouds should close before it rains. Clocks and `tier` stay
+   * as they are, and `skyFollowsWeather` goes off, since each sky brings the clouds of its weather.
+   */
+  blendSky(from: SkyMood, to: SkyMood, share: number, weatherShare = share): void {
+    this.#alive();
+    for (const value of [share, weatherShare]) if (!(value >= 0 && value <= 1)) fail('option', 'blendSky takes shares from 0 to 1');
+    const { effects } = this, { tier, time, driftX, driftZ } = effects.openSky, { seconds } = effects.weather;
+    [from, to].forEach(({ sky = {}, weather = {}, ground = {} }, slot) => {
+      effects.openSky = { ...sky, tier, time, driftX, driftZ };
+      effects.weather = { ...weather, seconds };
+      effects.groundWater = ground;
+      this.#native.run('keepSky', slot);
+    });
+    this.#native.run('blendSky', share, weatherShare);
+    this.skyFollowsWeather = false;
+  }
+  /** What in `effects.weather` and its sky does not go together, in plain words. An empty list is good. */
+  inspectWeather(): readonly string[] { return this.#native.run('inspectWeather').split('\n').filter(Boolean); }
   /** Flat, bright surfaces that light the room around them. An empty list switches them off. */
   async setIndirectSurfaces(surfaces: readonly Input<IndirectSurface>[]): Promise<void> {
     this.#alive();
@@ -760,7 +840,7 @@ export class Renderer {
       quality: this.#level, width: this.#width, height: this.#height, memory: native.memory.HEAPU8.byteLength,
       scene: state('StageStats', 'stage')!, lights: state('LightStats', 'lights'), shadows: state('ShadowStats', 'shadows'), bodyShade: state('BodyShadeStats', 'bodyShade'),
       temporal: state('TemporalState', 'temporal'), reflections: state('ReflectionState', 'reflections'), lightPoints: state('LightPointState', 'lightPoints'),
-      outlines: state('OutlineState', 'outlines'), fires: state('VolumeState', 'volumes'), geometry: state('GeometryState', 'geometry'), images: state('ImageState', 'images'), culling: state('CullingState', 'culling'), output: state('OutputState', 'output'), exposure: state('ExposureReading', 'exposure'), storage: state('RasterStorage', 'storage'), textures: state('TextureStats', 'textures'),
+      outlines: state('OutlineState', 'outlines'), fires: state('VolumeState', 'volumes'), openSky: state('OpenSkyState', 'openSky'), weather: state('WeatherState', 'weather'), geometry: state('GeometryState', 'geometry'), images: state('ImageState', 'images'), culling: state('CullingState', 'culling'), output: state('OutputState', 'output'), exposure: state('ExposureReading', 'exposure'), storage: state('RasterStorage', 'storage'), textures: state('TextureStats', 'textures'),
       indirectLight: Object.freeze({ technique: native.run('diffuseTechnique'), limited: native.run('diffuseLimited'), bytes: native.run('diffuseBytes') }),
       scatter: native.run('scatterMode') as RendererStats['scatter'],
       focus: native.run('focusBlur') as RendererStats['focus'],
@@ -939,9 +1019,13 @@ export class Renderer {
     if (this.#preparing || !this.#missing().length) return;
     void this.#remake().catch((error: unknown) => { if (error instanceof RaySynapseError) this.#report(error); else throw error; });
   }
+  #reserve(names: readonly string[]): void {
+    const quality = this.#quality as unknown as Record<string, unknown>;
+    for (const name of names) quality[name] = name === 'fogTile' ? (this.#level === 'high' ? 8 : 16) : name === 'outlineSamples' ? 4 : name === 'volumes' ? Math.min(16, Math.max(4, this.#native.run('firesToReserve'))) : true;
+  }
   /** Start a pipeline for the current quality. `when` picks the moment. */
   #make(when: (run: () => void) => void | Promise<void>): Promise<void> {
-    return this.#native.withShaders(groupsFor(this.#quality, this.#native.run('drawsSky'), this.#ground), () => when(() => this.#native.run('prepare', '#raysynapse', this.#width, this.#height, false, this.#tracked)));
+    return this.#native.withShaders(groupsFor(this.#quality, this.#native.run('drawsSky'), this.#ground, this.#native.names.behind), () => when(() => this.#native.run('prepare', '#raysynapse', this.#width, this.#height, false, this.#tracked)));
   }
   /** Make another pipeline while this one keeps drawing, and change over between two frames. */
   async #remake(): Promise<void> {
@@ -955,7 +1039,7 @@ export class Renderer {
     this.#rebuild = false;
     const wanted = this.#missing(), quality = this.#quality as unknown as Record<string, unknown>, before = new Map(wanted.map((name) => [name, quality[name]]));
     try {
-      for (const name of wanted) quality[name] = name === 'fogTile' ? (this.#level === 'high' ? 8 : 16) : name === 'outlineSamples' ? 4 : name === 'volumes' ? Math.min(16, Math.max(4, this.#native.run('firesToReserve'))) : true;
+      this.#reserve(wanted);
       await this.#make((run) => this.#between(run));
       while (!this.#disposed && !this.#lost && this.#native.run('preparing')) await wait(8);
       await this.#between(() => { this.#native.run('adopt'); this.#select(); });

@@ -175,6 +175,22 @@ void storms() {
     for (int i = 0; i < 100; ++i)
         sum += rain.at(i * 700., 0).rain;
     expect(sum / 100 > 2 && sum / 100 <= 6, "it rains from a thick layer: " + std::to_string(sum / 100));
+
+    // Single clouds: the wide ones rain, no more than the game asks for, and never out of a clear sky.
+    auto shower = day(.28f, 1, 2000);
+    shower.clouds.rain = 6;
+    const SkyCloudField drops(shower);
+    int wetPlaces = 0, clearRain = 0;
+    float strongest = 0;
+    for (int i = 0; i < 6400; ++i) {
+        const auto here = drops.at((i % 80 - 40) * 400., (i / 80 - 40) * 400.);
+        wetPlaces += here.rain > 1.5f, clearRain += here.rain > 1.5f && here.cover == 0, strongest = std::max(strongest, here.rain);
+    }
+    expect(wetPlaces > 64 && wetPlaces < 1300, "some heaps rain: " + std::to_string(wetPlaces) + " of 6400 places");
+    expect(clearRain * 20 < wetPlaces, "rain from heaps has a cloud above it: " + std::to_string(clearRain) + " places without");
+    expect(strongest > 3 && strongest <= 6, "as strong as asked for: " + std::to_string(strongest));
+    shower.clouds.rain = 0;
+    expect(SkyCloudField(shower).at(0, 0).rain == 0, "and none without rain");
 }
 
 // A heap and a layer above it, with clear air between them.
@@ -191,6 +207,9 @@ void layers() {
     }
     expect(apart > 20, "a layer stands over some of the heaps");
     expect(render::detail::cloudNumbers(day(.35f).clouds).sheet < .01, "a few scraps of a layer are left out");
+    const auto patchy = [](float cover, float heaps) { return render::detail::cloudNumbers(day(cover, heaps).clouds).patchy; };
+    expect(patchy(.4f, 1) > .95 && patchy(.55f, 1) > .7, "between heaps a layer starts as single clouds");
+    expect(patchy(.9f, 1) == 0 && patchy(1, 1) == 0 && patchy(.4f, 0) == 0, "a deck, and a layer without heaps, is none of that");
 }
 
 void maps() {
@@ -247,7 +266,7 @@ void tiles() {
         }
     }
     std::size_t different = 0;
-    for (const auto& [map, places] : seen)
+    for (const auto& [tile, places] : seen)
         different += places.size();
     expect(different == std::size_t(written), "no tile twice at the start");
     expect(written == 36 + 2 * 144 + 3 * 144, "all tiles at the start: " + std::to_string(written));

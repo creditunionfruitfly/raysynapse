@@ -187,7 +187,7 @@ Destroy the GPU pipeline before the first `skinRange` call, which changes the ta
 - **Nothing falls back automatically.** Your code switches, as in the [CPU fallback](#cpu-fallback).
 - **Sizes.** Up to eight influences per vertex, 65535 × 128 tail vertices and 65536 joints across actors.
 - **WebGPU** also needs four storage buffers per shader stage, each skinning buffer within `maxStorageBufferBindingSize` and at most `maxComputeWorkgroupsPerDimension` × 128 tail vertices.
-- **Morph targets.** `writePose` refuses active morph targets, and `Skinning::reshape` sends them as new rest vertices. Motion vectors follow the joints alone unless [temporal reconstruction](lighting-motion.md) can reuse the previous posed vertices. A shape change in the frame of a buffer growth, an actor added, shown again or restarted, or a retried dispatch has no motion vector. Set `ViewInput::cut` for that frame or pose those actors on the CPU.
+- **Morph targets.** `writePose` refuses active morph targets, and `Skinning::reshape` sends them as new rest vertices. The change of shape counts as motion. For one frame only the joints count where the last frame posed nothing: when the tail outgrows its buffer, after a failed frame, or when a body's first change of shape comes as more of it is drawn.
 - **Results stay on the GPU.** Use the `Player` pose or CPU skinning for collisions and picking. With packed motion, COLOR loses alpha and higher colour precision.
 - **Not combined.** `Quality::computeBend` cannot be combined with skinning, because both own the tail.
 - **Threads and lifetime.** Change palettes only between draws, on the render thread. The `Skinning` object must outlive the pipeline and cannot be copied or moved.

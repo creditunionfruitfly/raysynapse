@@ -19,7 +19,7 @@ struct CloudLamp {
     glm::vec4 toLight{0};              // Unit, toward the sun or the moon. w: radius of its disc.
     glm::vec4 power{0};                // Its illuminance above the air.
     std::array<glm::vec4, 3> place{};  // Light volume, one level each.
-    glm::vec4 block{0};                // The block of it that this pass renews. z: frames from turn to turn of a group of rays.
+    glm::vec4 block{0};                // The block of it that this pass renews. For the rays of a view, x: exposure over that of the last frame, z: frames from turn to turn of a group.
     glm::vec4 shadow{0};               // Map of cloud shadow: kilometres to add to the air frame, its width, height of its plane.
     glm::vec4 part{0};                 // First row that this frame renews, texels across, middle of the maps in the air frame.
     glm::vec4 march{0};                // Longest step count, factor on a step, range in kilometres, live steps to the light.
@@ -204,6 +204,9 @@ class CloudWork {
     std::uint32_t high = CLOUD_NOTHING, shafts = CLOUD_NOTHING;       // What the sky itself reads: high clouds, shafts of light.
     std::vector<BoltPiece> bolts;                                     // Lightning over the clouds of the view. Empty most of the time.
 
+    // How much of the low clouds, and of what falls out of them, the rays of the view show.
+    [[nodiscard]] float carried() const { return marched ? cloudGrown(low.grown, 10) : 0; }
+
     explicit CloudWork(unsigned slots = 1) : items(CLOUD_VIEWS + CLOUD_OWN * slots), views(slots) {
         for (std::uint32_t i = 0; i < CLOUD_GIVEN; ++i)
             items[i].name = "Sky";
@@ -236,7 +239,7 @@ class CloudWork {
                 each.rays = 0;
         }
         items[CLOUD_NOTHING] = {"No picture", SkyShape::flat, SkyFormat::half4, {1, 1, 1}};
-        items[CLOUD_SKYLIGHT] = {"Light around clouds", SkyShape::numbers, SkyFormat::half4, {18 * 16, 1, 1}};
+        items[CLOUD_SKYLIGHT] = {"Light around clouds", SkyShape::numbers, SkyFormat::half4, {27 * 16, 1, 1}};
         items[CLOUD_SHADOW] = {"Cloud shadow", SkyShape::numbers, SkyFormat::half4, {unsigned(cloudShadowBytes), 1, 1}};
 
         // The maps rest in the moving air around the window. All of them are made at once where nobody sees the picture
@@ -247,11 +250,12 @@ class CloudWork {
         const bool began = low.begun;
         if (in.drives) {
             const glm::dvec2 eye(frame.eye.x, frame.eye.z);
-            const bool others = in.cut && !(s.clouds == before);
-            if (drawn && (glm::distance(eye - drift, centre - moved) > 1000 || others))
-                low.restart();
-            if (others)
-                low.storms = {};
+            // A game may set other clouds a frame before its cut, when most of a map still holds the old ones.
+            const bool others = !(s.clouds == before);
+            if (glm::distance(eye - drift, centre - moved) > 1000 || (in.cut && (others || stale > 0)))
+                low.restart(), low.storms = {}, stale = 0;
+            else
+                stale = others ? HELD : stale - (stale > 0);
             centre = eye, moved = drift, before = s.clouds;
             if (const auto sizes = cloudSizes(s.tier), old = low.schedule.sizes(); !(sizes == old)) { // The frame below needs them.
                 const bool wide = sizes.across != old.across || sizes.high != old.high;
@@ -275,6 +279,13 @@ class CloudWork {
                 const auto texels = skyOpticsTexels();
                 list.before.push_back(list.fill(HIGH_OPTICS, items[HIGH_OPTICS], std::as_bytes(std::span(texels))));
             }
+            // Light that a turn has not reached yet counts too: a game may set another hour a frame before its cut.
+            const Seen there = now(s, frame);
+            const bool other = differs(there);
+            if (other) // Otherwise small steps would never add up.
+                seen = there;
+            renew = in.cut && (other || behind > 0);
+            behind = renew ? 0 : other ? follows(s.tier) : behind - (behind > 0);
             if (wantsLow)
                 makeLow(s, frame, once);
             if (wantsHigh)
@@ -308,10 +319,10 @@ class CloudWork {
             begun = false;
         }
         if (in.drives) {
-            const bool other = changed(s, frame), fresh = !begun || (in.cut && other);
+            const bool fresh = !begun || renew;
             shade(s, with, fresh || began != low.begun);
             wholeSky(frame, with, side, fresh, in.gain);
-            begun = drawn = true;
+            begun = true;
             ++turn;
         }
         on = begun;
@@ -352,13 +363,14 @@ class CloudWork {
             view = {};
         low = {};
         bake = {};
-        begun = drawn = false;
+        begun = false;
     }
 
   private:
     struct View {
         unsigned frames = 0;
         unsigned rays = 0; // Frames that its picture holds.
+        float gain = 1;    // Exposure of the last one.
         glm::dvec2 drift{0};
         bool drifted = false;
     };
@@ -374,6 +386,7 @@ class CloudWork {
         glm::vec3 rise{0}; // The heights that the boxes hold, see CloudFrame::nearRise, but the lowest is above the base of the heaps.
         bool begun = false;
         bool coming = false; // A storm whose volume is not whole yet.
+        bool fading = false; // A storm that fades in. Rays that rest would show it as a raster.
         [[nodiscard]] bool whole() const { return begun && box >= CloudSchedule::startSteps && !coming; }
         void restart() { step = std::min(step, SLABS + 1), box = WIDE, ready = 0; }
         // A storm shows when its volume is whole. All volumes are in one item. The other one takes over when more come.
@@ -384,6 +397,12 @@ class CloudWork {
         };
         std::array<Storm, 4> storms{};
     };
+    // Frames until nothing shows another light any more: all blocks of the light volume have had their turn, then the
+    // picture of the whole sky that was in work, the next one, and the fade between both.
+    static unsigned follows(render::SkyTier tier) {
+        const unsigned turns = CloudDepths::blocks / cloudTier(tier).blocks;
+        return (tier == render::SkyTier::low ? PACE * turns : turns) + 3 * SHARES * PACE;
+    }
     // Blocks of constants of a view, and what there is to draw.
     struct Shared {
         std::uint32_t sky, shape, light, thin, rain;
@@ -393,6 +412,7 @@ class CloudWork {
     static constexpr unsigned PACE = 2;     // Frames for each part of that picture.
     static constexpr double WRAP = 48;      // Kilometres after which the map of cloud shadow repeats.
     static constexpr float FADE = 1 / 120.f; // Of the boxes in each frame. Places whose rays are of other frames would show it as a raster if it was quick.
+    static constexpr unsigned HELD = 2304;   // Frames that CloudSchedule::lasts allows a tile at most.
 
     // Views share what lives for one frame. It grows to the largest one.
     void grow(std::uint32_t id, const char* name, SkyFormat format, glm::uvec2 size) {
@@ -440,14 +460,22 @@ class CloudWork {
         r.any = rate > 0;
         return rainFrame(r, s.time, {s.driftX, s.driftZ});
     }
-    // Whether the pictures of the whole sky show something else than what is there behind a cut.
-    bool changed(const render::OpenSky& s, const SkyFrame& frame) {
-        const Seen now{glm::vec3(frame.sun), glm::dvec3(frame.eye) - glm::dvec3(s.driftX, 0, s.driftZ), s.time, s.clouds, s.highClouds};
-        const bool other = glm::dot(now.sun, seen.sun) < .99999f || std::abs(now.time - seen.time) > 60 || glm::distance(now.eye, seen.eye) > 100 ||
-                           !(now.low == seen.low) || !(now.high == seen.high);
-        if (other) // Otherwise small steps would never add up.
-            seen = now;
-        return other;
+    // What the light in clouds and the pictures of the whole sky are made for.
+    struct Seen {
+        glm::vec3 sun{0}, moon{0};
+        glm::dvec3 eye{0};
+        double time = 0;
+        render::OpenSky rest; // Without what moves by itself.
+    };
+    static Seen now(const render::OpenSky& s, const SkyFrame& frame) {
+        Seen all{glm::vec3(frame.sun), glm::vec3(frame.moon), glm::dvec3(frame.eye) - glm::dvec3(s.driftX, 0, s.driftZ), s.time, s};
+        auto& r = all.rest;
+        r.sun = r.moon = r.pole = {}, r.starTurn = 0, r.time = r.driftX = r.driftZ = 0;
+        return all;
+    }
+    bool differs(const Seen& there) const {
+        return glm::dot(there.sun, seen.sun) < .99999f || glm::dot(there.moon, seen.moon) < .99999f || std::abs(there.time - seen.time) > 60 ||
+               glm::distance(there.eye, seen.eye) > 100 || !(there.rest == seen.rest);
     }
     void run(std::uint32_t shape, const CloudTask& task) {
         const auto block = list.add(task.tiles);
@@ -528,6 +556,10 @@ class CloudWork {
         cloud.place.w = sizes.boxes > 0 ? low.ready : 0;
         const auto shape = list.add(cloud); // What makes a storm does not ask how much of it is there.
         std::vector<glm::vec4> blocks; // Of the light volume.
+        // Behind a cut to another light all of it is new, before the picture of the whole sky is made with it. So is one that
+        // was half made.
+        if (once && (low.step < Low::STEPS || renew))
+            low.step = std::min(low.step, Low::STEPS - Low::LIGHT);
         while (low.step < Low::STEPS) {
             const int step = low.step++, wide = step - Low::SLABS - 1, lights = wide - Low::WIDE;
             if (step <= Low::SLABS) {
@@ -563,16 +595,16 @@ class CloudWork {
             if (once)
                 low.ready = 1;
         }
-        low.coming = false;
+        low.coming = low.fading = false;
         for (std::size_t i = 0; i < low.storms.size(); ++i) {
             auto& storm = low.storms[i];
-            const auto& now = s.clouds.storms[i];
-            if (now.radius <= 0 || now.age < storm.age - .02f) // Gone, or a new one in its place.
+            const auto& wants = s.clouds.storms[i];
+            if (wants.radius <= 0 || wants.age < storm.age - .02f) // Gone, or a new one in its place.
                 storm = {};
-            storm.age = now.age;
-            if (now.radius <= 0)
+            storm.age = wants.age;
+            if (wants.radius <= 0)
                 continue;
-            const int all = low.schedule.stormTiles(), some = once ? all : now.age > .1f ? (all + 11) / 12 : 2; // As soon as the boxes, but a young one has time.
+            const int all = low.schedule.stormTiles(), some = once ? all : wants.age > .1f ? (all + 11) / 12 : 2; // As soon as the boxes, but a young one has time.
             for (bool more = low.step > Low::SLABS + Low::WIDE; more && storm.made < all; more = once) {
                 low.schedule.storm(int(i), storm.made, some, tasks);
                 run(shape);
@@ -581,6 +613,7 @@ class CloudWork {
             if (storm.made >= all)
                 storm.shown = once ? 1.f : std::min(1.f, storm.shown + FADE);
             low.coming |= storm.made < all;
+            low.fading |= storm.shown < 1;
             cloud.storms[2 * i + 1].w = storm.shown;
         }
         if (made) {
@@ -588,14 +621,14 @@ class CloudWork {
             low.schedule.frame(cloud, tasks, frame.forward.w > 0 ? glm::vec2(0) : way);
             run(shape);
             // A block of the light volume in each frame keeps up with a usual day. More are due when the light turns fast,
-            // and all of them in a few frames when it jumps, or at once behind a cut.
+            // and all of them in a few frames when it jumps. Behind a cut to another light it is new already.
             const auto light = glm::vec3(lamp.toLight);
-            if (litFrom == glm::vec3(0))
-                litFrom = light;
+            if (litFrom == glm::vec3(0) || !blocks.empty())
+                litFrom = light, due = 0;
             due = std::min(float(CloudDepths::blocks), due + glm::degrees(glm::distance(light, litFrom)) * CloudDepths::blocks / CloudDepths::behind);
             litFrom = light;
             // On the low tier the light volume and the picture of the whole sky take turns.
-            if (s.tier != render::SkyTier::low || row % PACE != 0 || once) {
+            if (blocks.empty() && (s.tier != render::SkyTier::low || row % PACE != 0 || once)) {
                 const unsigned many = std::clamp(unsigned(std::ceil(due)), cloudTier(s.tier).blocks, once ? CloudDepths::blocks : CloudDepths::most);
                 blocks = CloudDepths::due(lit, many);
                 lit = (lit + many) % CloudDepths::blocks, due = std::max(0.f, due - float(many));
@@ -613,17 +646,17 @@ class CloudWork {
         }
     }
     void makeHigh(const render::OpenSky& s, const SkyFrame& frame, bool once) {
-        const auto due = bake.due(s, once);
+        const auto steps = bake.due(s, once);
         for (std::uint32_t i = 0; i < highMaps; ++i) {
             const auto map = HighMap(i);
             const auto [size, levels] = highSize(map, s.tier);
-            const bool there = highLasts(map) || !due.empty();
+            const bool there = highLasts(map) || !steps.empty();
             items[HIGH_SEED + i] = {"Map of high clouds", SkyShape::flat, SkyFormat::byte4, there ? glm::uvec3(size, size, 1) : glm::uvec3(0), levels};
         }
-        if (due.empty())
+        if (steps.empty())
             return;
         const auto f = highFrame(s, frame);
-        for (const auto& step : due) {
+        for (const auto& step : steps) {
             const std::uint32_t to = HIGH_SEED + std::uint32_t(step.map);
             const glm::uvec3 groups{step.groups(), step.groups(), 1};
             const auto block = list.add(highStep(f, step, s.highClouds.seed));
@@ -703,7 +736,7 @@ class CloudWork {
                 auto l = lamp;
                 l.trace = {side, side, 0, 0};
                 l.part.x = float(i * rows);
-                l.march = {64, 2, 45, 2};
+                l.march = {64, 2, 45, 3}; // With two looks toward the light, land below broken clouds would get 4% less of it.
                 list.before.push_back(SkyList::pass(CLOUD_MAKE_WHOLE, {{sky}, {with.shape}, {CLOUD_NOISE}, {CLOUD_NEAR}, {CLOUD_FAR}, {CLOUD_HIGH}, {list.add(l)}, {CLOUD_DEPTHS},
                                                                        {CLOUD_THROUGH}, {CLOUD_AGAIN}, {CLOUD_SKYLIGHT}, {CLOUD_SHADOW}, {HIGH_OPTICS}, {with.rain}, {strip}, {result}, {low.bodies}}, groups));
             }
@@ -735,8 +768,11 @@ class CloudWork {
         l.trace = {traces, cloudRay(tier, view.frames)};
         l.rebuilt = {kept, tier.rebuilt, view.rays > 0 ? tier.kept : 0.f};
         l.march = tier.march;
+        // Rays that last hold exposed light. What automatic exposure did since the last frame counts for them too.
+        l.block.x = view.rays > 0 ? in.gain / view.gain : 1.f;
+        view.gain = in.gain;
         // Rays that take turns leave clouds behind that appear or fade within a second.
-        l.block.z = view.rays > 0 && low.grown >= 1 && low.ready >= 1 ? float(tier.turns) : 1.f;
+        l.block.z = view.rays > 0 && low.grown >= 1 && low.ready >= 1 && !low.fading ? float(tier.turns) : 1.f;
         const auto light = list.add(l);
         const std::uint32_t now = view.frames & 1, last = 1 - now;
         const glm::uvec3 traced{(traces + 7u) / 8u, 1};
@@ -767,13 +803,7 @@ class CloudWork {
     FlashPlaces flash; // Lightning at this moment.
     render::SkyClouds before{};
     glm::dvec2 centre{0}, moved{0}; // Metres: the camera of the window, and how far the air had moved then.
-    struct Seen {
-        glm::vec3 sun{0};
-        glm::dvec3 eye{0};
-        double time = 0;
-        render::SkyClouds low;
-        render::SkyHighClouds high;
-    } seen;
+    Seen seen;
     render::SkyTier shown = render::SkyTier::off;
     std::array<float, 3> gains{1, 1, 1}; // Exposure of the three pictures of the whole sky.
     unsigned older = 0, newer = 0, next = 1, turn = 0, idle = 0;
@@ -781,8 +811,10 @@ class CloudWork {
     unsigned lit = 0; // The next block of the light volume.
     float due = 0;    // Blocks of it that the light has turned away from.
     glm::vec3 litFrom{0};
+    unsigned behind = 0; // Frames until all of the light has followed the last change.
+    bool renew = false;  // This frame makes it new at once.
+    unsigned stale = 0;   // Frames until no map holds what was there before the clouds last changed.
     bool begun = false; // Shadow and whole sky are there.
-    bool drawn = false; // Clouds have been in a picture.
     bool first = true;  // Nobody has seen a picture yet.
 };
 

@@ -419,7 +419,8 @@ export { Quaternion, Vector3 } from './math.js';
 export { RaySynapseError, type ErrorCode } from './errors.js';
 export { reset } from './options.js';
 export type { ImageSource } from './images.js';
-export type { SkyGradient, SkyOptions, SkyPixels, SkySource } from './sky.js';
+export type { PaintedPart, PaintedPicture } from './surfaces.js';
+export type { SkyGradient, SkyMood, SkyOptions, SkyPixels, SkyPlace, SkySource, SkyTime } from './sky.js';
 export type * from './types.js';
 export type * from './options.gen.js';
 
@@ -1066,7 +1067,7 @@ import { Quaternion, Vector3 } from './math.js';
 import type { LightSettings, Material } from './options.gen.js';
 import { type ImageSource } from './images.js';
 import { type Pose } from './pose.js';
-import type { Box, Quat, Vec3, Vector3Tuple } from './types.js';
+import type { Box, Quat, Vec3, Vec4, Vector3Tuple, Vector4Tuple } from './types.js';
 /** One animation of a model. */
 export interface Clip {
     readonly name: string;
@@ -1090,7 +1091,10 @@ export interface SpawnOptions {
     readonly layers?: number;
     readonly outline?: number;
     readonly cutaway?: boolean;
+    readonly weathers?: boolean;
     readonly opacity?: number;
+    /** Four numbers for the surface shader of this copy alone. See {@link SceneObject.parameters}. */
+    readonly parameters?: Vec4 | null;
     readonly visible?: boolean;
     readonly pickable?: boolean;
     /** Clip to start with. */
@@ -1189,9 +1193,15 @@ export declare class SceneObject {
     /** Opens where it hides one of `renderer.effects.cutaways` from the camera, such as a roof above a hero. Its shadow stays whole. */
     get cutaway(): boolean;
     set cutaway(value: boolean);
+    /** Whether rain wets it and snow lies on it with `renderer.effects.weather`. Roofs keep them off by themselves. Set false for somebody indoors and for water. */
+    get weathers(): boolean;
+    set weathers(value: boolean);
     /** From 0 to 1. */
     get opacity(): number;
     set opacity(value: number);
+    /** The four numbers that your surface shader reads, for this copy alone, such as how far it has dissolved. Null, as at the start, takes `parameters` of the material. */
+    get parameters(): Vector4Tuple | null;
+    set parameters(value: Vec4 | null);
     get visible(): boolean;
     set visible(value: boolean);
     /** Show or hide one part, by the number that a {@link Hit} gives. */
@@ -2423,7 +2433,8 @@ import { Model, SceneObject, type Light, type SpawnOptions } from './objects.js'
 import { type BodyShade, type Budget, type Effects, type IndirectSurface, type LightGrid, type Lighting, type LightSettings, type Material, type Output, type Quality, type ReflectionPlane, type Structs, type ViewSettings } from './options.gen.js';
 import { Profiler, type MemoryReport } from './profiler.js';
 import { Level as SceneLevel, Terrain, type Fire, type FireOptions, type LevelOptions, type TerrainOptions } from './scenery.js';
-import { type SkyOptions, type SkySource } from './sky.js';
+import { type PaintedPart, type PaintedPicture } from './surfaces.js';
+import { type SkyMood, type SkyOptions, type SkyPlace, type SkySource, type SkyTime } from './sky.js';
 import { type Support } from './support.js';
 import type { Device, Input, Level, Vec3, Vector2Tuple, Vector3Tuple } from './types.js';
 /** What {@link createRenderer} takes. Only `canvas` is required. */
@@ -2440,6 +2451,10 @@ export interface RendererOptions {
     readonly budget?: Input<Budget>;
     /** Settings that are fixed when the pipeline is made. You rarely need them: effects reserve what they use by themselves. */
     readonly pipeline?: Input<Quality>;
+    /** Address of the file with your own surface shaders, which `npx raysynapse shaders` writes, such as `'./shaders.json'`. A material names one in `shader`. */
+    readonly shaders?: string | URL;
+    /** At most two pictures that your surface shaders read as `hostPicture0` and `hostPicture1`. {@link Renderer.paint} changes them while the game runs. */
+    readonly pictures?: readonly PaintedPicture[];
     /** Where animated copies are posed. `'gpu'` suits crowds. @defaultValue 'gpu' */
     readonly animation?: 'gpu' | 'cpu';
     /** `'auto'` follows the size of the canvas on the page. With `'manual'` you call `resize`. @defaultValue 'auto' */
@@ -2491,6 +2506,10 @@ export interface RendererStats {
     readonly outlines: Structs['OutlineState'] | null;
     /** What the fires of `addFire` cost, and which technique draws them. */
     readonly fires: Structs['VolumeState'] | null;
+    /** Which sky of `effects.openSky` draws, and the light that it gives. */
+    readonly openSky: Structs['OpenSkyState'] | null;
+    /** What followed from `effects.weather`, and why drops do not draw. */
+    readonly weather: Structs['WeatherState'] | null;
     /** What `virtualGeometry` does for packs imported with it. */
     readonly geometry: Structs['GeometryState'] | null;
     /** The images of packs made with `--stream`. */
@@ -2661,6 +2680,13 @@ export declare class Renderer {
         readonly name?: string;
         readonly material?: Input<Material>;
     }): Model;
+    /** Names of your surface shaders, for `shader` of a material. */
+    get shaders(): readonly string[];
+    /**
+     * Change a picture of `createRenderer({ pictures })`: 0 is `hostPicture0` of your surface shaders. Give the bytes of `part`,
+     * or of the whole picture without it. The next frame shows it, and a small part costs little.
+     */
+    paint(picture: number, pixels: Uint8Array | Uint8ClampedArray, part?: PaintedPart): void;
     /** Put a copy of a model in the scene. */
     spawn(model: Model, options?: SpawnOptions): SceneObject;
     /** Every copy in the scene now. */
@@ -2681,6 +2707,24 @@ export declare class Renderer {
     loadLevel(source: string | URL | ArrayBuffer | Uint8Array | Blob, options?: LevelOptions): Promise<SceneLevel>;
     /** Change the sky and the light it gives. The old one stays until the new one is ready. */
     setSky(sky: SkySource, options?: SkyOptions): Promise<void>;
+    /**
+     * Put sun, moon and stars of `effects.openSky` where they stand above a place on the earth. Degrees count north and east,
+     * the time is universal and not that of a time zone, and `north` is the direction of north in the scene.
+     */
+    placeSky({ latitude, longitude, north }: SkyPlace, { year, month, day, hour }: SkyTime): void;
+    /** Whether the clouds and the air of `effects.openSky` follow `effects.weather`. Settings that you changed yourself stay. */
+    get skyFollowsWeather(): boolean;
+    set skyFollowsWeather(value: boolean);
+    /** Let `effects.groundWater` get wet, dry, gather snow and melt it as `effects.weather` does in so many seconds. A `pace` of 0.1 is as slow as real ground. */
+    settleGround(seconds: number, pace?: number): void;
+    /**
+     * Put `effects.openSky`, `weather` and `groundWater` between two skies. `share` goes from 0, the first one, to 1. Call it in
+     * each frame of the change, with a `weatherShare` of its own when clouds should close before it rains. Clocks and `tier` stay
+     * as they are, and `skyFollowsWeather` goes off, since each sky brings the clouds of its weather.
+     */
+    blendSky(from: SkyMood, to: SkyMood, share: number, weatherShare?: number): void;
+    /** What in `effects.weather` and its sky does not go together, in plain words. An empty list is good. */
+    inspectWeather(): readonly string[];
     /** Flat, bright surfaces that light the room around them. An empty list switches them off. */
     setIndirectSurfaces(surfaces: readonly Input<IndirectSurface>[]): Promise<void>;
     /** Glossy flat surfaces that show a sharp mirror image, such as a wet floor. */
@@ -3159,7 +3203,8 @@ export interface DebugTarget {
 }
 
 // sky.d.ts
-import type { Vec3 } from './types.js';
+import type { GroundWater, OpenSky, Weather } from './options.gen.js';
+import type { Input, Vec3 } from './types.js';
 /** Colours of a clear sky, in linear light. */
 export interface SkyGradient {
     readonly top?: Vec3;
@@ -3171,6 +3216,29 @@ export interface SkyPixels {
     readonly width: number;
     readonly height: number;
     readonly data: Float32Array;
+}
+/** A place on the earth for {@link Renderer.placeSky}. */
+export interface SkyPlace {
+    /** Degrees, north is positive. */
+    readonly latitude: number;
+    /** Degrees, east is positive. */
+    readonly longitude: number;
+    /** Horizontal direction of north in the scene, -Z by default. */
+    readonly north?: Vec3;
+}
+/** Universal time, not that of a time zone. An `hour` of 25.5 is half past one on the next day. */
+export interface SkyTime {
+    readonly year: number;
+    readonly month: number;
+    readonly day: number;
+    readonly hour: number;
+}
+/** A sky with its weather for {@link Renderer.blendSky}. What you leave out has its default. */
+export interface SkyMood {
+    readonly sky?: Input<OpenSky>;
+    readonly weather?: Input<Weather>;
+    /** Of ground that has had this weather for a while. */
+    readonly ground?: Input<GroundWater>;
 }
 /** How a sky is used. */
 export interface SkyOptions {
@@ -3318,6 +3386,24 @@ export interface Support {
  * throws in a browser. When `ok` is false, show `title` and `steps` to the player.
  */
 export declare function checkSupport(): Promise<Support>;
+
+// surfaces.d.ts
+/** One picture that surface shaders read and {@link Renderer.paint} changes. */
+export interface PaintedPicture {
+    readonly width: number;
+    readonly height: number;
+    /** Four channels or one, a byte each. @defaultValue 'rgba8' */
+    readonly format?: 'rgba8' | 'r8';
+}
+/** Which pixels of a picture {@link Renderer.paint} changes. (0, 0) lies at texture coordinate (0, 0). */
+export interface PaintedPart {
+    readonly x?: number;
+    readonly y?: number;
+    readonly width: number;
+    readonly height: number;
+    /** Pixels from the start of one row to the next in your array, when it is wider than the part. */
+    readonly stride?: number;
+}
 
 // types.d.ts
 export type Vector2Tuple = readonly [x: number, y: number];

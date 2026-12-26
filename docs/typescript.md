@@ -72,6 +72,29 @@ What you set yourself stays when the level changes, except for the shadows of th
 
 The picture [adapts](exposure.md) to dark and bright places, and from `medium` up light [bounces](indirect-light.md) off walls and floors. `effects.exposure.compensation` makes it brighter or darker, in steps of a camera. For a fixed exposure set `effects.exposure.mode` to `'manual'` and `lighting.exposure`. `pipeline: { diffuseGrid: false }` in `createRenderer` leaves the bounce light out.
 
+### Set the sky and the weather
+
+Ask for both when you create the renderer, with `pipeline: { openSky: true, weather: true }`. Their shaders load only then.
+
+```ts
+const { openSky, weather } = renderer.effects;
+openSky.tier = 'medium';
+renderer.placeSky({ latitude: 47, longitude: 8 }, { year: 2026, month: 6, day: 21, hour: 17.5 }); // Universal time.
+renderer.skyFollowsWeather = true; // Rain closes the clouds and takes the hard sun away.
+weather.precipitation = 8; // Millimetres an hour. Snow below about one degree.
+weather.temperature = 9;
+weather.wind = [4, 1];
+
+let clock = 0;
+renderer.start((seconds) => {
+  weather.seconds = clock += seconds; // Drops and clouds stand still without it.
+  renderer.settleGround(seconds); // Streets get wet, dry again and gather snow.
+});
+console.log(renderer.inspectWeather()); // What does not go together, in plain words.
+```
+
+[A sky with weather](open-sky.md) and [Rain, snow and wet ground](rain-and-snow.md) explain the fields. A game from `npx raysynapse new` has fifteen finished skies in `src/skies.ts`: `show(renderer, skies.thunderstorm)` changes to one, and `blend(renderer, skies.fairWeather, skies.thunderstorm, t)` goes there while `t` runs from 0 to 1. `renderer.blendSky` does the same with skies of your own. `object.weathers = false` keeps somebody indoors dry. Keys over time and moving fronts are C++ only. Blend two skies, or change the numbers yourself.
+
 ### Follow, blend and film
 
 Set `renderer.camera` yourself. Or offer cameras, and the one with the highest priority has the picture.
@@ -229,6 +252,16 @@ box.push([0, 0, -200]);
 
 It is the whole module of C++ under the same names: [shapes, joints, triggers and questions](physics.md), [characters](walking.md), [ragdolls](ragdolls.md), [vehicles](vehicles.md), [things that break](breaking.md), [water](floating.md) and [saves](physics-saves.md). `Motion::still` there is `'still'` here, and `BodySettings::at` and `turn` are `position` and `rotation`. It also runs in a worker.
 
+### Write your own surface
+
+`npx raysynapse shaders` compiles the `.slang` files in `src/` into `public/shaders.json`. Load them with `createRenderer({ canvas, shaders: './shaders.json' })` and name one on a material:
+
+```ts
+const banner = renderer.createShape('box', { material: { shader: 'stripes', parameters: [6, 0, 0, 0] } });
+```
+
+The [shader guide](shaders.md#use-it-in-typescript) has the functions to write, water that sees its ground, moving surfaces and [pictures that you paint](painted-pictures.md).
+
 ### Load a level and make ground
 
 A `.glb` from Blender comes with its places, lamps, cameras and custom properties. `LevelBodies` makes it solid by [the same properties](physics.md#make-a-level-solid) as in C++.
@@ -351,11 +384,11 @@ With a content security policy allow `'wasm-unsafe-eval'` for scripts, `blob:` f
 In a checkout with [Emscripten 7.0.5, Slang, CMake and Ninja](build.md), run `make setup` once, then
 
 ```sh
-make npm            # Writes out/npm/raysynapse-0.1.0-alpha.10-npm.tgz
+make npm            # Writes out/npm/raysynapse-0.1.0-alpha.11-npm.tgz
 ./dev typescript    # Builds and plays the example with it
 ```
 
-and in your project `npm install ../raysynapse/out/npm/raysynapse-0.1.0-alpha.10-npm.tgz`.
+and in your project `npm install ../raysynapse/out/npm/raysynapse-0.1.0-alpha.11-npm.tgz`.
 
 ## Cost
 
@@ -368,8 +401,7 @@ Every renderer has its own memory. Call `dispose()` when its page closes. Two on
 ## Limits
 
 - **Browser only.** For a Windows game with Direct3D 12 use C++. A game in TypeScript does not become one.
-- **No shaders of your own.** They need the Slang compiler, so write them in the [C++ starter](shaders.md).
-- **Not everything of C++ is here.** Missing are [baked light](baked-light.md), [local reflections](local-probes.md), [streamed worlds](streaming.md), [painted pictures](painted-pictures.md), the sky seen from altitude and a second view in one renderer. Put words and menus over the canvas with HTML.
+- **Not everything of C++ is here.** Missing are [baked light](baked-light.md), [local reflections](local-probes.md), [streamed worlds](streaming.md), passes of your own, the sky seen from altitude and a second view in one renderer. Put words and menus over the canvas with HTML.
 - **Lights and cameras in a model are left out.** `model.notes` says what a file lost.
 - **WebGPU only.** Without it `checkSupport` explains what to do and nothing draws.
 - **An alpha.** Names can change between versions. The [changelog](../CHANGELOG.md) says what to do.

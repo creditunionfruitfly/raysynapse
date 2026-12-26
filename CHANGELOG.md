@@ -2,7 +2,18 @@
 
 Notable changes to the RaySynapse developer preview are recorded here.
 
-## [Unreleased](https://github.com/georgevibing/raysynapse/compare/v0.1.0-alpha.10...HEAD)
+## [Unreleased](https://github.com/georgevibing/raysynapse/compare/v0.1.0-alpha.11...HEAD)
+
+### Changed
+
+- [Virtual geometry](docs/virtual-geometry.md) draws in a game with [baked light](docs/baked-light.md). It was off for the whole game before. Characters and copies that take one baked value for the draw come from its pieces, and so does every model without baked light of its own. A model with values for its vertices keeps its detail levels, and `virtualGeometry().reason` counts them.
+- On Windows a game without [ray-traced shadows](docs/ray-traced-shadows.md#cost) no longer pays for them. In alpha 11 its scene pass takes 2 to 5% longer than it has to. A game that reserves them and copies its shader files by itself now also needs those that start with `rays-` and `bare-rays-`, which `engine_stage_ray_shadows` builds. Without them the pipeline refuses and names the missing file.
+
+### Fixed
+
+- Shape keys now count as motion for [bodies posed on the graphics card](docs/stage.md#pose-crowds-on-the-gpu). The renderer used to see only the joints move. In our test scene the picture that is smoothed over frames comes a little closer to the one without smoothing.
+
+## [0.1.0-alpha.11](https://github.com/georgevibing/raysynapse/releases/tag/v0.1.0-alpha.11) · 2026-12-26
 
 ### Added
 
@@ -17,17 +28,24 @@ Notable changes to the RaySynapse developer preview are recorded here.
 - [Physics that keeps its time on a busy computer](docs/physics.md#cost). With `physics::Settings::urgent` a step on Windows goes before other programs, so a compiler or an encoder in the background no longer holds a frame up.
 - [Simpler versions of animated models](docs/lod.md#animated-models-on-a-stage). A stage draws distant copies with fewer triangles, as it does for static ones. The importer measures each version with bent joints. Import a model again to get them.
 - [Animated models from virtual geometry](docs/virtual-geometry.md#animated-models). On Windows it is on by default and draws where it is usually faster than simpler versions. Each part of a body gets the detail that the camera needs. In a browser the simpler versions draw for now. Without a stage, `DrawStyle::joints` hands over the pose. `virtualGeometry().reason` also says how many draws kept their triangles, and why. Shadows use the simpler versions. [What it saves](docs/engineering/virtual-characters.md#clusters-or-simpler-versions).
+- [Surfaces that see what is behind them](docs/shaders.md#look-behind-the-surface). Your own surface shaders read the colour and the distance of the scene behind, straight on or along a bent ray, for clear water, foam, heat haze and soft edges. Behind an object in the water the ground goes on from what shows beside it, though thin lines or dark patches can stay where one thing stands close behind another. With `LOBES` such a material also [keeps its glass, coat, cloth and other lobes](docs/shaders.md#keep-glass-cloth-and-lacquer). The [lake recipe](docs/recipes/clear-water.md) is ready to copy.
+- [Surface shaders of your own in TypeScript](docs/shaders.md#use-it-in-typescript). Write a `.slang` file, run `npx raysynapse shaders` and name it on a material. It can cut holes, move vertices, look behind itself, keep glass and cloth, and read pictures that you change with `renderer.paint`. Mistakes are named with their line. The [recipes](docs/typescript-recipes.md#water-that-shows-its-ground) have a lake and a dissolve.
+- Numbers for the surface shader of one copy alone: [`Stage::parameters`](docs/stage.md) in C++ and `parameters` of an object in TypeScript. One enemy dissolves and the others stay.
 - `--no-detail-levels` for the importer keeps the file of a model small. It leaves out the [simpler versions](docs/lod.md#cost) and the pieces of virtual geometry.
 
 ### Changed
 
+- Games with many compressed textures start sooner on Windows. The [UASTC textures](docs/loading.md) are prepared on several cores: 42 ms for 24 megapixels where it took 294, on a processor with 24 threads.
+- A [view](docs/display.md) without shadows, such as a map in the corner, costs the processor less, and leaves the shadows of the other views alone. A changed [cutaway](docs/cutaways.md) no longer draws the shadows of an object with its own shader again.
 - Models that get the same image with [`Stage::retexture`](docs/stage.md#change-a-texture-while-the-game-runs), or `setTexture` in TypeScript, share it in memory. Forty walls of one stone used to fill the 512 MB that a stage has for textures.
 - **TypeScript games look different.** The exposure adapts to bright and dark places, and from `medium` up light bounces off walls and floors, as in the C++ starter. To keep the old picture give `createRenderer` `pipeline: { diffuseGrid: false }` and `effects: { exposure: { mode: 'manual' } }`. A game that sets `lighting.exposure` keeps its fixed exposure.
 - The notes for agents in a new C++ game are half as long. The formats of answers and state files have [a page of their own](docs/agent-json.md).
 - Errors of the TypeScript package name what there is: the material names of a model, the options of a setting, and the vertex and the number that a mesh cannot have.
 - Small changes to a scene are cheap enough for every frame. On Windows [`Pipeline::edit`](engine/device/README.md#edit-a-scene-under-its-pipeline) takes less than 0.1 ms on the processor for a material, 100 vertices or one object more, where it took 0.2 to 0.6 ms and now and then 9. With [probe light](docs/indirect-light.md) the frame after a change no longer stalls for 10 to 15 ms, in a browser neither.
+- **Bake walkable maps again.** [`map.load`](docs/navigation.md#save-it-or-build-it-before-the-game-ships) refuses baked ground from alpha 10 and says so, because maps now hold the places to jump. A crowd in a saved game from alpha 10 is not restored either: `crowd.restore` returns `false` and changes nothing. Saved doors and physics still load.
 - Animated models cost less to pose. A frame poses the vertices that its view and its shadows draw, and a body that nothing draws costs only its joints. [Import a model again](docs/lod.md#cost) to get all of it. The picture stays the same.
 - `virtualGeometry().waiting` no longer says 0 while pieces are still on their way: not before the first answer of a view, not in a frame of a browser without an answer, and not when a second view has all it needs.
+- `stage.images().waiting` counts a new image until a view has looked at it. It said 0 for up to eight frames after a model came, so a loading screen that waited for it opened too early.
 - On Direct3D 12 a graphics card without free memory for [virtual geometry](docs/virtual-geometry.md#when-it-fails) or [occlusion culling](docs/culling.md#when-it-fails) draws the picture without them. `reason` says so, and they come back once there is room. A pipeline used to stop for good.
 
 ### Fixed
@@ -38,6 +56,7 @@ Notable changes to the RaySynapse developer preview are recorded here.
 - The guides had wrong browser times for [virtual geometry](docs/virtual-geometry.md#cost) and [hidden objects](docs/culling.md#cost), because our clock counted waits of the browser. Virtual geometry takes longer on the graphics card than detail levels in some views there, and hidden objects save more than we said. [The new times](docs/progress.md#time-a-browser-without-its-waits).
 - A renderer that closes in a browser gives its graphics memory back at once. A game that starts its renderer again for every level could fill the graphics card before the browser cleaned up. The same goes for what a larger window or a scene that grows replaces.
 - A monitor or a rear mirror no longer changes the detail in the main picture. Each [render target](docs/display.md) now remembers for itself which [simpler versions](docs/lod.md) it drew last.
+- What shows through [rough glass](docs/surfaces.md#glass-cloth-and-brushed-metal) stays in its place. At many picture sizes it sat a little too low and too far right.
 
 ## [0.1.0-alpha.10](https://github.com/georgevibing/raysynapse/releases/tag/v0.1.0-alpha.10) · 2026-12-26
 

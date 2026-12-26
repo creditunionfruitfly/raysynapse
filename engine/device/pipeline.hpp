@@ -5,6 +5,7 @@
 #include "clusters.hpp"
 #include "diffuse-set.hpp"
 #include "hidden.hpp"
+#include "baked-draws.hpp"
 #include "light-points.hpp"
 #include "device.hpp"
 #include "frame-stats.hpp"
@@ -264,9 +265,9 @@ struct Quality {
     // Reserve a sky that is worked out from sun and air while the game runs, for Effects::openSky. Takes about
     // 9 MB. Requires photometric raster and engine_stage_open_sky. See docs/open-sky.md.
     bool openSky = false;
-    // Reserve rain, snow and wet ground for Effects::weather and Effects::groundWater. Takes about 9 MB when they are
+    // Reserve rain, snow and wet ground for Effects::weather and Effects::groundWater. Takes about 7 MB when they are
     // first used, and nothing is drawn while it is dry. Requires photometric raster, outputPass and engine_stage_weather.
-    // See docs/weather.md.
+    // See docs/rain-and-snow.md.
     bool weather = false;
     const render::atmosphere::Atlas* atmosphere = nullptr; // Immutable upload, also borrowed only at setup.
 #ifdef ENGINE_STUDIO_BENCHMARK
@@ -523,7 +524,7 @@ struct Effects {
     // docs/open-sky.md.
     render::OpenSky openSky{};
     // Rain, snow, dust, fog and wind around the camera, and what they left on the ground. Clear and dry by default. Fill
-    // both in from a render::Schedule or from your own numbers. Both need Quality::weather. See docs/weather.md.
+    // both in from a render::weather::Schedule or from your own numbers. Both need Quality::weather. See docs/rain-and-snow.md.
     render::Weather weather{};
     render::GroundWater groundWater{};
     WeatherLook weatherLook{};
@@ -620,6 +621,16 @@ inline bool skyJumps(const Lighting& now, const Lighting& was) {
         return false;
     const bool turned = glm::dot(glm::normalize(now.direction), glm::normalize(was.direction)) < .99905f;
     return turned ? std::min(a, b) > .01f * std::max(a, b) : a > 2 * b + 1e-4f || b > 2 * a + 1e-4f;
+}
+// Takes what an open sky and its weather moved in a frame into the light that the last frame is compared with. The rest
+// still counts as a change. `sameAmbient`: the host's own ambient light is that of the last frame, so weather moved it.
+inline void followSky(Lighting& compared, const Lighting& now, bool sameAmbient) {
+    if (skyJumps(now, compared))
+        return;
+    compared.direction = now.direction;
+    compared.radiance = now.radiance;
+    if (sameAmbient)
+        compared.ambient = now.ambient;
 }
 // Prepares a view for Finish::layer: takes its number and turns off what would falsify the layer.
 void revealLayer(render::ViewInput& input, Effects& effects);
@@ -1123,6 +1134,7 @@ class Pipeline final {
         std::vector<render::shadows::State> casters;
         // Quality::virtualGeometry: what each draw asks for, and the lists of this frame.
         std::vector<clusters::Choice> choices;
+        detail::BakedDraws* baked = nullptr; // Quality::bakedLight: which of them have values that clusters cannot show.
         clusters::Lists picked;
         clusters::Store* store = nullptr; // Null when this frame draws detail levels alone.
         clusters::Store* feed = nullptr;  // Pages wait there for a frame, whether or not this one draws clusters.
@@ -1189,6 +1201,7 @@ class Pipeline final {
                                             : dynamic && moves               ? "Its shader moves a body that follows joints"
                                             : dynamic && !joints             ? "DrawStyle::joints is empty"
                                             : joints && !dynamic             ? "It has DrawStyle::joints and is not in Scene::deform"
+                                            : baked && (*baked)(id)          ? "Scene::baked has values for its vertices"
                                                                              : nullptr;
                 const clusters::Choice next{refused ? clusters::NONE : style.clusters, (std::max)(style.clusterError, 1e-3f),
                                             clusters::SHADOW * (style.levelError > 0 ? style.levelError : 1.f), moves ? material.displacement : 0.f,
@@ -1222,6 +1235,7 @@ class Pipeline final {
     void switchRaster();
     size_t bendSize{};
     bool bakedLight = false;
+    detail::BakedDraws bakedDraws; // For Quality::virtualGeometry.
     const render::Skinning* skinningSetup{}; // Quality::skinning, to compare with Scene::poser.
     detail::PoseNeed poseNeed;
     bool stripWidths = false, solidWidths = false, radialWidths = false;
@@ -1407,11 +1421,12 @@ class Pipeline final {
     void checkShaders(const render::Scene&) const;
     void checkProfile(const render::ViewInput&, const Lighting&, const Effects&) const;
     // The light of a frame, with the sun or moon of the open sky while it is on. `eye` is the height of the camera.
-    [[nodiscard]] Lighting skyLighting(const Lighting& given, const Effects& effects, float eye, unsigned target);
+    [[nodiscard]] Lighting skyLighting(const Lighting& given, const Effects& effects, glm::vec3 eye, unsigned target);
     render::Bend lastBend{};
     struct History {
         Effects effects;
         Lighting light;
+        glm::vec3 ambient{0}; // Of the host alone. `light` has what weather adds.
         bool lightsChanged = false;
         bool reconstruction = false;
         bool exposureFresh = true;
@@ -1511,7 +1526,7 @@ class Pipeline final {
             if (effects.openSky.enabled())
                 detail::weatherHaze(effects.openSky, effects.weather);
         }
-        const Lighting lighting = skyLighting(given, effects, input.camera.eye.y, target);
+        const Lighting lighting = skyLighting(given, effects, input.camera.eye, target);
         checkShaders(active.source());
         // The window keeps the store of bounce light. A view beside it reads the window's probes. A grid
         // fits only one view, so without probes it draws the light that any pipeline has.
@@ -1571,6 +1586,7 @@ class Pipeline final {
         history.lightsChanged = history.lightsChanged && !(history.frames && history.selection == selection &&
                                                            std::ranges::equal(history.lights, sources));
         output.choices.resize(clusterStore ? active.source().draws.size() : 0);
+        output.baked = bakedLight ? &bakedDraws : nullptr;
         if (cullingAsked && !cullingRuns) {
             const auto* const wait = cullingWaits();
             cullingRuns = !wait;
@@ -1584,11 +1600,9 @@ class Pipeline final {
         if (adapting)
             compared.exposure = lighting.exposure;
         // Neither is the way of the sun over an open sky. Only a jump is.
-        const bool sameSky = lighting.direction == compared.direction && lighting.radiance == compared.radiance;
-        if (effects.openSky.enabled() && history.effects.openSky.enabled() && !detail::skyJumps(lighting, compared)) {
-            compared.direction = lighting.direction;
-            compared.radiance = lighting.radiance;
-        }
+        const bool sameSky = lighting.direction == compared.direction && lighting.radiance == compared.radiance && lighting.ambient == compared.ambient;
+        if (effects.openSky.enabled() && history.effects.openSky.enabled())
+            detail::followSky(compared, lighting, given.ambient == history.ambient);
         const bool hostCut = detail::hostCut(input.cut, history.exposureFresh, history.size, glm::uvec2(w, h),
                                              history.effects.exposure.mode, effects.exposure.mode);
         // Manual and automatic exposure store history at different pre-exposures and the
@@ -1815,6 +1829,7 @@ class Pipeline final {
         history.stockMirror = stockMirror;
         history.effects = effects;
         history.light = lighting;
+        history.ambient = given.ambient;
         history.shot = input.shot;
         history.exposureFresh = false;
         history.size = {w, h};

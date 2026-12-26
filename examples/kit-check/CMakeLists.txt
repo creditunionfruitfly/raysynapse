@@ -23,6 +23,10 @@ if(KIT_CHECK_RECORD_INPUTS)
     include(record/fixture.cmake)
 endif()
 add_subdirectory("${kitEngine}" renderer)
+# MSVC refuses members that are named out of order, `{.b = 1, .a = 2}`. So does this folder with Clang, which only warns.
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    add_compile_options(-Werror=reorder-init-list)
+endif()
 option(KIT_CHECK_COST "Add kit-check --cost, which times materialVertex with D3D12 timestamps" OFF)
 option(KIT_CHECK_OUTPUT_HISTORY "Force output-sized history in kit-check --temporal" OFF)
 option(KIT_CHECK_TEMPORAL_EFFECTS "Exercise 67% temporal views in --exposure and --options" OFF)
@@ -143,7 +147,7 @@ set(clusters "${CMAKE_CURRENT_BINARY_DIR}/clusters") # The models of kit-check -
 set(cluster_pages "${CMAKE_CURRENT_BINARY_DIR}/cluster-pages") # What three of them read while they draw.
 add_custom_command(OUTPUT "${clusters}/ring.pack" "${clusters}/crown.pack" "${clusters}/plate.pack"
         "${clusters}/board.pack" "${clusters}/ring-s.pack" "${clusters}/crown-s.pack" "${clusters}/board-s.pack"
-        "${clusters}/slab.pack" "${clusters}/knob.pack"
+        "${clusters}/slab.pack" "${clusters}/knob.pack" "${clusters}/tile.pack"
         "${cluster_pages}/ring.pages" "${cluster_pages}/crown.pages" "${cluster_pages}/board.pages"
     COMMAND "${KIT_CHECK_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/cluster-models.mjs" "${clusters}" "${cluster_pages}"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cluster-models.mjs" "${CMAKE_CURRENT_SOURCE_DIR}/reference/mesh.mjs"
@@ -173,6 +177,25 @@ endif()
 add_custom_command(TARGET kit-check POST_BUILD COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different
     "${cluster_pages}" "${folder}/cluster-pages" VERBATIM)
 
+# Some pairs of --behind and --kept for a Windows computer without a graphics card: kit-check-host-shaders
+# (host-shaders.cpp), with no more programs than they need. CI builds it alone.
+if(WIN32 AND NOT KIT_CHECK_RECORD_INPUTS AND NOT KIT_CHECK_TEMPORAL_CEILING AND NOT KIT_CHECK_FSR2 AND NOT KIT_CHECK_SSSR)
+    add_executable(kit-check-host-shaders EXCLUDE_FROM_ALL host-shaders.cpp)
+    set_target_properties(kit-check-host-shaders PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/host-shaders-player")
+    target_link_libraries(kit-check-host-shaders PRIVATE engine::device engine::stage)
+    engine_stage_pipeline(kit-check-host-shaders)
+    engine_stage_hud(kit-check-host-shaders) # Shows a render target.
+    engine_stage_photometric(kit-check-host-shaders)
+    engine_stage_lobes(kit-check-host-shaders)
+    engine_stage_material(kit-check-host-shaders NAME plain SOURCE plain.slang)
+    engine_stage_material(kit-check-host-shaders NAME behind SOURCE behind.slang VERTEX)
+    engine_stage_material(kit-check-host-shaders NAME kept SOURCE kept.slang LOBES)
+    engine_stage_material(kit-check-host-shaders NAME kept_behind SOURCE kept-behind.slang VERTEX LOBES)
+    if(MSVC)
+        target_compile_options(kit-check-host-shaders PRIVATE /W4 /utf-8)
+    endif()
+endif()
+
 # Posed bodies from clusters: kit-check-bodies (bodies.cpp), a small player of its own.
 if(NOT KIT_CHECK_RECORD_INPUTS AND NOT KIT_CHECK_TEMPORAL_CEILING AND NOT KIT_CHECK_FSR2 AND NOT KIT_CHECK_SSSR)
     set(bodyFolder "${CMAKE_CURRENT_BINARY_DIR}/bodies-player")
@@ -188,6 +211,14 @@ if(NOT KIT_CHECK_RECORD_INPUTS AND NOT KIT_CHECK_TEMPORAL_CEILING AND NOT KIT_CH
     engine_stage_skinning(kit-check-bodies)
     engine_stage_reflections(kit-check-bodies)
     engine_stage_ray_shadows(kit-check-bodies)
+    engine_stage_contact_shadows(kit-check-bodies)
+    engine_stage_outlines(kit-check-bodies)
+    engine_stage_lobes(kit-check-bodies)
+    engine_stage_material(kit-check-bodies NAME plain SOURCE plain.slang)
+    engine_stage_material(kit-check-bodies NAME kept SOURCE kept.slang OCCLUSION LOBES)
+    engine_stage_material(kit-check-bodies NAME kept_seen SOURCE kept-seen.slang)
+    engine_stage_material(kit-check-bodies NAME kept_behind SOURCE kept-behind.slang VERTEX OCCLUSION LOBES)
+    engine_stage_baked_light(kit-check-bodies)
     if(MSVC)
         target_compile_options(kit-check-bodies PRIVATE /W4 /utf-8)
     endif()
@@ -235,6 +266,7 @@ if(NOT KIT_CHECK_RECORD_INPUTS AND NOT KIT_CHECK_TEMPORAL_CEILING AND NOT KIT_CH
     engine_stage_bloom(kit-check-open-sky)
     if(COMMAND engine_stage_open_sky)
         engine_stage_open_sky(kit-check-open-sky)
+        engine_stage_weather(kit-check-open-sky)
     endif()
     engine_stage_fog(kit-check-open-sky)
     engine_stage_volumes(kit-check-open-sky)

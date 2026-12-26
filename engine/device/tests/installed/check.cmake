@@ -31,5 +31,30 @@ foreach(name IN ITEMS material-test-occlusion-scene-ps material-test-compact-pag
         message(FATAL_ERROR "A plain material must not generate a grid variant: ${name}")
     endif()
 endforeach()
+# One more for each camera with shadow pages, also where another variant was built from it. Not in a browser.
+foreach(name IN ITEMS rays-physical-center-pages-ps bare-rays-physical-center-pages-ps rays-grid-physical-center-pages-ps
+                      rays-baked-physical-center-pages-ps rays-grid-lobes-center-pages-ps rays-baked-atmosphere-center-pages-ps
+                      rays-material-test-center-pages-ps rays-plain-material-test-center-pages-ps
+                      rays-grid-material-test-occlusion-center-pages-ps rays-baked-material-test-compact-pages-ps)
+    if(format STREQUAL "dxil" AND NOT EXISTS "${staged}/${name}.dxil")
+        message(FATAL_ERROR "Missing camera for ray shadows: ${name}")
+    elseif(NOT format STREQUAL "dxil" AND EXISTS "${staged}/${name}.${format}")
+        message(FATAL_ERROR "Unexpected camera for ray shadows in a browser: ${name}")
+    endif()
+endforeach()
+# The same with an open sky and with weather, with rays and without.
+foreach(air IN ITEMS sky weather)
+    foreach(name IN ITEMS physical-center-pages-ps bare-physical-center-pages-ps grid-physical-scene-ps baked-physical-scene-ps surface-ps
+                          rays-physical-center-pages-ps bare-rays-physical-center-pages-ps rays-grid-physical-center-pages-ps
+                          bare-rays-baked-physical-center-pages-ps rays-grid-lobes-center-pages-ps
+                          material-test-center-pages-ps rays-material-test-center-pages-ps rays-plain-material-test-center-pages-ps
+                          rays-grid-material-test-occlusion-center-pages-ps rays-baked-material-test-compact-pages-ps)
+        if(format STREQUAL "dxil" AND NOT EXISTS "${staged}/${air}-${name}.dxil")
+            message(FATAL_ERROR "Missing camera: ${air}-${name}")
+        elseif(NOT format STREQUAL "dxil" AND EXISTS "${staged}/${air}-${name}.${format}")
+            message(FATAL_ERROR "Unexpected camera in a browser: ${air}-${name}")
+        endif()
+    endforeach()
+endforeach()
 list(LENGTH programs count)
 message(STATUS "Checked ${count} stock ${format} programs and custom materials")

@@ -71,7 +71,7 @@ inline SkyFrame skyFrame(const render::OpenSky& s, double h = 0) {
     const auto rows = sky::skyColours(s, h);
     for (std::size_t i = 0; i < 3; ++i)
         f.colour[i] = {glm::vec3(rows.sky[i]), 0}, f.own[i] = {glm::vec3(rows.own[i]), 0};
-    f.own[0].w = rows.sky != rows.own;
+    f.own[0].w = rows.sky != rows.own, f.colour[0].w = float(rows.soft);
     f.work = {0, 0, skyAgainParts, 0};
     const auto& look = s.look;
     f.airTint = {glm::vec3(sky::tintWaves(look.airTint) - 1.), 1 / look.airReach};
@@ -133,7 +133,10 @@ inline AirFarFrame airFarFrame(const AirTable& table) { return {table.at[std::si
 inline constexpr glm::uvec2 skyThroughSize{256, 64}, skyAgainSize{32, 192}, skyViewSize{256, 144};
 inline constexpr glm::uvec3 skyAgainGroups{32, 32, 1}; // One for each place in the first block of that table.
 inline constexpr unsigned skyCube = 128, skyCubeLevels = 6; // Edge of the whole sky and its levels, down to 4.
-inline constexpr unsigned skyTile = 128;                    // Texels along the side of a tile of the environment atlas.
+// Texels along the side of a tile of the environment atlas. An odd number, so that the middle of a texel lies on the folds of
+// the octahedron. Between two texels a mirror shows a fold as a line toward each of the four main directions.
+inline constexpr unsigned skyTile = 129;
+static_assert(skyTile % 2 == 1);
 // Constants of open-sky-light.slang.
 struct SkyLightStep {
     glm::vec4 tile, blend, turns, around;

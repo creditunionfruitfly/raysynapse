@@ -9,8 +9,8 @@
 //              on it. A layer has four heights in xyzw and shares the last with the next layer, so one lookup is enough.
 //   cloudFar   two squares around the camera, by columns. x: base. y: top, outside that of the nearest cloud.
 //              z: distance to the outline. Inside, below zero, how level the top is. w: how far it has dissolved.
-//   cloudHigh  the widest square. y: sheet or heap. z: kilometres without any cloud. w: falling water, millimetres an
-//              hour. It does not know storms.
+//   cloudHigh  the widest square. y: 0 a layer, 1 a heap, between them a layer that is still single clouds. z: kilometres
+//              without any cloud. w: falling water, millimetres an hour. It does not know storms.
 //   cloudBodies  a set of layers for each storm, only as many as there are: the distance to its body as a byte, see
 //              stormPacked, and in the last layer its anvil, see cloudAnvilAt.
 // The billows and wisps that a march adds come from cloudNoise. x: round bumps. y: strands. Two bytes for each texel:
@@ -360,6 +360,8 @@ CloudSeen cloudDetailed(float3 air,float gap,float push,float width) {
     if(gap>cloudStormEdge(much)) { o.gap-=STORM_PUSH*much*saturate(1.-gap/STORM_OUT); return o; }
     float4 column=cloudFarAt(air.xz); float kind=cloudHighAt(air.xz).y;
     float up=max(0.,air.y-column.x), rise=cloudRisen(air.y), soft=column.w, inner=smoothstep(0.,.05,-column.z), uneven=cloudUneven(up,inner,lerp(.35,.1,kind))*cloud.matter.w; // A layer has lumps below.
+    // How close the eye is, for looks into a cloud and not for the way to it, and how far the body that the maps hold.
+    float close=slight*(1.-smoothstep(.006,.012,width))*(1.-smoothstep(.5,1.2,length(air-float3(cloud.eye.x,sky.eye.w,cloud.eye.y)))), bare=max(0.,gap-.005);
     // Billows on billows: the small ones stand on the large ones and hardly in the creases between them. Less of all
     // away from the body, or bits would float beside it.
     float2 rough=cloudBillows(air,width);
@@ -388,7 +390,7 @@ CloudSeen cloudDetailed(float3 air,float gap,float push,float width) {
             float3 s=float3(5.*air.x+12.*air.z,5.*air.z-12.*air.x,13.*rise)/13.;
             float2 m=cloudNoiseAt(s/(24./13./20.),cloudLevel(width,.00072));
             float k=1.-smoothstep(.006,.012,width);
-            lump+=.9*k*cloudCrease(m.r-.5)*saturate(1.+2.*lump); curl+=.4*k*(m.g-.5);
+            lump+=.9*k*cloudCrease(m.r-.5)*saturate(1.+2.*lump); curl+=.4*k*(m.g-.5)+close*(1.2*(m.g-.5)+.15);
         }
         o.gap-=2.*CLOUD_DETAIL*uneven*(cloud.reach.w>0. ? slight : 1.)*saturate(1.-gap/.05)*crowd*lump;
         o.fold=saturate(o.fold+crowd*lump);
@@ -400,7 +402,9 @@ CloudSeen cloudDetailed(float3 air,float gap,float push,float width) {
     float grows=lerp(smoothstep(.45,.8,up/max(.1,column.y-column.x))*(1.-smoothstep(.1,.5,soft)),1.-stormy.y,vast), thins=.08*(1.-grows)*smoothstep(0.,.06,air.y-column.x);
     float shed=soft*kind; // Layers shed no shreds.
     float strands=.14*(1.+2.*vast), reaches=strands*(lerp(.25,.5,shed)-curl*lerp(.95,1.35,shed)); // How far outside wisps begin.
-    float thin=saturate((reaches-gap)/(.3*strands));
+    // From a few hundred metres wisps that fade over 40 m are a smooth veil, and a bit of cloud that a billow lifts off the
+    // body stands on a cone of it. So close up they are finer, have sharper edges and hold to the body.
+    float thin=saturate((reaches-3.5*close*bare-gap)/(strands*lerp(.3,.12,close)));
     o.gap-=thins*(.3-curl); // Mostly inward, so a cloud keeps its size.
     float dense=saturate(-o.gap/(cloud.matter.z+width+thins));
     o.gap=lerp(o.gap,min(o.gap,gap-reaches),torn); // The march goes by it, so it is the way to the first thin cloud.
@@ -420,16 +424,23 @@ void cloudIce(float3 air,float width,inout CloudSeen o) {
 
 // Extinction without detail, for the maps of light and shadow. The mean is that of cloudAt with a width of 100 m.
 // `clear`: kilometres around the place without any, for callers who can leave out looks.
+// A beam finds gaps between billows that the mean closes, so in the map of shade a heap ends farther inside. Then as much
+// of the light of the sun reaches the land as along rays through all detail. A layer keeps its whole thickness.
+#ifdef SHADOW
+float cloudEdge() { return lerp(.069,.014,cloud.rain.w); }
+#else
+float cloudEdge() { return .069; }
+#endif
 float cloudCoarse(float3 p,out float clear) {
     clear=0.;
     if(p.y<cloud.reach.x || p.y>cloud.reach.y) return 0.;
     float3 air=p+cloudAnchor();
     float2 stormy=cloudStormy(air); float vast=saturate(2.*stormy.x-1.);
-    float gap=cloudGap(air)-.08*vast, ice=0.; // The billows of a storm make it larger.
+    float gap=cloudGap(air)-.08*vast, edge=cloudEdge(), ice=0.; // The billows of a storm make it larger.
     if(cloud.reach.w>0. && air.y>cloud.reach.w-CLOUD_ANVIL) { float thick=cloudAnvilAt(air.xz); ice=lerp(.75,1.,smoothstep(.7,1.6,thick))*cloud.rain.y*smoothstep(0.,.9,thick)*saturate(-cloudAnvil(air,thick)/.35); }
-    if(gap>.069) { if(cloud.reach.w<=0. || air.y<cloud.reach.w-CLOUD_ANVIL-1.) clear=min(gap-.069,.95); return ice; }
+    if(gap>edge) { if(cloud.reach.w<=0. || air.y<cloud.reach.w-CLOUD_ANVIL-1.) clear=min(gap-edge,.95); return ice; }
     float4 column=cloudFarAt(air.xz);
-    return max(ice,cloudDense(max(0.,air.y-column.x),lerp(column.w,.6*stormy.y,vast))*saturate(.345-gap/.2));
+    return max(ice,cloudDense(max(0.,air.y-column.x),lerp(column.w,.6*stormy.y,vast))*saturate((edge-gap)/.2));
 }
 float cloudCoarse(float3 p) { float clear; return cloudCoarse(p,clear); }
 // Falling water at a place of the scene, millimetres an hour, and the height of the base above it.

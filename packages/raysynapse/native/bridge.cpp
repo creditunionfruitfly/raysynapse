@@ -16,6 +16,8 @@
 #include <engine/materials/sky.hpp>
 #include <engine/render/mesh.hpp>
 #include <engine/render/primitives.hpp>
+#include <engine/render/sky-blend.hpp>
+#include <engine/render/weather-sky.hpp>
 #include <engine/stage/stage.hpp>
 
 #include <emscripten/bind.h>
@@ -136,6 +138,7 @@ class Renderer : public package::Scenery {
         q.sky = background ? &*background : nullptr;
         q.skinning = stage.skinning();
         q.reflectionPlanes = planes;
+        q.hostPictures = pictures;
         reserveScenery(q);
         next = std::make_unique<gpu::Pipeline>(stage.scene(), config, q);
         gpu::detail::resolveCascades(q);
@@ -153,6 +156,8 @@ class Renderer : public package::Scenery {
         active = std::move(next);
         options = nextOptions;
         useScenery(nextQuality);
+        for (std::size_t i = 0; i < pictures.size(); ++i) // A new pipeline starts with empty ones.
+            (void)active->paint(unsigned(i), {0, 0, pictures[i].width, pictures[i].height}, painted[i]);
         lightsChanged = surfacesChanged = true;
         sentOutput = {};
         shaded = false;
@@ -204,6 +209,24 @@ class Renderer : public package::Scenery {
     }
     unsigned firesToReserve() const { return firesWanted(); }
 
+    // The pictures that surface shaders read. What the page paints is kept for the next pipeline.
+    void addPicture(unsigned width, unsigned height, bool single) {
+        auto all = pictures;
+        all.push_back({width, height, single ? gpu::Picture::r8 : gpu::Picture::rgba8});
+        gpu::detail::checkPictures(all);
+        painted.emplace_back(std::size_t(width) * height * gpu::detail::texelBytes(all.back().format));
+        pictures = std::move(all);
+    }
+    void paint(unsigned picture, unsigned x, unsigned y, unsigned width, unsigned height, Address pixels, unsigned bytes, unsigned stride) {
+        const auto given = view<std::uint8_t>(pixels, bytes);
+        const std::size_t row = gpu::detail::checkPaint(pictures, picture, {x, y, width, height}, bytes, stride);
+        const std::size_t texel = gpu::detail::texelBytes(pictures[picture].format), whole = pictures[picture].width;
+        for (std::size_t line = 0; line < height; ++line)
+            std::ranges::copy(given.subspan(line * row * texel, width * texel), painted[picture].begin() + std::ptrdiff_t(((y + line) * whole + x) * texel));
+        if (active)
+            (void)active->paint(picture, {x, y, width, height}, given, stride);
+    }
+
     // Linear radiance, three floats a texel, twice as wide as high, +Y up.
     void setSky(unsigned width, unsigned height, Address pixels, float turn, bool visible) {
         const auto radiance = view<glm::vec3>(pixels, std::size_t(width) * height);
@@ -215,6 +238,30 @@ class Renderer : public package::Scenery {
         useSky(materials::readRadianceHdr(view<std::byte>(data, bytes), name), turn, visible);
     }
     bool drawsSky() const { return bool(background); }
+    // Sun, moon and stars of Effects::openSky as they stand over a place on the earth.
+    void placeSky(double latitude, double longitude, float x, float y, float z, int year, int month, int day, double hour) {
+        render::placeSky(effects.openSky, {latitude, longitude, {x, y, z}}, {year, month, day, hour});
+    }
+    // Whether Effects::weather decides what Effects::openSky leaves open, in each frame anew.
+    void followWeather(bool on) { follows = on; }
+    [[nodiscard]] render::OpenSky skyOfWeather() const { return follows ? render::weatherSky(effects.openSky, effects.weather, effects.groundWater) : effects.openSky; }
+    void settleGround(double seconds, float pace) { effects.groundWater = render::weather::settle(effects.groundWater, effects.weather, seconds, {.pace = pace}); }
+    // Two skies with their weather, to go from the first to the second. Each keeps the clouds that its weather needs.
+    void keepSky(unsigned slot) { moods.at(slot) = {render::weatherSky(effects.openSky, effects.weather, effects.groundWater), effects.weather, effects.groundWater}; }
+    void blendSky(float sky, float weather) {
+        const auto& [a, b] = moods;
+        effects.openSky = render::blend(a.sky, b.sky, sky);
+        effects.weather = render::weather::blend(a.weather, b.weather, weather);
+        effects.groundWater = {std::lerp(a.ground.wetness, b.ground.wetness, weather), std::lerp(a.ground.puddles, b.ground.puddles, weather),
+                               std::lerp(a.ground.snowWater, b.ground.snowWater, weather), std::lerp(a.ground.dustCover, b.ground.dustCover, weather)};
+    }
+    // What in the weather and its sky does not go together, one line each.
+    std::string inspectWeather() const {
+        std::string lines;
+        for (const auto& line : effects.openSky.enabled() ? render::weather::inspect(effects.weather, skyOfWeather()) : render::weather::inspect(effects.weather))
+            lines += (lines.empty() ? "" : "\n") + line;
+        return lines;
+    }
     void clearSky() {
         light.reset();
         background.reset();
@@ -406,7 +453,11 @@ class Renderer : public package::Scenery {
     bool layers(double id, unsigned mask) { return stage.layers(object(id), mask); }
     bool outline(double id, unsigned number) { return stage.outline(object(id), number); }
     bool cutaway(double id, bool opens) { return stage.cutaway(object(id), opens); }
+    bool weathers(double id, bool takes) { return stage.weathers(object(id), takes); }
     bool opacity(double id, float value) { return stage.opacity(object(id), value); }
+    bool parameters(double id, bool own, float x, float y, float z, float w) {
+        return stage.parameters(object(id), own ? std::optional(glm::vec4(x, y, z, w)) : std::nullopt);
+    }
     void pickable(double id, bool on) {
         if (on)
             unpicked.erase(id);
@@ -662,6 +713,10 @@ class Renderer : public package::Scenery {
             return put(states.storage, active->rasterStorage());
         if (name == "textures")
             return put(states.textures, active->textureStats());
+        if (name == "openSky")
+            return put(states.sky, active->openSkyState());
+        if (name == "weather")
+            return put(states.weather, active->weatherState());
         if (name == "volumes")
             return put(states.volumes, active->volumeState());
         if (name == "debug")
@@ -756,6 +811,7 @@ class Renderer : public package::Scenery {
     // The effects without what waits for a pipeline in preparation. missing() names those.
     gpu::Effects possible() const {
         auto fx = effects;
+        fx.openSky = skyOfWeather();
         const auto asked = gpu::detail::frameOptions(options, effects, false);
         const auto waits = [&](Option option) {
             return asked.active[unsigned(option)] && std::ranges::any_of(gpu::detail::requirements, [&](const auto& rule) {
@@ -808,8 +864,14 @@ class Renderer : public package::Scenery {
     std::vector<float> debugNumbers = std::vector<float>(64);
     render::DebugDraw debug;
     std::optional<render::DebugDraw::Step> debugStepping;
-    bool lightsChanged = false, surfacesChanged = false, shaded = false;
+    bool lightsChanged = false, surfacesChanged = false, shaded = false, follows = false;
     float shadeDistance = 0;
+    struct Mood {
+        render::OpenSky sky;
+        render::Weather weather;
+        render::GroundWater ground;
+    };
+    std::array<Mood, 2> moods;
     struct {
         stage::Stats stage;
         stage::ImageState images;
@@ -828,9 +890,13 @@ class Renderer : public package::Scenery {
         gpu::TextureStats textures;
         render::DebugDrawStats debug;
         gpu::VolumeState volumes;
+        gpu::OpenSkyState sky;
+        gpu::WeatherState weather;
     } states;
     gpu::detail::RasterOptions options, nextOptions;
     gpu::Quality nextQuality;
+    std::vector<gpu::HostPicture> pictures;
+    std::vector<std::vector<std::uint8_t>> painted;
     float passed = 0; // Seconds since the last frame.
     std::unique_ptr<gpu::Pipeline> active, next;
 };
@@ -854,7 +920,7 @@ EMSCRIPTEN_BINDINGS(raysynapse) {
         METHOD(shownCamera) METHOD(cameraLives) METHOD(cameraProgress) METHOD(cameraChange) METHOD(cameraPulled) METHOD(cameraDistance) METHOD(whyCamera);
     class_<package::Scenery, base<package::Cameras>>("Scenery")
         METHOD(makeFire) METHOD(fireAt) METHOD(firePart) METHOD(firePattern) METHOD(fireLamps) METHOD(removeFire) METHOD(checkFire)
-        METHOD(clearLayers) METHOD(addLayer) METHOD(layerMap) METHOD(wantLayers) METHOD(layersReady) METHOD(makeGround) METHOD(groundModel) METHOD(groundObject) METHOD(editGround) METHOD(paintGround)
+        METHOD(addShader) METHOD(clearLayers) METHOD(addLayer) METHOD(layerMap) METHOD(wantLayers) METHOD(layersReady) METHOD(makeGround) METHOD(groundModel) METHOD(groundObject) METHOD(editGround) METHOD(paintGround)
         METHOD(groundHeight) METHOD(groundRay) METHOD(groundCost) METHOD(groundHeights) METHOD(removeGround)
         METHOD(readLevel) METHOD(buildLevel) METHOD(levelNodes) METHOD(levelShots) METHOD(levelLights) METHOD(levelLightCount) METHOD(levelSun) METHOD(levelCamera) METHOD(levelKeys) METHOD(clearLevel) METHOD(removeLevel);
     class_<Renderer, base<package::Scenery>>("Renderer")
@@ -862,9 +928,11 @@ EMSCRIPTEN_BINDINGS(raysynapse) {
         METHOD(root) METHOD(useBudget) METHOD(clearDraft)
         METHOD(prepare) METHOD(preparing) METHOD(compiling) METHOD(started) METHOD(cancel) METHOD(adopt) METHOD(select)
         METHOD(setSunCascades) METHOD(resetHistory) METHOD(missing) METHOD(firesToReserve) METHOD(setSky) METHOD(setSkyFile) METHOD(clearSky) METHOD(drawsSky)
+        METHOD(addPicture) METHOD(paint)
+        METHOD(placeSky) METHOD(followWeather) METHOD(settleGround) METHOD(inspectWeather) METHOD(keepSky) METHOD(blendSky)
         METHOD(load) METHOD(createMesh) METHOD(createShape) METHOD(unload) METHOD(reserve) METHOD(materialNames) METHOD(materialAt)
         METHOD(clipNames) METHOD(duration) METHOD(animated) METHOD(shareClips) METHOD(fitBodyShade) METHOD(triangles) METHOD(reshape) METHOD(setTexture) METHOD(bakeThickness) METHOD(fitCornea) METHOD(bounds)
-        METHOD(spawn) METHOD(remove) METHOD(alive) METHOD(loaded) METHOD(moves) METHOD(applyMoves) METHOD(tint) METHOD(glow) METHOD(layers) METHOD(outline) METHOD(cutaway) METHOD(opacity) METHOD(pickable)
+        METHOD(spawn) METHOD(remove) METHOD(alive) METHOD(loaded) METHOD(moves) METHOD(applyMoves) METHOD(tint) METHOD(glow) METHOD(layers) METHOD(outline) METHOD(cutaway) METHOD(weathers) METHOD(opacity) METHOD(parameters) METHOD(pickable)
         METHOD(jointNames) METHOD(skeleton) METHOD(pose) METHOD(joint)
         METHOD(debugAt) METHOD(debugShape) METHOD(debugMesh) METHOD(debugText) METHOD(debugPut) METHOD(debugFrame) METHOD(debugStep) METHOD(debugSet) METHOD(debugClear) METHOD(debugChannel) METHOD(debugShow)
         METHOD(show) METHOD(showPart) METHOD(play) METHOD(seek) METHOD(clip) METHOD(clipTime) METHOD(clipFinished) METHOD(detail) METHOD(setDetail)

@@ -69,9 +69,11 @@ function read(view: View, field: Field): unknown {
     case 'f32': return round(memory.HEAPF32[at >> 2]!);
     case 'f64': return memory.HEAPF64[at >> 3];
     case 'vec2': case 'vec3': case 'vec4': case 'quat': return Object.freeze(Array.from(memory.HEAPF32.subarray(at >> 2, (at >> 2) + sizes[field.kind]!), round));
+    case 'dvec2': return Object.freeze(Array.from(memory.HEAPF64.subarray(at >> 3, (at >> 3) + 2)));
     case 'point': return memory.HEAPU8[at + 12] ? Object.freeze(Array.from(memory.HEAPF32.subarray(at >> 2, (at >> 2) + 3), round)) : null;
     case 'bvec3': return Object.freeze([0, 1, 2].map((i) => memory.HEAPU8[at + i] !== 0));
     case 'id': return native.names!.nameOf(field.of, memory.HEAPU8[at]! + memory.HEAPU8[at + 1]! * 256);
+    case 'shader': return memory.HEAP32[at >> 2]! < 0 ? null : native.names!.nameOf(field.of, memory.HEAP32[at >> 2]!);
     case 'maybe': return memory.HEAPU8[at + 2] ? native.names!.nameOf(field.of, memory.HEAPU8[at]! + memory.HEAPU8[at + 1]! * 256) : null;
     case 'layers': {
       const bits = memory.HEAPU32[at >> 2]!;
@@ -127,6 +129,7 @@ function write(view: View, field: Field, value: unknown): void {
     case 'f32': memory.HEAPF32[at >> 2] = number(); break;
     case 'f64': memory.HEAPF64[at >> 3] = number(); break;
     case 'vec2': case 'vec3': case 'vec4': memory.HEAPF32.set(components(value, sizes[field.kind]!, name), at >> 2); break;
+    case 'dvec2': memory.HEAPF64.set(components(value, 2, name), at >> 3); break;
     case 'quat': memory.HEAPF32.set(unit(value, name), at >> 2); break;
     case 'bvec3':
       if (!Array.isArray(value) || value.length !== 3 || !value.every((one) => typeof one === 'boolean')) fail('option', `${name} takes three times true or false, for x, y and z`);
@@ -137,6 +140,7 @@ function write(view: View, field: Field, value: unknown): void {
       memory.HEAPU8.set([(id ?? 0) & 255, (id ?? 0) >> 8, ...(field.kind === 'maybe' ? [id === null ? 0 : 1] : [])], at);
       break;
     }
+    case 'shader': memory.HEAP32[at >> 2] = value === null ? -1 : native.names!.numberOf(field.of, value, name); break;
     case 'layers': // One bit each.
       if (value !== null && !Array.isArray(value)) fail('option', `${name} takes a list of names, or null for all`);
       memory.HEAPU32[at >> 2] = value === null ? 0xffffffff : (value as unknown[]).reduce<number>((bits, one) => bits | (1 << native.names!.numberOf(field.of, one, name)), 0);
