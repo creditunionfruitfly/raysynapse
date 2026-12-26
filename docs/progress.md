@@ -2,6 +2,77 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Glass in the air, the shade and the rain of a browser
+
+27 December 2026 · [Open sky](open-sky.md) · [Rain and snow](rain-and-snow.md) · [How it works](engineering/how-it-works.md) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** What blends, and cut-outs with several samples, got no far air, no cloud shade and no rain from the sky in a browser. These surfaces draw with the whole camera program, and the switch for those parts was off in it. Now it is on whenever a game has a sky or weather. The texts of the programs did not change. Direct3D 12 was not affected.
+
+A white plate under a sky, one half solid and one half a blended material with nothing to see through. The light of the blended half against the solid one, red, green and blue:
+
+| Place | Before | After |
+|---|---:|---:|
+| 400 m away | 0.996, 0.994, 0.990 | 1.000 |
+| 1,500 m away | 0.978, 0.967, 0.953 | 1.000 |
+| 5,000 m away | 0.888, 0.856, 0.823 | 1.000 |
+| Near, in rain of 10 mm an hour | 2.17 | within 2 % |
+
+`open-sky.mjs` draws both as `panes` and `wet-panes`.
+
+**The largest surface shader of a game.** A shader of the game with lobes, shadow pages, probes, screen reflections, ambient occlusion and contact shadows, which reads what is behind it, was drawn in a downpour. Blended and solid gave the same light, and both came within 2 % of a stock material beside them, dry and wet. It also drew with fog, and with fire volumes and four samples. A processor instead of a graphics card compiled the program in 6 seconds, but showed no picture within the 170 seconds that it was given.
+
+**Not checked.** The cost of a frame with much glass.
+
+## A black strip on land 400 km wide
+
+27 December 2026 · [Contact in probe light](ambient-occlusion.md#contact-shadows-for-probes) · `kit-check-open-sky` · Direct3D 12 on the processor of a Windows runner (WARP)
+
+**Outcome.** The shot `bounce` showed the land black from 9 to 50 m away, with Direct3D 12 on the processor alone. The land was one square of two triangles, 400 km wide, and from 8.6 m on its depth put it at least 10 cm too low. Traced contact starts its rays at that depth, so they met the land from below and found no light. The engine stays as it is. The land of this shot now has pieces of 6 km. Not measured on a graphics card.
+
+**How it was found.** The strip came from the second frame on, only with `OcclusionQuality::traced`, and also without a sky. It was gone with a near distance of 1 m and with reversed depth. A small scene then drew the height of the floor as its depth has it, with a near distance of 0.1 m and at 480 × 270. The picture showed heights from -100 to 140 mm.
+
+| Floor | To 8 m | 10 to 40 m | From 52 m |
+|---|---:|---:|---:|
+| 60 m and 1 km | 0 mm | 0 mm | 0 mm |
+| 10 km | 0 mm | 0 mm | 0 to 2 mm |
+| 100 km | 0 mm | 0 mm | 17 to 19 mm |
+| 400 km | 0 mm | -100 mm or lower | -87 mm or lower |
+| 400 km in 64 × 64 pieces | 0 mm | 0 mm | 2 mm |
+| 400 km, near distance 1 m | 0 mm | 0 mm | 0 to 2 mm |
+| 400 km, reversed depth | 0 mm | 0 mm | 0 mm |
+
+**Tried and dropped.** Rays that may leave the surface they start under, as far as they start above it. That is 5 cm at 30 m, and the strip stayed. A way out of 10 cm and more would let light through thin things.
+
+**Limit.** Build ground that reaches over 100 km from pieces when `traced` contact stands on it.
+
+**So that it stays away.** `open-sky.mjs` compares the light of the land under the roof in four strips, from 10 to 40 m away, in a picture of any size. One strip had hidden in the mean of the whole.
+
+## The new shape of storms beside traced light
+
+27 December 2026 · [Open sky](open-sky.md) · [How it works](engineering/how-it-works.md) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** The light of storms was fitted to a storm with a thin anvil. On the new shape, whose anvil is up to 2.8 km thick, the lit towers still come within 0.3 stops of traced light by day and within about half a stop shortly before sunset. The thick middle of the anvil and the foot of the storm are too dark, which is [parked](roadmap.md#parked-issues). Beside a lit tower the anvil shows soft patches. A repair was tried twice and dropped, so the light did not change.
+
+Three views, 96 traced paths a place. The sun stands behind the camera and to its left. Stops, and red against blue where it says so.
+
+| Place | Sun 35 degrees, storm at 26 km | Sun 5 degrees, same view | Sun 25 degrees, storm at 19 km |
+|---|---:|---:|---:|
+| Lit towers | -0.19 to 0.25 | -0.52 to -0.39 | -0.31 to 0.09 |
+| Foot of the storm | -0.69 to -0.38 | -0.91 to -0.72 | |
+| Anvil, middle of its underside | -1.23 | -0.78 | -1.07 and -1.15 |
+| Its red against blue, traced 0.83, 1.73, 0.82 and 0.75 | 0.50 | 1.41 | 0.61 and 0.51 |
+| Anvil, rim toward the sun | -0.64 | -0.86 | -0.20 |
+| Anvil close above and beside a tower | -0.95 | -0.63 | -0.34 and 0.07 |
+| Side of a tower in shade | | | -1.38 |
+
+**The dark middle.** By day almost only the blue light of the sky arrives there. What is missing is sunlight that wanders through the thick ice. Whether the rule for light through thick cloud or the coarse volume that holds the depth toward the sun is to blame was not tested. Nor is the cause of the dark foot known: its colour is nearly right, only its level is low.
+
+**The patches.** Traced light falls evenly beside the tower, from 20.5 to 14.0, 10.4 and 8.7 thousand cd/m². Ours is bright where the tower stands behind the ice, because the depth of the line then counts the tower too. Light by the distance to the tower took the patches away and brought most places of the anvil closer. But the lobes of the anvil then stood out more: a contrast of 0.225, where traced light has 0.080 and the light before had 0.139. The mean thickness of the ice around each place, instead of that above it, gave 0.221. The limit was 0.139.
+
+**Closed.** The straight upright edge on the anvil and the repeated outlines beside the tower were seen on the old shape. Neither shows on the new one in three views of the player at 1920 × 1080.
+
+**Not checked.** Other ages and sizes of a storm against traced light, and Direct3D 12.
+
 ## Storms as bright as they are thick, and no lines at sunset
 
 26 December 2026 · [Open sky](open-sky.md) · [How it works](engineering/how-it-works.md) · Chromium WebGPU · MacBook Air M5
@@ -184,7 +255,7 @@ A browser has the same shares. A body whose shader could move its vertices comes
 
 In a browser the star also misses this limit under a rising sun with nothing baked: 0.19% of the blocks against 0.12% with its simpler versions. The largest difference is 7.2 in both. On Windows it is 0.19% against 0.14%, which the limit allows.
 
-At next to no error no block differs. A history lags behind light that rises, and a little further where clusters have simplified the surface: by 11.1 codes against 8.9 in one of these blocks. Over the whole body the two differ by 0.01 codes on average. The largest difference is the same with simpler versions, 5.8. The check reports the miss and has two limits of its own for this: without a history baked light adds no block, and where it rises at most two to those of a rising sun.
+At next to no error no block differs. A history lags behind light that rises, and a little further where clusters have simplified the surface: by 11.1 codes against 8.9 in one of these blocks. Over the whole body the two differ by 0.01 codes on average. The largest difference is the same with simpler versions, 5.8. The check reports the miss and has two limits of its own for this: without a history baked light adds no block, and where it rises at most two to those of a rising sun. Since bodies [cast from clusters](engineering/virtual-characters.md#shadows-from-clusters) it adds three, and the check reports that as well.
 
 **Known values.** A wall of patches with known bounce, sky and lamp shares comes from clusters with one value for each draw, for no values and for neutral ones, with one and four samples and with a host vertex shader. Under lamps it is the picture of every triangle within 1 of 255. A patch that gets values during the game goes back to triangles at once, and to clusters when it loses them.
 
@@ -572,7 +643,7 @@ Other programs used the processor in these rounds. In the calmest one, before th
 
 25 December 2026 · [Virtual geometry](virtual-geometry.md#animated-models), [simpler versions](lod.md#animated-models-on-a-stage), on by default for models from a file · D3D12 and Chromium WebGPU on an RTX 4090 at 1920 × 1080 · [Plan, sources, all tables and misses](engineering/virtual-characters.md)
 
-**Outcome.** A game with many detailed characters gets faster on Windows without a setting. Every animated model from a file now has simpler versions for the distance and pieces that bend with its joints. The renderer takes the pieces where they are usually faster, and shadows always come from the simpler versions. In the browser the pieces work too, but characters keep their simpler versions there for now. Their times there came from [a clock that counted waits](#time-a-browser-without-its-waits) and are being measured again, so the browser column below says nothing yet about their speed. A frame also poses only the vertices that it reads, on both.
+**Outcome.** A game with many detailed characters gets faster on Windows without a setting. Every animated model from a file now has simpler versions for the distance and pieces that bend with its joints. The renderer takes the pieces where they are usually faster. Shadows came from the simpler versions at first and now [come from the pieces as well](engineering/virtual-characters.md#shadows-from-clusters). In the browser the pieces work too, but characters keep their simpler versions there for now. Their times there came from [a clock that counted waits](#time-a-browser-without-its-waits) and are being measured again, so the browser column below says nothing yet about their speed. A frame also poses only the vertices that it reads, on both.
 
 A driver of 210,000 triangles in a town of 1.6 billion, whole frame on the graphics card on Direct3D 12, median of two halves in ms:
 

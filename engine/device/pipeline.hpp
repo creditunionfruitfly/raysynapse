@@ -701,8 +701,8 @@ enum class GeometryTechnique {
 // What Quality::virtualGeometry does.
 struct GeometryState {
     GeometryTechnique technique = GeometryTechnique::off;
-    // The setting or limit in the way, or while clusters draw, how many draws kept their triangles and why the first did.
-    // Else empty.
+    // The setting or limit in the way, or while clusters draw, how many draws and how many shadows of animated draws come
+    // from triangles, and why the first of each does. Else empty.
     std::string reason;
     std::uint64_t capacity = 0, used = 0; // Bytes for clusters on the graphics card.
     std::uint64_t working = 0;      // Bytes of its other buffers.
@@ -1207,7 +1207,7 @@ class Pipeline final {
                                             : baked && (*baked)(id)          ? "Scene::baked has values for its vertices"
                                                                              : nullptr;
                 const clusters::Choice next{refused ? clusters::NONE : style.clusters, (std::max)(style.clusterError, 1e-3f),
-                                            clusters::SHADOW * (style.levelError > 0 ? style.levelError : 1.f), moves ? material.displacement : 0.f,
+                                            (joints ? clusters::BODY_SHADOW : clusters::SHADOW) * (style.levelError > 0 ? style.levelError : 1.f), moves ? material.displacement : 0.f,
                                             joints, refused};
                 if (visible && next.mesh != clusters::NONE && joints)
                     bodies.push_back({id, style.joints, restart || switched});
@@ -1387,7 +1387,7 @@ class Pipeline final {
     unsigned geometryAbsent = 0;             // Meshes with clusters that detail levels drew in the last frame.
     bool geometryStale = false;              // Fewer than before, so shadow pages still hold levels of some.
     void prepareGeometry(Packet&, const Effects&, bool reflecting);
-    void prepareGeometryPages(Packet&);
+    void prepareGeometryPages(Packet&, const Lighting&, const Effects&);
     bool cullingAsked = false, cullingRuns = false; // Quality::occlusionCulling can draw here, and its programs are there.
     std::string cullingReason = "No frame has been drawn yet"; // Why it does not, or did not in the last frame.
     struct CullingView {
@@ -1398,6 +1398,8 @@ class Pipeline final {
     const char* cullingWaits(); // Why its programs cannot draw yet, or what memory it waits for, or null.
     void prepareHidden(Packet&, const Effects&);
     void preparePose(Packet&, const Lighting&, const Effects&);
+    const char* posesAll(const Packet&, const Effects&) const; // What reads the vertices of every body, or null.
+    const char* posesCasters(const Packet&, const Lighting&, const Effects&) const; // The same for bodies that cast shadows.
     bool raysReady() const; // Whether the next view may trace shadows: the card can, and has the memory.
     std::span<const unsigned> cullingCounts(unsigned slot) const; // See hidden::Count.
     std::uint64_t cullingBytes() const;
@@ -1408,8 +1410,11 @@ class Pipeline final {
         const char* why = nullptr;
     };
     std::vector<Kept> geometryKept; // The same for the draws that kept their triangles.
+    Kept geometryShadows;           // Bodies from clusters that cast from triangles in the last frame.
     std::vector<const char*> geometryBodies; // Why such a view drew from detail levels although clusters can draw, or null.
+    std::vector<bool> castSeen;              // Counted in geometryShadows already.
     std::vector<unsigned> posedDraws;        // Those of bodies with clusters in the view that a frame prepares.
+    bool geometryCasts = false;              // They draw from clusters there, so shadow pages may take bodies from them too.
     std::vector<clusters::Worth> geometryWorth; // Whether bodies come from clusters, for the window and then each target.
     // The counters of the last finished frame of a view.
     const clusters::Counts& geometryCounts(unsigned slot) const;
@@ -1728,7 +1733,7 @@ class Pipeline final {
                     (effects.indirect <= 0 || effects.bounceRadius <= 0))
                     output.shadows[0].clear();
                 if (output.store)
-                    prepareGeometryPages(output);
+                    prepareGeometryPages(output, lighting, effects);
             }
             if (skinningSetup)
                 preparePose(output, lighting, effects);

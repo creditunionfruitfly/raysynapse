@@ -114,7 +114,8 @@ struct Check {
         }
         if (yard) { // Land, a wall and a ceiling of one white, and a mirror on the land. A narrow tower keeps the sun off the middle.
             const auto even = b.material({.name = "Even", .base = {.8f, .8f, .8f, 1}, .roughness = 1});
-            (void)b.mesh(flat, even, at({0, 0, 0}, {4e5f, 1, 4e5f}) * lying);
+            // In pieces of 6 km. The software card of Windows gives the wrong depth to a sheet of 400 km, and rays that start there find no light.
+            (void)b.mesh(b.geometry(render::plane(1, 1, 64, 64)), even, at({0, 0, 0}, {4e5f, 1, 4e5f}) * lying);
             (void)b.mesh(cube, dark, at(12.f * toward(0, 40) + glm::vec3(0, 20, 0), {1, 40, 1}));
             (void)b.mesh(cube, even, at({40, 2, 0}, {8, 4, .2f}));
             (void)b.mesh(cube, even, at({-40, 3, 0}, {6, .2f, 6}));
