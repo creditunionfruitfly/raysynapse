@@ -1,7 +1,7 @@
 #pragma once
 // Fifteen skies with their weather, ready to use and yours to change. Turn the open sky on first (docs/open-sky.md in
 // the RaySynapse repository), and Quality::weather for what falls near the camera (docs/rain-and-snow.md). Each frame:
-//   const auto now = skies::blend(skies::fairWeather(), skies::downpour(), t); // t from 0 to 1 over some minutes
+//   const auto now = skies::blend(skies::fairWeather(), skies::downpour(), t); // t from 0 to 1 over 20 s or more
 //   skies::show(now, fx, engine::render::SkyTier::medium, seconds);
 // Lengths are metres, rain is millimetres an hour, wind is metres a second toward world X and Z.
 #include <engine/render/sky-blend.hpp>
@@ -199,16 +199,15 @@ inline constexpr std::array<Named, 15> all{{{"clear day", clearDay}, {"fair weat
     {"mist at dawn", [] { return mistAtDawn(); }}, {"dust", dust}, {"deep blue night", deepBlueNight}, {"moonlit clouds", moonlitClouds},
     {"high clouds at sunset", highCloudsAtSunset}}};
 
-// From any of them to any other. Clouds close before it rains and open after the rain has stopped. For a change that the
-// player lives through, let the ground follow by itself: ground = render::weather::settle(ground, now.weather, step).
+// From any of them to any other. Rain waits for its clouds and stops before they are gone. For a change that the player
+// lives through, take 20 seconds or more and let the ground follow by itself:
+// ground = render::weather::settle(ground, now.weather, step).
 inline State blend(const State& a, const State& b, float t) {
-    const auto part = [t](float from, float to) {
-        const float x = std::clamp((t - from) / (to - from), 0.f, 1.f);
-        return x * x * (3 - 2 * x);
-    };
-    const float before = a.weather.precipitation, after = b.weather.precipitation;
-    const float early = before == after ? part(0, 1) : part(0, .6f), late = before == after ? early : part(.4f, 1);
-    const float sky = after > before ? early : late, weather = after > before ? late : early;
+    const auto part = [t](float from, float to) { return std::clamp((t - from) / (to - from), 0.f, 1.f); };
+    const float more = b.weather.precipitation - a.weather.precipitation;
+    // The sky itself makes clouds go over evenly, so their share has no ease.
+    const float sky = more > 0 ? part(0, .85f) : more < 0 ? part(.15f, 1) : part(0, 1);
+    const float step = more > 0 ? part(.55f, 1) : more < 0 ? part(0, .45f) : part(0, 1), weather = step * step * (3 - 2 * step);
     State s;
     s.sky = render::blend(a.sky, b.sky, sky);
     s.weather = render::weather::blend(a.weather, b.weather, weather);

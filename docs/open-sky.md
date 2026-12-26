@@ -91,11 +91,11 @@ Heights are metres above `air.seaLevel`. Clouds grow, thin out or close up when 
 The starter brings fifteen skies with their weather in [skies.hpp](../examples/starter/template/skies.hpp), from a clear day to a thunderstorm, a blizzard and a deep blue night. Copy the file into any game and change what you like.
 
 ```cpp
-const auto now = skies::blend(skies::fairWeather(), skies::downpour(), t); // t goes from 0 to 1 over some minutes.
+const auto now = skies::blend(skies::fairWeather(), skies::downpour(), t); // t goes from 0 to 1 over the change.
 skies::show(now, fx, render::SkyTier::medium, seconds);
 ```
 
-Clouds close before the rain starts and open after it has stopped. `show` also sets how far automatic exposure may go, so that a night stays dark and snow white. The starter's `low` level has no automatic exposure, so turn on `autoExposure` in its line of [raster.hpp](../examples/starter/template/raster.hpp) too. Its nights are brighter than real ones, so that your lamps do not blind the camera.
+Rain waits for its clouds and stops before they are gone. Take 20 seconds or more for a change that should look natural. `show` also sets how far automatic exposure may go, so that a night stays dark and snow white. The starter's `low` level has no automatic exposure, so turn on `autoExposure` in its line of [raster.hpp](../examples/starter/template/raster.hpp) too. Its nights are brighter than real ones, so that your lamps do not blind the camera.
 
 ### Go from one sky to another
 
