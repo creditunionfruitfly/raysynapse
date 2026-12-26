@@ -140,6 +140,7 @@ void maps() {
     s.highClouds.seed = 5;
     expect(!bake.due(s, true).empty() && bake.ready(), "another sky, at once for a cut");
     s.tier = SkyTier::low;
+    expect(gpu::highPictureSize({1921, 1080}, s.tier) == glm::uvec2(481, 270) && gpu::highFrame(s, gpu::skyFrame(s)).bake.x == 4, "the shader knows the size of a small picture");
     expect(!bake.due(s).empty() && !bake.ready(), "smaller maps are made again");
     const auto step = gpu::highStep(gpu::highFrame(s, gpu::skyFrame(s)), {gpu::HighMap::cells, 0, 256, 0, 256}, 5);
     expect(step.bake == glm::vec4(256, 0, 256, 5), "the part and the seed");

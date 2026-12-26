@@ -114,6 +114,28 @@ The drops of 10 mm/h took 0.35, 0.63, 0.90 and 1.43 ms in four runs, and those o
 
 **On Direct3D 12** a Windows runner drew a wet street in rain and a misty one on its processor, without a message of the debug layer. Against the browser 99.3% of the pixels of the wet street and 99.99% of the misty one agree within one step of 255. The largest differences are 22 and 26 steps, in single pixels at edges. Rain and snow below the open sky lost the device in the clouds, before anything of the weather ran. No graphics card has drawn it on Windows.
 
+## Trace half of the rays through clouds
+
+26 December 2026 · [Open sky](open-sky.md#cost) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** At `medium`, groups of 8 × 8 rays through the clouds take turns, so that each works in every second frame. A group with a place that is new in the picture works at once, and all of them do behind a cut, in a flash and while clouds appear. `high` keeps every ray.
+
+**What the owner saw.** Four films, 6 seconds each at 60 pictures a second, all rays and half of them side by side at 960 × 540 each, with the sides mixed: a turn of 20 degrees a second on a fair day, a turn of 12 degrees a second before a storm with rain, a gale of 38 metres a second, and a flight through clouds at 100 metres a second. The answer to all four was "same". They were seen on a phone. A large screen shows more, so a review at full size is still to come.
+
+**Time of the march** at 1920 × 1080, both ways in turns. Many other programs were running, so read the share and not the milliseconds.
+
+| Sky | All rays | Half | Saved |
+|---|---:|---:|---:|
+| Fair | 5.15 | 3.18 | 38 % |
+| Closed deck | 8.11 | 4.75 | 41 % |
+| Storm | 10.04 | 5.44 | 46 % |
+
+**Checks.** `kit-check-open-sky` drew the same 14 sequences with both in Chromium at 960 × 540. The first frame and those behind a cut are the same. At rest the mean difference stays below 0.13 of 255, in a turn below 0.82, at worst 0.97 in a scaled picture. Changes of size, a second view, a flight and a storm keep to that too.
+
+**What the player found.** After a change of tier the boxes around the camera took over within half a second, and near edges showed a raster of dots for that long. It was there with all rays, and stronger with half. The boxes now take two seconds, and all rays work meanwhile.
+
+**Not drawn.** Direct3D 12. The programs compile to HLSL.
+
 ## Keep glass and cloth under your own shader
 
 26 December 2026 · [Surface shaders](shaders.md#keep-glass-cloth-and-lacquer) · Chromium WebGPU · MacBook Air M5

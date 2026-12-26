@@ -106,10 +106,13 @@ async function light(page, settings, file) {
 const bright = ([r, g, b]) => .2126 * r + .7152 * g + .0722 * b;
 async function check(player, out) {
   mkdirSync(out);
-  const made = {};
+  const made = {}, file = (name) => join(out, `${name.replaceAll(' ', '-')}.png`);
+  // Rays through clouds take turns, counted from the first frame that has some. So these show the same only in a page each.
+  for (const name of Object.keys(measured).filter((name) => name.startsWith('own')))
+    await visit(player, async (page) => { made[name] = (await shoot(page, measured[name], file(name))).picture; });
   await visit(player, async (page) => {
     await shoot(page, measured.sky, join(out, 'first.png')); // The first picture of a browser may still lack a table.
-    for (const [name, settings] of Object.entries(measured)) made[name] = (await shoot(page, settings, join(out, `${name.replaceAll(' ', '-')}.png`))).picture;
+    for (const [name, settings] of Object.entries(measured)) if (!name.startsWith('own')) made[name] = (await shoot(page, settings, file(name))).picture;
     // The sun above the air gives 133000 lux and has a radiance of 4 here. This one stands 40 degrees high.
     made.sun = await light(page, 'nosky=1 ambient=0 sunlight=4 closed=0', join(out, 'light.png'));
     made.noon = [];
