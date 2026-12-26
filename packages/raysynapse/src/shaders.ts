@@ -60,6 +60,7 @@ export const addresses = {
   'air-fog': () => new URL('./shaders/air-fog.json', import.meta.url),
   'air-fire': () => new URL('./shaders/air-fire.json', import.meta.url),
   'air-probes': () => new URL('./shaders/air-probes.json', import.meta.url),
+  'air-indirect': () => new URL('./shaders/air-indirect.json', import.meta.url),
   'air-ground': () => new URL('./shaders/air-ground.json', import.meta.url),
   'air-occlusion': () => new URL('./shaders/air-occlusion.json', import.meta.url),
   'air-filters': () => new URL('./shaders/air-filters.json', import.meta.url),
