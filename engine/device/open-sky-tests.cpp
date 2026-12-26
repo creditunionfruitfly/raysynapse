@@ -233,7 +233,7 @@ void air() {
     // Three parts in a hundred are left after the distance of sight. The air takes .0116 of the depth of 3.
     near(hazeLoss(20) + .0116, .15, 1e-9, "haze by visibility");
     expect(hazeLoss(1e4) == 0, "no haze in the clearest air");
-    for (const double size : {.05, .1, .4, 1., 3., 10., 50.}) {
+    for (const double size : {.05, .1, .4, 1., 2., 3., 4., 10., 50.}) {
         const auto s = hazeShape(size);
         double sum = 0, forward = 0;
         for (int i = 0; i < 200000; ++i) { // Finer straight on, where fog has its peak.
@@ -243,6 +243,16 @@ void air() {
         }
         near(sum, 1, 2e-3, "haze keeps the light, droplets of " + std::to_string(size));
         near(forward, hazeForward(s), 2e-3, "how far it goes on, droplets of " + std::to_string(size));
+    }
+    // Haze over land by Mie's theory, for sizes from .001 to 40 micrometres. One size alone sends twice as much to 10
+    // degrees, and the sun stands in a wide grey veil.
+    for (const auto [angle, share] : {std::pair{2., 2.10}, {5., .902}, {10., .592}, {15., .478}, {20., .373}, {40., .158}, {61., .0644}, {91., .0336}})
+        near(phaseHaze(std::cos(angle / degrees), hazeShape(.4)) / share, 1, .23, "haze over land at " + std::to_string(angle));
+    double last = 0;
+    for (double size = .05; size < 50; size *= 1.01) {
+        const double forward = hazeForward(hazeShape(size));
+        expect(forward > last && forward - last < (last > 0 ? .01 : 1), "larger droplets scatter more straight on, without a step");
+        last = forward;
     }
     near(skyLift(0) * 60, 29, .5, "the horizon is lifted by half a degree");
     near(skyLift(10) * 60, 5.4, .2, "and ten degrees by five minutes");

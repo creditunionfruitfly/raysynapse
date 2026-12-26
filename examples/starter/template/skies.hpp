@@ -139,6 +139,7 @@ inline State mistAtDawn(float ground = 0) {
     State s;
     s.sky.sun = toward(3, 40);
     s.sky.highClouds.cirrus = .25f;
+    s.sky.air.hazeSize = 4; // Mist has large droplets, which glow far around the sun.
     s.weather = {.temperature = 6, .humidity = .97f, .visibility = 6000, .fog = .015f, .fogTop = ground + 3, .fogFalloff = 2, .wind = {.6f, .2f}, .gustiness = .1f};
     s.ground = {.wetness = .3f}; // Dew.
     s.stops = 1.1f;
