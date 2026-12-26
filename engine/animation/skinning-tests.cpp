@@ -543,6 +543,82 @@ void parts() {
     require(runs(history.plan(skinning, motion, false, true, &need)) == Runs{{0, 4}}, "And not at all when hidden");
 }
 
+// The old joints do not know that a body had another shape. Only what the last frame posed does.
+void shapes() {
+    using Runs = std::vector<render::SkinRun>;
+    Fixture f;
+    render::Skinning skinning(f.scene, f.actors());
+    const auto still = skinning.profile(false), motion = skinning.profile(true);
+    const auto first = std::uint32_t(skinning.vertices(0)), second = std::uint32_t(skinning.vertices(1));
+    const auto rest = f.scene.vertices;
+    const auto shape = [&](std::size_t actor) {
+        require(skinning.reshape(actor, std::span(rest).subspan(skinning.firstVertex(actor), skinning.vertices(actor))), "Another shape");
+    };
+    std::vector<float> rows(skinning.joints() * render::Skinning::JOINT_FLOATS);
+    render::SkinHistory history;
+    const auto plan = [&](const render::SkinProfile& job, bool reset = false, const render::SkinNeed* need = nullptr) {
+        const auto made = history.plan(skinning, job, reset, false, need, true);
+        return std::pair(Runs(made.runs.begin(), made.runs.begin() + std::ptrdiff_t(made.kept)), made);
+    };
+    const auto kept = [&](const char* message, const Runs& expected, bool reset = false, const render::SkinNeed* need = nullptr) {
+        const auto [runs, made] = plan(motion, reset, need);
+        require(made.dispatch && runs == expected, message);
+        history.committed();
+    };
+    const Runs body{{first, second}};
+    kept("Nothing was posed before", {});
+    kept("Bodies at rest take their motion from the joints", {});
+    shape(1);
+    kept("The frame in which a shape starts", body);
+    shape(1);
+    kept("While it moves", body);
+    kept("The frame after it stopped", {});
+    shape(1);
+    require(skinning.restart(0), "Somebody else appears");
+    kept("Another body does not take its motion", body);
+    shape(1);
+    require(skinning.restart(1), "It jumps");
+    kept("A jump has no motion", {});
+    shape(1);
+    kept("A cut has no motion", {}, true);
+    shape(1);
+    (void)plan(motion);
+    kept("An interrupted frame has no output", {});
+    require(skinning.show(1, false), "Hide it");
+    shape(1);
+    kept("Nobody poses it", {});
+    shape(1);
+    require(skinning.show(1, true), "Show it");
+    kept("Its last vertices are old", {});
+    shape(1);
+    kept("From the next frame on they are not", body);
+    // Another version of the mesh reads vertices that the last frame left out.
+    const render::SkinNeed few{false, {{0, 4}, {first, 1}}};
+    require(skinning.restart(0) && skinning.setPalette(0, std::vector<glm::mat4>(skinning.joints(0), translation({1, 0, 0}))), "Another pose");
+    kept("Everything of a body that ever had another shape is posed", {}, false, &few);
+    shape(1);
+    kept("So all of it is there", body, false, &few);
+    // Everybody's last vertices count in this frame, until somebody arrives.
+    shape(1);
+    require(skinning.restart(0), "Somebody else appears");
+    const auto all = history.plan(skinning, motion, false, true, nullptr, true);
+    require(!all.readPosed && all.kept == 1 && all.runs[0] == body[0] && !all.prior.empty(), "The other one keeps its motion");
+    history.committed();
+    const auto [none, made] = plan(still);
+    require(made.dispatch && none.empty() && made.prior.empty(), "A frame without motion reads nothing");
+    // A shape that starts while another version comes into use. What was not posed keeps the motion of its joints.
+    render::Skinning fresh(f.scene, f.actors());
+    history = {};
+    (void)history.plan(fresh, motion, false, false, &few, true);
+    history.committed();
+    fresh.pack(rows);
+    require(fresh.reshape(1, std::span(rest).subspan(fresh.firstVertex(1), second)), "Its first shape");
+    const auto next = history.plan(fresh, motion, false, false, nullptr, true);
+    require(next.kept == 1 && Runs(next.runs.begin(), next.runs.end()) == Runs{{first, 1}, {0, first}, {first + 1, second - 1}} &&
+                std::ranges::equal(next.prior, rows),
+            "Only posed vertices are read");
+}
+
 // Which vertices the triangles of a frame use.
 void reading() {
     render::Scene scene;
@@ -840,6 +916,7 @@ int main() try {
     growth();
     hiding();
     parts();
+    shapes();
     reading();
     arriving();
     cancellation();

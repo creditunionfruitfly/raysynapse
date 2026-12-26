@@ -38,6 +38,7 @@ Notable changes to the RaySynapse developer preview are recorded here.
 
 ### Fixed
 
+- Shape keys now count as motion for [bodies posed on the graphics card](docs/stage.md#pose-crowds-on-the-gpu). The renderer used to see only the joints move. In our test scene the picture that is smoothed over frames comes a little closer to the one without smoothing.
 - **Fast computers no longer start at `low` in Brave.** The browser reports random memory and processor cores, against tracking, and automatic quality believed them. This goes for C++ games in the browser and for TypeScript.
 - Bounce light in the TypeScript package. `pipeline: { diffuseGrid: true }` stopped with `own is not a function`.
 - Automatic exposure in the TypeScript package never moved, because nothing told it how much time had passed.

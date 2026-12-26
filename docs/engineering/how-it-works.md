@@ -877,7 +877,7 @@ Guide: [GPU skeletal skinning](../skinning.md).
 
 **Rig tags.** Because `animation::skinActor` tags the actor with its `Rig` address, `writePose` returns `GpuPose::invalid` for any other rig, even one of the same size.
 
-**Hidden actors.** `Skinning::show(actor, false)` takes an actor out of the list of runs. A run is a stretch of the tail that belongs to neighbouring shown actors, and gets one dispatch and one copy. With nobody hidden the whole tail is one run, as before. A hidden actor's last output goes stale, so when it is shown again that frame computes every actor's earlier position from the palettes, and the returning one starts without motion.
+**Hidden actors.** `Skinning::show(actor, false)` takes an actor out of the list of runs. A run is a stretch of the tail that belongs to neighbouring shown actors, and gets one dispatch and one copy. With nobody hidden the whole tail is one run, as before. A hidden actor's last output goes stale, so when it is shown again it starts without motion. The others take their earlier position from the palettes in that frame, except those with another shape.
 
 **Only what a frame reads.** Before a frame is submitted, the pipeline lists the triangles that its view, its mirror, its outlines and the changed pages of its shadows draw from the shared vertices ([pose-need.hpp](../../engine/device/pose-need.hpp)). Each version of a draw uses the vertices between its lowest and its highest index. Runs with fewer than 256 vertices between them join. The importer puts the vertices of the simplest version first, so a version is a short run at the start of its part. Parts that come from clusters read none, because those pose their own corners.
 
@@ -891,7 +891,7 @@ Motion stays right for vertices that the last frame left out. Those take their e
 
 **Packed motion.** The prior pose is the last one successfully submitted. The first frame and a direct window reset use the current pose instead.
 
-**Shape changes.** With temporal reconstruction and packed motion, each thread reads the previous position from its own output slot before replacing it. This needs 48 bytes per joint plus the profile, with no second position buffer. On buffer growth, an actor restart or addition, or a retry after an interrupted dispatch, the whole batch uses both palettes again. A simultaneous change of shape then has no vector of its own.
+**Shape changes.** Yesterday's joints cannot tell where a vertex was that had another shape. So with packed motion each thread reads the previous position from its own output slot before replacing it, with no second position buffer. With temporal reconstruction every actor does, which needs 48 bytes per joint plus the profile. Without it only those do whose shape changed since the last submitted frame, and the others keep the arithmetic of the two palettes. An actor that is new, restarted or shown again has no earlier position. On buffer growth, or for a retry after an interrupted dispatch, the whole batch uses both palettes, and a change of shape then has no vector of its own.
 
 **Ray tracing.** The D3D12 code refits the tail BLAS after a copy. This combination is unverified.
 
@@ -965,7 +965,7 @@ Guide: [Load, spawn and remove models while the game runs](../stage.md).
 
 **Handles.** A model or object belongs to the stage that issued it. A different stage rejects it even if the slot matches or a new stage uses the old address.
 
-**Shape keys on the GPU.** When a copy's weights change the stage sends that copy's vertices again in their new shape. The change of shape itself leaves no motion blur. A copy that was hidden appears in its new pose without a streak, as on the CPU.
+**Shape keys on the GPU.** When a copy's weights change the stage sends that copy's vertices again in their new shape. The change of shape is part of its [motion](#skinning). A copy that was hidden appears in its new pose without a streak, as on the CPU.
 
 **Signal Crossing.** [Signal Crossing](../../examples/stage-check/README.md#signal-crossing) loads and spawns the rig as usual. The example recolours a model and changes its surface properties. It does not replace a texture binding in flight.
 

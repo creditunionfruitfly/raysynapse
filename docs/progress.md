@@ -2,6 +2,37 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Shape keys count as motion on the graphics card
+
+26 December 2026 · [Bodies posed on the graphics card](stage.md#pose-crowds-on-the-gpu), [stage test](../examples/stage-check/README.md) · Windows Direct3D 12 and Chromium WebGPU · RTX 4090
+
+**Outcome.** A shape that only shape keys move, as in a face, now has its motion. The renderer took the last place of a vertex from the joints of the last frame and the shape of this one, so smoothing over frames and motion blur never saw a shape move. Bodies that changed their shape now take the last place from the vertices that the last frame posed. All others keep their way, and their pictures. With temporal reconstruction shapes had their motion before, except in a frame in which another body arrives. That gap is closed too, and a unit test covers it.
+
+**How it came up.** `shown-again` of the stage test compares a frame posed on the graphics card with the same one posed on the processor. It failed from ff30dcbf of 24 December, and nobody saw it for two days: the test needs a graphics card, so CI never runs it. With that commit smoothing took the exact motion of thin things, and a fault that was always there came over the limit of the test. The limit is still 1 step of 255.
+
+| Check | Before | Now |
+|---|---:|---:|
+| `shown-again`, the largest difference of a colour value, three kinds of shadow | up to 80 | none |
+| Motion of the same frame against the processor | up to 0.10 pixel off | the same to the last bit |
+| A shape key that moves an edge by up to 9.3 pixels a frame, close to the camera: the largest difference of a colour value | up to 124 | none |
+| Its motion against the processor | not measured | the same to the last bit |
+| Its smoothed picture against the unsmoothed one of the same pose, mean difference: one sun map, shadow pages, sun cascades | 0.123, 0.162, 0.161 | 0.115, 0.155, 0.155 |
+
+The gain in the smoothed picture is small in this scene. Its body has one colour, so only the edges can show a trail. A face with a texture has not been tried. With one sun map the largest single difference rose from 126 to 149, the same as with the pose from the processor.
+
+**Checks.** The new shots cover the frame in which a shape starts, five to ten pixels of movement, the frame after it stopped, and a body that was hidden and comes back while its shape moves. They pass on both players with the debug layer silent. Without the change all of them and `shown-again` fail on both. 171 of 186 pictures on each player are the same byte for byte as before. The 15 others are the four new shots and `shown-again`, each in three kinds of shadow, and they differ only on bodies whose shape key moves. The motion check and the test of [bodies](../examples/kit-check/README.md) pass on both players too. A few pictures of that test differ by one to seven pixels between two runs of one engine, with this change or without it.
+
+**Cost.** 24 bodies of 16,384 triangles (a changing shape key) or 71,680 (joints only), 4 m away at 1920 × 1080 and High, medians of alternating runs.
+
+| Every frame | Graphics card before | Now | Processor before | Now |
+|---|---:|---:|---:|---:|
+| The shape key of each body changes | 1.30 ms | 1.30 ms | 8.8 ms | 8.8 ms |
+| Only joints move | 0.71 ms | 0.71 ms | 0.36 ms | 0.34 ms |
+
+The 8.8 ms are the old price of 24 shapes at once: the processor works out every new vertex and sends it.
+
+**What is left.** For one frame only the joints count when the shared vertices outgrow their buffer, after a failed frame, and when a body changes its shape for the first time in the frame in which more of it is drawn.
+
 ## Do no work that a view does not show
 
 26 December 2026 · [Sun shadows](sun-shadows.md), [Loading](loading.md#limits), [Cutaways](cutaways.md) · Direct3D 12 · RTX 4090, processor with 24 threads
@@ -193,7 +224,7 @@ Other programs used the processor in these rounds. In the calmest one, before th
 
 - Our first version closed a command list whose images a refused edit had already destroyed. The debug layer said so. The list is now dropped, and a test fails without that.
 - A cached shadow keeps the old outline when vertices move and the edit does not list their draws. It was so before. The guide now says it.
-- The [stage test](../examples/stage-check/README.md) fails on `shown-again`: a character that comes back is drawn differently on the graphics card and on the processor. It fails the same way without this change. The last run on record that passed is from 22 December. The test needs a graphics card, so CI never runs it and nobody saw it. Open.
+- The [stage test](../examples/stage-check/README.md) fails on `shown-again`: a character that comes back is drawn differently on the graphics card and on the processor. It fails the same way without this change. The last run on record that passed is from 22 December. The test needs a graphics card, so CI never runs it and nobody saw it. [Repaired since](#shape-keys-count-as-motion-on-the-graphics-card).
 
 **Dropped rows.** Two other programs used the card without our lock from 02:20 to 02:36, so nothing measured from 02:26 to 02:29 counts. In the repeat a profile and one round of the unchanged engine began with the card at 99 to 100% and do not count either. Rows were chosen by the clock and the card's load alone.
 
