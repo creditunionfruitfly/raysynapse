@@ -1,4 +1,4 @@
-// Sixteen skies with their weather, ready to use and yours to change: the same as in the C++ starter.
+// Seventeen skies with their weather, ready to use and yours to change: the same as in the C++ starter.
 //   const renderer = await createRenderer({ canvas, ...settings(looks.afternoon), sky: undefined, pipeline: { openSky: true, weather: true } });
 //   show(renderer, skies.fairWeather);
 //   blend(renderer, skies.fairWeather, skies.downpour, t); // In each frame, with t from 0 to 1 over 20 seconds or more.
@@ -69,11 +69,17 @@ export const skies = {
     ground: { wetness: 1, puddles: 1 },
     stops: 0.9,
   },
-  /** A threat on its way, for sailing or before a great fight. The storm stands 19 km from the middle of the world toward -Z and the wind brings it. Move storms[0] to where your player looks, and blend to a downpour when it arrives. */
+  /** A threat far off, for sailing or before a great fight. The storm stands 26 km from the middle of the world toward -Z, and its anvil blows across the view. Move storms[0] to where your player looks. To bring it, turn the wind toward the player and blend to a downpour when it arrives. */
   thunderstorm: {
-    sky: { sun: toward(10, 120), clouds: { cover: 0.3, thickness: 1500, storms: [{ x: -2000, z: -19000, radius: 6000, rain: 60, flashes: 8 }] } },
-    weather: { temperature: 19, humidity: 0.7, visibility: 60000, wind: [1, 9], gustiness: 0.35 },
+    sky: { sun: toward(10, 120), clouds: { cover: 0.12, thickness: 900, size: 0.3, storms: [{ x: -7500, z: -25000, radius: 6000, age: 0.6, anvil: 50000, rain: 60, flashes: 8 }] } },
+    weather: { temperature: 19, humidity: 0.7, visibility: 60000, wind: [9, -3], gustiness: 0.35 },
     stops: 1.4,
+  },
+  /** The same storm just after sunset: its tower and its anvil still stand in the sun, and the land lies in blue shade. */
+  stormAtDusk: {
+    sky: { sun: toward(-0.5, 230), clouds: { cover: 0.12, thickness: 900, size: 0.3, storms: [{ x: -7500, z: -25000, radius: 6000, age: 0.6, anvil: 50000, rain: 60, flashes: 8 }] } },
+    weather: { temperature: 19, humidity: 0.7, visibility: 80000, wind: [9, -3], gustiness: 0.35 },
+    stops: 1,
   },
   /** Quiet winter: villages, holidays, tracks in fresh snow. */
   snowfall: {
