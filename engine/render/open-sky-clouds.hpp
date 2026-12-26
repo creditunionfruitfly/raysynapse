@@ -340,7 +340,7 @@ struct CloudReader {
     // What a heap lets fall, as a share of SkyClouds::rain: cloudHeapRain.
     [[nodiscard]] static float heapRain(const Heap& h) {
         const float age = (float(h.since) + h.part) / float(h.life);
-        return ease(.55f, .95f, h.radius) * ease(.15f, .35f, age) * (1 - ease(.75f, .95f, age));
+        return share((h.radius - .45f) / 1.55f) * ease(.15f, .35f, age) * (1 - ease(.75f, .95f, age));
     }
     void heap(Column& o, glm::vec2 air, int level, glm::ivec2 cell) const {
         const auto h = heapOf(level, cell);

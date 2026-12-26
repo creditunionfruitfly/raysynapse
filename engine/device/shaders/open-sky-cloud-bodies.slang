@@ -596,11 +596,11 @@ void csCloudFar(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint member:
 #if defined(HIGH)
 [[vk::binding(30,0)]] [format("rgba16f")] WTexture2D<float4> cloudHighOut : register(u0);
 
-// What the heaps let fall, as a share of SkyClouds::rain: those wider than a kilometre, from when they are grown until
-// they dissolve. Mirrors CloudReader::heapRain.
+// What the heaps let fall, as a share of SkyClouds::rain: all of it where they are 4 km wide, less the smaller they are
+// and none below one, from when they are grown until they dissolve. Mirrors CloudReader::heapRain.
 float cloudHeapRain(Heap h) {
     float age=(float(h.since)+h.part)/float(h.life);
-    return smoothstep(.55,.95,h.radius)*smoothstep(.15,.35,age)*(1.-smoothstep(.75,.95,age));
+    return saturate((h.radius-.45)/1.55)*smoothstep(.15,.35,age)*(1.-smoothstep(.75,.95,age));
 }
 // Distance from a column to the nearest whole cloud, up to `far`. wet: share of the rain that heaps let fall there.
 float cloudAlone(uint member,float2 middle,float half,float2 air,float far,out float wet) {
