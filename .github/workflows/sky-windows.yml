@@ -48,22 +48,34 @@ jobs:
         shell: bash
         run: |
           node --input-type=module -e '
+            import { spawnSync } from "node:child_process";
             import { existsSync, readFileSync } from "node:fs";
             import { resolve } from "node:path";
             import { deflateSync } from "node:zlib";
-            const build = "out/kit-check", seen = new Set(), sets = new Map();
-            const log = new Map(readFileSync(`${build}/.ninja_log`, "utf8").split(/\r?\n/).slice(1).map(line => line.split("\t")).filter(f => f[3]?.endsWith(".dxil")).map(f => [f[3], f]));
-            for (const [path, [from, to, , , command]] of log) {
-              const file = path.split(/[\\/]/).pop(), whole = resolve(build, path);
+            const build = "out/kit-check", seen = new Set(), sets = new Map(), parts = new Map(), mb = bytes => (bytes / 1e6).toFixed(2);
+            const partsOf = bytes => bytes.toString("latin1", 0, 4) !== "DXBC" ? [] : Array.from({ length: bytes.readUInt32LE(28) }, (_, i) => bytes.readUInt32LE(32 + 4 * i))
+              .map(at => [bytes.toString("latin1", at, at + 4), 8 + bytes.readUInt32LE(at + 4)]);
+            // The log names a program twice, by its relative and by its full path.
+            const log = new Map(readFileSync(`${build}/.ninja_log`, "utf8").split(/\r?\n/).slice(1).map(line => line.split("\t")).filter(f => f[3]?.endsWith(".dxil")).map(f => [resolve(build, f[3]), f]));
+            for (const [whole, [from, to, , , command]] of log) {
               if (!existsSync(whole)) continue;
+              const [folder, file] = whole.split(/[\\/]/).slice(-2), own = /^(open-sky|weather)-shaders$/.exec(folder);
               const [, air, rays] = /^(sky-|weather-)?(?:bare-)?(rays-)?/.exec(file), camera = /(scene|pages|joint|surface)-ps/.test(file);
-              const name = `${air ?? ""}${rays ?? ""}${camera ? "cameras" : "others"}`, bytes = readFileSync(whole), run = `${from} ${to} ${command}`;
+              const name = own ? `${own[1]} itself` : `${air ?? ""}${rays ?? ""}${camera ? "cameras" : "others"}`, bytes = readFileSync(whole), run = `${from} ${to} ${command}`;
               const all = sets.get(name) ?? sets.set(name, { programs: 0, bytes: 0, packed: 0, seconds: 0 }).get(name);
               ++all.programs, all.bytes += bytes.length, all.packed += deflateSync(bytes).length, all.seconds += seen.has(run) ? 0 : (to - from) / 1000;
               seen.add(run);
+              for (const [letters, size] of partsOf(bytes)) parts.set(letters, (parts.get(letters) ?? 0) + size);
             }
-            for (const [name, all] of sets) console.log(`${name}: ${all.programs} programs, ${(all.bytes / 1e6).toFixed(1)} MB, ${(all.packed / 1e6).toFixed(1)} MB packed, ${all.seconds.toFixed(0)} s of one core`);
+            for (const [name, all] of sets) console.log(`${name}: ${all.programs} programs, ${mb(all.bytes)} MB, ${mb(all.packed)} MB packed, ${all.seconds.toFixed(0)} s of one core`);
+            console.log("parts of all programs:", [...parts].sort((a, b) => b[1] - a[1]).map(([letters, size]) => `${letters} ${mb(size)} MB`).join(", "));
             if (!sets.size) throw new Error("No program found in the log of the build");
+            // One program again without the data that describes it.
+            const command = /("?[^"\s]*slangc(?:\.exe)?"? [^\r\n]*?-o )("?)([^"\s]*[\\/]sky-physical-center-pages-ps\.dxil)\2/.exec(readFileSync(`${build}/build.ninja`, "utf8").replaceAll("$:", ":").replaceAll("$ ", " "));
+            if (!command) throw new Error("No command of the build makes that program");
+            const other = resolve(build, "stripped.dxil"), made = spawnSync(`${command[1]}"${other}" -Xdxc -Qstrip_reflect`, { shell: true, cwd: build, encoding: "utf8" });
+            console.log("without its description:", made.status, made.stderr.slice(0, 600));
+            for (const file of [resolve(build, command[3]), other]) console.log(file.split(/[\\/]/).pop(), partsOf(readFileSync(file)).map(([letters, size]) => `${letters} ${size}`).join(", "));
           '
       - name: Draw
         shell: bash
