@@ -187,7 +187,7 @@ inline LightningLook blendLightning(const LightningLook& a, const LightningLook&
     if (t == 0)
         return a;
     OpenSky s = b;
-    s.tier = a.tier, s.time = a.time, s.driftX = a.driftX, s.driftZ = a.driftZ;
+    s.tier = a.tier, s.time = a.time, s.driftX = a.driftX, s.driftZ = a.driftZ, s.change = {};
     if (t == 1)
         return s;
     s.sun = detail::mixedWay(a.sun, b.sun, t), s.moon = detail::mixedWay(a.moon, b.moon, t), s.pole = detail::mixedWay(a.pole, b.pole, t);
@@ -198,6 +198,8 @@ inline LightningLook blendLightning(const LightningLook& a, const LightningLook&
     s.starTurn = float(a.starTurn + std::remainder(double(b.starTurn) - a.starTurn, 2 * detail::skyPi) * t);
     s.air = detail::blendAir(a.air, b.air, t);
     s.clouds = detail::blendClouds(a.clouds, b.clouds, t);
+    if (!(a.clouds == b.clouds))
+        s.change = {a.clouds, b.clouds, t};
     s.highClouds = detail::blendHighClouds(a.highClouds, b.highClouds, t);
     s.look = detail::blendLook(a.look, b.look, t);
     s.lightning = detail::blendLightning(a.lightning, b.lightning, t);
