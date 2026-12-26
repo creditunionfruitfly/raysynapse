@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { parts as ofBase } from '../packages/raysynapse/pack-shaders.mjs';
 
 const project = fileURLToPath(new URL('staging', import.meta.url));
 const cmake = spawnSync('cmake', ['--version']).status === 0;
@@ -131,6 +132,22 @@ test('In a browser the build replaces a program by the one that knows the sky, a
         assert.deepEqual(air, lit, `${where}, ${name}`);
       }
     }
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+// The npm package has its programs in groups, and a page loads those that src/shaders.ts names for its settings. One that is
+// built and not named is a missing program in some game.
+test('TypeScript names every group of programs that the npm package builds', { skip: !cmake && 'needs CMake' }, () => {
+  const folder = mkdtempSync(join(tmpdir(), 'raysynapse-npm-'));
+  try {
+    const run = spawnSync('cmake', ['-S', join(project, 'cameras'), '-B', folder, '-DBROWSER=ON', '-DNPM=ON'], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    const built = [.../^-- npm: (.*)$/m.exec(run.stdout)[1].split(' '), ...Object.keys(ofBase)].sort(); // The packer cuts the last ones out of base.
+    const named = [...readFileSync(new URL('../packages/raysynapse/src/shaders.ts', import.meta.url), 'utf8').matchAll(/'\.\/shaders\/([\w-]+)\.json'/g)].map(([, name]) => name).sort();
+    assert(built.includes('air-grid-base') && built.length > 40, `it lists ${built.length} groups`);
+    assert.deepEqual(named, built);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
