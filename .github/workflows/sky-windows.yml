@@ -150,7 +150,7 @@ jobs:
           ./dev new "$RUNNER_TEMP/rainy-game"
           node tools/turn-on.mjs "$RUNNER_TEMP/rainy-game" open-sky rain-and-snow
           cd "$RUNNER_TEMP/rainy-game"
-          ./dev build --windows
+          ./dev build --windows --timeout 1500
       - name: Draw it
         shell: bash
         run: |
