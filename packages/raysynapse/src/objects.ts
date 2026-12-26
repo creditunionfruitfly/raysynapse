@@ -1,11 +1,11 @@
 import { fail } from './errors.js';
 import { components, Quaternion, Vector3 } from './math.js';
-import { nearest, makeView, readBox, round } from './options.js';
+import { among, nearest, makeView, readBox, round } from './options.js';
 import type { LightSettings, Material } from './options.gen.js';
 import type { Renderer } from './renderer.js';
 import { readImage, type ImageSource } from './images.js';
 import { poseOf, rotationOf, times, within, type Pose } from './pose.js';
-import type { Box, Quat, Vec3, Vector3Tuple } from './types.js';
+import type { Box, Quat, Vec3, Vec4, Vector3Tuple, Vector4Tuple } from './types.js';
 
 /** One animation of a model. */
 export interface Clip { readonly name: string; readonly seconds: number }
@@ -28,6 +28,8 @@ export interface SpawnOptions {
   readonly outline?: number;
   readonly cutaway?: boolean;
   readonly opacity?: number;
+  /** Four numbers for the surface shader of this copy alone. See {@link SceneObject.parameters}. */
+  readonly parameters?: Vec4 | null;
   readonly visible?: boolean;
   readonly pickable?: boolean;
   /** Clip to start with. */
@@ -68,10 +70,10 @@ export class Model {
   /** False after {@link unload}. */
   get loaded(): boolean { return !this.#owner.disposed && this.#owner._inside.native.run('loaded', this.#id); }
 
-  /** A material by name. Change its fields at any time. Every copy of the model shows it. */
-  material(name: string): Material {
+  /** A material by name, or the first one. Change its fields at any time. Every copy of the model shows it. A shape or mesh of yours has one, `surface`. */
+  material(name: string = this.materials[0] ?? ''): Material {
     const index = this.materials.indexOf(name);
-    if (index < 0) return fail('option', `${this.name} has no material ${name}.${nearest(name, this.materials)}`);
+    if (index < 0) return fail('option', `${this.name} has no material ${name}.${nearest(name, this.materials) || among(this.materials)}`);
     const { native, touch } = this.#owner._inside;
     let view = this.#views.get(index);
     if (!view) this.#views.set(index, (view = makeView(native, 'Material', () => native.run('materialAt', this._id, index) || this.#gone(), `material ${name}`, touch)));
@@ -164,6 +166,7 @@ export class SceneObject {
   #outline = 0;
   #cutaway = false;
   #opacity = 1;
+  #parameters: Vector4Tuple | null = null;
   #visible = true;
   #pickable = true;
   #jump = true;
@@ -253,6 +256,13 @@ export class SceneObject {
     this.#owner._inside.native.run('opacity', this._id, value);
     this.#opacity = value;
   }
+  /** The four numbers that your surface shader reads, for this copy alone, such as how far it has dissolved. Null, as at the start, takes `parameters` of the material. */
+  get parameters(): Vector4Tuple | null { return this.#parameters; }
+  set parameters(value: Vec4 | null) {
+    const [x, y, z, w] = value === null ? [0, 0, 0, 0] : components(value, 4, 'parameters') as [number, number, number, number];
+    this.#owner._inside.native.run('parameters', this._id, value !== null, x, y, z, w);
+    this.#parameters = value === null ? null : Object.freeze([x, y, z, w] as const);
+  }
   get visible(): boolean { return this.#visible; }
   set visible(value: boolean) {
     this.#owner._inside.native.run('show', this._id, value);
@@ -294,7 +304,7 @@ export class SceneObject {
   /** Where a joint is in the scene, as the last picture shows it. For a sword in a hand or a light on a helmet. `offset` is a place in the space of the joint. */
   joint(name: string, offset?: { readonly position?: Vec3; readonly rotation?: Quat }): Pose {
     const { native } = this.#owner._inside, index = this.model.joints.indexOf(name);
-    if (index < 0) return fail('option', this.model.joints.length ? `${this.model.name} has no joint ${name}.${nearest(name, this.model.joints)}` : `${this.model.name} has no joints`);
+    if (index < 0) return fail('option', this.model.joints.length ? `${this.model.name} has no joint ${name}.${nearest(name, this.model.joints) || among(this.model.joints)}` : `${this.model.name} has no joints`);
     const at = native.run('joint', this._id, index) >> 2, m = native.memory.HEAPF32.subarray(at, at + 16), own = poseOf(offset, 'offset');
     const [sx, sy, sz] = this.#scale.toArray(), [x, y, z] = own.position, point = [0, 1, 2].map((row) => m[row]! * x + m[row + 4]! * y + m[row + 8]! * z + m[row + 12]!) as [number, number, number];
     const place = { position: this.#position.toArray(), rotation: this.#rotation.toArray() };

@@ -85,6 +85,7 @@ The bytes are not kept. Copies of a static model share one mesh and draw in one 
 | `outline(object, number)` | Which [outline](outlines.md) it shows, 1 to 7. 0 is none |
 | `cutaway(object, opens)` | Whether it opens where it [hides a character](cutaways.md) from the camera. False by default |
 | `opacity(object, value)` | 1 is solid and 0 is hidden. Between them the copy is blended and casts no shadow |
+| `parameters(object, numbers)` | The four numbers that a [surface shader of yours](shaders.md) reads, for this copy alone. `std::nullopt` goes back to those of its material |
 | `show(object, visible)` | Hides or shows it and keeps everything else |
 | `show(object, part, visible)` | Hides or shows one of the model's draws, in load order. False for a stale handle or a part past the end |
 | `detail(pixels)` | How far a simpler version may move the surface of a [distant model](lod.md#models-on-a-stage) on screen. 0.5 by default. 0 draws every triangle |
@@ -200,7 +201,7 @@ if (loads.poll() == assets::LoadStatus::ready)
 - **One sync per batch.** Many blocks in one frame make it many times longer.
 - **GPU posing.** Each joint needs 48 bytes, or 96 with packed motion. For a crowd it takes a fraction of the CPU's frame time but reserves GPU memory. Edits can grow its buffers. Check the storage report's `skinning` count apart from scene bytes.
 - **Mirrored copies.** The first mirrored copy of a static model adds one reversed set of indices to `indexBytes`, shared by all mirrored copies.
-- **Textures.** Models that bring the same image share one, until the last of them is unloaded. A retextured material keeps its own until then.
+- **Textures.** Models that bring the same image, or get it with `retexture`, share one until the last of them is unloaded.
 - **`objects()`** allocates only when called.
 
 [Measured frame times](progress.md#spawn-and-remove-models-without-a-pause).

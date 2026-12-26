@@ -342,7 +342,7 @@ Seven more shots are the [contact shadows of lamps](../../docs/contact-shadows.m
 
 `kit-check <new folder> --rays [--debug]` draws [ray-traced shadows](../../docs/ray-traced-shadows.md) from [rays.hpp](rays.hpp), and `node examples/kit-check/check.mjs --rays <folder>` compares them with rays that the processor sends through the same triangles. A box, a turned box, a card with holes and a body that changes its shape stand in a wide sun and under a lamp. Clear glass must throw no shadow and milk glass a full one. One more box arrives in an edit. A thin wire in the shade of a lamp must stay dark, though it writes no depth that rays could start from. A pipeline without the cameras for rays must refuse them with the name of the missing call, and then draw the maps when it is made again without rays. In the browser use `--rays --web <player folder> <new folder>`. No browser can trace, so the same requests must draw the shadow maps byte for byte.
 
-Fourteen more pictures reserve rays beside probe light, baked light, occlusion, reflections, skin, the smaller shadow filters, cut-outs with 4× samples, supplied panels and a second raster profile. Each has [camera programs of its own](../../docs/engineering/how-it-works.md#ray-traced-shadows), and all of them must show the shadow of a box. A game without those programs must be told which call is missing.
+Eighteen more pictures reserve rays beside probe light, baked light, occlusion, reflections, skin, the smaller shadow filters, cut-outs with 4× samples, supplied panels, a second raster profile, a host shader that keeps its lobes and one that looks behind its surface. Each has [camera programs of its own](../../docs/engineering/how-it-works.md#ray-traced-shadows), and all of them must show the shadow of a box. A place that only rays find dark must be dark too. A pane that looks behind itself and one of glass must have the shadow maps half a metre above the floor, as without rays, and the shade of the floor when they lie on it. A game without those programs must be told which call is missing.
 
 ## A picture as the sky
 
@@ -358,9 +358,9 @@ Quads without a style must match within one code. Turned, swept and rounded ones
 
 ## A window beside render targets
 
-`kit-check <new folder> --views [--debug]` draws 112 shots of [a live view in the HUD](../../docs/display.md#show-a-live-view-in-the-hud) from [views.hpp](views.hpp). `node examples/kit-check/check.mjs --views <folder>` compares them in [views.mjs](views.mjs). In the browser use `--views --web <player folder> <new folder>`.
+`kit-check <new folder> --views [--debug]` draws 126 shots of [a live view in the HUD](../../docs/display.md#show-a-live-view-in-the-hud) from [views.hpp](views.hpp). `node examples/kit-check/check.mjs --views <folder>` compares them in [views.mjs](views.mjs). In the browser use `--views --web <player folder> <new folder>`.
 
-A camera goes round a walking robot for 40 frames, and a second robot turns on a stand that only the target sees. The same frames run without a target, and with one that opens, is held for six frames, goes on and closes. Outside its box the window must be the same to the last bit, with the sun map, four samples and cascades, automatic exposure with fog, occlusion, outlines and reflections, both kinds of bounce light, and the settings of the starter's High level. With probes one code in 1,000 pixels is allowed, because two runs of the same window differ that much. A held target must keep its picture, and a target as large as the window must draw what the window draws. A HUD that names a target without a picture or outside the set is refused, the window keeps its picture, and the next good frame is the one that would have come.
+A camera goes round a walking robot for 40 frames, and a second robot turns on a stand that only the target sees. The same frames run without a target, and with one that opens, is held for six frames, goes on and closes. Outside its box the window must be the same to the last bit, with the sun map, four samples and cascades beside a target with shadows and one without, automatic exposure with fog, occlusion, outlines and reflections, both kinds of bounce light, and the settings of the starter's High level. With probes one code in 1,000 pixels is allowed, because two runs of the same window differ that much. A held target must keep its picture, and a target as large as the window must draw what the window draws. A HUD that names a target without a picture or outside the set is refused, the window keeps its picture, and the next good frame is the one that would have come.
 
 A build with `-DKIT_CHECK_COST=ON` times it with `--views-cost`. In the browser use `node examples/kit-check/check.mjs --views --cost <player folder>`.
 
@@ -376,7 +376,7 @@ A roof hides a floor, and a hole opens in it. Each pixel of the open picture mus
 
 ## Virtual geometry
 
-`kit-check <new folder> --clusters [--debug]` draws 42 shots of [virtual geometry](../../docs/virtual-geometry.md) from [clusters.hpp](clusters.hpp). `node examples/kit-check/check.mjs --clusters <folder>` compares them. In the browser use `--clusters --web <player folder> <new folder>`. [cluster-models.mjs](cluster-models.mjs) makes the models during the build.
+`kit-check <new folder> --clusters [--debug]` draws 44 shots of [virtual geometry](../../docs/virtual-geometry.md) from [clusters.hpp](clusters.hpp). `node examples/kit-check/check.mjs --clusters <folder>` compares them. In the browser use `--clusters --web <player folder> <new folder>`. [cluster-models.mjs](cluster-models.mjs) makes the models during the build.
 
 Bumpy rings and crowns of 1,500 leaves stand between two and forty metres away. Drawn from clusters they must look as they do with every triangle: near, far, in the wind, while the camera moves, through a [cutaway](../../docs/cutaways.md), as glass in front of smoke, with a `DrawStyle::cutoffScale` for each object, and in the frame in which a wall before 96 of them goes away. At most 1% of the blocks of 8 × 8 pixels may differ by more than 2 of 255 and none by more than 16, and never more blocks than with detail levels. Without shadow pages the state must name what is missing and detail levels must draw.
 
@@ -404,6 +404,7 @@ The folder for the pictures must be new. `PLAYWRIGHT_PATH` names Playwright when
 - close to a low sun, or on a walk from 1.2 to 8 m, more blocks differ than with simpler versions
 - the camera looks away and back, or the detail changes, and the body is not as it should be at once
 - a body with too little memory leaves something out
+- a model that streams is drawn before its images are there. They come last on purpose
 - on Windows a shadow from rays does not follow a new pose in the same frame, or no rays draw
 - on Windows the memory for the first pieces of a body comes in one frame, or a view waits longer for them after a cut
 - shape keys, a see-through body or missing matrices do not fall back to the same picture, or do not say why
@@ -466,6 +467,20 @@ Slanted bars stand behind a pane that passes half of the light. At twice the exp
 `kit-check <new folder> --painted [--debug]` draws 26 shots of [pictures that the game paints](../../docs/painted-pictures.md) from [painted.hpp](painted.hpp). `node examples/kit-check/check.mjs --painted <folder>` compares 14 pairs of them and reads seven refusals. In the browser use `--painted --web <player folder> <new folder>`.
 
 A surface shader reads two pictures that arrive a piece in each frame, or works out the same texels by itself. The two frames may differ by one step of 255, for rounding. The pairs cover four samples, native and 67% reconstruction, shadow pages with a hole that a picture cuts, reflections, glass, an outline and ambient occlusion, a render target, a scene that grows, and the filter against an ordinary texture. A build with `-DKIT_CHECK_COST=ON` times parts of a large picture with `--painted-cost`.
+
+## Behind a surface
+
+`kit-check <new folder> --behind [--debug]` draws surfaces whose shader [looks behind them](../../docs/shaders.md#look-behind-the-surface) from [behind.hpp](behind.hpp). `node examples/kit-check/check.mjs --behind <folder>` compares the pairs. In the browser use `--behind --web <player folder> <new folder>`.
+
+A sheet of water lies over a beach and a wall whose planes are known. Its shader asks for the distance, the depth, the place and the colour behind each pixel, beside it and along a bent ray, or works them out from the planes. A sheet that only shows the colour behind it must leave the picture as it is without the sheet. The pairs cover one and four samples, native and 67% reconstruction, reversed depth, an orthographic camera, both fogs, fire under the water, shadow pages, occlusion and reflections, a render target, prepared profiles, a camera close to the water and one that moves. A blur must lie in its place in pictures of 360, 540, 810 and 1080 lines. Rough glass is drawn at the same heights with the camera upright and on its head, and both must show the same picture. A post in front of the water may not show in it, two sheets and glass must show each other in the right order, and a shader that nothing uses must change no pixel. Pictures named `water` are there to look at.
+
+## Lobes under a host shader
+
+`kit-check <new folder> --kept [--debug]` draws a row of glass, velvet, brushed metal, lacquer, wax, hair and an eye with the stock surface and with [host shaders that keep the lobes](../../docs/shaders.md#keep-glass-cloth-and-lacquer) from [kept.hpp](kept.hpp). `node examples/kit-check/check.mjs --kept <folder>` compares them. In the browser use `--kept --web <player folder> <new folder>`.
+
+The shaders change nothing, so the two pictures of a pair may differ by one step of 255, for rounding. One shader only passes the surface on. The other also moves its vertices and looks behind itself. The pairs cover one and four samples, native and 67% reconstruction, the sun map, shadow pages with a lamp, reversed depth, prepared materials, fog, screen reflections, a mirrored floor, ambient occlusion, contact shadows, light probes, reserved baked light, a render target, blended glass, maps that a browser cannot pack, and lobes switched off. Others change the row between two frames with `Pipeline::edit`: lobes that come and go, a shader that takes over, maps that no longer pack, a new image and a row of new objects. Each must be the same byte for byte as one from a new pipeline that saw only the result. Pictures named `look` have bands and bumps from the shader and are there to look at.
+
+A Windows computer without a graphics card can draw nine pairs of `--behind` and `--kept` with the processor. Build the target `kit-check-host-shaders`, then run `node examples/kit-check/host-shaders.mjs <build folder>/host-shaders-player/kit-check-host-shaders.exe <new folder>`. It draws them at 640 × 360, once with the debug layer and once without, and compares them by the rules of the whole check. Each picture with lobes has a process and 90 seconds of its own, so one that fails does not hide the next. CI does this and keeps the pictures in its artefact `windows-drawn`.
 
 ## Volumetric fog
 

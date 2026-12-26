@@ -20,7 +20,9 @@ Scene pass at High with rays off, median of twelve alternating rounds in ms:
 | The same with contact shadows | 0.887 | **0.857** | 0.860 |
 | 46 lamps, 8 with maps, everything under clear coat | 1.587 | **1.536** | 1.537 |
 
-**Pictures.** All 112 programs of the check that read rays are byte for byte those from before, and all 185 camera programs of the browser are too. With rays on, 40 pictures of `kit-check --rays` are the same as before to the last bit. So are the five views of the table with rays off. The check also draws rays beside probe light, baked light, occlusion, reflections, skin, shaders of the game and each of the three filters, 14 pairs in all.
+**Pictures.** All 138 programs of the check that read rays are byte for byte those from before, and all 185 camera programs of the browser are too. With rays on, 77 pictures of `kit-check --rays` are the same as before to the last bit. So are the five views of the table with rays off. The check also draws rays beside probe light, baked light, occlusion, reflections, skin, each of the three filters and shaders of the game, also those that keep their lobes or look behind their surface, 18 pairs in all.
+
+**Glass close to a floor.** Rays look from what wrote the depth, so glass and a shader that looks behind its surface have the shadow maps. The check now shows where that ends. Half a metre above the floor both kinds of pane read 0.99 of the light with rays and without, because the coarse map of this scene misses the shadow there. On the floor both read 0.00 with rays, the shade of the floor under them, and 0.77 to 0.89 without.
 
 **Without the staging call.** A pipeline that reserves rays and does not find their programs refuses with the name of the missing file and of the call. A game that makes it again without rays goes on with the maps. Both are in the check.
 
@@ -31,6 +33,137 @@ Scene pass at High with rays off, median of twelve alternating rounds in ms:
 **A check nobody ran.** The test of the installed package had never asked for baked light, ray-traced shadows, focus blur or the blur of skin, because no CI job builds that package. `tools/staging.test.mjs` now fails when an effect is missing there, without a build.
 
 **Tried first.** Keeping fewer values alive through the loop over the lamps, with the ray code still in the ordinary program. It took as long as before in every row.
+
+## Do no work that a view does not show
+
+26 December 2026 · [Sun shadows](sun-shadows.md), [Loading](loading.md#limits), [Cutaways](cutaways.md) · Direct3D 12 · RTX 4090, processor with 24 threads
+
+**Outcome.** Three things take less time, and no picture changes. A view with `Effects::shadows` off no longer looks at every object that could cast one. The UASTC textures of a new `Pipeline` are transcoded on up to 16 threads. A changed `DrawStyle::cutaway` or `DrawStyle::layers` no longer draws the shadows of an object with a surface shader again.
+
+**Time.**
+
+| What | Before | After |
+|---|---:|---:|
+| 24 megapixels from UASTC to BC7 | 294 ms | 42 ms |
+| Processor, a small target without shadows in a scene of about 5,400 objects, five views | 2.1 to 2.5 ms | 1.2 to 1.6 ms |
+
+**Checks.** `kit-check --views` has a new setup in which a window with cascades stands beside a target without shadows, 126 pictures in all. `--marks` covers the cutaways, 108 pictures. Every picture is the same byte for byte before and after, except in the two setups with light probes. There 35 pictures differ by one step of 255 in at most 489 pixels. Two runs of the unchanged version differ in 35 pictures too, by the same step in at most 168 pixels. The unit tests compare the table of a view without shadows with the one that a full build writes, follow a caster that moves while nobody looks, and take textures in any order, with little room and with a broken one among them.
+
+**Looked at and left.** The pass over all casters takes 0.12 µs for each object, half a millisecond for 4,096. It could be quicker, but it is subtle and the graphics card set the pace wherever it was measured.
+
+**Not drawn.** The browser. Two of the three changes are in code that both backends share, and their unit tests run without a device. Transcoding in a browser stays as it was.
+
+## Write surface shaders in TypeScript
+
+26 December 2026 · [Surface shaders](shaders.md#use-it-in-typescript), [recipes](typescript-recipes.md#water-that-shows-its-ground) · Chromium WebGPU · MacBook Air M5 · [How it works](engineering/how-it-works.md#your-own-shaders)
+
+**Outcome.** A game in TypeScript can have surfaces of its own, with all that a C++ game can do in them. `npx raysynapse shaders` compiles them into one file, and a material names one. Before this the package had no way to compile a shader. One copy of a model can have its own numbers, in C++ too.
+
+**Checks.** The command makes the programs that the C++ build makes: 41 of 41 are the same, for a shader that cuts holes and for one that moves vertices, looks behind itself and keeps lobes. A page test on the graphics card reads the colours of drawn surfaces: a name on a material, numbers for one copy, a hole, moved vertices, the scene behind, a painted picture that stays through a change of quality, glass, ground with layers, and the levels Low, Medium and High. A fresh project installs the package, gets the line of a mistake and bundles the result. In a new game the loaded, animated robot drew with a shader, and `shot` compiled a changed one by itself.
+
+**Size and time.** One shader is 37 to 38 kB for the player, compressed, and three together 53 kB. The compiler is a download of 62 MB for the developer, once. Three shaders with 42 programs took 12 s on a busy computer, and 1 s when nothing had changed.
+
+**Open.** Safari and Firefox were not tried with own shaders. On Windows only CI runs the command.
+
+## Keep glass and cloth under your own shader
+
+26 December 2026 · [Surface shaders](shaders.md#keep-glass-cloth-and-lacquer) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** A material can have its own shader and stay glass, velvet, brushed metal, lacquer, wax or hair. Before this a shader of its own took all of that away. The shader is staged with `LOBES`. It changes the surface that the glass or cloth starts from and gets the finished light, with what shows through, to change again.
+
+**Checks.** `kit-check --kept` draws twelve balls of such materials with the stock surface and with two shaders that change nothing. One of them also moves vertices and looks behind itself. 53 pairs of pictures agree within one step of 255, with no pixel left out. They cover one and four samples, both reconstructions, the sun map, shadow pages and a lamp, reversed depth, prepared materials, fog, screen reflections, a mirrored floor, occlusion, contact shadows, light probes, a render target, blended glass, maps that a browser cannot pack, lobes that come or go while the game runs, and bodies that shade. Another 18 pairs change the row with `Pipeline::edit` between two frames: lobes arrive or leave, a shader takes over, maps no longer pack, an image changes, or the row itself is new. Each is the same byte for byte as a picture from a new pipeline, shadows too. `--clusters` draws the same picture from pieces with such a shader and without it. All 346 programs that the same build had before are the same byte for byte.
+
+**What the pictures found.** Brushed metal came out too rough: the renderer stretched its highlight before the shader ran and again after it. It now does so once, for the roughness that the shader leaves. A stock ball that turned to glass while the game ran kept its old shadow in shadow pages. The page now draws again.
+
+**Size.** Four more programs for each shader in a browser, 218 KB compressed, and 258 KB more with light probes. A game that does not ask gets none.
+
+**Direct3D 12.** The Windows job of CI builds the programs and draws five of the pairs with the processor, with and without the debug layer: the row under both shaders, blended glass, lobes that arrive with an edit in a scene without shadow pages, and a scene with shadow pages and lobes off. Lobes together with shadow pages are left out there. That processor (WARP of Windows, 26 December 2026) needs over five minutes for them, with one material as with twelve and in a small picture as in a large one, so the time goes into translating the program and not into drawing. Then it loses the device or draws the lobes black or in wrong colours, beside plain balls that are right. Without shadow pages it takes 10 to 15 seconds and is right. The program has 321 kB against 190, and a smaller shadow filter did not help. In the browser that program never reads past the end of the page table, the lights or the shadow maps. An RTX 4090 with Direct3D 12 draws all of this right: the 71 pairs of `kit-check --kept` pass, lobes with shadow pages among them, and the debug layer has nothing to say.
+
+**Open.** What `LOBES` costs on the graphics card was not measured. A body that the graphics card skins was not drawn under a host shader that keeps its lobes.
+
+## Look behind a surface
+
+26 December 2026 · [Surface shaders](shaders.md#look-behind-the-surface), [lake recipe](recipes/clear-water.md) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** A surface shader can ask for the colour, distance, depth and place of the solid scene behind it. A game can now have water that shows its ground and foams at the shore, heat haze and soft edges with a shader of its own. Before this only glass saw what lies behind it.
+
+**Checks.** `kit-check --behind` compares 112 pairs of pictures. In most of them one picture asks and the other works out the same answer from known planes, or has no surface there at all. In five a post covers what the ray meets, and the answer must be the plane behind it: with one and four samples, at 67%, in a parallel view and with a camera that leans. With the filling before this one only the parallel view fails, by up to 24 steps, so the other four guard the new code but do not show what it gained. The lake does. They agree within the limits set beforehand: 1 to 4 steps of 255, and up to 1500 colour values at edges where four samples or frames are averaged. All 346 programs that the same build had before are the same byte for byte, so a game without such a shader draws and loads as it did. `--options` allows such a surface beside every option it tried, and `--clusters` draws the same picture through one.
+
+**Time on the graphics card** at 1920 × 1080 at High, with the lake of the recipe over about half of the picture. Other programs were running, so take these as a rough size.
+
+| Part | ms |
+|---|---:|
+| Copy of the scene | 0.17 to 0.36 |
+| Distances | 0.07 |
+| The lake, without looking behind it | 8.5 to 8.6 |
+| The lake as in the recipe, before the filling below | 9.4 to 11.3 |
+
+Most of the cost is the light on a large see-through surface, and not the look behind it.
+
+**Time of the filling.** Other programs ran and the clock of the graphics card moved between two speeds. So the versions took turns of 24 frames, six times, and each time is divided by passes of the same frame whose work never changes. The load of the machine was 12 to 20. The last column is worked out for the clock of a calm run, where those passes take 4.5 to 4.9 ms.
+
+| The lake at 1920 × 1080 at High | No look behind | Before | Filled | More at full clock |
+|---|---:|---:|---:|---:|
+| From the shore | 1.72 | 2.29 | 2.61 | about 1.6 ms |
+| From behind the player | 2.31 | 2.98 | 3.45 | about 2.5 ms |
+| From above, with almost nothing covered | 2.84 | 3.50 | 3.48 | none |
+
+The searched pixels cost, and the longer program does not. A first version looked to the sides twice for every covered pixel. In one short run its filling took 15 to 30% more.
+
+**What a look showed.** A first version shifted the picture by the depth at the pixel itself. Things under water then showed twice. The ray now follows the picture. Two later versions guessed what lies behind an object from its own side and left dark or pale columns above it. The third took the surface beside the edge and left columns above things that stand in the water. A fourth took the length from the depth of the place beside the edge, a fifth took colour and depth from straight behind the pixel. Both were worse.
+
+The sixth is in. It fills what is covered from the ground around it: beside the edge, and to the left and right of where the ray ends. The columns above the robot, the ball and the near stones are gone, and so is the smear along the lower edge. Away from the smoothed outlines, every pixel that nothing covers has the same bits in the same frame, 718,000 from the shore and 1,339,000 from behind the player. The camera walked a metre to the side in eight steps, and the waves ran for 32 frames. The picture flickers no more than before.
+
+Behind the far end of the jetty about half of a dark patch is left, where one stone stands close behind another in shallow water seen at a flat angle. Thin lines are left above one far stone. Both change their shape while the camera walks. Softer colours far from the edge brought the colour of the cover in and were dropped.
+
+**Direct3D 12.** The Windows job of CI builds the programs and draws four of the pairs with the processor, with and without the debug layer: distances, a bent ray, a blurred look, and a surface that must vanish with four samples and reversed depth. An RTX 4090 with Direct3D 12 drew all 100 pairs that there were before the blur below was mended, without a message of the debug layer. In one of them a single pixel of glass fell on the other side of the border between two bands, which the check now allows. No graphics card has drawn the mended blur or the filling with Direct3D 12.
+
+**A blur that stays in its place.** Rough glass and a blurred look read smaller copies of the picture. Where a size did not halve evenly, each copy moved everything a little to the right and down. A blur of 16 pixels landed up to 12 pixels too low at the lower edge of 540 lines. Now each copy covers the whole of the one above it. A seam between two colours lies in the middle of its blur within 8 parts in 100 at 360, 540, 810 and 1080 lines, and rough glass shows the same picture when the camera stands on its head. With the old copies both checks fail. Looks and glass without blur are the same byte for byte. The copies take 0.8% more reads at 1920 × 1080 and 10% more at 1440 × 810. Making them took 0.68 ms against 0.67 and 0.54 ms against 0.50, the medians of four runs in turns in the browser on an Apple M5 with other programs running. Single runs differ by up to 0.2 ms, so this is a rough size.
+
+## Let an AI agent make a game
+
+26 December 2026 · [Commands of the npm package](agents.md), its starter, notes and guides, and the notes of a new C++ game · MacBook Air M5, Brave without a window at 1280 × 720 · [How it works](engineering/how-it-works.md#play-a-page-without-a-window)
+
+**Outcome.** An agent that installs the package finds short notes, a starter that already has light and a world, one command that plays the page and looks at it, and guides that it can search offline. Before, the package had a README and types.
+
+**Blind runs.** Each run is a new agent in an empty folder with one request, no other help and no settings of this computer. The baseline is alpha 10 from npm. Runs with the new package found it installed, which saves them one step. One run each. Other programs used the computer, so times are left out:
+
+| Request and model | Package | Steps | Tokens written | Cost | Errors met |
+|---|---|---:|---:|---:|---:|
+| Night market, Claude Opus 5.6 | alpha 10 | 48 | 67,742 | $3.59 | 1 |
+| | first new version | 59 | 71,819 | $4.05 | 2 |
+| | fourth new version | 70 | 87,561 | $5.03 | 0 |
+| Fox in a winter forest, Claude Sonnet 5.6 | alpha 10 | 17 | 24,687 | $0.62 | 0 |
+| | second new version | 27 | 30,883 | $0.89 | 2 |
+| Lighthouse island, Claude Opus 5.6 | alpha 10 | 85 | 106,274 | $5.36 | 5 |
+| | third new version | 35 | 48,308 | $2.49 | 0 |
+
+**Not proven: that it costs less.** The lighthouse took less than half of the steps and the money, for a picture that is as good. The forest and the night market took more of both, the market also with the last version. Its street is longer and has more stalls, people and signs, but about fourteen of its 70 steps went to two faults of ours: the edges beside a mirror and the `tube` helper, both in the table below. One run for each request cannot tell chance from progress. What did hold: the last two runs met no error, and the faults in the table below are fixed.
+
+**What the logs changed.** Reading what an agent does is worth more than its result. Each of these was seen in a run, then fixed:
+
+| Seen | Now |
+|---|---|
+| Bounce light stopped with `own is not a function` | It draws, and `medium` and `high` have it by default as in C++ |
+| Automatic exposure never moved | It gets the time of each frame |
+| A street of stalls filled 512 MB with copies of one wood texture | [Equal images](stage.md#cost) are in memory once |
+| The level was `low` in one picture and `high` in the next | Brave reports random memory and cores, so they no longer count there. `shot` keeps one level |
+| Long walks ran into the time limit | One frame in six is drawn between pictures: 60 instead of 240 for four seconds |
+| A time limit lost every picture | Those taken before it stay, with the time of a frame |
+| The tip of a cone had no direction, twice | The helper takes one from beside the tip, and the error says what to do |
+| Four pictures of nothing after an error at the start | It stops at the error |
+| Pictures of a page that was still loading, on a busy computer | It waits for as long as its time limit allows, then says so |
+| Half of the leaves and blades were black | The helper draws both sides with the same light. A two-sided material turns the light around on the back, as glTF asks |
+| Trunks, rails and arms showed the inside of their far wall | The `tube` helper was inside out. A test now checks which way every triangle of the helpers faces |
+| It searched for what made edges coarse beside a mirror | The recipe says it, and what to do |
+| Trees that touch were reported as sunk, a buried chest was not | Neighbours are left out, and what is nearly buried is found |
+| Beams of the lighthouse looked like plastic | A [recipe](typescript-recipes.md#show-the-beam-of-a-lamp) for a soft beam |
+| 40 kB of helper sources were read to learn their calls | One table in the [recipes](typescript-recipes.md) |
+| The renderer's source was searched for what `high` draws | A table of the levels in the [guide](typescript.md#change-light-and-effects) |
+
+**Notes.** The notes in a new C++ game went from 2,197 to 1,050 words, with the formats in [a page of their own](agent-json.md). The notes of the package have about 700.
+
+**Not tested.** Windows runs the commands only in CI, on a machine without a graphics card. No other agent than Claude Code was tried. Nobody but the author has judged the pictures.
 
 ## Make small changes to a scene cheap
 

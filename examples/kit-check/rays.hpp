@@ -40,6 +40,7 @@ struct Check {
     struct Other {
         const char* name;
         void (*reserve)(gpu::Quality&);
+        enum Wears { nothing, floor, panes } wears = nothing; // Who draws with the first host shader: floor and boxes, or two panes.
     };
     static constexpr Other others[]{
         {"", nullptr},
@@ -57,6 +58,10 @@ struct Check {
         {"cutouts", [](gpu::Quality& q) { q.sampleCutouts = true, q.sceneSamples = 4; }},
         {"panels", [](gpu::Quality& q) { q.indirectSurfaces = true; }},
         {"switch", [](gpu::Quality& q) { q.alternateRaster = gpu::RasterProfile{4, 512}; }},
+        {"host-lobes", [](gpu::Quality& q) { q.lobes = true, q.shaders = {"kept"}; }, Other::floor},
+        {"host-lobes-grid", [](gpu::Quality& q) { q.lobes = q.diffuseGrid = true, q.shaders = {"kept"}; }, Other::floor},
+        {"host-behind", [](gpu::Quality& q) { q.shaders = {"behind"}; }, Other::panes},
+        {"host-behind-lobes", [](gpu::Quality& q) { q.lobes = true, q.shaders = {"kept_behind"}; }, Other::panes},
     };
     std::vector<Shot> shots;
     std::vector<Read> reads;
@@ -65,13 +70,16 @@ struct Check {
     std::filesystem::path shaders;
     bool debug;
     std::string canvas;
-    render::Scene scene, grown, glazed, holed, round, flipped, joined, shaped, pond, wires;
+    render::Scene scene, grown, glazed, holed, round, flipped, joined, shaped, pond, wires, worn, laid;
     render::Scene* shown = nullptr;
     std::unique_ptr<gpu::Pipeline> pipeline;
     Setup current;
     unsigned turned = 0;
     static constexpr float softness = .03f, lampSize = .12f;
     static constexpr glm::vec3 lampAt{.3f, 2.4f, .4f};
+    // On the floor and half a metre above it, in the shade of the card and of the body. First of the host shader, then glass.
+    static constexpr glm::vec3 lowAt[]{{.645f, .01f, -.13f}, {.045f, .01f, -.13f}}, highAt[]{{2.27f, .5f, .41f}, {2.27f, .5f, .53f}};
+    unsigned hostPane = 0, glassPane = 0; // Their materials.
     static constexpr glm::vec3 wireAt[]{{-2.75f, .06f, -.3f}, {.2f, .5f, 1.4f}};
     glm::vec3 lampPlace = lampAt;
     float lampRadius = lampSize, lampRange = 12;
@@ -82,7 +90,7 @@ struct Check {
         : shaders(directory), debug(debugLayer), canvas(std::move(selector)) {
         const auto at = [](glm::vec3 p) { return glm::translate(glm::mat4(1), p); };
         const auto flat = [&](glm::vec3 p) { return glm::rotate(at(p), -glm::half_pi<float>(), {1, 0, 0}); };
-        {
+        for (const bool panes : {true, false}) {
             render::MeshBuilder b;
             const auto white = b.material({.name = "White", .base = {.5f, .5f, .5f, 1}, .roughness = 1});
             render::Texture squares{.name = "Squares", .width = 32, .height = 32, .levels = 1, .format = render::Format::srgb8};
@@ -97,12 +105,22 @@ struct Check {
             (void)b.mesh(box, white, at({-2.2f, .3f, -.2f}));
             turned = unsigned(b.mesh(box, white, turn(0)).index());
             (void)b.mesh(b.geometry(render::plane(1.2f, 1.2f)), holes, flat({.9f, .9f, -.1f}));
+            if (panes) {
+                const auto low = b.geometry(render::plane(.2f, .2f)), high = b.geometry(render::plane(.1f, .1f));
+                for (int glass = 0; glass < 2; ++glass) {
+                    const auto m = b.material({.name = glass ? "Glass" : "Pane", .base = {.5f, .5f, .5f, 1}, .roughness = 1});
+                    (glass ? glassPane : hostPane) = unsigned(m.index());
+                    (void)b.mesh(low, m, flat(lowAt[glass]));
+                    (void)b.mesh(high, m, flat(highAt[glass]));
+                }
+            }
             // The body is last, as the animated part of a scene has to be.
             const auto body = b.mesh(b.geometry(render::box(.3f, .9f, .3f)), white, at({2.5f, .45f, .5f}));
             scene = b.finish();
             scene.deform.firstDraw = body.index();
             scene.deform.firstVertex = *std::ranges::min_element(std::span(scene.indices).subspan(scene.draws[body.index()].firstIndex, scene.draws[body.index()].indexCount));
             rest.assign(scene.vertices.begin() + scene.deform.firstVertex, scene.vertices.end());
+            (panes ? laid : worn) = scene;
         }
         {
             render::MeshBuilder b;
@@ -231,7 +249,7 @@ struct Check {
         if (pipeline && setup == current)
             return;
         pipeline.reset(); // One pipeline per window.
-        shown = setup.grown ? &grown : setup.glass ? &glazed : setup.cut ? &holed : setup.round ? &round : setup.flipped ? &flipped : setup.joined ? &joined : setup.shaped ? &shaped : setup.mirror ? &pond : setup.wired ? &wires : &scene;
+        shown = setup.grown ? &grown : setup.glass ? &glazed : setup.cut ? &holed : setup.round ? &round : setup.flipped ? &flipped : setup.joined ? &joined : setup.shaped ? &shaped : setup.mirror ? &pond : setup.wired ? &wires : others[setup.with].wears == Other::floor ? &worn : others[setup.with].wears == Other::panes ? &laid : &scene;
         gpu::Quality q{.shadowResolution = 256, .photometric = true};
         q.rayShadows = setup.reserved;
         q.lobes = setup.glass;
@@ -245,6 +263,15 @@ struct Check {
         q.shadowPages = 24;
         if (setup.with)
             others[setup.with].reserve(q);
+        if (const auto wears = others[setup.with].wears) {
+            auto& own = wears == Other::panes ? laid.materials[hostPane] : worn.materials[worn.draws[0].material];
+            auto& glass = laid.materials[glassPane]; // Hardly clear, so that the reading is its own light. Without lobes it only blends.
+            glass.lobes.transmission = q.lobes ? .01f : 0.f, glass.blend = !q.lobes;
+            own.shader = 0, own.lobes = {};
+            own.parameters = q.shaders[0] == "behind" ? glm::vec4(7, 0, 0, 0) : glm::vec4(1, 1, 1, 0); // Each gives back the light it got.
+            if (q.lobes)
+                own.lobes.sheenColour = {.3f, .3f, .3f}, own.lobes.sheenRoughness = .6f;
+        }
         gpu::Config c{.width = width, .height = height, .shaderDirectory = setup.unstaged ? withoutRays() : shaders, .debug = debug, .repeatable = true};
         c.canvas = canvas;
         pipeline = std::make_unique<gpu::Pipeline>(*shown, c, q);
@@ -508,6 +535,19 @@ struct Check {
             const auto at = [](glm::vec3 p) { return above().project(p).value().uv * glm::vec2(width, height); };
             reads.push_back({name, at({-2.62f, 0, -.25f}), 0, .02f, "behind a box", name + "-open"});
             reads.push_back({name, at({-1.5f, 0, 1.2f}), 1, .06f, "in the sun", name + "-open"});
+            // Dark, but the maps are too coarse to know: 0.85 of the light arrives there. So this place tells who answered.
+            reads.push_back({name, at({.394f, 0, -.476f}), 0, .02f, "a shade that only rays find", name + "-open"});
+            if (others[with].wears == Other::panes) {
+                // They write no depth that rays could start from. High above the floor they have the maps, as without rays. Close to it
+                // they are within the precision of its depth and take what its rays found.
+                shots.push_back({name + "-maps", [this, with] { render({.with = with}, maps); }});
+                for (int glass = 0; glass < 2; ++glass) {
+                    reads.push_back({name, at(lowAt[glass]), 0, .02f, glass ? "glass on the floor" : "a pane on the floor", name + "-open"});
+                    alike(name, name + "-maps", {highAt[glass]}, above(), .02f, glass ? "glass above the floor" : "a pane above the floor");
+                    for (const auto p : {lowAt[glass], highAt[glass]})
+                        reads.push_back({name + "-maps", at(p), .85f, .2f, "a shade that the maps miss", name + "-open"});
+                }
+            }
         }
         // A thin wire writes no depth either.
         shots.push_back({"wired-open", [this] { render({.lamp = true, .wired = true}, bare); }});

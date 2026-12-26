@@ -263,6 +263,18 @@ void statics() {
     check(throws([&] { (void)stage.layers(planks[3], 1u << 16); }) && throws([&] { (void)stage.outline(planks[3], 8); }),
           "Refuse a layer or an outline that does not exist");
     check(stage.layers(planks[3], 1) && stage.outline(planks[3], 0) && stage.cutaway(planks[3], false) && !stage.cutaway({}, true) && !stage.layers({}, 1) && !stage.outline({}, 1), "Back to the defaults");
+
+    // One copy can have shader numbers of its own. The others keep those of the material.
+    check(stage.parameters(planks[3], glm::vec4(.5f, 6, 2, 0)) && !stage.parameters({}, std::nullopt), "Give a copy shader numbers");
+    for (const bool own : {true, false}) {
+        for (const auto id : view.frame()) {
+            render::DrawStyle style;
+            style.parameters = glm::vec4(9);
+            stage.policy().configure(id, {}, style);
+            check(style.parameters == (own && view.instance(id).world[3].x == 100 ? glm::vec4(.5f, 6, 2, 0) : glm::vec4(9)), "Shader numbers reach the draw of that copy alone");
+        }
+        check(stage.parameters(planks[3], std::nullopt), "Go back to those of the material");
+    }
     check(stage.move(planks[3], at(-50), stage::Motion::teleport), "Teleport");
     ids = view.frame();
     for (const auto id : ids)
@@ -1023,6 +1035,34 @@ void costumes(const std::vector<std::byte>& rig) {
         check(false, "A full texture budget stops a new image");
     } catch (const stage::Full& full) {
         check(full.budget == "textureBytes" && stage.stats().textureBytes == counted, "A full budget changes nothing");
+    }
+
+    // Models that get the same image share it, until one of them changes or the last one goes.
+    {
+        const auto cloth = [](unsigned char shade) {
+            return render::Texture{"cloth", 2, 2, 1, render::Format::srgb8, std::vector<std::uint8_t>(16, shade)};
+        };
+        const auto first = stage.load(strip(1, 1, 0, 0), "first");
+        const auto second = stage.load(strip(1, 1, 0, 0), "second");
+        const auto shown = [&](stage::Model model) { return stage.material(model, "part0")->albedo; };
+        const auto before = stage.stats().textureBytes;
+        check(stage.retexture(first, "part0", cloth(7)) && stage.retexture(second, "part0", cloth(7)), "Dress two models alike");
+        check(shown(first) == shown(second) && stage.stats().textureBytes == before + 16, "One image is in memory once");
+        check(stage.retexture(second, "part0", cloth(7)) && shown(first) == shown(second) && stage.stats().textureBytes == before + 16,
+              "The same image again changes nothing");
+        check(stage.retexture(second, "part0", cloth(8)) && shown(first) != shown(second) &&
+                  scene.textures[std::size_t(shown(first))].bytes[0] == 7 && scene.textures[std::size_t(shown(second))].bytes[0] == 8 &&
+                  stage.stats().textureBytes == before + 32,
+              "A new image for one leaves the other as it is");
+        const auto screen = shown(second);
+        check(stage.retexture(second, "part0", cloth(7)) && shown(second) == screen && stage.retexture(second, "part0", cloth(9)) &&
+                  shown(second) == screen,
+              "A picture that keeps changing stays in its place");
+        const auto third = stage.load(strip(1, 1, 0, 0), "third");
+        check(stage.retexture(third, "part0", cloth(7)) && shown(third) == shown(first), "A third model joins the first");
+        check(stage.unload(first) && scene.textures[std::size_t(shown(third))].bytes[0] == 7, "The image stays while a model shows it");
+        check(stage.unload(third) && stage.unload(second) && stage.stats().textureBytes == before, "The last one gives it back");
+        (void)view.frame();
     }
 
     // An animated model takes a texture too, and unloading gives every one back.

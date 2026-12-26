@@ -28,7 +28,9 @@ test('Only a game that stages ray shadows gets cameras that read rays', { skip: 
   const base = cameras(none);
   // Grid, baked light, the program for the sun alone and the plain one of a material.
   for (const name of ['physical', 'bare-physical', 'grid-physical', 'bare-grid-physical', 'baked-physical', 'lobes', 'grid-lobes', 'baked-lobes',
-    'material-host', 'plain-material-host', 'grid-material-host', 'baked-material-host'])
+    'material-host', 'plain-material-host', 'grid-material-host', 'baked-material-host',
+    // Those that keep the lobes of their material and those that look behind their surface.
+    'material-kept-lobes', 'grid-material-kept-lobes', 'baked-material-kept-lobes', 'material-seeing', 'grid-material-seeing'])
     assert(base.includes(name + '-center-pages-ps.dxil'), name);
   const second = base.map(f => f.startsWith('bare-') ? f.replace('bare-', 'bare-rays-') : 'rays-' + f);
   const all = [...base, ...second].sort();
@@ -39,6 +41,7 @@ test('Only a game that stages ray shadows gets cameras that read rays', { skip: 
     assert(files.includes('ray-first.dxil'), name);
   }
   assert(!last.some(f => /rays-.*scene-ps/.test(f)), 'rays need shadow pages');
+  assert(last.includes('behind-depth-ps.dxil') && !last.includes('rays-behind-depth-ps.dxil'), 'a program that shades nothing has no second one');
 });
 
 test('A browser gets no such cameras', { skip: !cmake && 'needs CMake' }, () => {

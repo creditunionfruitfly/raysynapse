@@ -53,7 +53,7 @@ The trees take about 30 bytes for each triangle of the different meshes. Copies 
 
 A pipeline that reserves rays takes 3 to 5% longer for its scene pass on such a card, also while `enabled` is off. When a player turns them off for good, make the pipeline again without `Quality::rayShadows`. A game that does not reserve them pays nothing.
 
-The Windows build compiles a second version of each camera program with shadow pages. That is three more programs and 0.5 MB for each material shader of your own with probe light, and 17 programs and 3.4 MB for the starter. [How much a pipeline saves without them](progress.md#ray-traced-shadows-cost-only-the-games-that-have-them).
+The Windows build compiles a second version of each camera program with shadow pages. That is three more programs and 0.5 MB for each material shader of your own with probe light, five with `LOBES`, and 17 programs and 3.4 MB for the starter. [How much a pipeline saves without them](progress.md#ray-traced-shadows-cost-only-the-games-that-have-them).
 
 ## Limits
 
@@ -61,7 +61,7 @@ The Windows build compiles a second version of each camera program with shadow p
 - **The maps still draw.** Hair, light through thin leaves and what comes in during a load read them. Set `movingShadows` to keep them cheap.
 - **A scene comes in over some frames.** The card builds half a million triangles a frame, and the maps draw until all of it is there. A new object below that size has its shadow in its first frame.
 - **Some objects keep their maps.** Rays see neither how a host shader bends grass or cuts holes, nor the finest pieces of a [model that streams](virtual-geometry.md#read-the-detail-while-you-play). While such an object casts, the maps count as well, so no shadow is missing.
-- **Glass, thin lines and mirrors** show the shadow maps, because rays only look from what wrote the depth.
+- **Glass, thin lines, mirrors and shaders that [look behind their surface](shaders.md#look-behind-the-surface)** show the shadow maps, because rays only look from what wrote the depth. One that lies on a solid surface, like a puddle, takes the shade that rays found on that surface. [How close that is](engineering/how-it-works.md#ray-traced-shadows).
 - **No contact shadows beside rays.** Lamps past `lamps` and objects that keep their maps go without them.
 - **Memory.** The trees take at most half of the graphics memory that is free. A scene that needs more keeps its maps. They stay while `enabled` is off, so that rays return at once.
 - **Holes come from the colour texture** and `Material::cutoff`.

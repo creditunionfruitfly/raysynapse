@@ -419,6 +419,7 @@ export { Quaternion, Vector3 } from './math.js';
 export { RaySynapseError, type ErrorCode } from './errors.js';
 export { reset } from './options.js';
 export type { ImageSource } from './images.js';
+export type { PaintedPart, PaintedPicture } from './surfaces.js';
 export type { SkyGradient, SkyOptions, SkyPixels, SkySource } from './sky.js';
 export type * from './types.js';
 export type * from './options.gen.js';
@@ -1066,7 +1067,7 @@ import { Quaternion, Vector3 } from './math.js';
 import type { LightSettings, Material } from './options.gen.js';
 import { type ImageSource } from './images.js';
 import { type Pose } from './pose.js';
-import type { Box, Quat, Vec3, Vector3Tuple } from './types.js';
+import type { Box, Quat, Vec3, Vec4, Vector3Tuple, Vector4Tuple } from './types.js';
 /** One animation of a model. */
 export interface Clip {
     readonly name: string;
@@ -1091,6 +1092,8 @@ export interface SpawnOptions {
     readonly outline?: number;
     readonly cutaway?: boolean;
     readonly opacity?: number;
+    /** Four numbers for the surface shader of this copy alone. See {@link SceneObject.parameters}. */
+    readonly parameters?: Vec4 | null;
     readonly visible?: boolean;
     readonly pickable?: boolean;
     /** Clip to start with. */
@@ -1114,8 +1117,8 @@ export declare class Model {
     readonly notes: readonly string[];
     /** False after {@link unload}. */
     get loaded(): boolean;
-    /** A material by name. Change its fields at any time. Every copy of the model shows it. */
-    material(name: string): Material;
+    /** A material by name, or the first one. Change its fields at any time. Every copy of the model shows it. A shape or mesh of yours has one, `surface`. */
+    material(name?: string): Material;
     /** Give a material another picture. The promise settles when the picture is in place. */
     setTexture(material: string, image: ImageSource, slot?: TextureSlot): Promise<void>;
     /**
@@ -1192,6 +1195,9 @@ export declare class SceneObject {
     /** From 0 to 1. */
     get opacity(): number;
     set opacity(value: number);
+    /** The four numbers that your surface shader reads, for this copy alone, such as how far it has dissolved. Null, as at the start, takes `parameters` of the material. */
+    get parameters(): Vector4Tuple | null;
+    set parameters(value: Vec4 | null);
     get visible(): boolean;
     set visible(value: boolean);
     /** Show or hide one part, by the number that a {@link Hit} gives. */
@@ -2423,6 +2429,7 @@ import { Model, SceneObject, type Light, type SpawnOptions } from './objects.js'
 import { type BodyShade, type Budget, type Effects, type IndirectSurface, type LightGrid, type Lighting, type LightSettings, type Material, type Output, type Quality, type ReflectionPlane, type Structs, type ViewSettings } from './options.gen.js';
 import { Profiler, type MemoryReport } from './profiler.js';
 import { Level as SceneLevel, Terrain, type Fire, type FireOptions, type LevelOptions, type TerrainOptions } from './scenery.js';
+import { type PaintedPart, type PaintedPicture } from './surfaces.js';
 import { type SkyOptions, type SkySource } from './sky.js';
 import { type Support } from './support.js';
 import type { Device, Input, Level, Vec3, Vector2Tuple, Vector3Tuple } from './types.js';
@@ -2440,6 +2447,10 @@ export interface RendererOptions {
     readonly budget?: Input<Budget>;
     /** Settings that are fixed when the pipeline is made. You rarely need them: effects reserve what they use by themselves. */
     readonly pipeline?: Input<Quality>;
+    /** Address of the file with your own surface shaders, which `npx raysynapse shaders` writes, such as `'./shaders.json'`. A material names one in `shader`. */
+    readonly shaders?: string | URL;
+    /** At most two pictures that your surface shaders read as `hostPicture0` and `hostPicture1`. {@link Renderer.paint} changes them while the game runs. */
+    readonly pictures?: readonly PaintedPicture[];
     /** Where animated copies are posed. `'gpu'` suits crowds. @defaultValue 'gpu' */
     readonly animation?: 'gpu' | 'cpu';
     /** `'auto'` follows the size of the canvas on the page. With `'manual'` you call `resize`. @defaultValue 'auto' */
@@ -2653,7 +2664,7 @@ export declare class Renderer {
      * Load a model from its address or bytes: `.glb`, `.gltf`, `.vrm`, `.fbx`, `.obj`, `.stl`, `.ply` or `.usdz`,
      * or a pack made by the command line tools. Load it once and {@link spawn} it many times.
      */
-    load(source: string | URL | ArrayBuffer | Uint8Array | Blob, { name, files, pages, signal }?: LoadOptions): Promise<Model>;
+    load(source: string | URL | ArrayBuffer | Uint8Array | Blob, options?: LoadOptions): Promise<Model>;
     /** Make a model from your own vertices. */
     createMesh(input: MeshInput): Model;
     /** Make a model of a simple shape around the origin, such as `createShape('box', { size: [2, 1, 1] })`. */
@@ -2661,6 +2672,13 @@ export declare class Renderer {
         readonly name?: string;
         readonly material?: Input<Material>;
     }): Model;
+    /** Names of your surface shaders, for `shader` of a material. */
+    get shaders(): readonly string[];
+    /**
+     * Change a picture of `createRenderer({ pictures })`: 0 is `hostPicture0` of your surface shaders. Give the bytes of `part`,
+     * or of the whole picture without it. The next frame shows it, and a small part costs little.
+     */
+    paint(picture: number, pixels: Uint8Array | Uint8ClampedArray, part?: PaintedPart): void;
     /** Put a copy of a model in the scene. */
     spawn(model: Model, options?: SpawnOptions): SceneObject;
     /** Every copy in the scene now. */
@@ -2678,7 +2696,7 @@ export declare class Renderer {
      * Load a level that was laid out in Blender: its objects, lamps, sun, cameras, film shots and custom
      * properties. Takes a `.glb` with the export settings of docs/levels.md, or a pack made by the command line tools.
      */
-    loadLevel(source: string | URL | ArrayBuffer | Uint8Array | Blob, { name, lights, sun, pages, signal }?: LevelOptions): Promise<SceneLevel>;
+    loadLevel(source: string | URL | ArrayBuffer | Uint8Array | Blob, options?: LevelOptions): Promise<SceneLevel>;
     /** Change the sky and the light it gives. The old one stays until the new one is ready. */
     setSky(sky: SkySource, options?: SkyOptions): Promise<void>;
     /** Flat, bright surfaces that light the room around them. An empty list switches them off. */
@@ -3166,7 +3184,7 @@ export interface SkyGradient {
     readonly horizon?: Vec3;
     readonly ground?: Vec3;
 }
-/** Linear RGB radiance, three numbers a pixel, twice as wide as high. The first row is straight up. */
+/** Linear RGB radiance, three numbers a pixel, twice as wide as high. The first row is straight up. The middle column is the view along -Z, and +X lies to the right of it. */
 export interface SkyPixels {
     readonly width: number;
     readonly height: number;
@@ -3318,6 +3336,24 @@ export interface Support {
  * throws in a browser. When `ok` is false, show `title` and `steps` to the player.
  */
 export declare function checkSupport(): Promise<Support>;
+
+// surfaces.d.ts
+/** One picture that surface shaders read and {@link Renderer.paint} changes. */
+export interface PaintedPicture {
+    readonly width: number;
+    readonly height: number;
+    /** Four channels or one, a byte each. @defaultValue 'rgba8' */
+    readonly format?: 'rgba8' | 'r8';
+}
+/** Which pixels of a picture {@link Renderer.paint} changes. (0, 0) lies at texture coordinate (0, 0). */
+export interface PaintedPart {
+    readonly x?: number;
+    readonly y?: number;
+    readonly width: number;
+    readonly height: number;
+    /** Pixels from the start of one row to the next in your array, when it is wider than the part. */
+    readonly stride?: number;
+}
 
 // types.d.ts
 export type Vector2Tuple = readonly [x: number, y: number];

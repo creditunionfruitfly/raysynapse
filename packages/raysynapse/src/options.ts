@@ -72,6 +72,7 @@ function read(view: View, field: Field): unknown {
     case 'point': return memory.HEAPU8[at + 12] ? Object.freeze(Array.from(memory.HEAPF32.subarray(at >> 2, (at >> 2) + 3), round)) : null;
     case 'bvec3': return Object.freeze([0, 1, 2].map((i) => memory.HEAPU8[at + i] !== 0));
     case 'id': return native.names!.nameOf(field.of, memory.HEAPU8[at]! + memory.HEAPU8[at + 1]! * 256);
+    case 'shader': return memory.HEAP32[at >> 2]! < 0 ? null : native.names!.nameOf(field.of, memory.HEAP32[at >> 2]!);
     case 'maybe': return memory.HEAPU8[at + 2] ? native.names!.nameOf(field.of, memory.HEAPU8[at]! + memory.HEAPU8[at + 1]! * 256) : null;
     case 'layers': {
       const bits = memory.HEAPU32[at >> 2]!;
@@ -137,6 +138,7 @@ function write(view: View, field: Field, value: unknown): void {
       memory.HEAPU8.set([(id ?? 0) & 255, (id ?? 0) >> 8, ...(field.kind === 'maybe' ? [id === null ? 0 : 1] : [])], at);
       break;
     }
+    case 'shader': memory.HEAP32[at >> 2] = value === null ? -1 : native.names!.numberOf(field.of, value, name); break;
     case 'layers': // One bit each.
       if (value !== null && !Array.isArray(value)) fail('option', `${name} takes a list of names, or null for all`);
       memory.HEAPU32[at >> 2] = value === null ? 0xffffffff : (value as unknown[]).reduce<number>((bits, one) => bits | (1 << native.names!.numberOf(field.of, one, name)), 0);
@@ -229,6 +231,12 @@ export const nearest = (name: string, names: Iterable<string>): string => {
   return best && best[0] <= Math.max(2, name.length / 3) ? ` Did you mean ${best[1]}?` : '';
 };
 
+/** @internal The names there are, for somebody who asked for another. */
+export const among = (names: Iterable<string>, verb = 'has'): string => {
+  const all = [...names];
+  return all.length ? ` It ${verb} ${all.slice(0, 24).join(', ')}${all.length > 24 ? ` and ${all.length - 24} more` : ''}` : '';
+};
+
 /** @internal Write the given fields and leave the others. Throws for a field that does not exist. */
 export function assign<T extends object>(target: T, input: Input<T> | undefined): T {
   if (input === undefined) return target;
@@ -236,7 +244,7 @@ export function assign<T extends object>(target: T, input: Input<T> | undefined)
   if (input === null || typeof input !== 'object') return fail('option', `${view.path} takes an object, not ${show(input)}`);
   for (const [key, value] of Object.entries(input)) {
     const field = view.struct.fields.get(key);
-    if (!field) fail('option', `${view.path} has no setting ${key}.${nearest(key, view.struct.fields.keys())}`);
+    if (!field) fail('option', `${view.path} has no setting ${key}.${nearest(key, view.struct.fields.keys()) || among(view.struct.fields.keys(), 'takes')}`);
     else if (value !== undefined) write(view, field, value);
   }
   return target;

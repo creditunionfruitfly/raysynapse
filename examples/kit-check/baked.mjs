@@ -53,27 +53,32 @@ export function checkEdges(dir, kind) {
   }
 }
 
-export function check(dir, kind = 'baked') {
+// A smaller picture of the same shape has as many lit pixels in proportion.
+export function check(dir, kind = 'baked', [width, height] = [W, H]) {
   const log = JSON.parse(readFileSync(join(dir, `${kind}.json`), 'utf8'));
   const images = new Map();
-  const image = (name) => {
+  const image = (name, lines = height) => {
     if (!images.has(name)) {
       const png = PNG.sync.read(readFileSync(join(dir, `${name}.png`)));
-      assert.deepEqual([png.width, png.height], [W, H]);
+      assert.deepEqual([png.width, png.height], [lines * width / height, lines]);
       images.set(name, png.data);
     }
     return images.get(name);
   };
   const failures = [];
-  for (const [a, b, most] of log.equal) {
-    const [x, y] = [image(a), image(b)];
-    let worst = 0, lit = 0;
+  for (const [a, b, most, edges = 0, { lines, turned } = {}] of log.equal) {
+    // `edges` channels may stray further: the smoothed edges of a picture that was copied before it was finished.
+    // A `turned` picture was drawn upside down, from its last pixel to its first.
+    const [x, y] = [image(a, lines), image(b, lines)];
+    let worst = 0, lit = 0, strays = 0;
     for (let i = 0; i < x.length; ++i) {
-      worst = Math.max(worst, Math.abs(x[i] - y[i]));
+      const off = Math.abs(x[i] - y[turned ? y.length - 4 - i + 2 * (i % 4) : i]);
+      worst = Math.max(worst, off);
+      if (off > most) ++strays;
       if (i % 4 === 1 && x[i] > 40) ++lit;
     }
-    assert(lit > 50000, `${a}: only ${lit} lit pixels`);
-    if (worst > most) failures.push(`${a} and ${b} differ by ${worst} codes`);
+    assert(lit * W * H > 50000 * (x.length / 4), `${a}: only ${lit} lit pixels`);
+    if (strays > edges) failures.push(`${a} and ${b} differ by ${worst} codes, ${strays} channels by more than ${most}`);
   }
   for (const r of log.reads) {
     // A reference is another shot at the same place, one of its patches, or a sum of shares.
@@ -95,7 +100,7 @@ export function check(dir, kind = 'baked') {
   }
   for (const r of log.refusals)
     if (!r.message.includes(r.expected)) failures.push(`${r.case}: expected "${r.expected}", got "${r.message}"`);
-  if (kind !== 'panes' && kind !== 'sky') assert(log.refusals.length >= 6, 'refusals missing');
+  if (kind !== 'panes' && kind !== 'sky' && kind !== 'behind' && kind !== 'kept') assert(log.refusals.length >= 6, 'refusals missing');
   assert.equal(failures.length, 0, `\n${failures.join('\n')}`);
   console.log(`${kind}: ${log.reads.length} readings, ${log.equal.length} equal pairs and ${log.refusals.length} refusals passed`);
 }
