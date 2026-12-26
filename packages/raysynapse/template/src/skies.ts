@@ -1,4 +1,5 @@
 // Fifteen skies with their weather, ready to use and yours to change: the same as in the C++ starter.
+//   const renderer = await createRenderer({ canvas, ...settings(looks.afternoon), sky: undefined, pipeline: { openSky: true, weather: true } });
 //   show(renderer, skies.fairWeather);
 //   blend(renderer, skies.fairWeather, skies.downpour, t); // In each frame, with t from 0 to 1 over some minutes.
 //   // Clouds, rain and lightning stand still without this in the loop:
