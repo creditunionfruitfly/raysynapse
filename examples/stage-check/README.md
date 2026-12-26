@@ -22,7 +22,8 @@ Everything runs six times: with the sun map, with shadow pages and with shadow p
 - Temporal history gathered before an edit is still used after it.
 - A scene edited by hand, without the stage, matches the same scene uploaded at once. An empty edit sends nothing and an edit outside the scene is refused.
 - With every other animated copy hidden, the rest move on. Copies shown again match a stage that never hid them.
-- Frames posed on the GPU match the same frames posed on the CPU, pixel for pixel. One moving frame with temporal history may differ by one colour step.
+- Frames posed on the GPU match the same frames posed on the CPU, pixel for pixel. Moving frames with temporal history may differ by one colour step.
+- The same holds for a body close to the camera that only a shape key moves, by five to ten pixels a frame: in the frame in which it starts, while it moves, in the frame after it stopped, and when the body was hidden and comes back.
 
 ## Signal Crossing
 

@@ -4,6 +4,10 @@ Notable changes to the RaySynapse developer preview are recorded here.
 
 ## [Unreleased](https://github.com/georgevibing/raysynapse/compare/v0.1.0-alpha.11...HEAD)
 
+### Fixed
+
+- Shape keys now count as motion for [bodies posed on the graphics card](docs/stage.md#pose-crowds-on-the-gpu). The renderer used to see only the joints move. In our test scene the picture that is smoothed over frames comes a little closer to the one without smoothing.
+
 ## [0.1.0-alpha.11](https://github.com/georgevibing/raysynapse/releases/tag/v0.1.0-alpha.11) · 2026-12-26
 
 ### Added

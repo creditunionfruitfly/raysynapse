@@ -83,7 +83,8 @@ class SkinPass {
         if (offset > extent || offset % sizeof(render::Vertex) || bytes > extent - offset)
             throw std::invalid_argument("Invalid skinning target");
         // A cut on one camera must not erase the other cameras' shared pose.
-        const auto plan = history.plan(*setup, job, reset && !(retained && shared), retained && job.count <= capacity, &need);
+        const bool holds = job.count <= capacity;
+        const auto plan = history.plan(*setup, job, reset && !(retained && shared), retained && holds, &need, holds);
         if (!plan.dispatch)
             return false;
         sync(queue, plan.current.size_bytes() * 2, plan.runs.size());

@@ -40,12 +40,19 @@ class SkinPass {
                                     descriptor(D3D12_ROOT_PARAMETER_TYPE_SRV, 2),
                                     descriptor(D3D12_ROOT_PARAMETER_TYPE_UAV, 0)};
         root = signature(*context.gpu.Get(), parameters, {});
-        Shader shader(shaderDirectory / (retainPositions ? "skin-posed.dxil" : "skin.dxil"));
-        D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
-        desc.pRootSignature = root.Get();
-        desc.CS = shader.code();
-        check(context.gpu->CreateComputePipelineState(&desc, IID_PPV_ARGS(&pipeline)),
-              "Create skinning pipeline");
+        const auto load = [&](const char* name, Pipeline& program) {
+            Shader shader(shaderDirectory / name);
+            D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
+            desc.pRootSignature = root.Get();
+            desc.CS = shader.code();
+            check(context.gpu->CreateComputePipelineState(&desc, IID_PPV_ARGS(&program)), "Create skinning pipeline");
+        };
+        // The second program rounds a pose differently, so bodies that keep their shape stay with the first.
+        load("skin-posed.dxil", posed);
+        if (retainPositions)
+            pipeline = posed;
+        else
+            load("skin.dxil", pipeline);
         history = {};
         synced = false;
         setup = &skinning;
@@ -88,7 +95,8 @@ class SkinPass {
         if (std::exchange(recorded, false))
             synced = false;
         // A cut on one camera must not erase the other cameras' shared pose.
-        const auto plan = history.plan(*setup, job, reset && !(retained && shared), retained && job.count <= capacity, &need);
+        const bool holds = job.count <= capacity;
+        const auto plan = history.plan(*setup, job, reset && !(retained && shared), retained && holds, &need, holds);
         if (!plan.dispatch)
             return false;
         recorded = true;
@@ -107,7 +115,7 @@ class SkinPass {
                             plan.prior.size_bytes());
         }
         list.SetComputeRootSignature(root.Get());
-        list.SetPipelineState(pipeline.Get());
+        list.SetPipelineState((plan.kept ? posed : pipeline).Get());
         list.SetComputeRootShaderResourceView(1, source->GetGPUVirtualAddress());
         list.SetComputeRootShaderResourceView(2, influences->GetGPUVirtualAddress());
         list.SetComputeRootShaderResourceView(3, palette.GetGPUVirtualAddress());
@@ -116,6 +124,8 @@ class SkinPass {
         const auto motion = job.motion;
         for (std::size_t i = 0; i < plan.runs.size(); ++i) {
             const auto& run = plan.runs[i];
+            if (i && i == plan.kept && pipeline != posed)
+                list.SetPipelineState(pipeline.Get());
             job.motion = motion | (i < plan.kept ? 2u : 0u);
             job.first = run.first, job.count = run.count;
             list.SetComputeRoot32BitConstants(0, sizeof(job) / 4, &job, 0);
@@ -147,7 +157,7 @@ class SkinPass {
     size_t capacity{}, resident{}; // Vertices the buffers hold, and how many were sent.
     std::uint64_t seen{};
     bool synced{}, recorded{}, retained{};
-    Pipeline pipeline;
+    Pipeline pipeline, posed; // The second one can read the last position from the output.
     ComPtr<ID3D12RootSignature> root;
 
     [[nodiscard]] size_t room(size_t count) const {
