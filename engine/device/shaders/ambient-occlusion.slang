@@ -62,6 +62,11 @@ static const float CLEAR_FIELD=1.;
 #define FIELD_ONLY 1
 #include "diffuse-grid.slang"
 #include "diffuse-rays.slang"
+#if defined(SKY) || defined(WEATHER)
+#define CLOUD_SHADE 1
+[[vk::binding(8,0)]] StructuredBuffer<uint2> cloudMap : register(t4);
+#endif
+#include "cloud-shade.slang"
 float bright(float3 c) { return dot(c,float3(.2126,.7152,.0722)); }
 // What the emitters send to p, one ray to each. Skip those that hardly count beside the rest.
 float lampLight(uint base,float3 p,float3 n,float2 noise,float faint) {
@@ -128,7 +133,7 @@ float relight(float3 p,float3 from,float3 n,float3 v,float2 noise) {
         FieldLight seen=fieldLight(base,at,facing,-d,.9*distance);
         float light=power.z*(seen.rest+lampLight(base,at,facing,frac(noise+.5),.01*whole/max(power.z,1.e-6)))+seen.sky*sky;
         float limit=1.e5,direct=power.z*sun.w*dot(facing,sun.xyz)/OCCLUSION_PI;
-        if(direct>.01*whole && firstSurface(base,miss,at,sun.xyz,limit)==miss) light+=direct;
+        if(direct>.01*whole && firstSurface(base,miss,at,sun.xyz,limit)==miss) light+=direct UNDER_CLOUDS(lightSet[base+10u],at);
         float3 around=gridRGB(info+8u)*d.x+gridRGB(info+12u)*d.y+gridRGB(info+16u)*d.z;
         float beyond=power.x+power.y*max(0.,bright(gridRGB(info+4u)+1.5*around));
         float known=power.z*fieldToward(field.far,d)+min(1.,fieldToward(field.open,d))*beyond;

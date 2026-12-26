@@ -21,7 +21,8 @@ class VolumePass {
     static constexpr auto READS = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
     static constexpr auto WRITES = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
 
-    void create(Context& context, const std::filesystem::path& directory, bool pages, UINT sceneSamples, unsigned count) {
+    // `air`: the prefix of the programs that stand in the air of the open sky or of weather, or nothing.
+    void create(Context& context, const std::filesystem::path& directory, const std::string& air, bool pages, UINT sceneSamples, unsigned count) {
         samples = sceneSamples;
         const auto range = [](D3D12_DESCRIPTOR_RANGE_TYPE type, UINT number, UINT first, UINT offset, UINT space = 0) {
             return D3D12_DESCRIPTOR_RANGE{type, number, first, space, offset};
@@ -74,8 +75,8 @@ class VolumePass {
             const std::array params{root(CBV, 0), root(CBV, 1), root(SRV, 8, 1), tables(first), tables(rest), root(SRV, 15)};
             drawRoot = signature(gpu, params, std::array{smooth(3)});
         }
-        const auto compute = [&](const ComPtr<ID3D12RootSignature>& with, const char* name) {
-            const Shader code(directory / (std::string("volume-") + name + ".dxil"));
+        const auto compute = [&](const ComPtr<ID3D12RootSignature>& with, const char* name, const std::string& prefix = {}) {
+            const Shader code(directory / (prefix + "volume-" + name + ".dxil"));
             D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
             desc.pRootSignature = with.Get();
             desc.CS = code.code();
@@ -90,12 +91,13 @@ class VolumePass {
         measure = compute(sumRoot, "measure");
         settle = compute(sumRoot, "settle");
         followLamps = compute(followRoot, "follow");
-        light = compute(lightRoot, pages ? "light-pages" : "light");
+        light = compute(lightRoot, pages ? "light-pages" : "light", air);
         const std::string four = samples == 4 ? "4" : "";
         const Shader vs(directory / "volume-vs.dxil");
         const Shader sparkVs(directory / "volume-spark-vs.dxil");
         const auto screen = [&](const std::string& name, std::initializer_list<DXGI_FORMAT> formats, UINT count, auto&& blend, bool spark = false) {
-            const Shader ps(directory / ("volume-" + name + ".dxil"));
+            const bool flies = spark || name == "march";
+            const Shader ps(directory / ((flies ? air : "") + "volume-" + name + ".dxil"));
             auto desc = graphics(drawRoot.Get(), spark ? sparkVs : vs, ps.code(), true, true);
             desc.NumRenderTargets = UINT(formats.size());
             for (UINT i = 0; i < 8; ++i)

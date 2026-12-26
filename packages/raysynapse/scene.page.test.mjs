@@ -30,7 +30,7 @@ Object.assign(window, { createRenderer, open, wait, light });
 `;
 
 for (const name of without ? ['no graphics card'] : ['chromium']) describe(name, { skip: without }, () => {
-  const { logs, run } = without ? {} : pages(name, game, { timeout: 45000, args: ['--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])], files: { 'yard.glb': join(starter, 'levels/yard.glb'), 'robot.glb': join(starter, 'models/robot.glb') } });
+  const { logs, run } = without ? {} : pages(name, game, { timeout: 75000, args: ['--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])], files: { 'yard.glb': join(starter, 'levels/yard.glb'), 'robot.glb': join(starter, 'models/robot.glb') } });
   test('a level has its nodes, lamps, cameras and sun, is solid, and leaves', async () => {
     const got = await run(async () => {
       const { renderer, errors, floor } = await open(), { createWorld, LevelBodies } = await import('./lib/physics.js');
@@ -53,9 +53,10 @@ for (const name of without ? ['no graphics card'] : ['chromium']) describe(name,
       renderer.start(), await renderer.ready, await wait(500);
       const middle = () => light(270, 120, 100, 100), dark = await middle(), lamp = renderer.addLight({ position: [0, 0.6, 0], range: 8, intensity: [4, 1.6, 0.4] });
       const fire = renderer.addFire({ lower: [-0.7, 0, -0.7], upper: [0.7, 2, 0.7], sources: [{ a: [-0.3, 0.2, 0], b: [0.3, 0.2, 0], radius: 0.12 }], lamps: [lamp] });
-      await wait(5000);
+      const until = async (done) => { for (let i = 0; i < 300 && !await done(); ++i) await wait(100); }; // A busy machine lights it later. 30 seconds at most.
+      await until(async () => renderer.stats.fires?.drawn === 1 && await middle() > dark + 15);
       const out = { dark, burning: await middle(), stats: renderer.stats.fires, typo: await refusal(() => renderer.addFire({ lowr: [0, 0, 0] })) };
-      fire.remove(), lamp.remove(), await wait(600), out.after = await middle(), out.alive = fire.alive, out.errors = errors;
+      fire.remove(), lamp.remove(), await until(async () => Math.abs(await middle() - dark) < 5), out.after = await middle(), out.alive = fire.alive, out.errors = errors;
       await renderer.dispose();
       return out;
     });

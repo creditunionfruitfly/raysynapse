@@ -1,6 +1,9 @@
 // A reflective shadow map carries directional-light flux and emitter normals.
 // By default normalDepth.w stores orthographic depth plus one. Zero always means empty.
 // Split depth uses .zw and moves normal.z to radianceMap.w, preserving one load per tap.
+#ifdef OPEN_AIR
+static float cloudLeft=1.; // What the clouds leave of the sun at the surface being drawn. See psScene.
+#endif
 [[vk::binding(3,0)]] Texture2D<float4> normalDepth : register(t4);
 [[vk::binding(4,0)]] Texture2D<float4> radianceMap : register(t5);
 
@@ -103,6 +106,10 @@ float3 indirectLight(float3 p,float3 n) {
         float4 source=normalDepth.Load(int3(texel,0));
         if(source.w==0) continue;
         float4 flux=radianceMap.Load(int3(texel,0));
+#ifdef OPEN_AIR
+        // A white surface sends this much of the sun. What is above it glows by itself, and no cloud dims that.
+        flux.rgb-=min(flux.rgb,frame.radiance.rgb*(frame.reserved[1].x*.31830989))*(1.-cloudLeft);
+#endif
         float2 xy=((float2(texel)+.5)/f.x)*float2(2,-2)+float2(-1,1);
         float3 delta=frame.inverseSun.apply(float4(xy,casterDepth(source),1)).xyz-p;
         float d2=max(dot(delta,delta),1e-6);

@@ -64,6 +64,7 @@ Sun, moon, its phase and the stars then stand where they do on earth. Dusk needs
 | A ring around the sun | `highClouds.veil = .3f`, `highClouds.crystals = .6f` |
 | A red evening | `highClouds.ripples = .7f`, `highClouds.ripplesHeight = 8000`, the sun 1 to 4 degrees below the horizon |
 | A hazy or a very clear day | `air.visibility = 15000` or `150000` |
+| Mist that glows far around the sun | `air.hazeSize = 4`. At .4, dry air, the glow stays close to the sun |
 
 Heights are metres above `air.seaLevel`. Clouds grow, thin out or close up when you change a number. The sky takes about four seconds to go over to them, and behind a [camera cut](cameras.md) they stand at once. Another `clouds.seed` gives another sky of the same kind. The [header](../engine/render/open-sky.hpp) lists every field with its unit and its range.
 
@@ -168,14 +169,16 @@ Clouds take memory when you first ask for them. They are made over some frames w
 
 On the processor the sky takes TBD ms a frame. `openSkyState().bytes` is the memory of your own setup.
 
+On Windows the sky builds one more variant of each camera program that you stage, also of those for [ray-traced shadows](ray-traced-shadows.md).
+
 ## Limits
 
-- **Every tier draws the same sky.** On `low`, clouds are coarser, and their edges show steps when you look closely. A picture less than 256 pixels wide, and what a mirror shows of the sky, have softer clouds that follow a change over half a second. The game reads what ran in `openSkyState().tier`, and why in `reason`.
+- **Every tier draws the same sky.** On `low`, clouds are coarser, and their edges show steps when you look closely. A picture less than 256 pixels wide, and what a mirror shows of the sky, have softer clouds that follow a change over half a second, without lightning. The game reads what ran in `openSkyState().tier`, and why in `reason`.
 - **If a device cannot make the clouds,** the sky with sun, moon, stars and air still draws.
 - **Up to four storms.** Fair weather fills the rest of the sky by itself.
 - **Glass, fire and particles** show in front of a cloud that hangs before them.
 - **One sky for all views of a frame.** A second camera high above the first gets the light of the first.
-- **Cloud shadows** reach 24 km from the camera. Farther away the ground is evenly lit.
+- **Cloud shadows** reach 24 km from the camera. Farther away the ground is evenly lit. They dim light that bounces too, but no [baked light](baked-light.md). Leave the sun out of a bake.
 - **Clouds are not solid.** They stop no bullet and no ray of your own.
 - **The stars are invented.** They turn as the real ones do, but players will find no constellation in them.
 - **Parallel cameras** see the sky in one direction only, so it looks like one colour.

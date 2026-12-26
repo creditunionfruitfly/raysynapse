@@ -28,7 +28,7 @@ struct SkyFrame {
     float4 shell;     // Thickness of the air, half the thickness of the ozone, kilometres of the distance grid, unused.
     float4 stars[3];  // Rows that turn a direction to that of the star map. w: light of a star of magnitude 0, radiance
                       // of the glow of the night overhead, radiance of the brightest parts of the milky way.
-    float4 droplets;  // How haze scatters: forwardness of its wide lobe and of its narrow one, how much the narrow one
+    float4 droplets;  // How haze scatters: forwardness of its narrow lobe and of its wide one, how much the wide one
                       // scatters back, its share. See phaseHaze.
     float4 layers;    // Kilometres where the haze ends, 1/depth of that edge, haze in the free air above as a share of
                       // that at the sea, scattering of the thin dust 20 km up per kilometre.
@@ -113,12 +113,12 @@ float phaseWide(float c,float g) {
     float k=max(1e-6,1.+g*g-2.*g*c);
     return (1.-g*g)/(4.*SKY_PI*k*sqrt(k));
 }
-// Haze of real droplets: a wide lobe and the narrow one of Draine that makes the glow around the sun. The CPU works
+// Haze of real droplets: a narrow lobe that makes the glow around the sun and the wide one of Draine. The CPU works
 // out the four numbers from the size of the droplets. Evaluate it at every pixel. No small table can hold it.
 float phaseHaze(float c) {
     float4 s=sky.droplets;
-    float narrow=phaseWide(c,s.y)*(1.+s.z*c*c)/(1.+s.z*(1.+2.*s.y*s.y)/3.);
-    return lerp(phaseWide(c,s.x),narrow,s.w);
+    float wide=phaseWide(c,s.y)*(1.+s.z*c*c)/(1.+s.z*(1.+2.*s.y*s.y)/3.);
+    return lerp(phaseWide(c,s.x),wide,s.w);
 }
 
 // The light that is left of a beam from outside the air, by height and direction.

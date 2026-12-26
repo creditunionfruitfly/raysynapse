@@ -59,7 +59,7 @@ struct Settings {
 
 // What the pipeline is built with. Everything else changes from frame to frame.
 constexpr std::array reserved{"width", "height", "samples", "reversed", "scale", "fog", "volumes", "ao", "contact", "probes", "mirrors", "planes",
-                              "lobes", "cutouts", "joint", "motion", "patches", "cascades", "output", "baked", "nosky", "plain", "rare", "alternate", "pages", "targets", "outlines", "yard", "cloth", "seeing", "mountains", "wires", "weather", "card"};
+                              "lobes", "cutouts", "joint", "motion", "patches", "cascades", "output", "baked", "nosky", "plain", "rare", "alternate", "pages", "targets", "outlines", "yard", "rooms", "cloth", "seeing", "mountains", "wires", "weather", "card", "rays"};
 
 struct Check {
     fs::path shaders;
@@ -73,7 +73,7 @@ struct Check {
     unsigned width = 960, height = 540;
     std::string said;
 
-    bool yard = false, cloth = false, seeing = false, wired = false;
+    bool yard = false, rooms = false, cloth = false, seeing = false, wired = false;
 
     explicit Check(fs::path programs, bool debugLayer = false, bool processor = false, bool traced = false)
         : shaders(std::move(programs)), debug(debugLayer), software(processor), trace(traced) { build(); }
@@ -119,6 +119,18 @@ struct Check {
             (void)b.mesh(cube, even, at({40, 2, 0}, {8, 4, .2f}));
             (void)b.mesh(cube, even, at({-40, 3, 0}, {6, .2f, 6}));
             (void)b.mesh(flat, mirror, at({0, .02f, 40}, {12, 1, 12}) * lying);
+            if (rooms) { // A room with a window that faces away from the sun, and a roof on posts.
+                const glm::vec3 room{-40, 0, -40}, posts{40, 0, -40};
+                const auto wall = [&](glm::vec3 p, glm::vec3 s) { (void)b.mesh(cube, even, at(room + p, s)); };
+                wall({0, 1.4f, -2.1f}, {4.4f, 2.8f, .2f}), wall({-2.1f, 1.4f, 0}, {.2f, 2.8f, 4}), wall({2.1f, 1.4f, 0}, {.2f, 2.8f, 4});
+                wall({0, 2.9f, 0}, {4.4f, .2f, 4.4f});
+                wall({0, .45f, 2.1f}, {4.4f, .9f, .2f}), wall({0, 2.5f, 2.1f}, {4.4f, .6f, .2f});
+                wall({-1.5f, 1.55f, 2.1f}, {1.4f, 1.3f, .2f}), wall({1.5f, 1.55f, 2.1f}, {1.4f, 1.3f, .2f});
+                (void)b.mesh(cube, even, at(posts + glm::vec3(0, 3, 0), {6, .2f, 6}));
+                for (const float x : {-2.8f, 2.8f})
+                    for (const float z : {-2.8f, 2.8f})
+                        (void)b.mesh(cube, even, at(posts + glm::vec3(x, 1.45f, z), {.2f, 2.9f, .2f}));
+            }
             scene = b.finish();
             return;
         }
@@ -165,8 +177,8 @@ struct Check {
         if (pipeline && wanted == made)
             return;
         pipeline.reset(); // One pipeline per window.
-        if (yard != (s("yard") != 0) || cloth != (s("cloth") != 0) || seeing != (s("seeing") != 0) || landed != (s("mountains") != 0) || wired != (s("wires") != 0) || card != s("card")) {
-            yard = s("yard") != 0, cloth = s("cloth") != 0, seeing = s("seeing") != 0, landed = s("mountains") != 0, wired = s("wires") != 0, card = s("card");
+        if (yard != (s("yard") != 0) || rooms != (s("rooms") != 0) || cloth != (s("cloth") != 0) || seeing != (s("seeing") != 0) || landed != (s("mountains") != 0) || wired != (s("wires") != 0) || card != s("card")) {
+            yard = s("yard") != 0, rooms = s("rooms") != 0, cloth = s("cloth") != 0, seeing = s("seeing") != 0, landed = s("mountains") != 0, wired = s("wires") != 0, card = s("card");
             build();
         }
         width = unsigned(s("width", 960)), height = unsigned(s("height", 540));
@@ -184,6 +196,7 @@ struct Check {
         q.ambientOcclusion = s("ao");
         q.contactShadows = s("contact");
         q.diffuseGrid = s("probes");
+        q.rayShadows = s("rays");
         q.screenReflections = s("mirrors") || s("planes");
         if (s("planes"))
             q.reflectionPlanes = {&floor, 1};
@@ -210,7 +223,9 @@ struct Check {
         if (s("patches")) {
             const std::array patches{gpu::IndirectSurface{{-8.9f, 1.5f, -2}, {0, 0, 3}, {0, 1.5f, 0}, glm::vec3(.8f)},
                                      gpu::IndirectSurface{{-6, 0, -2}, {3, 0, 0}, {0, 0, -3}, glm::vec3(.18f)}};
-            pipeline->setIndirectSurfaces(patches);
+            const std::array land{gpu::IndirectSurface{{-40, 0, -34.8f}, {3, 0, 0}, {0, 0, -3}, glm::vec3(.8f)}, // Before the window, and under the roof.
+                                  gpu::IndirectSurface{{40, 0, -40}, {3, 0, 0}, {0, 0, -3}, glm::vec3(.8f)}};
+            pipeline->setIndirectSurfaces(rooms ? land : patches);
         }
         made = wanted;
     }
@@ -248,10 +263,12 @@ struct Check {
             low.size = now("cloud-size", low.size), low.groups = now("groups", low.groups), low.streets = now("streets", low.streets);
             low.rain = now("cloud-rain"), low.seed = unsigned(s("seed", 7));
             if (s("storm"))
-                low.storms[0] = {.x = now("storm-x", 0), .z = now("storm-z", -20000), .radius = now("storm", 0), .age = now("storm-age", .5f), .flashes = s("flashes")};
+                low.storms[0] = {.x = now("storm-x", 0), .z = now("storm-z", -20000), .radius = now("storm", 0), .age = now("storm-age", .5f), .anvil = s("storm-anvil", 40000), .rain = s("storm-rain", 40), .flashes = s("flashes")};
             if (const int from = int(s("joins")); from > 0 && k >= from) // Another storm comes in frame `joins`.
                 low.storms[1] = {.x = s("joins-x", 14000), .z = s("joins-z", -24000), .radius = 4000, .age = .5f};
-            sky.lightning.bolts = s("bolts", sky.lightning.bolts), sky.lightning.crawlers = s("crawlers", sky.lightning.crawlers);
+            auto& bolt = sky.lightning;
+            bolt.bolts = s("bolts", bolt.bolts), bolt.crawlers = s("crawlers", bolt.crawlers), bolt.forks = s("forks", bolt.forks);
+            bolt.strength = s("strength", bolt.strength), bolt.ground = s("flash-ground", bolt.ground);
             auto& high = sky.highClouds;
             high.cirrus = now("cirrus"), high.ripples = now("ripples"), high.veil = now("veil"), high.crystals = now("crystals", high.crystals);
             sky.air.visibility = now("visibility", sky.air.visibility / 1000) * 1000;
@@ -266,7 +283,7 @@ struct Check {
                     sky.time = all[std::min(all.size() - 1, std::size_t(s("flash-number")))].start + now("flash");
             };
             flash();
-            sky.driftX = double(s("wind")) * sky.time + s("drift");
+            sky.driftX = double(s("wind")) * sky.time + now("drift");
             sky.stars = s("stars", 1);
             sky.starTurn = now("star-turn");
             sky.pole = toward(s("pole", 45), s("pole-azimuth"));
@@ -320,12 +337,18 @@ struct Check {
 #endif
         if (s("fog"))
             e.fog.extinction = s("fog-density", .02f), e.fog.distance = s("fog-distance", 80);
-        if (s("ao"))
+        if (s("ao")) { // `ao=2`: with rays.
             e.ambientOcclusion.enabled = true;
+            if (s("ao") > 1)
+                e.ambientOcclusion.quality = gpu::OcclusionQuality::traced;
+        }
         if (s("contact"))
             e.contactShadows.enabled = true;
-        if (s("probes"))
-            e.diffuseLight = gpu::DiffuseLight::probes, e.indirect = 1;
+        e.rayShadows.enabled = s("rays"); // Of the sun, where the card traces rays.
+        if (s("probes")) // `probes=2`: the grid on surfaces instead, 3: with ray tracing where the card has it.
+            e.diffuseLight = s("probes") > 2 ? gpu::DiffuseLight::enhanced : s("probes") > 1 ? gpu::DiffuseLight::shared : gpu::DiffuseLight::probes, e.indirect = 1;
+        if (s("bounce")) // `bounce=8`: from the map of the sun out to 8 m, or from the land under the roof with patches=1.
+            e.bounceRadius = s("bounce"), e.indirect = 1;
         if (s("mirrors") || s("planes"))
             e.reflections = 1;
         if (s("auto"))
@@ -364,7 +387,7 @@ struct Check {
         std::ranges::replace_if(reason, [](unsigned char c) { return c < 32 || c == '"' || c == '\\'; }, ' ');
         text << R"({"tier":)" << int(state.tier) << R"(,"reason":")" << reason << R"(","sun":[)" << state.light.direction.x << ',' << state.light.direction.y << ',' << state.light.direction.z
              << R"(],"light":[)" << state.light.radiance.x << ',' << state.light.radiance.y << ',' << state.light.radiance.z << R"(],"moon":)" << (state.light.moon ? "true" : "false")
-             << R"(,"metered":)" << (pipeline->exposure() ? pipeline->exposure()->metered : 0.f) << R"(,"age":)" << state.lightAge << R"(,"history":)" << pipeline->temporalState().historyFrames << R"(,"bytes":)" << state.bytes << R"(,"coming":)" << (state.cloudsComing ? "true" : "false") << '}';
+             << R"(,"metered":)" << (pipeline->exposure() ? pipeline->exposure()->metered : 0.f) << R"(,"age":)" << state.lightAge << R"(,"history":)" << pipeline->temporalState().historyFrames << R"(,"bytes":)" << state.bytes << R"(,"bounce":)" << int(pipeline->diffuseLight()) << R"(,"rays":)" << (pipeline->rayShadows().drawn ? "true" : "false") << R"(,"coming":)" << (state.cloudsComing ? "true" : "false") << '}';
         said = text.str();
 #else
         said = "{}";

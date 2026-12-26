@@ -1122,6 +1122,9 @@ class Pipeline final {
         // First of 16 words in lightWords for the light of an open sky, which the graphics card writes there. 0 for none.
         unsigned distantWord = 0;
         static constexpr unsigned distantScale = 21; // Words from there to the scale of that light.
+        // The word of flags in the header of bounce light, and the flag for a map of what clouds leave of the sun. The
+        // transport sets it once it has that map. See shaders/cloud-shade.slang.
+        static constexpr unsigned bounceFlags = 10, bounceClouds = 16;
         bool lampMoved = false;    // A mesh light moved in the last frames. Traced occlusion forgets faster.
         bool diffuseMasks = false;
         bool hasLocalLights() const { return (shadeOffset ? shadeOffset : lobeOffset ? lobeOffset : diffuseOffset ? diffuseOffset : patchOffset ? patchOffset : lightWords.size()) > 4; }
@@ -1309,6 +1312,10 @@ class Pipeline final {
     std::vector<std::pair<unsigned, std::array<glm::vec3, 2>>> fieldPlaces; // Each draw a frame ago.
     unsigned fieldHaste = 0;                 // Quick updates left after the light jumped.
     float fieldLight = 0;
+    render::OpenSky cloudsSeen; // Of the last bounce light, and frames until clouds count as standing still.
+    unsigned cloudsMoved = 0;
+    glm::vec3 cloudsEye{0};
+    bool cloudsLate = false; // They were still being made.
     std::uint64_t fieldState = 0;
     glm::vec3 fieldEye{0};    // Where the main view last centred it.
     std::array<glm::vec3, 4> distantLight{}; // Quality::environment for the probes.

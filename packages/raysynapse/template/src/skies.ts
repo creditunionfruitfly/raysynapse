@@ -64,10 +64,10 @@ export const skies = {
   },
   /** Chases, escapes, bad news. It hides what is far. */
   downpour: {
-    sky: { sun: toward(35, 60), clouds: { height: 400, thickness: 1000, heaps: 0.2, ragged: 1 }, look: { cloudContrast: 0.5 } },
+    sky: { sun: toward(35, 60), clouds: { height: 400, heaps: 0.2, ragged: 1 }, look: { cloudContrast: 0.08 } },
     weather: { temperature: 14, humidity: 0.9, visibility: 60000, precipitation: 15, wind: [7, 2], gustiness: 0.3 },
     ground: { wetness: 1, puddles: 1 },
-    stops: 1.2,
+    stops: 0.9,
   },
   /** A threat on its way, for sailing or before a great fight. The storm stands 19 km from the middle of the world toward -Z and the wind brings it. Move storms[0] to where your player looks, and blend to a downpour when it arrives. */
   thunderstorm: {
@@ -77,7 +77,7 @@ export const skies = {
   },
   /** Quiet winter: villages, holidays, tracks in fresh snow. */
   snowfall: {
-    sky: { sun: toward(18, 60), clouds: { height: 350, thickness: 450, heaps: 0.2, ragged: 1 }, look: { cloudContrast: 0.4 } },
+    sky: { sun: toward(18, 60), clouds: { height: 350, heaps: 0.2, ragged: 1 }, look: { cloudContrast: 0.15 } },
     weather: { temperature: -3, humidity: 0.9, visibility: 60000, precipitation: 0.8, wind: [1.5, 0.5], gustiness: 0.15 },
     ground: { snowWater: 12 },
     stops: 1.2 + snowExposure(12),
@@ -91,7 +91,7 @@ export const skies = {
   },
   /** Secrets and beginnings: hunting, fishing, old ruins. `fogTop` is 3 m above the world Y of the meadow or the water that the mist lies on. */
   mistAtDawn: {
-    sky: { sun: toward(3, 40), highClouds: { cirrus: 0.25 } },
+    sky: { sun: toward(3, 40), highClouds: { cirrus: 0.25 }, air: { hazeSize: 4 } },
     weather: { temperature: 6, humidity: 0.97, visibility: 6000, fog: 0.015, fogTop: 3, fogFalloff: 2, wind: [0.6, 0.2], gustiness: 0.1 },
     ground: { wetness: 0.3 },
     stops: 1.1,

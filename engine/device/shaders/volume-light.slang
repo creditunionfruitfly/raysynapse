@@ -103,11 +103,13 @@ void followMain() {
 [[vk::binding(17,0)]] [format("rgba16f")] WTexture3D<float4> lightOut : register(u0);
 [[vk::binding(18,0)]] [format("rgba16f")] WTexture3D<float4> sideOut : register(u1);
 
+#ifdef OPEN_AIR
 // What the clouds of the open sky leave of the sun, or zeros. See cloudSun in fog.slang.
 [[vk::binding(19,0)]] StructuredBuffer<uint2> cloudMap : register(t12);
 #define FOG_PASS 1
 #define AIR_DATA cloudMap
 #include "fog.slang"
+#endif
 
 float4 gasAt(float3 p) { return gas.SampleLevel(linearClamp,p/(volume.grid.xyz*volume.grid.w),0); }
 // Smoke between a point and a light. The steps grow, for far smoke only dims the whole.
@@ -149,7 +151,11 @@ void lightMain(uint3 c:SV_DispatchThreadID) {
     float3 toSun=frame.direction.xyz;
     float3 sunlight=airSun();
     if(any(sunlight>0.)) {
+#ifdef OPEN_AIR
         float3 e=sunlight*(fogSun(world)*cloudSun(world,0u)*dimmed(smokeBefore(p,toSun,1e9)));
+#else
+        float3 e=sunlight*(fogSun(world)*dimmed(smokeBefore(p,toSun,1e9)));
+#endif
         sum+=e;
         side+=toSun*dot(e,float3(.2126,.7152,.0722));
     }
