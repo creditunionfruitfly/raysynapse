@@ -510,6 +510,37 @@ void cloudMaps() {
         for (int i = 0; i < 35; ++i)
             step(false);
         wait("when it begins to rain");
+        // Storms have volumes of their own. One that comes leaves the other clouds as they are, and so does a second one.
+        for (int i = 0; i < 160; ++i)
+            step(false);
+        const auto storms = [&] { return work.clouds.items[CLOUD_STORMS].bytes() + work.clouds.items[CLOUD_STORMS_MORE].bytes(); };
+        const std::uint64_t each = sizes.bytes(1) - sizes.bytes(0);
+        expect(storms() == 4, called + "no storm takes no memory");
+        for (int many = 1; many <= 2; ++many) {
+            sky.clouds.storms[std::size_t(many - 1)] = {.x = 19000.f * float(many), .z = -19000, .radius = 4000, .age = .4f};
+            int renewed = 0, made = 0, copied = 0;
+            float ready = 1, shown = 1;
+            for (int i = 0; i < 160; ++i) {
+                step(false);
+                expect(skyListFault(work.clouds.list, clouds::programs, work.clouds.items, CLOUD_GIVEN).empty(), called + "a list that runs when a storm comes");
+                for (const auto& p : work.clouds.list.before) {
+                    renewed += p.program == CLOUD_MAKE_NEAR ? int(p.groups.z) : 0, copied += p.program == SkyPass::COPY;
+                    made += p.program == CLOUD_MAKE_STORM ? int(p.groups.z) : 0;
+                }
+                for (const auto& p : work.clouds.list.after)
+                    if (p.program == CLOUD_MARCH) {
+                        CloudFrame shape;
+                        std::memcpy(&shape, work.clouds.list.constants.data() + p.uses[1].id, sizeof(shape));
+                        ready = std::min(ready, shape.place.w), shown = many == 2 ? std::min(shown, shape.storms[1].w) : shape.storms[1].w;
+                    }
+            }
+            expect(ready == 1 && renewed <= 2 * 160, called + "a storm leaves the boxes to their usual round: " + std::to_string(renewed) + ", " + std::to_string(ready));
+            expect(shown == 1 && made >= CloudSchedule(sizes).stormTiles() && copied == many - 1, called + "and the first one stays when the second comes: " + std::to_string(shown));
+            expect(storms() == each * std::uint64_t(many), called + "memory of the storms: " + std::to_string(storms()));
+        }
+        sky.clouds.storms = {};
+        step(false);
+        expect(storms() == 4, called + "which is free again after them");
         sky.clouds.cover = .5f;
         camera.eye.x += 20000;
         step(true);
@@ -705,7 +736,7 @@ void clouds() {
         }
         expect(work.clouds.own && work.clouds.marched, "each tier has clouds of its own for a view");
         near(density(), 120, 1e-3, "clouds behind a cut are all there");
-        const unsigned limit = tier == render::SkyTier::low ? 72 : tier == render::SkyTier::medium ? 125 : 225; // Wanted: 45, 110 and 220. The volumes of storms took 8 more on medium.
+        const unsigned limit = tier == render::SkyTier::low ? 70 : tier == render::SkyTier::medium ? 117 : 225; // Wanted: 45, 110 and 220.
         // The air alone takes 8 MB.
         expect(peak < (limit - 8) * MB, "megabytes of a tier with everything: " + std::to_string(peak / MB + 8) + " of " + std::to_string(limit));
     }

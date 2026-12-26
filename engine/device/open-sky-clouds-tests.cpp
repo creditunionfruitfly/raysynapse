@@ -220,12 +220,12 @@ void maps() {
 void tiles() {
     using namespace gpu::detail;
     const auto medium = cloudSizes(render::SkyTier::medium), low = cloudSizes(render::SkyTier::low);
-    near(double(medium.columns) * medium.columns * medium.layers(false) * 4 / 1e6, 24.8, .1, "megabytes of the boxes on medium");
-    expect(low.layers(false) == 14 && low.layers(true) == 42, "low has one box, and room for storms");
+    near(double(medium.columns) * medium.columns * medium.layers() * 4 / 1e6, 24.8, .1, "megabytes of the boxes on medium");
+    expect(low.layers() == 14, "low has one box");
     for (const auto tier : {render::SkyTier::low, render::SkyTier::medium, render::SkyTier::high}) {
         const auto z = cloudSizes(tier);
         expect((z.heights - 1) % 3 == 0 && (z.stormHeights - 1) % 3 == 0, "four heights share a texel and neighbours share one");
-        expect(double(z.bytes(true) - z.bytes(false)) / 1e6 < (tier == render::SkyTier::high ? 30 : tier == render::SkyTier::low ? 7.5 : 16.6), "megabytes of the storms");
+        expect(double(z.bytes(1) - z.bytes(0)) / 1e6 < (tier == render::SkyTier::high ? 7.4 : tier == render::SkyTier::low ? 1.9 : 4.2), "megabytes of a storm");
     }
     auto s = day(.3f);
     s.clouds.storms[1] = {.x = 9000, .z = 9000, .radius = 4000};
@@ -234,7 +234,7 @@ void tiles() {
     CloudSchedule plan(medium), twin(medium);
     // The start writes every tile once, and no program asks for more blocks than there are in a frame.
     std::map<std::pair<int, int>, std::set<std::array<int, 3>>> seen; // By first texel, and part of a storm.
-    const auto key = [](const CloudTask& w, int i) { const auto t = w.tiles.tiles[std::size_t(i)]; return std::array{int(t.x), int(t.y), w.pass == CloudStep::storms ? int(t.z) : 0}; };
+    const auto key = [](const CloudTask& w, int i) { const auto t = w.tiles.tiles[std::size_t(i)]; return std::array{int(t.x), int(t.y), w.pass == CloudStep::storms ? int(t.z) + 100 * int(t.w) : 0}; };
     int written = 0;
     for (int step = 0; step < CloudSchedule::startSteps; ++step) {
         plan.start(f, step, out), twin.start(f, step, again);

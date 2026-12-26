@@ -151,7 +151,7 @@ The sky draws rain in the distance. [Weather](weather.md) adds rain, snow, fog a
 
 On `medium`, about half of the rays through the clouds rest in each frame, where the picture already knows what is there. `high` traces all of them in every frame.
 
-A clear sky costs the air alone: TBD ms and TBD MB. Clouds take memory when you first ask for them. They are made over some frames without a stop, and `openSkyState().cloudsComing` is true until they show. A storm needs a larger map than fair weather. The first frame after a [camera cut](cameras.md) does more work than the next.
+A clear sky costs the air alone: TBD ms and TBD MB. Clouds take memory when you first ask for them. They are made over some frames without a stop, and `openSkyState().cloudsComing` is true until they show. Each storm adds a map of its own. The first frame after a [camera cut](cameras.md) does more work than the next.
 
 On the processor the sky takes TBD ms a frame. Reading `openSkyState().bytes` tells the memory of your own setup.
 

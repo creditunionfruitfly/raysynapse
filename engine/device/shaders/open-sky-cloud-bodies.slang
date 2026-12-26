@@ -530,7 +530,7 @@ void csCloudNear(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint member
 #endif
 
 #if defined(STORM)
-[[vk::binding(30,0)]] [format("rgba8")] WTexture2DArray<float4> cloudNearOut : register(u0);
+[[vk::binding(30,0)]] [format("rgba8")] WTexture2DArray<float4> cloudBodiesOut : register(u0);
 // The body of a storm: a heap of rising bubbles. Large ones follow each other up the towers, smaller ones ride on
 // their upper skin, and a grid of heads that rises with them covers the skin of both.
 struct Bubble { float4 ball; float3 foot; float base; }; // Centre and radius of its head, the lower end of its tail and the radius there.
@@ -661,15 +661,15 @@ static const int STORM_PARTS=7;
 [numthreads(8,8,1)]
 void csCloudStorm(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint member:SV_GroupIndex) { // One layer of the dispatch is one part of a tile.
     float4 tile=tiles.tiles[id.z];
-    float half=.5*cloud.eye.z; int2 which=int2((tile.xy+.5)/half); int index=which.x+2*which.y, part=int(tile.z+.5);
+    float half=float(tiles.size.w); int index=int(tile.w+.5), part=int(tile.z+.5);
     float4 a=cloud.storms[2*index], b=cloud.storms[2*index+1];
     float grow=smoothstep(0.,.3,a.w), fall=smoothstep(.7,1.,a.w); bool stands=a.z>0. && a.w>0. && a.w<1.;
     stormR=a.z*lerp(.45,1.,grow)*(1.-.5*fall); stormHigh=(b.x-cloud.heaps.y)*lerp(.2,1.,grow)*(1.-.35*fall);
-    float2 first=tile.xy-half*float2(which), own=(first+float2(id.xy)+.5)/half-.5, middle=(first+float2(group.xy)*8.+4.)/half-.5;
+    float2 own=(tile.xy+float2(id.xy)+.5)/half-.5, middle=(tile.xy+float2(group.xy)*8.+4.)/half-.5, reaches=cloudStormRise();
     int layers=(int(cloud.drift.w)-1)/3, each=(layers+STORM_PARTS-1)/STORM_PARTS, count=min(each,layers-each*part);
-    float step=(cloud.reach.y-cloud.reach.x)/(cloud.drift.w-1.), foot=cloudStormBox(index,cloud.heaps.y).z, corner=1.42*4./half*foot;
+    float step=(reaches.y-reaches.x)/(cloud.drift.w-1.), foot=cloudStormBox(index,cloud.heaps.y).z, corner=1.42*4./half*foot;
     float size=stormHeads(a.z*192./half), rise=4.*cloud.drift.z; int around=int(CLOUD_UNIT/size+.5);
-    float low=cloud.reach.x+step*float(3*each*part), high=low+step*float(3*each);
+    float low=reaches.x+step*float(3*each*part), high=low+step*float(3*each);
     if(member==0u) { bigCount.store(0u); smallCount.store(0u); headCount.store(0u); }
     GroupMemoryBarrierWithGroupSync();
     // The bubbles that come near the columns of the group, which lean as the storm does. `margin`: how far a head may
@@ -766,7 +766,7 @@ void csCloudStorm(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint membe
             float y=low+step*float(3*j+i), d; box=cloudStormBox(index,y); d=stormHere(float3(box.x+own.x*box.z,y,box.y+own.y*box.z),large);
             if(i==3) four.w=d; else if(i==2) four.z=d; else four.y=d;
         }
-        cloudNearOut.Store(uint3(uint2(tile.xy)+id.xy,uint(each*part+j)+uint(cloud.eye.w*(cloud.nearRise.w-1.)/3.)),float4(stormPacked(four.x),stormPacked(four.y),stormPacked(four.z),stormPacked(four.w)));
+        cloudBodiesOut.Store(uint3(uint2(tile.xy)+id.xy,uint(layers*index+each*part+j)),float4(stormPacked(four.x),stormPacked(four.y),stormPacked(four.z),stormPacked(four.w)));
     }
 }
 #endif

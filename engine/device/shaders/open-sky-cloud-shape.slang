@@ -4,18 +4,20 @@
 // does the cloud. Sheets are a layer with cells or rolls. All of it follows from the state, a seed and the time: the
 // CPU gets the same answer from the same whole numbers.
 //
-// Three maps hold the large shapes, so a march pays the same for any weather. They rest in the moving air:
+// Four maps hold the large shapes, so a march pays the same for any weather. The first three rest in the moving air:
 //   cloudNear  up to three boxes around the camera, each with wider voxels. It holds the distance to the surface, .5
 //              on it. A layer has four heights in xyzw and shares the last with the next layer, so one lookup is enough.
 //   cloudFar   two squares around the camera, by columns. x: base. y: top, outside that of the nearest cloud.
 //              z: distance to the outline. Inside, below zero, how level the top is. w: how far it has dissolved.
 //   cloudHigh  the widest square. x: thickness of the anvil of a storm, below zero the distance to it. y: sheet or heap. z: kilometres without any
 //              cloud. w: falling water, millimetres an hour.
+//   cloudBodies  a volume for each storm, a set of layers after the other, only as many as there are. The distance as a byte,
+//              see stormPacked.
 // The billows and wisps that a march adds come from cloudNoise. x: round bumps. y: strands. Two bytes for each texel:
 // reads that miss the cache cost most of a march, and they cost by the byte.
 //
 // Passes: csCloudNoise and csCloudNoiseLevel once at the start, csCloudNear, csCloudFar and csCloudHigh for some
-// tiles in every frame. Bindings 0 to 9 belong to this file.
+// tiles in every frame, and csCloudStorm where there are storms. Bindings 0 to 9 and 22 belong to this file.
 #ifndef OPEN_SKY_CLOUD_SHAPE
 #define OPEN_SKY_CLOUD_SHAPE
 #include "open-sky.slang"
@@ -25,7 +27,7 @@ struct CloudFrame {
     int4 unit;        // xy: which square of 24 km of the air holds the origin of the air frame. z: whole seconds. w: seed.
     float4 drift;     // xy: how far the air has moved since the last frame, along x and z. z: how far billows have risen, wrapped at 24 km. w: heights that the volume of a storm holds, 1 + 3 n.
     float4 eye;       // xy: the camera in the air frame. z: columns along the side of a near box. w: number of near boxes.
-    float4 nearRise;  // x: lowest height of the near boxes. y: their height. z: power of the spacing. w: heights, 1 + 3 n.
+    float4 nearRise;  // x: lowest height of the near boxes, which do not count storms. y: their height. z: power of the spacing. w: heights, 1 + 3 n.
     float4 near[3];   // xy: add to the air frame for this box. z: its width. w: the largest distance that it knows.
     float4 farPlace;  // xy: add for the finer far map. z: its width. w: texels along a side.
     float4 farWide;   // The same for the wider one.
@@ -53,6 +55,7 @@ struct CloudFrame {
 [[vk::binding(6,0)]] Texture2DArray<float4> cloudFar : register(t2);
 [[vk::binding(7,0)]] Texture2D<float4> cloudHigh : register(t3);
 [[vk::binding(8,0)]] Texture2D<float4> cloudMap : register(t4);
+[[vk::binding(22,0)]] Texture2DArray<float4> cloudBodies : register(t5);
 
 static const float CLOUD_ANVIL=4.6;  // The most that an anvil and its pouches are thick, kilometres.
 static const float CLOUD_UNIT=24.;   // All that repeats in the air frame repeats after half this many kilometres.
@@ -93,9 +96,14 @@ float cloudHeld(float2 at,float y,int set,float most) {
     float d=f<1. ? lerp(s.x,s.y,f) : f<2. ? lerp(s.y,s.z,f-1.) : lerp(s.z,s.w,f-2.);
     return (.5-d)*2.*most;
 }
+float4 cloudFarAt(float2 air);
+float cloudColumn(float y,float4 f);
 float cloudNearAt(float3 air,int box) {
     float4 m=cloud.near[box];
-    return cloudHeld((air.xz+m.xy)/m.z,air.y,box,m.w);
+    float gap=cloudHeld((air.xz+m.xy)/m.z,air.y,box,m.w);
+    // Scraps and shelves below a storm hang lower than the boxes. The columns of the far map know their ends.
+    [branch] if(cloud.reach.w>0. && air.y<cloud.nearRise.x) gap=min(cloudColumn(air.y,cloudFarAt(air.xz)),max(abs(gap),.1));
+    return gap;
 }
 // The square that holds a storm: its middle in the air frame and its width.
 float3 cloudStormPlace(int i) {
@@ -121,8 +129,9 @@ float3 cloudStormBox(int i,float y) {
 static const float CLOUD_HELD=.3, CLOUD_KNOWN=2.;
 float stormPacked(float d) { return .5-.5*clamp(d*(1.+CLOUD_HELD/CLOUD_KNOWN)/(abs(d)+CLOUD_HELD),-1.,1.); }
 float stormUnpacked(float v) { float s=(1.-2.*v)/(1.+CLOUD_HELD/CLOUD_KNOWN); return CLOUD_HELD*s/(1.-abs(s)); }
-// Distance to the storms without the heads on their skin, below zero inside. The layers after the boxes, only there while
-// there are storms, hold one in each quarter: the storm alone, at even heights from cloud.reach.x to cloud.reach.y.
+// The heights that the volume of a storm holds, evenly: from below its shelf and its scraps to above its anvil.
+float2 cloudStormRise() { return float2(cloud.heaps.y-.8,cloud.reach.w+1.7); }
+// Distance to the storms without the heads on their skin, below zero inside.
 float cloudStormGap(float3 air) {
     float gap=1e3; uint left=cloud.reach.w>0. ? cloudStorms : 0u;
     [loop] for(int n=0;n<4;++n) {
@@ -133,9 +142,9 @@ float cloudStormGap(float3 air) {
         float held=cloudStormAway(i,air);
         [branch] if(held<=.6) {
             float3 box=cloudStormBox(i,air.y); float2 at=(air.xz-box.xy)/box.z;
-            float up=saturate((air.y-cloud.reach.x)/(cloud.reach.y-cloud.reach.x))*(cloud.drift.w-1.);
+            float2 rise=cloudStormRise(); float up=saturate((air.y-rise.x)/(rise.y-rise.x))*(cloud.drift.w-1.);
             float layers=(cloud.drift.w-1.)/3., layer=min(floor(up/3.),layers-1.), f=up-3.*layer;
-            float4 s=cloudNear.SampleLevel(wrap,float3(.5*(clamp(at,-.49,.49)+.5+float2(i&1,i>>1)),layer+cloud.eye.w*(cloud.nearRise.w-1.)/3.),0);
+            float4 s=cloudBodies.SampleLevel(wrap,float3(clamp(at,-.49,.49)+.5,layer+layers*float(i)),0);
             held=max(held,stormUnpacked(f<1. ? lerp(s.x,s.y,f) : f<2. ? lerp(s.y,s.z,f-1.) : lerp(s.z,s.w,f-2.))+STORM_BACK*(1.-there));
         }
         gap=min(gap,held);

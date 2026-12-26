@@ -161,8 +161,9 @@ inline CloudFrame cloudState(const OpenSky& s, glm::dvec2 eye, const SkyCoverMap
         low = std::min(low, base), top = std::max(top, base + tall * 1.15 + .25);
     if (sheet > 0)
         low = std::min(low, n.sheetBase - .1), top = std::max(top, n.sheetBase + n.sheetThick * 1.35 + .3);
-    const double anvil = c.ceiling / 1000., plain = top;
+    const double anvil = c.ceiling / 1000., plain = top, lowest = low > 1e2 ? base : low;
     bool wet = c.rain > 0, stormy = false;
+    f.nearRise.x = float(lowest - (wet ? .6 : .25)); // Room for scraps.
     for (std::size_t i = 0; i < c.storms.size(); ++i) {
         const auto& storm = c.storms[i];
         if (storm.radius <= 0)
