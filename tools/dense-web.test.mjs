@@ -14,8 +14,9 @@ const says = (...args) => {
 
 test('the timing script refuses a switch that would do nothing', () => {
   assert.match(says('player', 'scene', 'out', '--flow'), /--flow needs --time/);
+  assert.match(says('player', 'scene', 'out', '--quick'), /--quick needs --time/);
   assert.match(says('player', 'scene', 'out', '--time', '--flw'), /--flw is not a switch.*--flow/);
-  assert.match(says('player', '--time', '--flow'), /Usage: .*--time \[--medium\] \[--reverse\] \[--flow\]/);
+  assert.match(says('player', '--time', '--flow'), /Usage: .*--time \[--medium\] \[--reverse\] \[--flow\] \[--quick\]/);
 });
 
 test('its help and the guide name every switch', () => {
