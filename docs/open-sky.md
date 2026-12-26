@@ -160,9 +160,9 @@ The sky draws rain in the distance. [Rain, snow and wet ground](rain-and-snow.md
 | `medium` | Worked out for each view, at a quarter of its pixels across and down | TBD | 99 MB, 107 with a storm |
 | `high` | More pixels, more steps, finer light. For a fast graphics card | TBD | 175 MB, 197 with a storm |
 
-On `medium`, about half of the rays through the clouds rest in each frame, where the picture already knows what is there. `high` traces all of them in every frame.
+On `medium`, about half of the rays through the clouds rest in each frame, where the picture already knows what is there. A game that wants every ray in every frame chooses `high`.
 
-A clear sky costs the air alone: TBD ms and 8 MB, or 9 at night. Clouds take memory when you first ask for them. They are made over some frames without a stop, and `openSkyState().cloudsComing` is true until they show. Until then the sky is clear, and then they grow in over about a second. To start under clouds, keep drawing behind your loading screen while `cloudsComing` is true. Then set `ViewInput::cut` for the first frame that players see, and the clouds stand at once. A storm needs a larger map than fair weather, and gives the memory back a minute after it. The first frame after a [camera cut](cameras.md) does more work than the next.
+A clear sky costs the air alone: TBD ms and 8 MB, or 9 at night. Clouds take memory when you first ask for them. They are made over some frames without a stop, and `openSkyState().cloudsComing` is true until they show. Until then the sky is clear, and then they grow in over about a second. To start under clouds, keep drawing behind your loading screen while `cloudsComing` is true. Then set `ViewInput::cut` for the first frame that players see, and the clouds stand at once. Each storm adds a map of its own. The first frame after a [camera cut](cameras.md) does more work than the next.
 
 On the processor the sky takes TBD ms a frame. Reading `openSkyState().bytes` tells the memory of your own setup.
 
