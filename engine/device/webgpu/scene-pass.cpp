@@ -195,9 +195,10 @@ ShaderModule ScenePass::shader(const std::filesystem::path& directory, const cha
     auto made = gpu.CreateShaderModule(&desc);
     if (collecting[0])
         for (unsigned page = 0; page < 2; ++page)
-            if (const std::string_view own = name, pass = page ? "page-vs" : "scene-vs"; own == pass) {
+            if (const std::string_view own = name, pass = page ? "page-vs" : "scene-vs", baked = !page && bakedLight ? "baked-" : "";
+                own.starts_with(baked) && own.substr(baked.size()) == pass) {
                 twins.push_back({made, collecting[page]});
-            } else if (own.starts_with("material-") && own.ends_with(pass)) { // A host shader that moves vertices.
+            } else if (own.starts_with(std::string(baked) + "material-") && own.ends_with(pass)) { // A host shader that moves vertices.
                 const auto other = std::string(own.substr(0, own.size() - pass.size())) + "cluster-" + std::string(pass);
                 if (std::filesystem::exists(directory / (other + ".wgsl")))
                     twins.push_back({made, shader(directory, other.c_str(), invariant)});
@@ -355,7 +356,7 @@ void ScenePass::enableCollected(const std::filesystem::path& directory, bool awa
     noneLayout = layout({});
     collected.none = group(noneLayout, {});
     // The depth goes first and the camera program follows it, so both must reach the same place.
-    const auto camera = shader(directory, "cluster-scene-vs", true), page = shader(directory, "cluster-page-vs");
+    const auto camera = shader(directory, bakedLight ? "baked-cluster-scene-vs" : "cluster-scene-vs", true), page = shader(directory, "cluster-page-vs");
     collecting = {camera, page};
 }
 void ScenePass::wakeCollected() {

@@ -58,6 +58,15 @@ struct Look {
     // Shadows from rays. The body takes another pose in the last frame alone. The camera sees only its shadow.
     bool rays = false, leaps = false, shadow = false;
     bool streams = false; // Clusters come from files while it draws. The shot ends when all are there.
+    // Quality::bakedLight. The ground has values for its vertices, and each body has one that changes in every frame, as
+    // if it walked out of a dark room. The others are what draws beside it.
+    bool baked = false;
+    bool outlined = false, host = false, lobed = false, opens = false, contact = false, keeps = false;
+    bool dressed = false; // One host shader keeps the cloth of its material. Another could move its vertices, so it draws from triangles.
+    bool sees = false; // The host shader looks behind its surface.
+    bool lamps = false; // The lamps of `baked` where nothing is baked.
+    bool rises = false; // The sun grows brighter in every frame.
+    int beside = 0; // A render target looks from elsewhere. 1 keeps the window, 2 shows the target.
 };
 struct Shot {
     std::string name;
@@ -65,6 +74,39 @@ struct Shot {
     Draws draws;
     std::string state = "null";
 };
+
+// The baked light of a body, `out` of a dark room: 0 inside and 1 outside.
+void walk(render::DrawStyle& style, float out) {
+    style.baked = render::bakeLight(glm::mix(glm::vec3(.01f, .01f, .02f), glm::vec3(.5f, .42f, .3f), out), .02f + .98f * out, {out, 1 - out, 1, 1});
+    style.bakedLean = {.bounce = {.9f * out, .4f, 0}, .sky = {0, .9f * (1 - out), .3f}};
+}
+struct Walk : stage::Policy {
+    float time; // From 0 to 1. The light changes most towards the end, where the pictures are taken.
+    unsigned firstBody;
+    Walk(const stage::Policy& of, const render::Scene& scene, float at) : Policy(of), time(at), firstBody(scene.deform.firstDraw) {}
+    void configure(unsigned id, const render::Material& material, render::DrawStyle& style) const {
+        Policy::configure(id, material, style);
+        if (id >= firstBody) { // Without simpler versions a body has no joints here.
+            const float t = glm::clamp(time - .05f * float((id - firstBody) % 5), 0.f, 1.f);
+            walk(style, t * t * t);
+        }
+    }
+};
+// Values for the vertices of what stands still, brighter to one side.
+void bakeGround(render::Scene& scene) {
+    scene.baked.assign(std::min(scene.vertices.size(), std::size_t(scene.deform.firstVertex)), {});
+    for (std::size_t i = 0; i < scene.baked.size(); ++i) {
+        const float light = .5f + .5f * std::sin(.8f * scene.vertices[i].position.x + .5f * scene.vertices[i].position.z);
+        scene.baked[i] = render::bakeLight(glm::vec3(.2f, .15f, .1f) * light, .2f + .8f * light, {light, 1, 1, 1});
+    }
+}
+// A lamp whose shadows are baked, and one that no body stands in the way of.
+std::array<render::lights::Light, 2> lamps(bool baked = true) {
+    std::array<render::lights::Light, 2> out;
+    out[0].position = {1.5f, 2.4f, 1.6f}, out[0].range = 12, out[0].intensity = {9, 6, 3}, out[0].bakedLamp = baked ? 0 : -1;
+    out[1].position = {-2, 2, 1}, out[1].range = 12, out[1].intensity = {1, 2, 4};
+    return out;
+}
 
 // Hands over the finer levels of the images some frames after all the pieces of the meshes, whatever the disk does.
 // A picture that waits for the pieces alone then has blurred images every time.
@@ -156,6 +198,32 @@ struct Check {
         add("edge-star-moving", {.model = "star", .distance = .8f, .error = 1, .moves = true, .close = true, .low = true}, true);
         for (int i = 0; i < 12; ++i) // Away from the camera, so that both change their detail on the way.
             add("walk-" + std::to_string(i), {.model = i % 2 ? "star" : "trunk", .distance = 1.2f * std::pow(1.19f, float(i)), .error = 1, .temporal = false, .low = true}, true);
+        add("star-near", {.model = "star", .error = 1, .moves = true}, true);
+        // The star with and without baked light in one frame of its own, with light that rises over a history, and at next to no error.
+        add("star-raw", {.model = "star", .error = 1, .moves = true, .temporal = false, .lamps = true}, true);
+        add("star-rise", {.model = "star", .error = 1, .moves = true, .lamps = true, .rises = true}, true);
+        add("lit-raw", {.model = "star", .error = 1, .moves = true, .temporal = false, .baked = true}, true);
+        add("lit-fine", {.model = "star", .moves = true, .baked = true});
+        // Baked light, alone and beside what it has to work with.
+        add("lit", {.error = 1, .moves = true, .baked = true}, true);
+        add("lit-sharp", {.error = 1, .temporal = false, .baked = true}, true);
+        add("lit-samples", {.error = 1, .moves = true, .temporal = false, .samples = 4, .baked = true}, true);
+        add("lit-cpu", {.error = 1, .gpu = false, .moves = true, .baked = true}, true);
+        add("lit-many", {.distance = 5, .error = 1, .moves = true, .bodies = 12, .baked = true}, true);
+        add("lit-star", {.model = "star", .second = "stump", .error = 1, .moves = true, .baked = true}, true);
+        add("lit-outline", {.distance = 3, .error = 1, .moves = true, .bodies = 3, .baked = true, .outlined = true}, true);
+        add("lit-host", {.error = 1, .moves = true, .baked = true, .host = true}, true);
+        add("lit-kept", {.error = 1, .moves = true, .baked = true, .dressed = true}, true);
+        add("lit-behind", {.error = 1, .moves = true, .baked = true, .sees = true}, true);
+        add("lit-lobes", {.error = 1, .moves = true, .baked = true, .lobed = true}, true);
+        add("lit-cutaway", {.error = 1, .moves = true, .baked = true, .opens = true}, true);
+        add("lit-contact", {.error = 1, .moves = true, .low = true, .baked = true, .contact = true}, true);
+        add("lit-keeps", {.second = "stump", .error = 1, .moves = true, .baked = true, .keeps = true}, true);
+        add("lit-mirror", {.error = 1, .moves = true, .mirror = true, .baked = true}, true);
+        add("lit-rays", {.error = 1, .moves = true, .rays = true, .baked = true}, true);
+        add("lit-beside", {.error = 1, .moves = true, .baked = true, .beside = 1}, true);
+        add("lit-shown", {.error = 1, .moves = true, .baked = true, .beside = 2}, true);
+        add("lit-small", {.error = 1, .moves = true, .most = 1, .baked = true}, true);
         // The rule that chooses between clusters and simpler versions, and the frames in which it changes its mind.
         add("few", {.error = 1, .moves = true, .few = true}, true);
         add("default", {.error = 1, .moves = true, .asked = false}, true);
@@ -214,6 +282,22 @@ struct Check {
         }
         const std::string apart = look.streams && shot.draws == Draws::clusters ? "-s" : "";
         const auto body = load(look.model + apart + ".rig");
+        for (auto& material : place->materials(body)) {
+            if (look.host)
+                material.shader = 0, material.parameters.x = .5f;
+            if (look.lobed)
+                material.lobes.specular = .5f;
+            if (look.sees)
+                material.shader = 0, material.parameters = {1, .6f, .6f, 0};
+            if (look.dressed) {
+                const bool first = &material == &place->materials(body).front();
+                material.shader = first ? 0 : 1, material.parameters = {1, 1, 1, 0};
+                if (first)
+                    material.lobes.sheenColour = {.5f, .6f, .3f}, material.lobes.sheenRoughness = .4f;
+                else
+                    material.displacement = .01f; // What its shader could move at most.
+            }
+        }
         for (int i = 0; i < look.bodies; ++i) {
             const float side = look.bodies == 1 ? 0.f : 1.1f * float(i % 4) - 1.6f;
             bodies.push_back(place->spawn(body, glm::rotate(glm::translate(glm::mat4(1), {side, 0, -1.5f * float(i / 4)}), .9f * float(i), {0, 1, 0})));
@@ -225,7 +309,13 @@ struct Check {
             if (!still)
                 (void)place->play(other, 0, true, 0);
         }
+        if (look.outlined)
+            (void)place->outline(bodies.front(), 1);
+        if (look.opens)
+            (void)place->cutaway(bodies.front(), true);
         (void)place->update(.31f + (look.moves ? 0.f : float(FRAMES) / 60));
+        if (look.baked)
+            bakeGround(place->scene());
         gpu::Quality q{.shadowResolution = 128, .photometric = true, .environment = &light};
         if (look.temporal)
             q.temporalScale = gpu::TemporalScale::native;
@@ -236,10 +326,26 @@ struct Check {
         static const gpu::ReflectionPlane ground{{0, 0, 0}, {0, 1, 0}, {1, 0, 0}, {12, 12}, .5f};
         if (look.mirror)
             q.screenReflections = true, q.reflectionPlanes = {&ground, 1};
+        q.bakedLight = look.baked;
+        q.lobes = look.lobed || look.dressed;
+        q.movingShadows = look.keeps;
+        q.contactShadows = look.contact;
+        q.outlineSamples = look.outlined;
+        if (look.dressed)
+            q.shaders = {"kept", "kept_behind"};
+        if (look.sees)
+            q.shaders = {"kept_seen"};
+        if (look.host)
+            q.shaders = {"plain"};
         q.skinning = place->skinning();
         place->detail(shot.draws == Draws::triangles && look.trick == Trick::none ? 0.f : look.error);
         pipeline = std::make_unique<gpu::Pipeline>(
             place->scene(), gpu::Config{.width = width, .height = height, .shaderDirectory = shaders, .canvas = canvas.c_str(), .debug = debug, .repeatable = true}, q);
+        if (look.baked || look.lamps)
+            pipeline->setLights(lamps(look.baked));
+        const gpu::RenderTarget shape{.width = width, .height = height, .clearHint = {0, 0, 0, 1}};
+        if (look.beside)
+            pipeline->setTargets({&shape, 1});
     }
     void remember() {
         before.assign(place->scene().draws.size(), {});
@@ -267,6 +373,8 @@ struct Check {
         gpu::Lighting l;
         l.direction = glm::normalize(look.low ? glm::vec3(.9f, .32f, .35f) : glm::vec3(.45f, .62f, .35f));
         l.radiance = {3.4f, 3.1f, 2.7f};
+        if (look.rises)
+            l.radiance *= .1f + .9f * std::pow(float(drawn) / FRAMES, 3.f);
         l.ambient = glm::vec3(0);
         l.clear = {.42f, .48f, .58f, 1};
         gpu::Effects e;
@@ -275,6 +383,11 @@ struct Check {
         e.reflections = look.mirror ? 1.f : 0.f;
         e.samples = 1;
         e.rayShadows.enabled = look.rays;
+        e.contactShadows.enabled = look.contact;
+        if (look.outlined)
+            e.outlines[0] = {.line = {1, .5f, .1f, 1}, .width = 3};
+        if (look.opens)
+            e.cutaways[0] = {.position = {-.25f, .8f, -1}, .radius = .3f, .margin = .1f}; // Behind the body.
         const glm::vec3 aim(0, look.close && std::string_view(look.model) == "trunk" ? 1.5f : 1.f, 0), eye = aim + glm::normalize(glm::vec3(.25f, look.close ? .1f : .22f, 1)) * look.distance;
         render::ViewInput view{.camera = {eye, glm::normalize(aim - eye), look.close ? .7f : 1.1f, float(width) / height, .05f, 200},
                                .width = width, .height = height, .time = 2,
@@ -284,7 +397,20 @@ struct Check {
             view.camera.eye = {-3.6f, 2.2f, 1.2f}, view.camera.forward = glm::normalize(glm::vec3(-.25f, -1, -1.2f));
         if (look.gone || (look.away && drawn >= 8 && drawn < 22))
             view.camera.forward = -view.camera.forward;
-        if (look.trick == Trick::none)
+        if (look.baked) {
+            Walk lit(place->policy(), place->scene(), float(drawn) / FRAMES);
+            auto away = view;
+            away.camera.eye = aim + glm::vec3(-1.6f, .5f, 1.1f), away.camera.forward = glm::normalize(aim - away.camera.eye);
+            const bool shown = look.beside == 2;
+            if (shown && !drawn) {
+                gpu::Hud hud;
+                hud.target(0, {0, 0, float(width), float(height)});
+                pipeline->setHud(hud);
+            }
+            if (look.beside)
+                pipeline->renderTo(0, shown ? view : away, l, e, lit);
+            pipeline->draw(shown ? away : view, l, e, lit);
+        } else if (look.trick == Trick::none)
             pipeline->draw(view, l, e, place->policy());
         else
             pipeline->draw(view, l, e, Tricks(place->policy(), *this, look.trick));
@@ -342,6 +468,7 @@ struct Cost {
     static constexpr float STREET = 60; // Where the first row stands in the world.
     float turned = 0; // The camera, away from the bodies, in radians.
     bool rays = false; // For the shadows.
+    bool baked = false; // Quality::bakedLight, as in Look::baked.
 
     Cost(fs::path programs, fs::path floor, fs::path town, int many, float away) : shaders(std::move(programs)), plate(std::move(floor)), world(std::move(town)), count(many), distance(away) {}
     void spawn(const fs::path& body) {
@@ -395,11 +522,16 @@ struct Cost {
         q.virtualGeometry = draws == Draws::levels || draws == Draws::triangles ? 0 : world.empty() ? 256 : 1024;
         q.occlusionCulling = true;
         q.rayShadows = rays;
+        q.bakedLight = baked;
+        if (baked && world.empty())
+            bakeGround(place->scene());
         q.skinning = place->skinning();
 #ifdef ENGINE_STUDIO_BENCHMARK
         q.benchmark = true;
 #endif
         pipeline = std::make_unique<gpu::Pipeline>(place->scene(), gpu::Config{.width = WIDE, .height = HIGH, .shaderDirectory = shaders, .canvas = canvas.c_str(), .repeatable = true}, q);
+        if (baked)
+            pipeline->setLights(lamps());
     }
     void frame() {
         (void)place->update(1 / 60.f);
@@ -421,14 +553,20 @@ struct Cost {
                                .width = WIDE, .height = HIGH, .time = float(drawn) / 60, .sampling = render::Sampling::temporal};
         view.cut = drawn++ == 0;
         const auto policy = place->policy();
-        pipeline->draw(view, l, e, policy);
         const auto& scene = place->scene();
-        seen = 0;
-        for (unsigned id = scene.deform.firstDraw; id < scene.draws.size(); ++id) {
-            render::DrawStyle style{};
-            policy.configure(id, scene.materials[scene.draws[id].material], style);
-            seen += (style.indexCount ? style.indexCount : scene.draws[id].indexCount) / 3;
-        }
+        const auto draw = [&](const auto& with) {
+            pipeline->draw(view, l, e, with);
+            seen = 0;
+            for (unsigned id = scene.deform.firstDraw; id < scene.draws.size(); ++id) {
+                render::DrawStyle style{};
+                with.configure(id, scene.materials[scene.draws[id].material], style); // The one that drew knows the view.
+                seen += (style.indexCount ? style.indexCount : scene.draws[id].indexCount) / 3;
+            }
+        };
+        if (baked)
+            draw(Walk(policy, scene, float(drawn % 60) / 60));
+        else
+            draw(policy);
     }
     [[nodiscard]] std::string state() const {
         const auto s = pipeline->virtualGeometry();
@@ -467,7 +605,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE int costGroup(int count, float distance) try {
     std::cerr << e.what() << '\n';
     return 0;
 }
-extern "C" EMSCRIPTEN_KEEPALIVE int costOpen(int draws, int file) try {
+extern "C" EMSCRIPTEN_KEEPALIVE int costOpen(int draws, int file, int baked) try {
+    cost->baked = baked;
     const auto other = "/other" + std::to_string(file) + ".rig";
     cost->open(Draws(draws), fs::exists(other) ? other : "/bodies/star.rig");
     return 1;
@@ -557,11 +696,14 @@ int main(int argc, char** argv) try {
         struct Way {
             Draws draws;
             std::string name, rig;
-            bool rays = false;
+            bool rays = false, baked = false;
         };
         std::vector<Way> ways;
         if (world.empty())
             ways = {{Draws::triangles, "triangles", rigs[0]}, {Draws::levels, "levels", rigs[0]}, {Draws::clusters, "clusters", rigs[0]}, {Draws::rule, "rule", rigs[0]}};
+        if (some.contains("-baked"))
+            for (const auto& [draws, name] : {std::pair{Draws::triangles, "triangles-baked"}, {Draws::levels, "levels-baked"}, {Draws::clusters, "clusters-baked"}})
+                ways.push_back({draws, name, rigs[0], false, true});
         if (some.contains("-rays")) // Only when --ways names them.
             ways.insert(ways.end(), {{Draws::levels, "levels-rays", rigs[0], true}, {Draws::clusters, "clusters-rays", rigs[0], true}});
         else
@@ -573,8 +715,8 @@ int main(int argc, char** argv) try {
         costcheck::Busy busy;
         std::cout << std::fixed << std::setprecision(2);
         for (int half = 0; half < 2; ++half, std::ranges::reverse(ways)) // The other way round, so that no way always comes first.
-            for (const auto& [draws, name, file, rays] : ways) {
-                cost.rays = rays;
+            for (const auto& [draws, name, file, rays, baked] : ways) {
+                cost.rays = rays, cost.baked = baked;
                 cost.open(draws, file);
                 std::vector<double> whole, light, scene, sent;
                 for (int i = world.empty() ? -20 : -60; i < 60; ++i) {

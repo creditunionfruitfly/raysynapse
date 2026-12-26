@@ -1133,7 +1133,7 @@ fn gone(p: vec3<f32>) -> f32 {
             prepare([&](Camera& view) { createCopy(view, quality.lobes && quality.screenReflections); });
         if (quality.outputPass) // Before the resolve pipelines, which take its state layout.
             mapping.create(gpu, shader(cfg.shaderDirectory, "output-meter"), shader(cfg.shaderDirectory, "output-adapt"),
-                           shader(cfg.shaderDirectory, "output-vs"), shader(cfg.shaderDirectory, "output-ps"));
+                           shader(cfg.shaderDirectory, "output-vs"), shader(cfg.shaderDirectory, quality.openSky ? "open-sky-output-ps" : "output-ps"));
         if (quality.bloomPyramid)
             mapping.createBloom(shader(cfg.shaderDirectory, "bloom-down"), shader(cfg.shaderDirectory, "bloom-up"));
         if (quality.focusBlur)
@@ -1199,7 +1199,7 @@ fn gone(p: vec3<f32>) -> f32 {
                 if (linear)
                     name += "linear-";
                 name += view.samples == 4 ? "resolve4-ps" : "resolve-ps";
-                return reconstruction && quality.openSky ? shader(shaderDirectory, ("open-sky-" + name).c_str()) : load(name);
+                return quality.openSky && (reconstruction || !linear) ? shader(shaderDirectory, ("open-sky-" + name).c_str()) : load(name);
             };
             view.post = pipeline({pipelineLayout({view.postLayout}), resolve, post(false), targets,
                                   "vsResolve", "psResolve", true});

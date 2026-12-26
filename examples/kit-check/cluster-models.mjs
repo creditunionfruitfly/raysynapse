@@ -2,7 +2,7 @@
 //   node cluster-models.mjs <folder> <folder for pages>
 // The ring and the crown are there a second time as ring-s and crown-s, which stream from the second folder.
 // A bumpy ring and a crown of loose leaves with enough triangles that the importer makes clusters by itself, and a
-// ground plate without. The board has a colour, a normal and a roughness image of 1024 texels. For --dense-light a rough
+// ground plate without. A flat tile of a square metre is for --baked. The board has a colour, a normal and a roughness image of 1024 texels. For --dense-light a rough
 // slab, 4 by 3 m and 20 cm thick with 64,000 triangles, and a knobbly ball of 16,000.
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -45,12 +45,14 @@ const knob = patch(mesh(), 128, 64, (s, t) => {
   const a = turn * s, b = Math.PI * (.004 + .992 * t), r = 1 + .06 * Math.sin(7 * a) * Math.sin(b) ** 2 * Math.sin(9 * b) + .02 * Math.sin(23 * a + 11 * b) * Math.sin(b) ** 2;
   return [r * Math.sin(b) * Math.cos(-a), -r * Math.cos(b), r * Math.sin(b) * Math.sin(-a)];
 });
+const tile = patch(mesh(), 32, 32, (s, t) => [s - .5, t - .5, 0]);
+tile.uv = tile.uv.map(([u, v]) => [u, 1 - v]); // As render::plane has them.
 const plate = patch(mesh(), 4, 4, (s, t) => [12 * s - 6, 0, 6 - 12 * t]), board = patch(mesh(), 4, 4, (s, t) => [2 * s - 1, 2 * t, 0]);
 for (const made of [folder, apart]) mkdirSync(made, { recursive: true });
-await Promise.all(Object.entries({ ring, crown, plate, board, slab, knob }).map(async ([name, made]) => {
+await Promise.all(Object.entries({ ring, crown, plate, board, slab, knob, tile }).map(async ([name, made]) => {
   const source = join(folder, `${name}.glb`);
   writeFileSync(source, glb(made, name === 'board' ? paint(1024, 1, [.45, .3, .2]) : null));
-  await importModel(source, join(folder, `${name}.pack`));
+  await importModel(source, join(folder, `${name}.pack`), name === 'tile' ? { virtualGeometry: true } : {});
   if (['ring', 'crown', 'board'].includes(name)) {
     await importModel(source, join(folder, `${name}-s.pack`), { stream: true });
     renameSync(join(folder, `${name}-s.pages`), join(apart, `${name}.pages`));

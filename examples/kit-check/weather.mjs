@@ -28,8 +28,7 @@ const measured = {
   played: `${still} rain=20 wind=4 wind-z=1 time=99 step=.05 frames=21`, sought: `${still} rain=20 wind=4 wind-z=1`,
   dry: 'width=640 height=360 closed=0 sun=35 lamps=1 fog=1 frames=8', 'dry without': 'width=640 height=360 closed=0 sun=35 lamps=1 fog=1 frames=8 noweather=1',
   // A shader of the game that changes nothing gets wet as the material without one does.
-  own: 'width=640 height=360 closed=0 sun=35 clouds=.4 rain=10 wet=1 puddles=.4 step=0 frames=8 own=1', 'own without': 'width=640 height=360 closed=0 sun=35 clouds=.4 rain=10 wet=1 puddles=.4 step=0 frames=8',
-  'own dry': 'width=640 height=360 closed=0 sun=35 clouds=.4 step=0 frames=8 own=1',
+  own: `${still} rain=10 wet=1 puddles=.4 own=1`, 'own without': `${still} rain=10 wet=1 puddles=.4`, 'own dry': `${still} own=1`,
   // Games with weather trace reflections with a program of their own, on dry floors too.
   ...Object.fromEntries([0, 1, 2].flatMap((quality) => ['', ' without'].map((without) => [`floor ${quality}${without}`, `width=640 height=360 closed=0 sun=35 x=55 y=2 z=21.5 yaw=0 pitch=-14 frames=8 mirror-quality=${quality}${without && ' noweather=1'}`]))),
   sky: 'width=960 height=540 step=0 temporal=0 mirrors=0 ao=0 bloom=0 closed=0 sun=50 time=100 frames=2 rain=20 splashes=0',

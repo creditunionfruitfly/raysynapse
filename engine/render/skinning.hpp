@@ -181,8 +181,8 @@ class Skinning {
         return true;
     }
     // Replace the rest vertices of one actor, for example with shape keys applied. Its
-    // influences, palette and number stay. Palette-only motion uses the new shape
-    // in the earlier pose. A retained posed vertex buffer also tracks the shape change.
+    // influences, palette and number stay. Its next frame takes the motion from the vertices
+    // that the last one posed, so the change of shape counts. See SkinHistory::plan.
     // Throws std::invalid_argument and changes nothing for another count or a value that
     // is not finite. False for no actor.
     bool reshape(std::size_t actor, std::span<const Vertex> rest) {
@@ -206,8 +206,7 @@ class Skinning {
                     box.maximum = glm::max(box.maximum, rest[i].position);
                 }
         }
-        cast[actor].reshaped = true;
-        ++layout_;
+        cast[actor].reshaped = ++layout_;
         record(a.first, a.count);
         return true;
     }
@@ -335,6 +334,13 @@ class Skinning {
     void reshaped(std::vector<SkinRun>& out) const {
         for (const auto& a : cast)
             if (a.alive && a.shown && a.reshaped)
+                out.push_back({a.first, a.count});
+    }
+    // Adds the shown actors that took another shape after layout value `since` and were there
+    // before. The old joints cannot tell where their vertices were.
+    void reshaped(std::vector<SkinRun>& out, std::uint64_t since) const {
+        for (const auto& a : cast)
+            if (a.alive && a.shown && a.reshaped > since && a.born <= since)
                 out.push_back({a.first, a.count});
     }
     // Advances only when a palette's bytes change. Devices skip unchanged poses.
@@ -481,7 +487,8 @@ class Skinning {
         std::uint32_t first{}, count{}; // Vertices from the start of the tail.
         const void* identity{};
         std::uint64_t born{};
-        bool alive{}, shown{true}, reshaped{};
+        bool alive{}, shown{true};
+        std::uint64_t reshaped{}; // The layout() value of its last new shape. Zero for none.
     };
     struct Rows {
         std::uint32_t base, count;
@@ -642,9 +649,12 @@ class SkinHistory {
 
     // Throws std::invalid_argument when `job` does not describe `setup`.
     // Rows stay valid until the next plan(). With `need` only the vertices that it names are
-    // posed. The others keep an old pose, so nothing may read them.
+    // posed. The others keep an old pose, so nothing may read them. The last position of a
+    // vertex comes from the old rows, which know nothing of a new shape. With `shapes` it comes
+    // from the last output where an actor has changed its shape, and with `retained` everywhere.
+    // Both need an output that still holds the last posed frame.
     [[nodiscard]] Plan plan(const Skinning& setup, const SkinProfile& job, bool reset, bool retained = false,
-                            const SkinNeed* need = nullptr) {
+                            const SkinNeed* need = nullptr, bool shapes = false) {
         if (job.count != setup.vertices() || job.joints != setup.joints() || job.motion > 1)
             throw std::invalid_argument("Invalid skinning frame");
         const auto size = setup.joints() * Skinning::JOINT_FLOATS;
@@ -659,7 +669,8 @@ class SkinHistory {
         }
         // Only use a dispatch's output when every actor still owns the same
         // vertices. On growth, restart or retry use committed palette history.
-        bool readPosed = retained && primed && !reset && pending == Pending::none;
+        const bool there = primed && !reset && pending == Pending::none;
+        bool readPosed = retained && there;
         pending = Pending::none;
         if (!job.count || !size)
             return {};
@@ -702,13 +713,22 @@ class SkinHistory {
         if (!job.motion)
             return {true, next, {}, false, runs};
         const auto earlier = primed && !reset ? std::span<const float>(last) : std::span<const float>(next);
-        if (!readPosed)
-            return {true, next, earlier, false, runs};
         // What the last frame posed is still in the output. The rest takes its last place from the rows.
+        posed.clear();
+        if (readPosed) {
+            posed = held;
+        } else if (shapes && there) {
+            shown.clear();
+            setup.reshaped(shown, layout);
+            SkinNeed::join(shown);
+            SkinNeed::split(shown, held, &posed, nullptr);
+        }
+        if (posed.empty())
+            return {true, next, earlier, false, runs};
         runs.clear();
-        SkinNeed::split(wanted, held, &runs, nullptr);
+        SkinNeed::split(wanted, posed, &runs, nullptr);
         const auto kept = runs.size();
-        SkinNeed::split(wanted, held, nullptr, &runs);
+        SkinNeed::split(wanted, posed, nullptr, &runs);
         const bool every = kept == runs.size();
         return {true, next, every ? std::span<const float>() : earlier, every, runs, kept};
     }
@@ -740,7 +760,8 @@ class SkinHistory {
     const Skinning* owner{};
     std::vector<float> last, next; // committed pose, planned pose
     std::vector<SkinRun> runs, shown, wanted;
-    std::vector<SkinRun> held; // What the output has of the last committed pose.
+    std::vector<SkinRun> held;  // What the output has of the last committed pose.
+    std::vector<SkinRun> posed; // The part of it that this frame reads.
     std::uint64_t revision{}, pendingRevision{}, layout{}, pendingLayout{};
     Pending pending = Pending::none;
     bool primed{}, settled{}, more{}; // `more` adds vertices to a pose that stays.

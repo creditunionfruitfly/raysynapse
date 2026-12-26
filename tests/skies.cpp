@@ -71,14 +71,14 @@ int main() {
             const auto first = skies::blend(a, b, 0), last = skies::blend(a, b, 1);
             check(first.sky == a.sky && first.stops == a.stops && first.weather.precipitation == a.weather.precipitation, way + ": starts elsewhere");
             check(last.sky == b.sky && last.stops == b.stops && last.weather.precipitation == b.weather.precipitation, way + ": ends elsewhere");
-            // Most of the clouds that this rain falls from are there before its first drop. A sun shower has few.
+            // Six tenths of the clouds that this rain falls from are there at its first drop and at its last. A sun shower has few.
             float closed = 1;
             for (const auto* s : {&a, &b})
                 if (s->weather.precipitation > 0)
-                    closed = std::min(closed, .7f * s->sky.clouds.cover);
-            for (int k = 1; k < 40; ++k)
-                if (const auto what = wrong(skies::blend(a, b, float(k) / 40), closed); !what.empty()) {
-                    check(false, way + " at " + std::to_string(k) + "/40: " + what);
+                    closed = std::min(closed, .6f * s->sky.clouds.cover);
+            for (int k = 1; k < 200; ++k)
+                if (const auto what = wrong(skies::blend(a, b, float(k) / 200), closed); !what.empty()) {
+                    check(false, way + " at " + std::to_string(k) + "/200: " + what);
                     break;
                 }
         }

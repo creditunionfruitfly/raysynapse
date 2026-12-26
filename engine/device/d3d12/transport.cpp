@@ -274,11 +274,12 @@ struct TransportStates {
             const auto add = [&](const std::string& own, const std::string& other) {
                 pairs.emplace_back(Shader(dir / (own + ".dxil")), Shader(dir / (other + ".dxil")));
             };
-            add("physical-scene-vs", "cluster-scene-vs");
+            const std::string camera = quality.bakedLight ? "baked-" : "";
+            add(camera + "physical-scene-vs", camera + "cluster-scene-vs");
             add("page-vs", "cluster-page-vs");
             for (const auto& name : quality.shaders)
-                if (detail::movesClusters(dir, name)) {
-                    add(detail::materialVertexProgram(name, "scene"), detail::materialVertexProgram(name, "cluster-scene"));
+                if (detail::movesClusters(dir, name, quality.bakedLight)) {
+                    add(camera + detail::materialVertexProgram(name, "scene"), camera + detail::materialVertexProgram(name, "cluster-scene"));
                     add(detail::materialVertexProgram(name, "page"), detail::materialVertexProgram(name, "cluster-page"));
                 }
         }
@@ -772,9 +773,9 @@ struct TransportStates {
             prefix = "temporal-";
         }
         screen = signature(*ctx.gpu.Get(), chosen, std::span(samplers).first(samplerCount));
-        // With an open sky another program spares the history of an even sky.
+        // With an open sky another program hides the steps of 8 bits, unless the output pass does, and spares the history of an even sky.
         const auto resolved = [&](const std::string& name) {
-            return !prefix.empty() && quality.openSky ? dir / ("open-sky-" + prefix + name + "-ps.dxil") : pixel(prefix + name);
+            return quality.openSky && (!prefix.empty() || !name.starts_with("linear-")) ? dir / ("open-sky-" + prefix + name + "-ps.dxil") : pixel(prefix + name);
         };
         auto post = resolved(samples == 4 ? "resolve4" : "resolve");
         if (program)
@@ -1347,7 +1348,7 @@ struct Pipeline::Impl {
             noDetail = historyPair(16);
         resize(config.width, config.height);
         if (quality.outputPass)
-            mapping.create(context, config.shaderDirectory, quality.bloomPyramid);
+            mapping.create(context, config.shaderDirectory, quality.bloomPyramid, quality.openSky ? "open-sky-output-ps.dxil" : "output-ps.dxil");
         if (quality.focusBlur)
             focus.create(context, config.shaderDirectory, d3d12::OutputPass::SLOTS);
         if (quality.outlineSamples)

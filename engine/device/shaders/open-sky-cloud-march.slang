@@ -24,6 +24,9 @@
 // Nothing was drawn where the depth is that of an empty pixel, however near the far plane of the camera is. That is 1, or 0
 // where the depth is reversed: there the values come close to 0 with the distance, and in a parallel view they fall.
 float metres(float z) { if(z==(lamp.depth.x>.5*lamp.depth.z ? 1. : 0.)) return 1e9; float d=(lamp.depth.y-z*lamp.depth.w)/(z*lamp.depth.z-lamp.depth.x); return d>0. && d<1e6 ? d : 1e9; }
+// Kilometres to the farthest surface of a texel, and to the one that the ray of this frame meets. Twelve bits each for
+// their powers of two, a two hundredth from step to step.
+float coverPack(float2 far) { uint2 v=uint2(clamp((log2(max(far,1e-3))+10.)*136.5+float2(.99,.5),0.,4095.)); return float(v.x|v.y<<12u); }
 [[vk::binding(30,0)]] [format("r32f")] WTexture2D<float> coverOut : register(u0);
 [numthreads(8,8,1)]
 void csCloudCover(uint3 id:SV_DispatchThreadID) {
@@ -38,7 +41,13 @@ void csCloudCover(uint3 id:SV_DispatchThreadID) {
         far=max(far,.001*metres(sceneDepth.Load(int3(p,0))));
 #endif
     }
-    coverOut.Store(id.xy,far);
+    float own=1e9; int2 at=clamp(int2((float2(id.xy)+lamp.trace.zw)*wide),0,last);
+#if DEPTH_SAMPLES>1
+    [unroll] for(int k=0;k<DEPTH_SAMPLES;++k) own=min(own,.001*metres(sceneDepth.Load(at,k)));
+#else
+    own=.001*metres(sceneDepth.Load(int3(at,0)));
+#endif
+    coverOut.Store(id.xy,coverPack(float2(far,own)));
 }
 #endif
 
@@ -100,7 +109,7 @@ float3 airUnder(float h,float2 eye,float3 d,float end,float less,inout float3 op
     AirPhases p; p.sun=phaseHaze(dot(d,sky.sun.xyz)); p.moon=phaseHaze(dot(d,sky.moon.xyz));
     float2 l=cloudLevels(); float3 air=0; skyReach=less>0. ? 1. : sky.airTint.w;
     float3 grey=skylight[16].rgb*skyUnder(d.y);
-    const int parts=8, looks=4;
+    const int parts=4, looks=4;
     [loop] for(int i=0;i<parts;++i) {
         float a=float(i)/parts, b=float(i+1)/parts; a*=a*end; b*=b*end;
         float shade=0.;
@@ -208,7 +217,7 @@ CloudRay cloudTrace(float h,float2 eye,float3 d,float2 span,float foot,int steps
             if(t>=span.y || left<.01 || used>=steps) break;
             s=t;
             if(state==FRONT) { s=lerp(before.x,inner.x,clamp(before.y/(before.y-inner.y),.15,.85)); width=max(foot*s,.001); }
-            else if(state==INSIDE) { ds=min(cloudStride(t)*(2.-left),span.y-t); s=t+min(.5*ds,.025); width=max(foot*s,.001)/max(left,.2); }
+            else if(state==INSIDE) { ds=min(cloudStride(t)*(3.-2.*left),span.y-t); s=t+min(.5*ds,.025); width=max(foot*s,.001)/max(left,.2); }
             p=cloudOn(h,eye,d,s);
         }
         float3 air=p+anchor;
@@ -347,6 +356,7 @@ float cloudStamp() { return 1.+float(uint(sky.clock.z)&63u); }
 #ifdef MARCH
 #include "open-sky-cloud-rays.slang"
 [[vk::binding(15,0)]] Texture2D<float> cover : register(t10);
+float2 coverRead(int2 at) { uint v=uint(cover.Load(int3(at,0))); float2 far=exp2(float2(v&4095u,v>>12u)/136.5-10.); return select(far>5e5,float2(1e6),far); } // See coverPack.
 [[vk::binding(20,0)]] Texture2D<uint2> lastRays : register(t14); // What the last frame kept, and where its clouds were.
 [[vk::binding(21,0)]] Texture2D<float4> lastPlaces : register(t15);
 // Groups of rays take turns where the picture that lasts knows the clouds already. A group with any place that is new in
@@ -359,14 +369,36 @@ bool turnNow(uint2 group) {
     uint k=((group.x+group.y)&1u)+2u*(group.x&1u);
     return (frame+k+frame/(under.x*under.y))%turns==0u;
 }
-// Does the place that this ray goes through have a ray from before?
-bool rayKept(uint2 id,float2 pixel,float3 d) {
-    if(lamp.rebuilt.w<=0. || sky.previousEye.w<=0.) return false;
+// Where the clouds of this ray were in the last picture, from 0 to 1, or less than 0 if they were not in it.
+float2 rayBefore(uint2 id,float3 d) {
+    if(lamp.rebuilt.w<=0. || sky.previousEye.w<=0.) return -1.;
     float3 v=(sky.eye.xyz-sky.previousEye.xyz)*.001-cloudDrift(0.)+d*lastPlaces.Load(int3(id,0)).x;
     float z=dot(v,sky.previousForward.xyz);
     float2 was=float2(dot(v,sky.previousRight.xyz)/dot(sky.previousRight.xyz,sky.previousRight.xyz),dot(v,sky.previousUp.xyz)/dot(sky.previousUp.xyz,sky.previousUp.xyz))/max(z,1e-6)*float2(.5,-.5)+.5;
-    if(z<=0. || any(was<=0.) || any(was>=1.)) return false;
-    return cloudUnpack(lastRays.Load(int3(int2(was*lamp.rebuilt.xy),0))).age>=.9;
+    return z<=0. || any(was<=0.) || any(was>=1.) ? -1. : was;
+}
+// Does the place that this ray goes through have a ray from before, of land for a ray that ends there?
+bool rayKept(uint2 id,float3 d,bool land) {
+    float2 was=rayBefore(id,d);
+    if(was.x<0.) return false;
+    CloudKept k=cloudUnpack(lastRays.Load(int3(int2(was*lamp.rebuilt.xy),0))); return k.age>=.9 && (k.land>0.)==land;
+}
+// Kilometres along this ray that were clear in the last frame, also for the rays around it. Every fourth turn of a group
+// looks at all of the way, for clouds that are new in it. 0 where anything is not known.
+float rayClear(uint2 id,float3 d,uint2 group) {
+    uint turns=max(1u,uint(lamp.block.z));
+    if(((uint(sky.clock.z)/turns+group.x+2u*group.y)&3u)==0u) return 0.;
+    float2 was=rayBefore(id,d);
+    if(was.x<0.) return 0.;
+    int2 middle=int2(was*lamp.trace.xy), end=int2(lamp.trace.xy)-1; float first=1e4;
+    [loop] for(int k=0;k<9;++k) {
+        float4 place=lastPlaces.Load(int3(clamp(middle+int2(k%3,k/3)-1,0,end),0));
+        if(place.w<=0.) return 0.;
+        first=min(first,abs(place.y));
+    }
+    if(first>=1e3) return 0.;
+    float moves=length((sky.eye.xyz-sky.previousEye.xyz)*.001-cloudDrift(0.));
+    return max(0.,.96*first-.1-2.*turns*moves);
 }
 [[vk::binding(30,0)]] [format("rgba16f")] WTexture2D<float4> traceOut : register(u0);
 [[vk::binding(31,0)]] [format("rgba16f")] WTexture2D<float4> tracePlacesOut : register(u1);
@@ -397,10 +429,12 @@ void csCloudMarch(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint membe
     // Surfaces in front of every cloud hide them. Nothing else shortens a ray, or the outline of a hill would stay
     // behind in the picture that lasts.
     float far=0.;
-    [loop] for(int i=0;i<9;++i) far=max(far,cover.Load(int3(clamp(int2(id.xy)+int2(i%3,i/3)-1,0,int2(lamp.trace.xy)-1),0)));
+    [loop] for(int i=0;i<9;++i) far=max(far,coverRead(clamp(int2(id.xy)+int2(i%3,i/3)-1,0,int2(lamp.trace.xy)-1)).x);
+    // Rain hangs before land and clouds behind it, and one ray cannot tell which is which later. So it ends at the land.
+    float land=1e6; [branch] if(rainFalls()) { land=coverRead(int2(id.xy)).y*stretch; if(land<RAY_LAND || land>1e5) land=1e6; }
     GroupMemoryBarrierWithGroupSync();
     bool turn=turnNow(group.xy) || flashes();
-    if(!turn && all(float2(id.xy)<lamp.trace.xy) && (far*stretch>=span.x || rainFalls()) && !rayKept(id.xy,pixel,d)) wanted.or(1u);
+    if(!turn && all(float2(id.xy)<lamp.trace.xy) && (far*stretch>=span.x || rainFalls()) && !rayKept(id.xy,d,land<1e5)) wanted.or(1u);
     GroupMemoryBarrierWithGroupSync();
     turn=turn || wanted.load()!=0u;
     if(turn) {
@@ -424,24 +458,27 @@ void csCloudMarch(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint membe
             nearer|=uint2(v&1u|(v>>2u&1u)<<16u,v>>4u&1u)<<k; farther|=uint2(v>>1u&1u|(v>>3u&1u)<<16u,v>>5u&1u)<<k;
         }
         rainFound(wet,nearer,farther);
-        wet.span=float2(max(own.x,wet.span.x),min(min(own.y,wet.span.y),far*stretch));
+        wet.span=float2(max(own.x,wet.span.x),min(min(own.y,wet.span.y),min(far*stretch,land)));
     }
-    bool closes=reach>.8*lamp.march.z && far*stretch>lamp.march.z;
-    if((span.y<=span.x || far*stretch<span.x) && wet.span.y<=wet.span.x && !closes) {
+    bool closes=reach>.8*lamp.march.z && min(far*stretch,land)>lamp.march.z;
+    if((span.y<=span.x || min(far*stretch,land)<span.x) && wet.span.y<=wet.span.x && !closes) {
         traceOut.Store(id.xy,float4(0,0,0,1));
-        // The last lane says that nothing is known here, or when a ray found no cloud.
-        tracePlacesOut.Store(id.xy,float4(lamp.march.z,1e4,0,span.y>span.x ? 0. : cloudStamp()));
+        // The last lane says that nothing is known here, or when a ray found no cloud. The second is below 0 for one that
+        // ended at land.
+        tracePlacesOut.Store(id.xy,land<1e5 ? float4(land,-land,0,cloudStamp()) : float4(lamp.march.z,1e4,0,span.y>span.x ? 0. : cloudStamp()));
         return;
     }
     // Width of a rebuilt pixel at one kilometre.
     float foot=length(sky.up.xyz)*2.*sky.screen.w*lamp.rebuilt.z;
     RainRay falls=rainNone();
-    [branch] if(wet.span.y>wet.span.x) falls=rainTrace(h,eye,d,wet,foot);
+    [branch] if(wet.span.y>wet.span.x) falls=rainTrace(h,eye,d,wet,foot,min(far*stretch,land));
     // Nothing is seen of a cloud behind land or behind dense rain.
-    span=far*stretch<span.x || (falls.left<.01 && !falls.behind) ? float2(0,-1) : span;
+    span=min(far*stretch,land)<span.x || (falls.left<.01 && !falls.behind) ? float2(0,-1) : float2(span.x,min(span.y,land));
+    if(span.y>span.x) span.x=min(span.y,max(span.x,rayClear(id.xy,d,group.xy)));
     CloudRay o=cloudTrace(h,eye,d,span,foot,int(lamp.march.x),falls);
     if(closes) cloudsBeyond(o,h,eye,d,reach);
     traceOut.Store(id.xy,float4(o.light,o.left));
+    if(land<1e5) { o.place=min(o.place,land); o.first=-clamp(o.first,.001,land); }
     tracePlacesOut.Store(id.xy,float4(o.place,o.first,min(o.flash,6e4),cloudStamp()));
 }
 #endif
@@ -483,7 +520,7 @@ void csCloudWhole(uint3 id:SV_DispatchThreadID) {
                 if((v&1u)!=0u) { if(k<32) nearer.x|=bit; else nearer.y|=bit; }
                 if((v&2u)!=0u) { if(k<32) farther.x|=bit; else farther.y|=bit; }
             }
-            rainFound(wet,nearer,farther); falls=rainTrace(h,eye,d,wet,foot);
+            rainFound(wet,nearer,farther); falls=rainTrace(h,eye,d,wet,foot,1e9);
         }
     }
     if(span.y<=span.x && falls.left>=1. && reach<=.8*lamp.march.z) { wholeOut.Store(at,float4(high.rgb,1.-high.a)); return; }
@@ -513,7 +550,7 @@ void csCloudAround(uint3 id:SV_DispatchThreadID) {
         // No history sharpens or calms the light of a flash. Rays count less to the sides, so that what a view reads
         // between these values has no steps where a dark scrap ends.
         float side=float((k%3==1 ? 2 : 1)*(k/3==1 ? 2 : 1)); flash+=side*q.z; smoothed+=side;
-        float o=1.-c.a; place+=o*q.x; opaque+=o; first=min(first,q.y); open=min(open,q.x);
+        float o=1.-c.a; place+=o*q.x; opaque+=o; first=min(first,abs(q.y)); open=min(open,q.x);
     }
     if(known<=0.) { cloudPlacesOut.Store(id.xy,float4(1e3,1e4,0,0)); aroundOut.Store(id.xy,0u); return; } // Behind land.
     mean/=known; second=sqrt(max(0.,second/known-mean*mean));
@@ -536,17 +573,17 @@ void csCloudRebuild(uint3 id:SV_DispatchThreadID) {
     float2 uv=(id.xy+.5)/lamp.rebuilt.xy, at=uv*lamp.trace.xy-lamp.trace.zw, pixels=sky.screen.xy/lamp.rebuilt.xy;
     int2 middle=int2(floor(at+.5)), end=int2(lamp.trace.xy)-1; int3 nearest=int3(clamp(middle,0,end),0);
     float4 place=cloudPlaces.Load(nearest);
-    if(place.w<=0.) { raysOut.Store(id.xy,uint2(0,4095u)); return; } // Behind land. Nothing here is ever shown.
+    if(place.w<=0.) { raysOut.Store(id.xy,uint2(0,2047u)); return; } // Behind land. Nothing here is ever shown.
     // Did a ray of this frame go through this very place?
     float2 beside=(float2(middle)-at)*lamp.rebuilt.xy/lamp.trace.xy;
-    bool hit=all(abs(beside)<=.5) && tracePlaces.Load(nearest).w==cloudStamp();
+    float4 there=tracePlaces.Load(nearest); bool hit=all(abs(beside)<=.5) && there.w==cloudStamp(); float land=there.y<0. ? 1. : 0.;
     // The same piece of air in the last picture.
     float3 ray=skyRay(uv*sky.screen.xy); ray/=length(ray);
     float3 moved=(sky.eye.xyz-sky.previousEye.xyz)*.001-cloudDrift(0.), v=moved+ray*place.x;
     float z=dot(v,sky.previousForward.xyz);
     float2 ndc=float2(dot(v,sky.previousRight.xyz)/dot(sky.previousRight.xyz,sky.previousRight.xyz),dot(v,sky.previousUp.xyz)/dot(sky.previousUp.xyz,sky.previousUp.xyz))/max(z,1e-6);
     float2 was=ndc*float2(.5,-.5)+.5;
-    CloudKept kept; kept.seen=0; kept.spot=0; kept.age=0.;
+    CloudKept kept; kept.seen=0; kept.spot=0; kept.age=0.; kept.land=0.;
     if(lamp.rebuilt.w>0. && sky.previousEye.w>0. && z>0. && all(was>0.) && all(was<1.)) {
         // The ray nearest to this place is kept, and only its spot moves. Mostly it is the one in the place itself. If not,
         // it is one on the sides where the borders are nearest.
@@ -557,7 +594,7 @@ void csCloudRebuild(uint3 id:SV_DispatchThreadID) {
             c.spot+=float2(n)+.5-to; float far=dot(c.spot*pixels,c.spot*pixels)+(c.age<.5 ? 1. : 0.);
             if(c.age>0. && far<best) { best=far; kept=c; }
         }
-        kept.spot=clamp(kept.spot,-1.5,1.5);
+        kept.spot=clamp(kept.spot,-1.5,1.5); kept.seen.rgb*=lamp.block.x;
         uint4 near=around.Load(nearest); float4 mean=f16tof32(near&65535u), room=f16tof32(near>>16u);
         // How far places that lie behind each other move apart, in pixels. Where they do not, history knows better than
         // the few rays of one frame, which miss what is thin.
@@ -574,18 +611,19 @@ void csCloudRebuild(uint3 id:SV_DispatchThreadID) {
     }
     if(hit) {
         // Rays through the same spot are averaged as long as they agree. One through another replaces what was there.
-        float4 now=trace.Load(nearest); float2 off=(kept.spot-beside)*pixels; bool same=kept.age>.9 && dot(off,off)<.02;
+        float4 now=trace.Load(nearest); float2 off=(kept.spot-beside)*pixels; bool same=kept.age>.9 && dot(off,off)<.02 && kept.land==land;
         float differs=max(4.*abs(now.a-kept.seen.a),2.*abs(now.g-kept.seen.g)/max(max(now.g,kept.seen.g),1e-5));
         float share=same ? max(1./(kept.age+1.),saturate(differs)) : 1.;
-        kept.seen=lerp(kept.seen,now,share); kept.spot=lerp(kept.spot,beside,share); kept.age=same ? min(kept.age+1.,max(1.,lamp.rebuilt.w)) : 1.;
+        kept.seen=lerp(kept.seen,now,share); kept.spot=lerp(kept.spot,beside,share); kept.age=same ? min(kept.age+1.,max(1.,lamp.rebuilt.w)) : 1.; kept.land=land;
     } else if(kept.age<=0.) {
         // New in the picture: what lies between the rays of this frame.
         float weight=0.; int2 base=int2(floor(at));
         [loop] for(int k=0;k<4;++k) {
             int2 n=base+int2(k&1,k>>1); int3 p=int3(clamp(n,0,end),0); float2 far=1.-abs(at-float2(n));
-            float w=(far.x*far.y+1e-4)*step(1e-6,tracePlaces.Load(p).w); kept.seen+=w*trace.Load(p); weight+=w;
+            float w=(far.x*far.y+1e-4)*step(1e-6,tracePlaces.Load(p).w); if((tracePlaces.Load(p).y<0.)!=(land>0.)) w*=1e-3;
+            kept.seen+=w*trace.Load(p); weight+=w;
         }
-        kept.seen=weight>0. ? kept.seen/weight : f16tof32(around.Load(nearest)&65535u); kept.age=.05;
+        kept.seen=weight>0. ? kept.seen/weight : f16tof32(around.Load(nearest)&65535u); kept.age=.05; kept.land=land;
     }
     raysOut.Store(id.xy,cloudPack(kept,frac(52.9829189*frac(dot(float2(id.xy)+5.588238*float(uint(sky.clock.z)&63u),float2(.06711056,.00583715))))));
 }

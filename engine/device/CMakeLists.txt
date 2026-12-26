@@ -621,6 +621,7 @@ engine_open_shader(stars-ps open-sky-stars psOpenStars fragment -DPHOTOMETRIC=1)
 engine_open_shader(cloud-noise open-sky-cloud-bodies csCloudNoise compute -DNOISE=1)
 engine_open_shader(cloud-noise-level open-sky-cloud-bodies csCloudNoiseLevel compute -DNOISE_LEVEL=1)
 engine_open_shader(cloud-near open-sky-cloud-bodies csCloudNear compute -DNEAR=1)
+engine_open_shader(cloud-storm open-sky-cloud-bodies csCloudStorm compute -DSTORM=1)
 engine_open_shader(cloud-far open-sky-cloud-bodies csCloudFar compute -DFAR=1)
 engine_open_shader(cloud-high open-sky-cloud-bodies csCloudHigh compute -DHIGH=1)
 engine_open_shader(cloud-depths open-sky-cloud-light csCloudDepths compute -DDEPTHS=1)
@@ -651,9 +652,13 @@ engine_open_shader(over-whole open-sky-over psCloudsWhole fragment -DPHOTOMETRIC
 engine_open_shader(over-plane open-sky-over psCloudsPlane fragment -DPHOTOMETRIC=1 -DPLANE=1)
 engine_open_shader(over-near open-sky-over psCloudsNear fragment -DPHOTOMETRIC=1 -DNEAR=1)
 engine_open_shader(over-near-many open-sky-over psCloudsNear fragment -DPHOTOMETRIC=1 -DNEAR=1 -DDEPTH_SAMPLES=4)
-# The temporal resolve that does not follow the history of an even sky.
+# These hide the steps of 8 bits in an even sky, each where it writes the codes of the display. With temporal scaling the
+# resolve does not follow the history of an even sky either.
+engine_open_shader(output-ps output psOutput fragment -DDISPLAY=1 -DOPEN_SKY=1)
+engine_open_shader(resolve-ps resolve psResolve fragment -DPHOTOMETRIC=1 -DOPEN_SKY=1)
+engine_open_shader(resolve4-ps resolve psResolve fragment -DPHOTOMETRIC=1 -DOPEN_SKY=1 -DFOUR_SAMPLES=1)
 foreach(linear IN ITEMS "" linear-)
-    set(flags -DPHOTOMETRIC=1 -DRECONSTRUCTION=1 -DOPEN_SKY=1)
+    set(flags -DPHOTOMETRIC=1 -DOPEN_SKY=1 -DRECONSTRUCTION=1)
     if(linear)
         list(APPEND flags -DLINEAR_OUTPUT=1)
     endif()

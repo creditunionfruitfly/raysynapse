@@ -49,6 +49,14 @@ async function play(): Promise<void> {
     cameras.step(seconds);
   });
   await renderer.ready;
+  // An open sky has its clouds some frames after the first picture. The loading screen stays for them, two seconds at most.
+  const until = performance.now() + 2000;
+  for (let covered = true; covered;) {
+    await new Promise(requestAnimationFrame);
+    const now = renderer.stats.openSky, waits = !now || now.tier === 'off' || now.cloudsComing;
+    covered = renderer.effects.openSky.tier !== 'off' && waits && performance.now() < until;
+    document.body.classList.toggle('loading', covered);
+  }
   say();
 }
 

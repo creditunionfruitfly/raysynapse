@@ -2,7 +2,17 @@
 
 Notable changes to the RaySynapse developer preview are recorded here.
 
-## [Unreleased](https://github.com/georgevibing/raysynapse/compare/v0.1.0-alpha.10...HEAD)
+## [Unreleased](https://github.com/georgevibing/raysynapse/compare/v0.1.0-alpha.11...HEAD)
+
+### Changed
+
+- [Virtual geometry](docs/virtual-geometry.md) draws in a game with [baked light](docs/baked-light.md). It was off for the whole game before. Characters and copies that take one baked value for the draw come from its pieces, and so does every model without baked light of its own. A model with values for its vertices keeps its detail levels, and `virtualGeometry().reason` counts them.
+
+### Fixed
+
+- Shape keys now count as motion for [bodies posed on the graphics card](docs/stage.md#pose-crowds-on-the-gpu). The renderer used to see only the joints move. In our test scene the picture that is smoothed over frames comes a little closer to the one without smoothing.
+
+## [0.1.0-alpha.11](https://github.com/georgevibing/raysynapse/releases/tag/v0.1.0-alpha.11) · 2026-12-26
 
 ### Added
 
@@ -24,13 +34,14 @@ Notable changes to the RaySynapse developer preview are recorded here.
 
 ### Changed
 
-- Games with many compressed textures start sooner on Windows. The [UASTC textures](docs/loading.md) are prepared on several cores.
-- A [view](docs/display.md) without shadows, such as a map in the corner, costs the processor less, and leaves the shadows of the other views alone.
+- Games with many compressed textures start sooner on Windows. The [UASTC textures](docs/loading.md) are prepared on several cores: 42 ms for 24 megapixels where it took 294, on a processor with 24 threads.
+- A [view](docs/display.md) without shadows, such as a map in the corner, costs the processor less, and leaves the shadows of the other views alone. A changed [cutaway](docs/cutaways.md) no longer draws the shadows of an object with its own shader again.
 - Models that get the same image with [`Stage::retexture`](docs/stage.md#change-a-texture-while-the-game-runs), or `setTexture` in TypeScript, share it in memory. Forty walls of one stone used to fill the 512 MB that a stage has for textures.
 - **TypeScript games look different.** The exposure adapts to bright and dark places, and from `medium` up light bounces off walls and floors, as in the C++ starter. To keep the old picture give `createRenderer` `pipeline: { diffuseGrid: false }` and `effects: { exposure: { mode: 'manual' } }`. A game that sets `lighting.exposure` keeps its fixed exposure.
 - The notes for agents in a new C++ game are half as long. The formats of answers and state files have [a page of their own](docs/agent-json.md).
 - Errors of the TypeScript package name what there is: the material names of a model, the options of a setting, and the vertex and the number that a mesh cannot have.
 - Small changes to a scene are cheap enough for every frame. On Windows [`Pipeline::edit`](engine/device/README.md#edit-a-scene-under-its-pipeline) takes less than 0.1 ms on the processor for a material, 100 vertices or one object more, where it took 0.2 to 0.6 ms and now and then 9. With [probe light](docs/indirect-light.md) the frame after a change no longer stalls for 10 to 15 ms, in a browser neither.
+- **Bake walkable maps again.** [`map.load`](docs/navigation.md#save-it-or-build-it-before-the-game-ships) refuses baked ground from alpha 10 and says so, because maps now hold the places to jump. A crowd in a saved game from alpha 10 is not restored either: `crowd.restore` returns `false` and changes nothing. Saved doors and physics still load.
 - Animated models cost less to pose. A frame poses the vertices that its view and its shadows draw, and a body that nothing draws costs only its joints. [Import a model again](docs/lod.md#cost) to get all of it. The picture stays the same.
 - `virtualGeometry().waiting` no longer says 0 while pieces are still on their way: not before the first answer of a view, not in a frame of a browser without an answer, and not when a second view has all it needs.
 - `stage.images().waiting` counts a new image until a view has looked at it. It said 0 for up to eight frames after a model came, so a loading screen that waited for it opened too early.

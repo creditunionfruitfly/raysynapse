@@ -53,11 +53,12 @@ CloudResult psCloudsWhole(SkyVarying i) {
 #include "open-sky-cloud-rays.slang"
 // The clouds between the eye and something `far` kilometres away along the ray: light, and what is left behind them.
 float4 cloudsOver(float2 uv,float far) {
-    float4 c=cloudMix(clouds,uv,over.rays.xy,over.rays.zw), p=places.SampleLevel(smooth,uv+over.spot.xy,0);
+    float ends; float4 c=cloudMix(clouds,uv,over.rays.xy,over.rays.zw,far>RAY_LAND && far<1e5 ? 1. : 0.,ends), p=places.SampleLevel(smooth,uv+over.spot.xy,0);
     c.rgb+=p.z*over.flash.rgb;
     if(far>=1e5 || c.a>=1.) return c;
     // Thinned evenly from the first cloud on, so that the mean place is right.
-    float share=saturate(1.02-1.02*exp(-max(0.,far-p.y)/max(.01,p.x-p.y)));
+    // A ray that ended at the land knows it already.
+    float share=lerp(saturate(1.02-1.02*exp(-max(0.,far-p.y)/max(.01,p.x-p.y))),1.,ends);
     return float4(c.rgb*share,lerp(1.,c.a,share));
 }
 // Weather and fog lie in front of the clouds, and they are in the picture already.

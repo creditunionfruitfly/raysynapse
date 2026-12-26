@@ -19,7 +19,8 @@ const MODES = ['sun', 'pages', 'sun-gpu', 'pages-gpu', 'cascades', 'cascades-gpu
 const SKIN_PIXELS = 0;
 const PHASES = ['empty', ...Array.from({ length: STEPS }, (_, i) => `step${i}`), 'grown-feed', 'grown', 'grown-alt',
   'cleared', 'again', 'fresh', 'fresh-feed', 'fresh-alt', 'history-edit', 'history-plain',
-  'some-hidden', 'shown-again', 'shown-settled', 'plain-grown', 'plain-fresh'];
+  'some-hidden', 'shown-again', 'shown-settled', 'shape-starts', 'shape-moves', 'shape-plain', 'shape-stops',
+  'shape-returns', 'plain-grown', 'plain-fresh'];
 
 async function capture(player, out) {
   mkdirSync(out);
@@ -108,11 +109,11 @@ function check(dir) {
       // Skeletons posed on the GPU draw the picture that vertices posed on the CPU draw.
       const cpu = read(mode.slice(0, -4));
       for (const name of ['step4', 'step7', 'grown', 'grown-feed', 'grown-alt', 'again', 'history-edit', 'some-hidden',
-        'shown-settled'])
+        'shown-settled', 'shape-plain'])
         assert(count(image[name], cpu[name]) <= SKIN_PIXELS, `${mode}: ${name} differs from the CPU pose`);
       // Motion adds up over several frames here, so the last bit of a colour may round differently.
-      assert(image['shown-again'].every((value, at) => Math.abs(value - cpu['shown-again'][at]) <= 1),
-        `${mode}: shown-again differs from the CPU pose`);
+      for (const name of ['shown-again', 'shape-starts', 'shape-moves', 'shape-stops', 'shape-returns'])
+        assert(image[name].every((value, at) => Math.abs(value - cpu[name][at]) <= 1), `${mode}: ${name} differs from the CPU pose`);
     }
     console.log(`${mode}: grown, cleared, refilled and history frames passed`);
   }
