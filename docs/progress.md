@@ -24,6 +24,16 @@ The site builder in `31b4b93e` omitted two modules that the importer loads when 
 
 On a local site with a fresh viewer build, the starter yard, a material with extra lobes and two KTX2 models (UASTC and ETC1S) all loaded on hardware WebGPU. The yard retained its camera and light warnings. With WebGPU missing or a simulated fallback adapter, the page showed guidance before fetching the player. The pinned release viewer is unchanged.
 
+## Check motion and edits after removing unused flags
+
+26 December 2026 · Adoption P1.1 · Rendering P2.4 and P3.3 · RTX 4090, driver 616.92 · Windows Direct3D 12 and Chromium 161 WebGPU.
+
+Removed two write-only flags from the device backends. The pipeline still tracks GPU deformation for motion. On each backend, compare `31b4b93e` with this change using the [kit checks](../examples/kit-check/README.md) at 960 × 540 with `--vectors`, `--edits` and `--views`.
+
+All 20 motion frames per backend matched byte for byte. The worst vector error was about 0.0892 pixels, below the 0.25 limit. Both versions passed 24 Direct3D and 22 WebGPU edit pairs and seven view setups each. Direct3D also recovered after forced device loss.
+
+Four probe edit images and 35 views varied on each backend, including on repeats of the original build. The view differences were at most one code value. The probe edits passed the existing mean limit of 0.05 on a 255 scale. Individual pixels can differ more. These are correctness checks only.
+
 ## Ray-traced shadows cost only the games that have them
 
 26 December 2026 · [Ray-traced shadows](ray-traced-shadows.md), [how it works](engineering/how-it-works.md) · Direct3D 12 on an RTX 4090 at 1920 × 1080
