@@ -28,17 +28,19 @@ struct CloudDepths {
         }
         return all;
     }
-    // CloudLamp::block for the passes of a frame, side x side x 1 each. They come in an order that jumps, so no edge
-    // travels through the sky. A turn takes blocks / count frames. The first frame and one after a cut want them all.
-    static std::vector<glm::vec4> due(unsigned frame, unsigned count = 1) {
+    // CloudLamp::block for the passes of a frame, side x side columns each, from number `first` of all turns on. They come
+    // in an order that jumps, so no edge travels through the sky. The first frame and one after a cut want them all.
+    static std::vector<glm::vec4> due(unsigned first, unsigned count = 1) {
         std::vector<glm::vec4> some;
         for (unsigned i = 0; i < std::min(count, blocks); ++i) {
-            const unsigned k = (frame * count + i) * 7 % blocks;
+            const unsigned k = (first + i) % blocks * 7 % blocks;
             some.push_back({k % across * side, k / across % across * side, 0, k / (across * across)});
         }
         return some;
     }
     static std::vector<glm::vec4> everything() { return due(0, blocks); }
+    static constexpr float behind = 1.5;  // Degrees that the light may turn in the time that all blocks take.
+    static constexpr unsigned most = 12;  // Blocks in a frame, when it turns fast or jumps.
 };
 
 // How a tier draws clouds.
@@ -49,6 +51,9 @@ struct CloudTier {
     float kept;       // CloudLamp::rebuilt.w once history is there.
     unsigned blocks;  // Of the light volume in each frame.
     unsigned tall = 1; // How many times a place is as high as it is wide. Half the memory for 2.
+    // Frames from turn to turn of a group of 8 x 8 rays. Groups wait only where the picture that lasts knows every cloud.
+    // With 1 every ray works in every frame.
+    unsigned turns = 1;
 
     // Places of a view: CloudLamp::rebuilt.xy.
     glm::uvec2 places(glm::uvec2 view) const { return (view + glm::uvec2(rebuilt, rebuilt * tall) - 1u) / glm::uvec2(rebuilt, rebuilt * tall); }
