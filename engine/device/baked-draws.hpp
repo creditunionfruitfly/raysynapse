@@ -1,0 +1,107 @@
+#pragma once
+#include "../render/scene.hpp"
+#include <algorithm>
+#include <cstdint>
+#include <map>
+#include <span>
+#include <utility>
+#include <vector>
+
+namespace engine::gpu::detail {
+// Which draws have values of their own in Scene::baked. Clusters have corners and no vertices, so they draw without
+// those values. A draw that has some keeps its triangles.
+//
+// The Pipeline asks for each draw with clusters in each frame. A mesh is looked through once, for all of its copies, and
+// again after an edit that touches it.
+class BakedDraws {
+  public:
+    // The device has read the scene.
+    void begin(const render::Scene& from) {
+        scene = &from;
+        size = from.baked.size();
+        meshes.clear();
+        draws.clear();
+    }
+    // Whether a vertex of the draw has another value than a neutral one.
+    [[nodiscard]] bool operator()(unsigned id) {
+        if (!size)
+            return false;
+        if (draws.size() < scene->draws.size())
+            draws.resize(scene->draws.size(), UNKNOWN);
+        auto& known = draws[id];
+        if (known == UNKNOWN)
+            known = look(scene->draws[id]) ? VALUES : NEUTRAL;
+        return known == VALUES;
+    }
+    // The scene changed under the device.
+    void edited(const render::SceneEdit& change) {
+        const auto old = std::exchange(size, scene->baked.size());
+        for (const auto& r : change.draws)
+            for (std::size_t id = r.first; id < std::min(draws.size(), std::size_t(r.first) + r.count); ++id)
+                draws[id] = UNKNOWN;
+        // Entries that came or went count as changed, whatever the edit lists.
+        const Runs vertices(change.vertices), indices(change.indices);
+        const auto less = std::min(old, size), more = std::max(old, size);
+        bool any = false;
+        for (auto mesh = meshes.begin(); mesh != meshes.end();) {
+            auto& [first, count] = mesh->first;
+            auto& known = mesh->second;
+            if (indices.touch(first, count)) {
+                mesh = meshes.erase(mesh), any = true;
+                continue;
+            }
+            if (known.state != UNKNOWN && (vertices.touch(known.low, known.high - known.low + 1) || (less < more && known.low < more && known.high >= less)))
+                known.state = UNKNOWN, any = true;
+            ++mesh;
+        }
+        if (any)
+            std::ranges::fill(draws, UNKNOWN);
+    }
+
+  private:
+    enum State : std::uint8_t { UNKNOWN, NEUTRAL, VALUES };
+    struct Mesh {
+        std::uint32_t low = 0, high = 0; // Its vertices, both included.
+        State state = UNKNOWN;
+    };
+    // Ranges of an edit, with one around all of them for the meshes that are far from every one.
+    struct Runs {
+        std::span<const render::SceneEdit::Range> all;
+        std::uint64_t from = UINT64_MAX, to = 0;
+        explicit Runs(std::span<const render::SceneEdit::Range> ranges) : all(ranges) {
+            for (const auto& r : all)
+                if (r.count)
+                    from = std::min(from, std::uint64_t(r.first)), to = std::max(to, std::uint64_t(r.first) + r.count);
+        }
+        [[nodiscard]] bool touch(std::uint64_t first, std::uint64_t count) const {
+            const auto end = first + count;
+            return first < to && from < end && std::ranges::any_of(all, [&](const auto& r) { return r.first < end && first < std::uint64_t(r.first) + r.count; });
+        }
+    };
+    [[nodiscard]] bool look(const render::Draw& draw) {
+        if (!draw.indexCount)
+            return false;
+        const auto& indices = scene->indices;
+        // The caller has let go of what the device read. The triangles are right in every case.
+        if (scene->baked.size() < size || draw.firstIndex > indices.size() || draw.indexCount > indices.size() - draw.firstIndex)
+            return true;
+        const auto [at, fresh] = meshes.try_emplace({draw.firstIndex, draw.indexCount});
+        auto& mesh = at->second;
+        if (fresh) {
+            const auto [low, high] = std::ranges::minmax(std::span(indices).subspan(draw.firstIndex, draw.indexCount));
+            mesh.low = low, mesh.high = high;
+        }
+        if (mesh.state == UNKNOWN) {
+            const auto end = std::min(size, std::size_t(mesh.high) + 1), first = std::min(end, std::size_t(mesh.low));
+            const bool plain = std::ranges::all_of(std::span(scene->baked).subspan(first, end - first), [](const auto& entry) { return entry == render::BakedLight{}; });
+            mesh.state = plain ? NEUTRAL : VALUES;
+        }
+        return mesh.state == VALUES;
+    }
+
+    const render::Scene* scene = nullptr;
+    std::size_t size = 0; // Entries that the device has read.
+    std::map<std::pair<std::uint32_t, std::uint32_t>, Mesh> meshes; // By first index and count.
+    std::vector<State> draws;
+};
+} // namespace engine::gpu::detail

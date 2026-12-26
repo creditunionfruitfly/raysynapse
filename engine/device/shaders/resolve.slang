@@ -555,6 +555,10 @@ Outline outline(float2 position,int2 pixel,float4 mv) {
 #include "field-resolve.slang"
 #endif
 
+#ifdef OPEN_SKY
+#include "steps.slang"
+#endif
+
 Resolved psResolve(float4 position:SV_Position) {
 #ifdef WEB
     // A quad at an odd edge has pixels beyond it. They stand for the edge. See neighbours.
@@ -839,6 +843,9 @@ Resolved psResolve(float4 position:SV_Position) {
 #else
     if(frame.finishBloom.z<=0.) {
         o.display=float4(toDisplay(value*frame.ambientExposure.w),1);
+#ifdef OPEN_SKY
+        o.display.rgb=hideSteps(o.display.rgb,position.xy);
+#endif
     } else {
         float3 exposed=max(0,value*frame.ambientExposure.w);
         int debugMode=int(frame.finishBloom.y+.5);
@@ -848,6 +855,9 @@ Resolved psResolve(float4 position:SV_Position) {
             [branch] if(frame.finishBloom.x>0.)
                 exposed+=opticalBloom(pixel,bloomCenter)*(frame.finishBloom.x*.25);
             o.display=float4(toFinishedDisplay(exposed,frame.finishTone),1);
+#ifdef OPEN_SKY
+            o.display.rgb=hideSteps(o.display.rgb,position.xy);
+#endif
         }
     }
 #endif

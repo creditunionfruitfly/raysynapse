@@ -22,8 +22,8 @@ class OutputPass {
     static constexpr UINT RING = 64;    // Readback entries of 32 bytes.
     static constexpr UINT STRIDE = 256; // Bytes of state per view slot, as output.slang lays them out.
 
-    // pyramid: also create the bloom pyramid (Quality::bloomPyramid).
-    void create(Context& context, const std::filesystem::path& directory, bool pyramid = false) {
+    // pyramid: also create the bloom pyramid (Quality::bloomPyramid). program: what writes the display.
+    void create(Context& context, const std::filesystem::path& directory, bool pyramid = false, const char* program = "output-ps.dxil") {
         const D3D12_DESCRIPTOR_RANGE image{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 0, 0};
         const D3D12_DESCRIPTOR_RANGE glow{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 2, 0, 0};
         D3D12_ROOT_PARAMETER constants{};
@@ -41,7 +41,7 @@ class OutputPass {
         meter = build(context, compute, "Create exposure meter");
         compute.CS = adaptCs.code();
         adapt = build(context, compute, "Create exposure adaptation");
-        const Shader vs(directory / "output-vs.dxil"), ps(directory / "output-ps.dxil");
+        const Shader vs(directory / "output-vs.dxil"), ps(directory / program);
         auto desc = graphics(root.Get(), vs, ps.code(), true, true);
         desc.NumRenderTargets = 1;
         desc.RTVFormats[0] = OUTPUT_FORMAT;

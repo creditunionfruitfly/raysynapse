@@ -15,7 +15,8 @@ class OcclusionPass {
   public:
     static constexpr UINT SLOTS = 1 + UINT(maxTargets); // Window, then each render target.
 
-    void create(Context& context, const std::filesystem::path& directory, UINT sceneSamples, bool probes) {
+    // `air`: the prefix of the programs that know the clouds of an open sky, or empty.
+    void create(Context& context, const std::filesystem::path& directory, const std::string& air, UINT sceneSamples, bool probes) {
         const D3D12_DESCRIPTOR_RANGE images{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 2, 0, 0, 0};
         D3D12_ROOT_PARAMETER constants{};
         constants.ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
@@ -23,9 +24,10 @@ class OcclusionPass {
         const std::array params{constants, table(images), descriptor(D3D12_ROOT_PARAMETER_TYPE_UAV, 0),
                                 descriptor(D3D12_ROOT_PARAMETER_TYPE_SRV, 2),
                                 descriptor(D3D12_ROOT_PARAMETER_TYPE_UAV, 1),
-                                descriptor(D3D12_ROOT_PARAMETER_TYPE_SRV, 3)};
+                                descriptor(D3D12_ROOT_PARAMETER_TYPE_SRV, 3),
+                                descriptor(D3D12_ROOT_PARAMETER_TYPE_SRV, 4)}; // Cloud shadow.
         const std::array nearest{sampler(0, D3D12_FILTER_MIN_MAG_MIP_POINT, D3D12_TEXTURE_ADDRESS_MODE_CLAMP)};
-        root = signature(*context.gpu.Get(), params, nearest);
+        root = signature(*context.gpu.Get(), std::span(params).first(air.empty() ? 6 : 7), nearest);
         const std::string four = sceneSamples == 4 ? "4" : "";
         const Shader horizonCs(directory / ("ambient-occlusion-horizon" + four + ".dxil"));
         const Shader filterCs(directory / ("ambient-occlusion-filter" + four + ".dxil"));
@@ -34,10 +36,10 @@ class OcclusionPass {
         compute.CS = horizonCs.code();
         horizon = build(context, compute, "Create ambient occlusion horizons");
         if (probes) {
-            const Shader tracedCs(directory / ("ambient-occlusion-traced" + four + ".dxil"));
+            const Shader tracedCs(directory / (air + "ambient-occlusion-traced" + four + ".dxil"));
             compute.CS = tracedCs.code();
             traced = build(context, compute, "Create traced occlusion");
-            const std::array names{"ambient-occlusion-point-rays" + four, std::string("ambient-occlusion-point-smooth"),
+            const std::array names{air + "ambient-occlusion-point-rays" + four, std::string("ambient-occlusion-point-smooth"),
                                    "ambient-occlusion-point-filter" + four};
             for (std::size_t i = 0; i < names.size(); ++i) {
                 const Shader pointCs(directory / (names[i] + ".dxil"));
@@ -92,9 +94,9 @@ class OcclusionPass {
 
     // After the camera pass, with its depth in DEPTH_WRITE and motion readable by pixel
     // shaders. Leaves both as it found them. Rebinds nothing of the caller's. A frame that names light
-    // points traces from them.
+    // points traces from them. `clouds`: what they leave of the sun, or zeros, for programs with a prefix. Else 0.
     void record(Context& context, List& list, UINT slot, UINT flight, ID3D12Resource& depth, ID3D12Resource& motion,
-                const detail::OcclusionFrame& frame, const AmbientOcclusion& settings, ID3D12Resource* trees) {
+                const detail::OcclusionFrame& frame, const AmbientOcclusion& settings, ID3D12Resource* trees, GpuAddress clouds) {
         auto& view = views.at(slot);
         const UINT first = (slot * FRAME_COUNT + flight) * 2;
         D3D12_SHADER_RESOURCE_VIEW_DESC z{};
@@ -125,6 +127,8 @@ class OcclusionPass {
         list.SetComputeRootUnorderedAccessView(4, view.fields[step.write]->GetGPUVirtualAddress());
         if (rays)
             list.SetComputeRootShaderResourceView(5, trees->GetGPUVirtualAddress());
+        if (rays && clouds)
+            list.SetComputeRootShaderResourceView(6, clouds);
         const UINT groupsX = (view.width + 7) / 8, groupsY = (view.height + 7) / 8;
         const bool points = frame.eye.w > 0;
         if (points) {

@@ -39,6 +39,10 @@ float3 patchLight(float3 p,float3 n) {
             if(!patchClear(first,end,face,p,d,.0001*inv)) continue;
             // Oriented disk form factor, bounded at contact. Fade the last fifth of support.
             float weight=cosine*height*inv*inv*cell.w/(PI*d2+cell.w);
+#ifdef OPEN_AIR
+            // The last number is the share that the sun has of this light.
+            weight*=1.-localRecord(at+4u).w*(1.-cloudLeft);
+#endif
             sum+=localRecord(at+4u).xyz*(weight*(1.-smoothstep(.8*radius,radius,d2*inv)));
         }
     }

@@ -5,6 +5,7 @@
 #include "clusters.hpp"
 #include "diffuse-set.hpp"
 #include "hidden.hpp"
+#include "baked-draws.hpp"
 #include "light-points.hpp"
 #include "device.hpp"
 #include "frame-stats.hpp"
@@ -1121,6 +1122,9 @@ class Pipeline final {
         // First of 16 words in lightWords for the light of an open sky, which the graphics card writes there. 0 for none.
         unsigned distantWord = 0;
         static constexpr unsigned distantScale = 21; // Words from there to the scale of that light.
+        // The word of flags in the header of bounce light, and the flag for a map of what clouds leave of the sun. The
+        // transport sets it once it has that map. See shaders/cloud-shade.slang.
+        static constexpr unsigned bounceFlags = 10, bounceClouds = 16;
         bool lampMoved = false;    // A mesh light moved in the last frames. Traced occlusion forgets faster.
         bool diffuseMasks = false;
         bool hasLocalLights() const { return (shadeOffset ? shadeOffset : lobeOffset ? lobeOffset : diffuseOffset ? diffuseOffset : patchOffset ? patchOffset : lightWords.size()) > 4; }
@@ -1133,6 +1137,7 @@ class Pipeline final {
         std::vector<render::shadows::State> casters;
         // Quality::virtualGeometry: what each draw asks for, and the lists of this frame.
         std::vector<clusters::Choice> choices;
+        detail::BakedDraws* baked = nullptr; // Quality::bakedLight: which of them have values that clusters cannot show.
         clusters::Lists picked;
         clusters::Store* store = nullptr; // Null when this frame draws detail levels alone.
         clusters::Store* feed = nullptr;  // Pages wait there for a frame, whether or not this one draws clusters.
@@ -1199,6 +1204,7 @@ class Pipeline final {
                                             : dynamic && moves               ? "Its shader moves a body that follows joints"
                                             : dynamic && !joints             ? "DrawStyle::joints is empty"
                                             : joints && !dynamic             ? "It has DrawStyle::joints and is not in Scene::deform"
+                                            : baked && (*baked)(id)          ? "Scene::baked has values for its vertices"
                                                                              : nullptr;
                 const clusters::Choice next{refused ? clusters::NONE : style.clusters, (std::max)(style.clusterError, 1e-3f),
                                             clusters::SHADOW * (style.levelError > 0 ? style.levelError : 1.f), moves ? material.displacement : 0.f,
@@ -1232,6 +1238,7 @@ class Pipeline final {
     void switchRaster();
     size_t bendSize{};
     bool bakedLight = false;
+    detail::BakedDraws bakedDraws; // For Quality::virtualGeometry.
     const render::Skinning* skinningSetup{}; // Quality::skinning, to compare with Scene::poser.
     detail::PoseNeed poseNeed;
     bool stripWidths = false, solidWidths = false, radialWidths = false;
@@ -1305,6 +1312,10 @@ class Pipeline final {
     std::vector<std::pair<unsigned, std::array<glm::vec3, 2>>> fieldPlaces; // Each draw a frame ago.
     unsigned fieldHaste = 0;                 // Quick updates left after the light jumped.
     float fieldLight = 0;
+    render::OpenSky cloudsSeen; // Of the last bounce light, and frames until clouds count as standing still.
+    unsigned cloudsMoved = 0;
+    glm::vec3 cloudsEye{0};
+    bool cloudsLate = false; // They were still being made.
     std::uint64_t fieldState = 0;
     glm::vec3 fieldEye{0};    // Where the main view last centred it.
     std::array<glm::vec3, 4> distantLight{}; // Quality::environment for the probes.
@@ -1582,6 +1593,7 @@ class Pipeline final {
         history.lightsChanged = history.lightsChanged && !(history.frames && history.selection == selection &&
                                                            std::ranges::equal(history.lights, sources));
         output.choices.resize(clusterStore ? active.source().draws.size() : 0);
+        output.baked = bakedLight ? &bakedDraws : nullptr;
         if (cullingAsked && !cullingRuns) {
             const auto* const wait = cullingWaits();
             cullingRuns = !wait;

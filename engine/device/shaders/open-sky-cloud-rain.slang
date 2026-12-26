@@ -81,7 +81,8 @@ float rainFlash(float3 eye,float3 d,float a,float b) {
 // height. y: sine of the angle by which the eye looks higher than that. Flakes turn light further.
 float rainAbove(float y) { y*=1.-.5*rain.lean.w; return .5+y/sqrt(1.+3.*y*y); }
 // What falls along a ray. part: from rainFound() for all steps of the rays around it, with a span of its own. foot: as cloudTrace.
-RainRay rainTrace(float h,float2 eye,float3 d,RainPart part,float foot) {
+// land: kilometres to the surface that ends the ray.
+RainRay rainTrace(float h,float2 eye,float3 d,RainPart part,float foot,float land) {
     float2 span=part.span;
     RainRay o=rainNone(); o.behind=h>rainTop();
     if(span.y<=span.x) return o;
@@ -121,18 +122,19 @@ RainRay rainTrace(float h,float2 eye,float3 d,RainPart part,float foot) {
     }
     o.place/=max(1e-6,sum);
     // Nothing of a flash comes from the frames before, so its grain would be seen. The middle of each step has none, and
-    // steps that begin at the same places for all rays leave no mark where `span` changes.
+    // steps that begin at the same places for all rays leave no mark where `span` changes. Only land cuts them: a wall
+    // close to the eye has little rain before it.
     [branch] if(flashes()) {
         const int most=24; float left=1., size=max(.5,(span.y-span.x)/most);
         [loop] for(int i=0;i<=most;++i) {
-            float a=(floor(span.x/size)+i)*size, s=a+.5*size, down;
-            if(a>=span.y || left<.01) break;
+            float a=(floor(span.x/size)+i)*size, inside=min(size,land-a), s=a+.5*inside, down;
+            if(a>=span.y || inside<=0. || left<.01) break;
             float3 p=float3(eye.x+d.x*s,skyHeight(h,d.y,s),eye.y+d.z*s);
-            float gone=left*(1.-exp(-size*rainAt(rain,p,d.xz*size,s,foot,down))), light=1.;
+            float gone=left*(1.-exp(-inside*rainAt(rain,p,d.xz*inside,s,foot,down))), light=1.;
             if(gone<=0.) continue;
             // Below clouds that a game keeps darker than the rain, the light begins softly and not at a line.
             if(lamp.flash[3].w<1.) light=lerp(smoothstep(-.1,.8,cloudBase(p.xz)-p.y),1.,lamp.flash[3].w);
-            o.flash+=gone*light*rainFlash(float3(eye.x,h,eye.y),d,a,a+size); left-=gone;
+            o.flash+=gone*light*rainFlash(float3(eye.x,h,eye.y),d,a,a+inside); left-=gone;
         }
     }
     return o;

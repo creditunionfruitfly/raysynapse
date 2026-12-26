@@ -18,7 +18,7 @@ before(async () => {
   const { shaders } = await import(pathToFileURL(join(resolve(process.env.RAYSYNAPSE_PACKAGE), 'cli/shaders.mjs')));
   const { data } = await shaders([join(import.meta.dirname, 'test-shaders')], { out: made, json: true });
   assert.deepEqual(data.shaders.map(({ name, behind, lobes, vertex, pictures }) => [name, behind, lobes, vertex, pictures]),
-    [['frost', false, true, false, 0], ['lift', false, false, true, 0], ['paint', false, false, false, 0], ['screen', false, false, false, 1], ['window', true, false, false, 0]]);
+    [['frost', false, true, false, 0], ['lift', false, false, true, 0], ['paint', false, false, false, 0], ['screen', false, false, false, 1], ['wall', true, true, true, 0], ['window', true, false, false, 0]]);
   writeFileSync(old, JSON.stringify({ ...JSON.parse(readFileSync(made, 'utf8')), id: 'of another version' }));
 }, { timeout: 180000 });
 
@@ -62,7 +62,7 @@ for (const name of without ? ['no graphics card'] : ['chromium']) describe(name,
       await renderer.dispose();
       return out;
     });
-    assert.deepEqual([got.names, got.reads], [['frost', 'lift', 'paint', 'screen', 'window'], ['paint', [1, 0, 0, 0], null]]);
+    assert.deepEqual([got.names, got.reads], [['frost', 'lift', 'paint', 'screen', 'wall', 'window'], ['paint', [1, 0, 0, 0], null]]);
     assert.deepEqual([got.both, got.own, got.back, got.changed, got.plain[0], got.again], [['r', 'r'], ['b', 'black', 'r', [0, 0, 1, 1]], 'r', 'g', null, 'g']);
     assert.notEqual(got.plain[1], 'g'), assert.match(got.typo, /pant.*Did you mean paint\?/), assert.match(got.wrong, /name of a surface shader or null/);
     assert.deepEqual([got.errors, logs], [[], []]);
@@ -100,6 +100,39 @@ for (const name of without ? ['no graphics card'] : ['chromium']) describe(name,
       return out;
     });
     assert.deepEqual([got.ground, got.levels, got.shader, got.errors, logs], ['g', ['r', 'g', 'r', 'g', 'r', 'g'], 'terrain_layers', [], []], JSON.stringify(got)), assert.notEqual(got.glass, 'black');
+  });
+  test('the largest kind of shader gets wet in the rain under the open sky as a surface without one does', async () => {
+    const got = await run(async () => {
+      const { renderer, errors } = await open({ quality: 'high', pipeline: { openSky: true, weather: true }, effects: { exposure: { mode: 'manual' }, diffuseLight: 'probes' } }), { weather, weatherLook, openSky, groundWater } = renderer.effects, out = {};
+      const box = renderer.createShape('box', { size: [2, 2, 2], material: { base: [0.5, 0.5, 0.5, 1], roughness: 0.8 } }), material = box.material();
+      renderer.spawn(box), renderer.spawn(renderer.createShape('box', { size: [30, 1, 30], material: { base: [0.4, 0.4, 0.4, 1], roughness: 0.9 } }), { position: [0, -1.5, 0] });
+      renderer.camera.position = [0, 3, 6];
+      openSky.sun = [0.3, 0.6, 0.6], renderer.skyFollowsWeather = true;
+      Object.assign(weather, { precipitation: 10, temperature: 12, wind: [3, 1], seconds: 100 }), Object.assign(weatherLook, { detail: 0, veil: 0, splashes: false }), groundWater.wetness = 1; // Drops would be chance.
+      await renderer.ready, await wait(800);
+      const places = [[0, 0, 1], [0, 1, 0]], look = async () => (await Promise.all(places.map((place) => colour(renderer, place)))).flat(), apart = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+      const settled = async () => { // Clouds come over many frames.
+        let now = await look();
+        for (let same = 0, i = 0; i < 100 && (same < 4 || renderer.stats.openSky.cloudsComing); ++i) { await wait(250); const last = now; now = await look(), same = apart(last, now) <= 1 ? same + 1 : 0; }
+        return now;
+      };
+      // A program that is new to the page may take seconds, so wait for what it changes in the picture.
+      const after = async (from, change) => { change(); for (let i = 0; i < 240 && apart(from, await look()) <= 5; ++i) await wait(250); return settled(); };
+      groundWater.wetness = 0, out.dry = await settled();
+      out.plain = await after(out.dry, () => { groundWater.wetness = 1; });
+      out.through = await after(out.plain, () => { material.shader = 'wall', material.parameters = [1, 0, 0, 0]; });
+      out.own = await after(out.through, () => { material.parameters = [0, 0, 0, 0]; });
+      out.ownDry = await after(out.own, () => { groundWater.wetness = 0; });
+      material.shader = null, out.again = await after(out.ownDry, () => { groundWater.wetness = 1; });
+      out.apart = { own: apart(out.plain, out.own), again: apart(out.plain, out.again), through: apart(out.own, out.through), wet: apart(out.own, out.ownDry), dry: apart(out.dry, out.ownDry) }, out.errors = errors;
+      await renderer.dispose();
+      return out;
+    });
+    console.log('in the rain', JSON.stringify(got));
+    const { own, again, through, wet, dry } = got.apart;
+    assert.ok(own <= 1 + again && dry <= 1 + again, `the shader changes the wet picture by ${own} and the dry one by ${dry}`);
+    assert.ok(through > 5, `what is behind shows by ${through}`), assert.ok(wet > 5, `water shows by ${wet}`), assert.ok(again <= 5, `the same surface differs by ${again}`);
+    assert.deepEqual([got.errors, logs], [[], []]);
   });
   test('what is missing is said, with what to do', async () => {
     const got = await run(async () => {

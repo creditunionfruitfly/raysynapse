@@ -147,7 +147,7 @@ set(clusters "${CMAKE_CURRENT_BINARY_DIR}/clusters") # The models of kit-check -
 set(cluster_pages "${CMAKE_CURRENT_BINARY_DIR}/cluster-pages") # What three of them read while they draw.
 add_custom_command(OUTPUT "${clusters}/ring.pack" "${clusters}/crown.pack" "${clusters}/plate.pack"
         "${clusters}/board.pack" "${clusters}/ring-s.pack" "${clusters}/crown-s.pack" "${clusters}/board-s.pack"
-        "${clusters}/slab.pack" "${clusters}/knob.pack"
+        "${clusters}/slab.pack" "${clusters}/knob.pack" "${clusters}/tile.pack"
         "${cluster_pages}/ring.pages" "${cluster_pages}/crown.pages" "${cluster_pages}/board.pages"
     COMMAND "${KIT_CHECK_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/cluster-models.mjs" "${clusters}" "${cluster_pages}"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cluster-models.mjs" "${CMAKE_CURRENT_SOURCE_DIR}/reference/mesh.mjs"
@@ -211,6 +211,14 @@ if(NOT KIT_CHECK_RECORD_INPUTS AND NOT KIT_CHECK_TEMPORAL_CEILING AND NOT KIT_CH
     engine_stage_skinning(kit-check-bodies)
     engine_stage_reflections(kit-check-bodies)
     engine_stage_ray_shadows(kit-check-bodies)
+    engine_stage_contact_shadows(kit-check-bodies)
+    engine_stage_outlines(kit-check-bodies)
+    engine_stage_lobes(kit-check-bodies)
+    engine_stage_material(kit-check-bodies NAME plain SOURCE plain.slang)
+    engine_stage_material(kit-check-bodies NAME kept SOURCE kept.slang OCCLUSION LOBES)
+    engine_stage_material(kit-check-bodies NAME kept_seen SOURCE kept-seen.slang)
+    engine_stage_material(kit-check-bodies NAME kept_behind SOURCE kept-behind.slang VERTEX OCCLUSION LOBES)
+    engine_stage_baked_light(kit-check-bodies)
     if(MSVC)
         target_compile_options(kit-check-bodies PRIVATE /W4 /utf-8)
     endif()
@@ -265,6 +273,7 @@ if(NOT KIT_CHECK_RECORD_INPUTS AND NOT KIT_CHECK_TEMPORAL_CEILING AND NOT KIT_CH
     engine_stage_reflections(kit-check-open-sky)
     engine_stage_ambient_occlusion(kit-check-open-sky)
     engine_stage_contact_shadows(kit-check-open-sky)
+    engine_stage_ray_shadows(kit-check-open-sky)
     engine_stage_lobes(kit-check-open-sky)
     engine_stage_diffuse_grid(kit-check-open-sky)
     engine_stage_material(kit-check-open-sky NAME behind SOURCE behind.slang VERTEX OCCLUSION)

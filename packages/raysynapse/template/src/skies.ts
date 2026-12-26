@@ -1,6 +1,7 @@
 // Fifteen skies with their weather, ready to use and yours to change: the same as in the C++ starter.
+//   const renderer = await createRenderer({ canvas, ...settings(looks.afternoon), sky: undefined, pipeline: { openSky: true, weather: true } });
 //   show(renderer, skies.fairWeather);
-//   blend(renderer, skies.fairWeather, skies.downpour, t); // In each frame, with t from 0 to 1 over some minutes.
+//   blend(renderer, skies.fairWeather, skies.downpour, t); // In each frame, with t from 0 to 1 over 20 seconds or more.
 //   // Clouds, rain and lightning stand still without this in the loop:
 //   renderer.effects.openSky.time = renderer.effects.weather.seconds = clock += seconds;
 // Lengths are metres, rain is millimetres an hour, wind is metres a second toward world X and Z.
@@ -63,10 +64,10 @@ export const skies = {
   },
   /** Chases, escapes, bad news. It hides what is far. */
   downpour: {
-    sky: { sun: toward(35, 60), clouds: { ragged: 0.6 } },
-    weather: { temperature: 14, humidity: 0.9, visibility: 30000, precipitation: 15, wind: [7, 2], gustiness: 0.3 },
+    sky: { sun: toward(35, 60), clouds: { height: 400, heaps: 0.2, ragged: 1 }, look: { cloudContrast: 0.08 } },
+    weather: { temperature: 14, humidity: 0.9, visibility: 60000, precipitation: 15, wind: [7, 2], gustiness: 0.3 },
     ground: { wetness: 1, puddles: 1 },
-    stops: 1.5,
+    stops: 0.9,
   },
   /** A threat on its way, for sailing or before a great fight. The storm stands 19 km from the middle of the world toward -Z and the wind brings it. Move storms[0] to where your player looks, and blend to a downpour when it arrives. */
   thunderstorm: {
@@ -76,10 +77,10 @@ export const skies = {
   },
   /** Quiet winter: villages, holidays, tracks in fresh snow. */
   snowfall: {
-    sky: { sun: toward(18, 60) },
-    weather: { temperature: -3, humidity: 0.9, visibility: 8000, precipitation: 1.2, wind: [1.5, 0.5], gustiness: 0.15 },
+    sky: { sun: toward(18, 60), clouds: { height: 350, heaps: 0.2, ragged: 1 }, look: { cloudContrast: 0.15 } },
+    weather: { temperature: -3, humidity: 0.9, visibility: 60000, precipitation: 0.8, wind: [1.5, 0.5], gustiness: 0.15 },
     ground: { snowWater: 12 },
-    stops: 1.6 + snowExposure(12),
+    stops: 1.2 + snowExposure(12),
   },
   /** Survival. Nobody sees farther than a few hundred metres. */
   blizzard: {
@@ -142,13 +143,13 @@ export function show(renderer: Renderer, { sky, weather = {}, ground = {}, stops
   finish(renderer, stops, darkest);
 }
 
-/** Go from one sky to another. Call it in each frame of the change, with `t` from 0 to 1 over some minutes. */
+/** Go from one sky to another. Call it in each frame of the change, with `t` from 0 to 1 over 20 seconds or more. */
 export function blend(renderer: Renderer, from: Sky, to: Sky, t: number, tier: SkyTier = 'medium'): void {
-  // Clouds close before it rains and open after the rain has stopped.
-  const before = from.weather?.precipitation ?? 0, after = to.weather?.precipitation ?? 0, same = before === after;
-  const early = smooth(same ? t : t / 0.6), late = smooth(same ? t : (t - 0.4) / 0.6), rises = after > before, sky = rises ? early : late;
+  // Rain waits for its clouds and stops before they are gone. The sky itself makes clouds go over evenly, so their share has no ease.
+  const more = (to.weather?.precipitation ?? 0) - (from.weather?.precipitation ?? 0), part = (start: number, end: number): number => min(1, max(0, (t - start) / (end - start)));
+  const sky = more > 0 ? part(0, 0.85) : more < 0 ? part(0.15, 1) : part(0, 1), fall = smooth(more > 0 ? part(0.55, 1) : more < 0 ? part(0, 0.45) : part(0, 1));
   const mix = (a: number, b: number): number => a + (b - a) * sky;
   renderer.effects.openSky.tier = tier;
-  renderer.blendSky(from, to, sky, rises ? late : early);
+  renderer.blendSky(from, to, sky, fall);
   finish(renderer, mix(from.stops ?? 0, to.stops ?? 0), mix(from.darkest ?? -6, to.darkest ?? -6));
 }

@@ -133,7 +133,10 @@ inline AirFarFrame airFarFrame(const AirTable& table) { return {table.at[std::si
 inline constexpr glm::uvec2 skyThroughSize{256, 64}, skyAgainSize{32, 192}, skyViewSize{256, 144};
 inline constexpr glm::uvec3 skyAgainGroups{32, 32, 1}; // One for each place in the first block of that table.
 inline constexpr unsigned skyCube = 128, skyCubeLevels = 6; // Edge of the whole sky and its levels, down to 4.
-inline constexpr unsigned skyTile = 128;                    // Texels along the side of a tile of the environment atlas.
+// Texels along the side of a tile of the environment atlas. An odd number, so that the middle of a texel lies on the folds of
+// the octahedron. Between two texels a mirror shows a fold as a line toward each of the four main directions.
+inline constexpr unsigned skyTile = 129;
+static_assert(skyTile % 2 == 1);
 // Constants of open-sky-light.slang.
 struct SkyLightStep {
     glm::vec4 tile, blend, turns, around;

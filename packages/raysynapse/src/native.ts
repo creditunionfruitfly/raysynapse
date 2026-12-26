@@ -226,6 +226,7 @@ export class Native implements Source {
   readonly #module: Module;
   readonly #base: string | URL | undefined;
   readonly #written = new Set<Group>();
+  readonly #air = new Set<string>(); // Programs that an air group gave. No other text takes their place.
   #renderer: (NativeRenderer & { delete(): void }) | null = null;
 
   private constructor(module: Module, base: string | URL | undefined) {
@@ -251,7 +252,12 @@ export class Native implements Source {
     const [base, ...rest] = await Promise.all([fetchGroup('base', this.#base), ...missing.map((group) => fetchGroup(group, this.#base))]);
     missing.forEach((group, i) => {
       if (this.#written.has(group) || !this.#renderer) return;
-      for (const [name, text] of unpack(rest[i]!, base)) this.call('writeShader', name, text);
+      const air = group.startsWith('air-');
+      for (const [name, text] of unpack(rest[i]!, base)) {
+        if (air) this.#air.add(name);
+        else if (this.#air.has(name)) continue;
+        this.call('writeShader', name, text);
+      }
       this.#written.add(group);
     });
   }

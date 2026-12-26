@@ -176,7 +176,7 @@ void ScenePass::submit(const CommandEncoder& encoder) const {
     // Browser presentation is implicit at the end of requestAnimationFrame.
 }
 
-ShaderModule ScenePass::shader(const std::filesystem::path& directory, const char* name, bool invariant) const {
+static std::string shaderText(const std::filesystem::path& directory, const char* name) {
     const auto path = directory / (std::string(name) + ".wgsl");
     render::detail::InputFile file(path);
     if (!file)
@@ -185,6 +185,13 @@ ShaderModule ScenePass::shader(const std::filesystem::path& directory, const cha
     std::string source(static_cast<size_t>(file.size()), '\0');
     if (!file.read(source.data(), source.size()))
         throw std::runtime_error("Cannot read shader " + path.string());
+    return source;
+}
+bool ScenePass::names(const std::filesystem::path& directory, const char* name, std::string_view word) {
+    return shaderText(directory, name).contains(word);
+}
+ShaderModule ScenePass::shader(const std::filesystem::path& directory, const char* name, bool invariant) const {
+    auto source = shaderText(directory, name);
     // Slang has no word for it.
     constexpr std::string_view position = "@builtin(position)";
     if (const auto at = invariant ? source.find(position) : source.npos; at != source.npos)
@@ -193,15 +200,17 @@ ShaderModule ScenePass::shader(const std::filesystem::path& directory, const cha
     wgsl.code = std::string_view(source);
     ShaderModuleDescriptor desc{.nextInChain = &wgsl, .label = name};
     auto made = gpu.CreateShaderModule(&desc);
-    if (collecting[0])
+    if (collecting[0]) {
         for (unsigned page = 0; page < 2; ++page)
-            if (const std::string_view own = name, pass = page ? "page-vs" : "scene-vs"; own == pass) {
+            if (const std::string_view own = name, pass = page ? "page-vs" : "scene-vs", baked = !page && bakedLight ? "baked-" : "";
+                own.starts_with(baked) && own.substr(baked.size()) == pass) {
                 twins.push_back({made, collecting[page]});
-            } else if (own.starts_with("material-") && own.ends_with(pass)) { // A host shader that moves vertices.
+            } else if (own.starts_with(std::string(baked) + "material-") && own.ends_with(pass)) { // A host shader that moves vertices.
                 const auto other = std::string(own.substr(0, own.size() - pass.size())) + "cluster-" + std::string(pass);
                 if (std::filesystem::exists(directory / (other + ".wgsl")))
                     twins.push_back({made, shader(directory, other.c_str(), invariant)});
             }
+    }
     return made;
 }
 
@@ -355,7 +364,7 @@ void ScenePass::enableCollected(const std::filesystem::path& directory, bool awa
     noneLayout = layout({});
     collected.none = group(noneLayout, {});
     // The depth goes first and the camera program follows it, so both must reach the same place.
-    const auto camera = shader(directory, "cluster-scene-vs", true), page = shader(directory, "cluster-page-vs");
+    const auto camera = shader(directory, bakedLight ? "baked-cluster-scene-vs" : "cluster-scene-vs", true), page = shader(directory, "cluster-page-vs");
     collecting = {camera, page};
 }
 void ScenePass::wakeCollected() {

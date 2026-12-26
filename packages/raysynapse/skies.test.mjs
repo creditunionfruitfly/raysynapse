@@ -13,7 +13,7 @@ const script = (text) => text.replace(/(\d|\.)f\b/g, '$1').replace(/\{(-?[\d.]+(
   .replace('State s;', '').replace('return finished(s);', '').replaceAll('render::weather::', '');
 const run = (name) => {
   const [, defaults, body] = source.match(new RegExp(`State ${name}\\(([^)]*)\\) \\{\\n([\\s\\S]*?)\\n\\}`)) ?? assert.fail(`skies.hpp has no ${name}`);
-  const s = { sky: { air: {}, clouds: { storms: [] }, highClouds: {} }, weather: {}, ground: {} };
+  const s = { sky: { air: {}, clouds: { storms: [] }, highClouds: {}, look: {} }, weather: {}, ground: {} };
   const look = script(source.match(/SkyLook blueNight\(\) \{\s*return ([\s\S]*?);/)[1]);
   new Function('s', 'toward', 'snowExposure', 'blueNight', `${defaults.replace('float', 'let')};${script(body)}`)(s, toward, ({ snowWater }) => 1.3 * (1 - Math.exp(-snowWater / 4)), () => new Function(`return ${look}`)());
   if (!s.sky.clouds.storms.length) delete s.sky.clouds.storms;
@@ -40,18 +40,18 @@ test('a sky replaces the one before it, and only a night is lifted', () => {
   assert.deepEqual([sky.tier, sky.moonlight, sky.stars, sky.look.nightLight, renderer.effects.exposure.compensation], ['high', times, 6 * times, 3 * times, 0]);
 });
 
-test('clouds close before it rains and open after the rain has stopped, as in skies.hpp', () => {
-  const smooth = (x) => x * x * (3 - 2 * x), early = smooth(0.5 / 0.6), late = smooth(0.1 / 0.6), calls = [];
+test('rain waits for its clouds and stops before they are gone, as in skies.hpp', () => {
+  const smooth = (x) => x * x * (3 - 2 * x), calls = [];
   const renderer = { effects: { exposure: {}, openSky: { sun: [0, 1, 0], moonlight: 1, stars: 1, look: { nightLight: 1 } } }, blendSky: (...given) => calls.push(given) };
   const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-12, `${a} and ${b}`);
-  for (const [from, to, sky, weather] of [['fairWeather', 'downpour', early, late], ['downpour', 'fairWeather', late, early], ['fairWeather', 'towers', 0.5, 0.5]]) {
-    blend(renderer, skies[from], skies[to], 0.5);
+  for (const [from, to, sky, weather] of [['fairWeather', 'downpour', 0.7 / 0.85, smooth(0.15 / 0.45)], ['downpour', 'fairWeather', 0.55 / 0.85, 1], ['fairWeather', 'towers', 0.7, smooth(0.7)]]) {
+    blend(renderer, skies[from], skies[to], 0.7);
     const [a, b, ...shares] = calls.pop();
     assert.deepEqual([a, b], [skies[from], skies[to]]);
     near(shares[0], sky);
     near(shares[1], weather);
     near(renderer.effects.exposure.compensation, skies[from].stops + (skies[to].stops - skies[from].stops) * sky);
   }
-  // The two numbers that say when: skies.hpp has them as well.
-  assert.match(source, /part\(0, 1\) : part\(0, \.6f\), late = before == after \? early : part\(\.4f, 1\)/);
+  // The numbers that say when: skies.hpp has them as well.
+  for (const text of ['more > 0 ? part(0, .85f) : more < 0 ? part(.15f, 1) : part(0, 1)', 'more > 0 ? part(.55f, 1) : more < 0 ? part(0, .45f) : part(0, 1)']) assert.ok(source.includes(text), text);
 });

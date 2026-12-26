@@ -48,9 +48,9 @@ export type ReflectionTechnique = 'automatic' | 'screen' | 'off' | 'planar';
 export type Sampling = 'single' | 'temporal' | 'progressive';
 /**
  * How much work the sky may take. Every tier shows the same sky and lights the scene with it. low
- * clouds come from one picture of the whole sky that is renewed over many frames medium clouds are
- * worked out for each view, at a quarter of its pixels across and down high finer clouds and
- * light, for a fast graphics card
+ * clouds are worked out for each view, at an eighth of its pixels across and down, with long steps
+ * medium clouds are worked out for each view, at a quarter of its pixels across and down high
+ * finer clouds and light, for a fast graphics card
  */
 export type SkyTier = 'off' | 'low' | 'medium' | 'high';
 /** When a view settles, record which coverage observations feed the finer history. */
@@ -1016,7 +1016,8 @@ export interface SkyClouds {
    */
   shear: number;
   /**
-   * Millimetres an hour below the thick parts of a layer. [0, 300].
+   * Millimetres an hour below a thick layer and the widest single clouds, less below small ones. [0,
+   * 300].
    * @defaultValue 0
    */
   rain: number;
@@ -1278,7 +1279,8 @@ export interface SkyLook {
   get cloudShade(): Vector3Tuple;
   set cloudShade(value: Vec3);
   /**
-   * How much darker the shaded side is than the lit one. 0 is flat. Ice has no sides. [0, 4].
+   * How much darker the shaded side is than the lit one. 0 is flat. A closed layer is all shade: .5
+   * shows its shapes. Ice has no sides. [0, 4].
    * @defaultValue 1
    */
   cloudContrast: number;
