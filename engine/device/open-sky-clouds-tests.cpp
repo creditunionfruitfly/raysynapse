@@ -1,6 +1,7 @@
 // CPU contracts for the clouds of the open sky: the cover that was asked for, clouds that stay with the air when its
 // numbers wrap, storms, a map of the game, and the tiles that keep the maps up to date.
 #include "open-sky-clouds.hpp"
+#include <array>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -232,7 +233,8 @@ void tiles() {
     std::vector<CloudTask> out, again;
     CloudSchedule plan(medium), twin(medium);
     // The start writes every tile once, and no program asks for more blocks than there are in a frame.
-    std::map<std::pair<int, int>, std::set<std::pair<int, int>>> seen;
+    std::map<std::pair<int, int>, std::set<std::array<int, 3>>> seen; // By first texel, and part of a storm.
+    const auto key = [](const CloudTask& w, int i) { const auto t = w.tiles.tiles[std::size_t(i)]; return std::array{int(t.x), int(t.y), w.pass == CloudStep::storms ? int(t.z) : 0}; };
     int written = 0;
     for (int step = 0; step < CloudSchedule::startSteps; ++step) {
         plan.start(f, step, out), twin.start(f, step, again);
@@ -241,14 +243,14 @@ void tiles() {
             expect(++blocks[int(w.pass)] <= 32, "blocks of constants in a frame");
             expect(int(w.groups.z) == w.tiles.size.y && int(w.groups.x) * 8 == w.tiles.size.x, "groups of a tile");
             for (int i = 0; i < w.tiles.size.y; ++i, ++written)
-                seen[{int(w.pass), w.tiles.size.z}].insert({int(w.tiles.tiles[std::size_t(i)].x), int(w.tiles.tiles[std::size_t(i)].y)});
+                seen[{int(w.pass), w.tiles.size.z}].insert(key(w, i));
         }
     }
     std::size_t different = 0;
     for (const auto& [key, places] : seen)
         different += places.size();
     expect(different == std::size_t(written), "no tile twice at the start");
-    expect(written == 64 + 2 * 256 + 3 * 144 + 36, "all tiles at the start: " + std::to_string(written));
+    expect(written == 64 + 2 * 256 + 3 * 144 + 36 * 7, "all tiles at the start: " + std::to_string(written));
     // Later every tile comes round in its time, the near ones first, and the same state gives the same tiles.
     seen.clear();
     std::map<std::pair<int, int>, float> close; // Tiles of the first box within 2.4 km, by their first texel.
@@ -260,7 +262,7 @@ void tiles() {
         for (const auto& w : out)
             for (int k = 0; k < w.tiles.size.y; ++k) {
                 const auto t = w.tiles.tiles[std::size_t(k)];
-                seen[{int(w.pass), w.tiles.size.z}].insert({int(t.x), int(t.y)});
+                seen[{int(w.pass), w.tiles.size.z}].insert(key(w, k));
                 if (w.pass != CloudStep::boxes)
                     continue;
                 ++renewed;
@@ -273,8 +275,23 @@ void tiles() {
     expect(close.size() >= 16, "the near tiles are new after 144 frames: " + std::to_string(close.size()));
     for (int i = 0; i < 3; ++i)
         expect(seen[{int(CloudStep::boxes), i}].size() == 144, "every tile of every box comes round: " + std::to_string(seen[{int(CloudStep::boxes), i}].size()));
-    expect(seen[{int(CloudStep::storms), 0}].size() == 36, "and those of a storm");
+    expect(seen[{int(CloudStep::storms), 0}].size() == 36 * 7, "and those of a storm: " + std::to_string(seen[{int(CloudStep::storms), 0}].size()));
     near(f.drift.w, medium.stormHeights, 0, "the shaders know the heights of a storm");
+    // Four storms come round as often as one, in small parts.
+    auto four = s;
+    for (std::size_t i = 0; i < 4; ++i)
+        four.clouds.storms[i] = {.x = 20000.f * float(i), .z = 9000, .radius = 4000};
+    const auto many = cloudFrame(four, {5000, 60, -9000}, medium, {});
+    std::set<std::array<int, 3>> parts;
+    for (int i = 0; i < 288; ++i) {
+        twin.frame(many, again);
+        int now = 0;
+        for (const auto& w : again)
+            for (int k = 0; k < w.tiles.size.y && w.pass == CloudStep::storms; ++k, ++now)
+                parts.insert(key(w, k));
+        expect(now <= 4, "one part of each storm in a frame: " + std::to_string(now));
+    }
+    expect(parts.size() == 4 * 36 * 7, "all storms are new after 288 frames: " + std::to_string(parts.size()));
     expect(seen[{int(CloudStep::columns), 0}].size() == 256 && seen[{int(CloudStep::columns), 1}].size() == 256 && seen[{int(CloudStep::high), 0}].size() == 64, "so do the far maps");
     // The way of the camera only makes tiles later that lie behind it.
     const auto count = [&](glm::vec2 ahead) {

@@ -419,15 +419,15 @@ struct CloudReader {
                 wide = std::max(wide, .12f * high);
             const float tall = k == 0 ? high : std::min(5.5f * wide, high * (line ? mix(.55f, .1f, part) * mix(.8f, 1.15f, c.z) : mix(.92f, .34f, part) * mix(.78f, 1.08f, c.y)));
             foot = at + circle(turn) * out * r;
-            const std::uint32_t span = k == 0 ? 2400u : 1500u;
+            const std::uint32_t span = k == 0 ? 3600u : 2400u;
             float f = (float((std::uint32_t(cloud.unit.z) + std::uint32_t(k) * 311u) % span) + cloud.place.z) / float(span) + (float(j) + .5f * c.z) / float(stages);
             f -= std::floor(f);
             const auto e = rand(dice(w, 1000u + std::uint32_t(k * 16 + j)));
             const auto risen = [&](float v) { return tall * (1 - std::pow(1 - share(v), 1.5f)); };
-            const float form = mix(1.2f, .82f, ease(0, .5f, f)) + (k == 0 ? .1f : .28f) * ease(.5f, .88f, f);
+            const float form = mix(1.2f, k == 0 ? .95f : .82f, ease(0, .5f, f)) + (k == 0 ? 0 : .28f) * ease(.5f, .88f, f);
             ball = wide * mix(.8f, 1.2f, e.x) * form * ease(0, .12f, f) * (1 - ease(.88f, 1, f));
             if (k == 0)
-                foot += circle(2.39996323f * float(j) + c.x) * .6f * r * ease(.45f, .85f, f);
+                foot += circle(2.39996323f * float(j) + c.x) * .55f * r * ease(.25f, .85f, f);
             z = risen(f), foot += (glm::vec2(e.y, e.z) - .5f) * .6f * wide, stands = z < 1.6f * ball;
             tail = std::max(.3f * ball, z - risen(f - 1 / float(stages)) - .6f * ball);
         }
@@ -444,6 +444,8 @@ struct CloudReader {
             return;
         const float grow = ease(0, .3f, a.w), fall = ease(.7f, 1, a.w), r = a.z * mix(.45f, 1, grow) * (1 - .5f * fall), low = cloud.heaps.y;
         const float high = (b.x - low) * mix(.2f, 1, grow) * (1 - .35f * fall);
+        const float heads = .75f * (a.z < 4 ? .5f : a.z < 8 ? 1 : a.z < 16 ? 2 : 4);
+        const float odd = ease(.45f, 1, std::min(r / heads / 4.5f, a.z / 2.4f)), even = ease(.15f, .4f, a.z / 2.4f); // Fewer on a young or a narrow storm.
         for (int n = 0; n < stormBubbles; ++n) {
             const auto m = stormBubble(index, n, r, high);
             const glm::vec2 head(m.head.x, m.head.z);
@@ -459,7 +461,7 @@ struct CloudReader {
                 const auto c = rand(dice({index * 128 + n, k}, 1301u));
                 const float y = 1 - 2 * (float(k) + .5f) / float(stormRiders + stormRiders / 3), flat = std::sqrt(std::max(0.f, 1 - y * y)), w = 2.39996323f * float(k) + 6.2831853f * turn;
                 glm::vec3 d = glm::normalize(glm::vec3(flat * std::cos(w), y, flat * std::sin(w)) + .45f * (c - .5f));
-                const float down = k < stormRiders - 5 ? 0 : .2f + .7f * c.z, s = m.size * mix(.2f, .62f, c.x * c.x * c.x);
+                const float down = k < stormRiders - 5 ? 0 : .2f + .7f * c.z, s = m.size * mix(.2f, .62f, c.x * c.x * c.x) * (k % 2 ? odd : even);
                 if (down > 0)
                     d = glm::normalize(glm::vec3(d.x, .3f * d.y, d.z));
                 const glm::vec3 at = m.head + (m.foot - m.head) * down + d * (mix(m.size, m.base, down) - s * mix(.1f, .55f, c.y));

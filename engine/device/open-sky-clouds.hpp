@@ -26,6 +26,7 @@ struct CloudSizes {
     int boxes = 3;                                 // Around the camera, each twice as wide as the last.
     int columns = 384, heights = 43;               // Of one box. Four heights share a texel and neighbours share one: 1 + 3 n.
     int stormHeights = 85;                         // The same of a storm, which has a quarter of the columns to itself.
+    static constexpr int stormParts = 7;           // Its heights are made in so many parts.
     double box = 15.36, known = .25;               // Kilometres: width of the first box, and the longest distance that it holds.
     int across = 1024, high = 512;                 // Columns along the side.
     double farWide = 65.536, farWider = 262.144, highWide = 262.144;
@@ -53,7 +54,7 @@ struct CloudSizes {
 struct CloudTiles {
     static constexpr int most = 15;
     glm::ivec4 size{0}; // Texels along the side of a tile, number of tiles, first layer or slab, texels of the map.
-    std::array<glm::vec4, most> tiles{}; // First texel, corner in the air frame. The volume of a storm goes with it, so its tiles have no corner.
+    std::array<glm::vec4, most> tiles{}; // First texel, corner in the air frame. For a storm first texel and part of the heights: its volume goes with it.
 };
 static_assert(sizeof(CloudTiles) == 256);
 
@@ -200,15 +201,15 @@ class CloudSchedule {
     [[nodiscard]] int across() const { return z_.columns / 32; }
     [[nodiscard]] int quarter() const { return across() / 2; }
     void storms(std::vector<CloudTask>& out, const CloudFrame& f, int from, int count) const {
-        const int h = quarter();
+        // In scattered order, so that the busy ones in the middle of a storm do not meet in one frame.
+        const int h = quarter(), own = h * h * CloudSizes::stormParts, all = stormTiles(f);
         auto w = work(CloudStep::storms, 32, 0, z_.columns);
-        int k = 0;
-        for (int i = 0; i < 4; ++i) {
-            if (f.storms[std::size_t(2 * i)].z <= 0)
-                continue;
-            for (int j = 0; j < h * h; ++j, ++k)
-                if (k >= from && k < from + count)
-                    put(out, w, {(i % 2 * h + j % h) * 32, (i / 2 * h + j / h) * 32, 0, 0});
+        for (int k = from; k < std::min(all, from + count); ++k) {
+            const int n = int(std::int64_t(k) * 787 % all), j = n % own / CloudSizes::stormParts; // A prime that no number of tiles shares.
+            int i = 0;
+            for (int left = n / own; f.storms[std::size_t(2 * i)].z <= 0 || left-- > 0;)
+                ++i;
+            put(out, w, {(i % 2 * h + j % h) * 32, (i / 2 * h + j / h) * 32, n % CloudSizes::stormParts, 0});
         }
         if (w.tiles.size.y > 0)
             out.push_back(w);
@@ -216,7 +217,7 @@ class CloudSchedule {
     [[nodiscard]] int stormTiles(const CloudFrame& f) const {
         int n = 0;
         for (std::size_t i = 0; i < 4; ++i)
-            n += f.storms[2 * i].z > 0 ? quarter() * quarter() : 0;
+            n += f.storms[2 * i].z > 0 ? quarter() * quarter() * CloudSizes::stormParts : 0;
         return n;
     }
 
@@ -287,9 +288,10 @@ public:
             square(out, f, CloudStep::high, z_.highWide, z_.high, 64, 0, round % (high * high), 1);
         else
             square(out, f, CloudStep::columns, slow % 2 ? z_.farWider : z_.farWide, z_.across, 64, slow % 2, (2 * round + slow / 2) % (wide * wide), 1);
-        if (const int n = stormTiles(f)) // All new after 144 frames, like the clouds near by.
-            if (const int every = std::max(1, 144 / n); int(turn % unsigned(every)) == 0)
-                storms(out, f, int(turn / unsigned(every) % unsigned(n)), 1);
+        // All new after 288 frames: a storm is far away, and its bubbles rise by a few metres a second.
+        if (const int n = stormTiles(f), some = (n + 287) / 288; n > 0)
+            if (const int every = std::max(1, 288 / n); int(turn % unsigned(every)) == 0)
+                storms(out, f, int(turn / unsigned(every) % unsigned((n + some - 1) / some)) * some, some);
         overdue(out, f, ahead, 2);
     }
 };
