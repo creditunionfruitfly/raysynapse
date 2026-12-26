@@ -91,7 +91,7 @@ export const skies = {
   },
   /** Secrets and beginnings: hunting, fishing, old ruins. `fogTop` is 3 m above the world Y of the meadow or the water that the mist lies on. */
   mistAtDawn: {
-    sky: { sun: toward(3, 40), highClouds: { cirrus: 0.25 } },
+    sky: { sun: toward(3, 40), highClouds: { cirrus: 0.25 }, air: { hazeSize: 4 } },
     weather: { temperature: 6, humidity: 0.97, visibility: 6000, fog: 0.015, fogTop: 3, fogFalloff: 2, wind: [0.6, 0.2], gustiness: 0.1 },
     ground: { wetness: 0.3 },
     stops: 1.1,

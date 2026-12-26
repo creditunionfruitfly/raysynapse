@@ -30,7 +30,7 @@ struct SkyAir {
     float hazeHeight = 1200;      // Metres over which the haze thins to about a third. [10, 20000].
     float hazeTop = 0;            // Metres above the sea where the haze ends, as under a warm layer. 0: it never does. [0, 30000].
     // Micrometres across its droplets. Larger ones gather the glow around the sun, and more of it lies as a veil over land
-    // below a low sun. .32 is clean land air with little veil, .5 to 1 sea spray and dust, 10 fog. [.05, 50].
+    // below a low sun. .1 is smoke, .4 clean land air, 1 to 2 sea spray and dust, 10 fog. [.05, 50].
     float hazeSize = .4f;
     float hazeSlope = 1.3f;       // How much more it takes of blue than of red. 1.3 over land, near 0 for sea spray and dust. [0, 4].
     glm::vec3 hazeColor{.94f};    // Share of the light that haze scatters and does not swallow. [0, 1] each.

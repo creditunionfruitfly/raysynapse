@@ -55,22 +55,17 @@ inline glm::dvec3 tintWaves(glm::vec3 colour) {
     return skyWaves(glm::dvec3(colour) * white) / skyWaves(white);
 }
 
-// How haze scatters: the forwardness of its wide lobe and of its narrow one, how much the narrow one sends back, and
-// its share. From the diameter of the droplets in micrometres: .1 to 1 for haze, 5 to 50 for fog. After Jendersie and
-// d'Eon, An Approximate Mie Scattering Function for Fog and Cloud Rendering (2023).
+// How haze scatters: the forwardness of the narrow lobe that glows around the sun and of the wide one, how much the wide
+// one sends back, and its share. From the diameter of the droplets in micrometres. Fog of 5 and more is all of one size:
+// after Jendersie and d'Eon, An Approximate Mie Scattering Function for Fog and Cloud Rendering (2023). Dry haze is a
+// mixture: many small ones that scatter widely and a few large ones that glow close around the sun. At .4 the numbers are
+// fitted to Mie's theory for the sizes over land of Shettle and Fenn (1979), within a quarter from 2 to 90 degrees.
 inline glm::dvec4 hazeShape(double size) {
-    const double d = std::clamp(size, .02, 50.), l = std::log(d);
-    if (d <= .1)
-        return {13.8 * d * d, 1.1456 * d * std::sin(9.29044 * d), 250, .252977 - 312.983 * std::pow(d, 4.3)};
-    if (d < 1.5)
-        return {.862 - .143 * l * l,
-                .379685 * std::cos(1.19692 * std::cos((l - .238604) * (l + 1.00667) / (.507522 - .15677 * l)) + 1.37932 * l + .0625835) + .344213, 250,
-                .146209 * std::cos(3.38707 * l + 2.11193) + .316072 + .0778917 * l};
-    if (d < 5)
-        return {.0604931 * std::log(l) + .940256, .500411 - .081287 / (-2 * l + std::tan(l) + 1.27551), 7.30354 * l + 6.31675,
-                .026914 * (l - std::cos(5.68947 * (std::log(l) - .0292149))) + .376475};
-    return {std::exp(-.0990567 / (d - 1.67154)), std::exp(-2.20679 / (d + 3.91029) - .428934), std::exp(3.62489 - 8.29288 / (d + 5.52825)),
-            std::exp(-.599085 / (d - .641583) - .665888)};
+    const double d = std::clamp(size, .05, 50.), f = std::max(d, 5.);
+    const glm::dvec4 fog{std::exp(-.0990567 / (f - 1.67154)), std::exp(-2.20679 / (f + 3.91029) - .428934), std::exp(3.62489 - 8.29288 / (f + 5.52825)),
+                         std::exp(-.599085 / (f - .641583) - .665888)},
+        land{.95, .55, 0, .95}, smoke{.95, .25, 0, 1};
+    return d >= 5 ? fog : d > .4 ? glm::mix(land, fog, std::log(d / .4) / std::log(12.5)) : glm::mix(smoke, land, std::log(d / .05) / std::log(8.));
 }
 // Henyey and Greenstein's lobe, for each steradian. c: cosine between the way of the light before and after.
 inline double phaseWide(double c, double g) {
@@ -78,8 +73,8 @@ inline double phaseWide(double c, double g) {
     return (1 - g * g) / (4 * skyPi * k * std::sqrt(k));
 }
 inline double phaseHaze(double c, const glm::dvec4& s) {
-    const double narrow = phaseWide(c, s.y) * (1 + s.z * c * c) / (1 + s.z * (1 + 2 * s.y * s.y) / 3);
-    return (1 - s.w) * phaseWide(c, s.x) + s.w * narrow;
+    const double wide = phaseWide(c, s.y) * (1 + s.z * c * c) / (1 + s.z * (1 + 2 * s.y * s.y) / 3);
+    return (1 - s.w) * phaseWide(c, s.x) + s.w * wide;
 }
 // The mean cosine of that: 0 scatters evenly, 1 straight on. In closed form, from the moments of the lobe.
 inline double hazeForward(const glm::dvec4& s) {

@@ -64,6 +64,7 @@ Sun, moon, its phase and the stars then stand where they do on earth. Dusk needs
 | A ring around the sun | `highClouds.veil = .3f`, `highClouds.crystals = .6f` |
 | A red evening | `highClouds.ripples = .7f`, `highClouds.ripplesHeight = 8000`, the sun 1 to 4 degrees below the horizon |
 | A hazy or a very clear day | `air.visibility = 15000` or `150000` |
+| Mist that glows far around the sun | `air.hazeSize = 4`. At .4, dry air, the glow stays close to the sun |
 
 Heights are metres above `air.seaLevel`. Clouds grow, thin out or close up when you change a number, so turn it slowly for a change of weather. Another `clouds.seed` gives another sky of the same kind. The [header](../engine/render/open-sky.hpp) lists every field with its unit and its range.
 
