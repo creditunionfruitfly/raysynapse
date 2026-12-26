@@ -358,6 +358,12 @@ The picture is a formula of the direction, so each reading has a known value: ah
 
 Quads without a style must match within one code. Turned, swept and rounded ones may miss an edge pixel by 16 codes, or 24 where a line is thinner than a pixel, and their total light by 0.5%. A quad with a clip must equal the open one inside it and leave nothing outside. The lines of a grid at a third of its size must each keep their light within 20%. The forward Device and the Pipeline must agree. Hard edges, a turn the wrong way, light that covers and a grid with one level must all fail. `--exposure` reads added light and a turned box in an HDR window.
 
+## Shadows of lamps
+
+`./dev lamps` builds the browser player and opens a page that times the shadows of up to eight lamps at the settings of the starter's Low, Medium and High. It takes about three minutes. Leave the page in front, then copy its text. The first column is the whole frame on the graphics card, the second what the shadows add to the same lamps without them. `node examples/kit-check/check.mjs --lamps --cost <player folder>` prints the same. On Windows a build with `-DKIT_CHECK_COST=ON` does it with `--lamps-cost` and adds what the drawing of the pages takes.
+
+`node examples/kit-check/laptop.mjs` times a laptop in one go: these lamps at the start and at the end, and in between [virtual geometry](../../docs/virtual-geometry.md) against detail levels in three scenes, in both orders. It builds what it needs, looks quickly whether everything works, lets the computer cool down for five minutes and writes `out/laptop/times.txt`, a file to send to somebody. The names of your folders are left out of it. Plug the computer in and leave it alone meanwhile. The first run also takes Chromium and the project's packages from the network, into this checkout. If something fails, the file says what.
+
 ## A window beside render targets
 
 `kit-check <new folder> --views [--debug]` draws 126 shots of [a live view in the HUD](../../docs/display.md#show-a-live-view-in-the-hud) from [views.hpp](views.hpp). `node examples/kit-check/check.mjs --views <folder>` compares them in [views.mjs](views.mjs). In the browser use `--views --web <player folder> <new folder>`.

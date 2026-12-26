@@ -87,6 +87,7 @@ The project records this checkout in `raysynapse.local.json` and the commit to s
 | `district` | `make district`, the [District](../examples/district/README.md) level | `make district-web` |
 | `relay` | `make relay`, [Relay](../examples/relay/README.md) telegraph keys | `make relay-web` |
 | `typescript` | None. The package draws in browsers | `make typescript-web`, the [TypeScript example](../examples/typescript/README.md) |
+| `lamps` | None. It measures in the browser | `make kit-check-web`, [what the shadows of lamps cost](../examples/kit-check/README.md#shadows-of-lamps) on your computer |
 
 `./dev list` shows each make target and whether it is built. `./dev help fire` explains one player. Aliases include `night-shift`, `coal`, `orrery` and `lab`.
 
