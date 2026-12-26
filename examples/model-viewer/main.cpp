@@ -308,10 +308,6 @@ struct StudioControlState {
         viewer.setFinish(filmic, temperature, contrast, saturation, bloom, debug);
     }
 
-    void applyOptics(model_viewer::Viewer& viewer) const noexcept {
-        viewer.setOptics(focalMm, sensorHeightMm, exposureEV);
-    }
-
     void applyFinish(model_viewer::Viewer& viewer) const noexcept {
         viewer.setFinish(filmic, temperature, contrast, saturation, bloom, debug);
     }

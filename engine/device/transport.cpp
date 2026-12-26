@@ -480,11 +480,27 @@ void Pipeline::prepareHidden(Packet& packet, const Effects& effects) {
 
 // Everything that reads the posed vertices of this frame. Whatever comes from clusters does not: those pose their own
 // corners. Nor do contact shadows, light points, fog, body shade and the blur of skin, which read depth or joints.
+// Rays meet the whole mesh. The views of one window frame share the pose of the first, which cannot know the others.
+const char* Pipeline::posesAll(const Packet& packet, const Effects& effects) const {
+    return packet.target != UINT32_MAX                       ? "A render target poses every triangle"
+           : tracing() || automaticPages                     ? "Quality::tracing poses every triangle"
+           : effects.diffuseLight == DiffuseLight::enhanced  ? "DiffuseLight::enhanced poses every triangle"
+           : effects.finish.debug == Finish::layers          ? "Finish::layers poses every triangle"
+           : !renderer.source().thin.empty()                 ? "Scene::thin poses every triangle"
+                                                             : nullptr;
+}
+
+// Traced shadows meet every triangle of a body, wherever it stands.
+const char* Pipeline::posesCasters(const Packet& packet, const Lighting& light, const Effects& effects) const {
+    const auto& rays = effects.rayShadows;
+    const bool traces = rays.enabled && raysReady() && !effects.jointFiltering && !packet.shadowWords.empty() &&
+                        (glm::any(glm::greaterThan(light.radiance, glm::vec3(0))) || (rays.lamps > 0 && detail::contactPages(packet.shadowWords)));
+    return traces ? "Effects::rayShadows poses every triangle" : nullptr;
+}
+
 void Pipeline::preparePose(Packet& packet, const Lighting& light, const Effects& effects) {
     const auto& scene = renderer.source();
-    // Rays meet the whole mesh. The views of one window frame share the pose of the first, which cannot know the others.
-    packet.pose.all = packet.target != UINT32_MAX || tracing() || automaticPages || effects.diffuseLight == DiffuseLight::enhanced ||
-                      effects.finish.debug == Finish::layers || !scene.thin.empty();
+    packet.pose.all = posesAll(packet, effects);
     if (packet.pose.all)
         return;
     poseNeed.begin(scene, skinningSetup);
@@ -493,23 +509,26 @@ void Pipeline::preparePose(Packet& packet, const Lighting& light, const Effects&
         for (const auto id : ids)
             poseNeed.add(scene, id, draws[id]);
     };
-    const auto standing = packet.picked.of(clusters::Lists::CAMERA);
-    for (const auto id : packet.opaque)
-        if (id >= scene.deform.firstDraw && (!packet.store || std::ranges::none_of(standing, [&](const auto& bin) { return bin.draw == id; })))
-            poseNeed.add(scene, id, chosen[id]);
+    // A draw that stands for those from clusters in a view stays in its list. It reads no vertices.
+    const auto rest = [&](std::span<const unsigned> ids, std::span<const render::Draw> draws, unsigned view) {
+        const auto standing = packet.store ? packet.picked.of(view) : std::span<const clusters::Lists::Bin>();
+        for (const auto id : ids)
+            if (id >= scene.deform.firstDraw && std::ranges::none_of(standing, [&](const auto& bin) { return bin.draw == id; }))
+                poseNeed.add(scene, id, draws[id]);
+    };
+    rest(packet.opaque, chosen, clusters::Lists::CAMERA);
     add(packet.transparent, chosen);
     if (packet.collectMirror)
         add(packet.mirrorDraws, chosen);
     add(packet.outline.draws, chosen);
     add(packet.shadows[0], chosen);
     if (shadowSet)
-        for (const auto& page : packet.changes)
-            for (const auto* ids : {&page.draws, &page.movers})
-                add(*ids, page.ranges.empty() ? chosen : page.ranges);
-    // Traced shadows meet every triangle of a body, wherever it stands. One whose clusters stream keeps its map.
-    const auto& rays = effects.rayShadows;
-    if (rays.enabled && raysReady() && !effects.jointFiltering && !packet.shadowWords.empty() &&
-        (glm::any(glm::greaterThan(light.radiance, glm::vec3(0))) || (rays.lamps > 0 && detail::contactPages(packet.shadowWords))))
+        for (std::size_t i = 0; i < packet.changes.size(); ++i)
+            for (const bool movers : {false, true}) {
+                const auto& page = packet.changes[i];
+                rest(movers ? page.movers : page.draws, page.ranges.empty() ? chosen : page.ranges, clusters::Lists::page(i, movers));
+            }
+    if (posesCasters(packet, light, effects)) // One whose clusters stream keeps its map.
         for (auto id = scene.deform.firstDraw; id < packet.casters.size(); ++id) {
             const auto mesh = packet.store && !packet.choices.empty() ? packet.choices[id].mesh : render::clusters::NONE;
             if (packet.casters[id].visible && packet.casters[id].castsShadow && (mesh == render::clusters::NONE || scene.clusters.meshes[mesh]->away.empty()))
@@ -537,6 +556,9 @@ void Pipeline::prepareGeometry(Packet& packet, const Effects& effects, bool refl
     using clusters::Worth;
     packet.store = packet.feed = nullptr;
     packet.picked.begin(0, 0);
+    geometryCasts = false;
+    if (packet.target == UINT32_MAX)
+        geometryShadows = {};
     if (!clusterStore)
         return;
     const auto& scene = renderer.source();
@@ -580,9 +602,17 @@ void Pipeline::prepareGeometry(Packet& packet, const Effects& effects, bool refl
         std::ranges::sort(posedDraws); // Whoever finds no room then does not change with the camera.
         std::size_t joints = 0;
         const glm::mat4* last = nullptr;
-        for (const auto id : posedDraws)
-            if (const auto* const body = packet.body(id); body && body->joints.data() != std::exchange(last, body->joints.data()))
+        const auto count = [&](const Packet::Body* body) {
+            if (body && body->joints.data() != std::exchange(last, body->joints.data()))
                 joints += body->joints.size();
+        };
+        if (shadowSet && !posesAll(packet, effects)) { // A body that the view does not show may still cast a shadow into it.
+            for (const auto& body : packet.bodies)
+                count(&body);
+        } else {
+            for (const auto id : posedDraws)
+                count(packet.body(id));
+        }
         clusterStore->hold(joints);
     }
     geometryWait = alone && !wants ? nullptr : geometryWaits(slot, {packet.temporal.width, packet.temporal.height}, detail, objects, early && coming);
@@ -596,6 +626,7 @@ void Pipeline::prepareGeometry(Packet& packet, const Effects& effects, bool refl
     worth.hurries &= coming;
     // A body that streams would show coarse pieces first at a later change, so it changes at once.
     const bool first = !std::exchange(worth.posed, draws && !levels) && !packet.view.reset && !clusterStore->streams();
+    geometryCasts = draws && !levels && !first;
     const char* const few = Worth::chooses ? FEW : BROWSER;
     const char* const whole = !wants ? few : coming ? COMING : first ? FEW : nullptr; // Why no body in view draws from clusters.
     geometryBodies[slot] = alone || (seen && !must) ? whole : nullptr;
@@ -670,6 +701,9 @@ GeometryState Pipeline::virtualGeometry(unsigned target) const {
     out.draws = slot < geometryDraws.size() ? geometryDraws[slot] : 0;
     if (slot < geometryKept.size() && geometryKept[slot].draws)
         out.reason = std::to_string(geometryKept[slot].draws) + (geometryKept[slot].draws == 1 ? " draw" : " draws") + " from triangles: " + geometryKept[slot].why;
+    if (!slot && geometryShadows.draws)
+        out.reason += (out.reason.empty() ? "" : ". ") + std::to_string(geometryShadows.draws) +
+                      (geometryShadows.draws == 1 ? " shadow" : " shadows") + " from triangles: " + geometryShadows.why;
     if (slot < geometryBodies.size() && geometryBodies[slot]) { // The counters are those of an older frame.
         out.technique = GeometryTechnique::levels, out.reason = geometryBodies[slot];
         return out;
@@ -686,16 +720,40 @@ GeometryState Pipeline::virtualGeometry(unsigned target) const {
     return out;
 }
 
-void Pipeline::prepareGeometryPages(Packet& packet) {
+void Pipeline::prepareGeometryPages(Packet& packet, const Lighting& light, const Effects& effects) {
     auto& picked = packet.picked;
     picked.changes.assign(packet.changes.begin(), packet.changes.end());
+    // Bodies cast from clusters where the view draws them from clusters and nothing else reads their vertices. One that the
+    // view does not show hands over its matrices here, with those of this frame that the view has already.
+    if (geometryCasts) {
+        const char* const all = posesAll(packet, effects);
+        const char* const whole = all ? all : posesCasters(packet, light, effects);
+        picked.casts = !whole;
+        castSeen.assign(packet.choices.size(), false);
+        for (const auto& change : picked.changes)
+            for (const auto* ids : {&change.draws, &change.movers})
+                for (const auto id : *ids) {
+                    const auto& choice = packet.choices[id];
+                    const auto* const body = choice.joints && packet.store->has(choice.mesh) && !castSeen[id] ? packet.body(id) : nullptr;
+                    if (!body)
+                        continue;
+                    castSeen[id] = true;
+                    // Without room for its matrices its triangles cast.
+                    const char* const why = whole                                 ? whole
+                                            : !packet.store->settled(choice.mesh) ? COMING
+                                            : picked.posed(id)                    ? nullptr
+                                                                                  : picked.pose(*packet.store, id, choice, body->joints, body->fresh || packet.view.reset);
+                    if (why && packet.target == UINT32_MAX && !geometryShadows.draws++)
+                        geometryShadows.why = why;
+                }
+    }
     picked.side = float(packet.shadowWords.front());
     const auto aim = clusters::aim(clusters::SHADOWS, geometryRoom());
     const detail::Holes holes(packet.instances); // Two draws of one material may differ in DrawStyle::cutoffScale.
     for (auto& change : picked.changes) {
         // A page that never drew may take a triangle for each texel, and no more than its draws have.
-        const auto most = clusters::Lists::weight(*packet.store, packet.choices, change.draws) +
-                          clusters::Lists::weight(*packet.store, packet.choices, change.movers);
+        const auto most = picked.weight(*packet.store, packet.choices, change.draws) +
+                          picked.weight(*packet.store, packet.choices, change.movers);
         const float guess = (std::min)(float(most), picked.side * picked.side);
         picked.page(std::size_t(&change - picked.changes.data()), geometryPages.expects(change.slot, guess), aim);
         // The pages of a turn share a list.

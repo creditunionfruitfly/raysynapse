@@ -33,6 +33,8 @@ const hud = query.has('hud'); // The shots of hud-check.hpp, in order.
 const views = query.has('views'); // The shots of views.hpp, in order. ?views=cost times its frames.
 const viewCost = query.get('views') === 'cost';
 if (viewCost) [canvas.width, canvas.height] = [1920, 1080];
+const lampCost = query.get('lamps') === 'cost'; // Times the lamps of lamps.hpp and shows the result.
+if (lampCost) [canvas.width, canvas.height] = [1920, 1080];
 const marks = query.has('marks'); // The shots of marks.hpp, in order.
 const focus = query.has('focus'); // The shots of focus.hpp, in order.
 const clusters = query.has('clusters'); // The shots of clusters.hpp, in order.
@@ -49,7 +51,7 @@ window.fetch = (where, how) => usual(where, String(where).endsWith('?whole') ? {
 window.ready = (async () => {
     const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
     if (adapter?.info.isFallbackAdapter !== false) throw Error('Hardware WebGPU required');
-    const gpu = await adapter.requestDevice(timing || viewCost ? {requiredFeatures: ['timestamp-query']}
+    const gpu = await adapter.requestDevice(timing || viewCost || lampCost ? {requiredFeatures: ['timestamp-query']}
         : dense ? {requiredFeatures: ['timestamp-query', ...['texture-compression-bc'].filter((f) => adapter.features.has(f))], requiredLimits: {maxBufferSize: adapter.limits.maxBufferSize, maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize}} : {});
     gpu.addEventListener('uncapturederror', e => window.errors.push(e.error.message));
     gpu.lost.then(info => window.errors.push(info.message));
@@ -82,7 +84,8 @@ window.ready = (async () => {
         const read = gpu.createBuffer({size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST});
         const stamp = i => {
             const commands = gpu.createCommandEncoder();
-            commands.beginComputePass({timestampWrites: {querySet: stamps, [i ? 'endOfPassWriteIndex' : 'beginningOfPassWriteIndex']: i}}).end();
+            // The end of an empty pass before the frame and the start of one after it, as in lamps.js.
+            commands.beginComputePass({timestampWrites: {querySet: stamps, [i ? 'beginningOfPassWriteIndex' : 'endOfPassWriteIndex']: i}}).end();
             return commands.finish();
         };
         // The clock runs inside the submissions of the frame, from the first commands to the last. A browser needs up to a
@@ -108,6 +111,7 @@ window.ready = (async () => {
             await read.mapAsync(GPUMapMode.READ);
             const [from, to] = new BigUint64Array(read.getMappedRange());
             read.unmap();
+            if (!from || to <= from) throw Error('The graphics card gave no usable time for a frame, so nothing can be measured here.');
             return [sent - start, Number(to - from) / 1e6];
         };
         // Milliseconds from one frame to the next on the way there and back, as fast as they go with at most three on their
@@ -185,6 +189,18 @@ window.ready = (async () => {
         return { technique, png };
     };
     window.fogLog = () => mod.UTF8ToString(mod._fogLog());
+    if (lampCost) {
+        // The numbers cover the picture while it draws. window.times resolves to them.
+        const text = document.body.appendChild(document.createElement('pre'));
+        text.style.cssText = 'position:fixed;inset:0;margin:0;padding:24px;overflow:auto;background:#000;color:#fff;font:15px/1.5 monospace';
+        const { vendor, architecture, description } = adapter.info, card = [description, vendor, architecture].filter(Boolean).join(' ');
+        const show = (body) => text.textContent = `What the shadows of lamps cost, in milliseconds of the graphics card, at 1920 x 1080\n${card}\n${navigator.userAgent}\n\n${body}`;
+        const { lampTimes, lampText } = await import('./lamps.js');
+        window.times = lampTimes(mod, gpu, show, query.has('quick')).then((result) => (show(lampText(result) + '\n\nDone. Please copy this page.'), text.textContent),
+            (error) => (show(String(error)), Promise.reject(error)));
+        window.times.catch(() => {});
+        return { vendor, architecture, description };
+    }
     if (viewCost) {
         window.device = gpu;
         window.viewsTime = (...args) => mod._viewsTime(...args);

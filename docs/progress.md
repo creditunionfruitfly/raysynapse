@@ -64,6 +64,42 @@ Median of the path on the graphics card in ms, both runs of each, in turns:
 
 At half a pixel the lists fill up. Shadows then take 1.5 to 1.6 times the error, and over the roofs the picture takes 1.6 times too. More room would bring more triangles and more time.
 
+## Preserve material overrides and packed textures
+
+26 December 2026 · Adoption P0.2 · Rendering P2.5 and P4.2 · Compared with `31b4b93e` on Windows.
+
+Glow and occlusion now share texture decoding and sampling. Each pass still has its own cache. Material overrides use the same presence check for all fields, including zero, false and a cleared texture. All 24 cases in `node --test tools/import-matrix.test.mjs` kept their reports and files. The combined glow and occlusion test initially expected alpha 128. Both versions wrote 127, which the test now requires.
+
+`node --test tools/textures.test.mjs` checks every 11-bit ASTC mode. Both decoders accepted the same 216 of 2,048 modes, and the software decoder matched Basis on all 349,524 reference texels. Editor, material I/O, pack and rig stability and golden asset tests passed. Physical ASTC and ETC2 hardware remain open.
+
+## Check the player helpers against existing output
+
+26 December 2026 · Adoption P0.1 · Compared with `31b4b93e` on Windows.
+
+Removed unused code in the MP3 reader, Night Shift, the Windows viewer and the reference generator. Both ticket variants kept all 1,572,909 bytes, including mip levels. The 20 generated reference files matched. Run `node --test tools/digest.test.mjs` to check the reference. The sound tests passed on Windows and under Node with Emscripten. The Windows builds passed all 15 viewer tests and the Night Shift gameplay test.
+
+## Open a GLB in the staged Studio
+
+26 December 2026 · Adoption P0.1 and P0.2 · Chromium 161 on an RTX 4090, Windows · [Build and test Studio](../website/README.md).
+
+The site builder in `31b4b93e` omitted two modules that the importer loads when a player drops a model. Studio now ships both. It includes the optional KTX2 decoder and notices together, and removes stale copies when either decoder file is absent.
+
+On a local site with a fresh viewer build, the starter yard, a material with extra lobes and two KTX2 models (UASTC and ETC1S) all loaded on hardware WebGPU. The yard retained its camera and light warnings. With WebGPU missing or a simulated fallback adapter, the page showed guidance before fetching the player. The pinned release viewer is unchanged.
+
+## Check motion and edits after removing unused flags
+
+26 December 2026 · Adoption P1.1 · Rendering P2.4 and P3.3 · RTX 4090, driver 616.92 · Windows Direct3D 12 and Chromium 161 WebGPU.
+
+Removed two write-only flags from the device backends. The pipeline still tracks GPU deformation for motion. On each backend, compare `31b4b93e` with this change using the [kit checks](../examples/kit-check/README.md) at 960 × 540 with `--vectors`, `--edits` and `--views`.
+
+All 20 motion frames per backend matched byte for byte. The worst vector error was about 0.0892 pixels, below the 0.25 limit. Both versions passed 24 Direct3D and 22 WebGPU edit pairs and seven view setups each. Direct3D also recovered after forced device loss.
+
+Four probe edit images and 35 views varied on each backend, including on repeats of the original build. The view differences were at most one code value. The probe edits passed the existing mean limit of 0.05 on a 255 scale. Individual pixels can differ more. These are correctness checks only.
+
+## Compile both water recipes together
+
+26 December 2026 · Adoption P0.1 · The [water surface](recipes/clear-water.md) and [swimming](recipes/float-and-swim.md) recipes both declared `Lake` in `31b4b93e`. Each compiled alone, but including both in the recipe player caused a redefinition. The surface example now declares `LakeSurface`. Its model is still named `Lake`. MSVC and Emscripten both rejected the original pair and compiled the two updated snippets together.
+
 ## Ray-traced shadows cost only the games that have them
 
 26 December 2026 · [Ray-traced shadows](ray-traced-shadows.md), [how it works](engineering/how-it-works.md) · Direct3D 12 on an RTX 4090 at 1920 × 1080
@@ -166,7 +202,7 @@ A browser has the same shares. A body whose shader could move its vertices comes
 
 In a browser the star also misses this limit under a rising sun with nothing baked: 0.19% of the blocks against 0.12% with its simpler versions. The largest difference is 7.2 in both. On Windows it is 0.19% against 0.14%, which the limit allows.
 
-At next to no error no block differs. A history lags behind light that rises, and a little further where clusters have simplified the surface: by 11.1 codes against 8.9 in one of these blocks. Over the whole body the two differ by 0.01 codes on average. The largest difference is the same with simpler versions, 5.8. The check reports the miss and has two limits of its own for this: without a history baked light adds no block, and where it rises at most two to those of a rising sun.
+At next to no error no block differs. A history lags behind light that rises, and a little further where clusters have simplified the surface: by 11.1 codes against 8.9 in one of these blocks. Over the whole body the two differ by 0.01 codes on average. The largest difference is the same with simpler versions, 5.8. The check reports the miss and has two limits of its own for this: without a history baked light adds no block, and where it rises at most two to those of a rising sun. Since bodies [cast from clusters](engineering/virtual-characters.md#shadows-from-clusters) it adds three, and the check reports that as well.
 
 **Known values.** A wall of patches with known bounce, sky and lamp shares comes from clusters with one value for each draw, for no values and for neutral ones, with one and four samples and with a host vertex shader. Under lamps it is the picture of every triangle within 1 of 255. A patch that gets values during the game goes back to triangles at once, and to clusters when it loses them.
 
@@ -447,7 +483,7 @@ Other programs used the processor in these rounds. In the calmest one, before th
 
 25 December 2026 · [Virtual geometry](virtual-geometry.md#animated-models), [simpler versions](lod.md#animated-models-on-a-stage), on by default for models from a file · D3D12 and Chromium WebGPU on an RTX 4090 at 1920 × 1080 · [Plan, sources, all tables and misses](engineering/virtual-characters.md)
 
-**Outcome.** A game with many detailed characters gets faster on Windows without a setting. Every animated model from a file now has simpler versions for the distance and pieces that bend with its joints. The renderer takes the pieces where they are usually faster, and shadows always come from the simpler versions. In the browser the pieces work too, but characters keep their simpler versions there for now. Their times there came from [a clock that counted waits](#time-a-browser-without-its-waits) and are being measured again, so the browser column below says nothing yet about their speed. A frame also poses only the vertices that it reads, on both.
+**Outcome.** A game with many detailed characters gets faster on Windows without a setting. Every animated model from a file now has simpler versions for the distance and pieces that bend with its joints. The renderer takes the pieces where they are usually faster. Shadows came from the simpler versions at first and now [come from the pieces as well](engineering/virtual-characters.md#shadows-from-clusters). In the browser the pieces work too, but characters keep their simpler versions there for now. Their times there came from [a clock that counted waits](#time-a-browser-without-its-waits) and are being measured again, so the browser column below says nothing yet about their speed. A frame also poses only the vertices that it reads, on both.
 
 A driver of 210,000 triangles in a town of 1.6 billion, whole frame on the graphics card on Direct3D 12, median of two halves in ms:
 

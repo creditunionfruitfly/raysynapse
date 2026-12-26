@@ -805,13 +805,21 @@ void posed() {
     Constants all;
     f.lists.describe(all, PICTURE, f.store, Room{}, {1920, 1080, 1, 0}, 1);
     expect(all.asks.y == 8, "the matrices lie behind the entries");
-    f.lists.begin(8, 2, 100);
-    expect(!pose(4, palette) && f.add({4}).size() == 1 && f.lists.parts[PICTURE].seeds.size() == 1 && !f.lists.parts[PICTURE].hides, "nothing hides a body, so a view of bodies needs no second look");
-    f.lists.begin(8, 2, 100);
-    (void)pose(4, palette), (void)pose(5, other);
     f.lists.page(0, 10, 1000);
     expect(f.add({4, 5, 6}) == std::vector<unsigned>{4, 5, 6} && !f.lists.of(1).size(), "its shadow is the one of its triangles");
-    expect(Lists::weight(f.store, f.choices, std::vector<unsigned>{4, 5}) == 0, "and counts as such");
+    expect(f.lists.weight(f.store, f.choices, std::vector<unsigned>{4, 5}) == 0, "and counts as such");
+    // The pages may take bodies too. One that the camera does not see gets its matrices after the camera's view.
+    f.lists.casts = true;
+    expect(!pose(6, other) && f.lists.weight(f.store, f.choices, std::vector<unsigned>{4, 5, 6}) == 3 * f.store.triangles(1), "a page counts the bodies that it takes");
+    const auto cast = f.add({4, 5, 6});
+    expect(cast == std::vector<unsigned>{4, 5} && f.lists.of(2).size() == 2 && entries.size() == 5, "its shadow comes from clusters");
+    expect(entries[4].place.x == 6 && entries[4].place.z == 2 * JOINT, "with the matrices that the camera's view has");
+    f.lists.begin(8, 2, 100);
+    expect(!f.lists.casts && !pose(4, palette) && f.add({0}) == std::vector<unsigned>{0}, "each frame says so again");
+    f.lists.page(0, 10, 1000);
+    expect(f.add({4}) == std::vector<unsigned>{4} && !f.lists.of(1).size(), "or its triangles cast");
+    f.lists.begin(8, 2, 100);
+    expect(!pose(4, palette) && f.add({4}).size() == 1 && f.lists.parts[PICTURE].seeds.size() == 1 && !f.lists.parts[PICTURE].hides, "nothing hides a body, so a view of bodies needs no second look");
     // No matrices, although its mesh follows joints.
     f.choices[4].joints = false;
     f.lists.begin(8, 2, 100);
@@ -1047,6 +1055,11 @@ void room() {
     expect(next(1, .6f) == 1 && next(1, .74f) == 1 && next(6, .72f) == 6, "a steady scene keeps its error");
     expect(next(6, .1f) == 1 && next(6, .5f) < 6 && next(6, .5f) > 3, "room to spare brings detail back at once");
     expect(aim(PICTURE, room) == room.triangles && aim(SHADOWS, room) == AIM && aim(TURNS - 1, Room(Room::LEAST)) == Room::LEAST, "each turn has its aim");
+    Frame early; // The first frame of a browser plans its pages before there are lists.
+    early.lists.begin(8, 2);
+    early.lists.page(0, 100'000, aim(SHADOWS, Room(0)));
+    early.lists.page(1, 100'000, aim(SHADOWS, Room(0)));
+    expect(early.lists.turns() == SHADOWS + 1 && early.lists.parts[SHADOWS].error == 1, "shadows start with the error asked for before there are lists");
     // A scene whose need falls as the error grows comes to rest instead of swinging.
     const auto need = [](float error) { return 2.4f / error; };
     const auto turn = [&](float error) { // What the graphics card does with it.

@@ -42,6 +42,8 @@
 // HUD quads against a CPU drawing of the same quads, the same way: --hud instead of --baked. See hud.mjs.
 // A window beside the render targets its HUD shows, the same way: --views instead of --baked. See views.mjs.
 //   node check.mjs --views --cost <player folder>   times the browser. On Windows run kit-check --views-cost
+// What the shadows of lamps cost in the browser. On Windows run kit-check --lamps-cost. See lamps.hpp.
+//   node check.mjs --lamps --cost <player folder> [--quick]   --quick only looks whether it works
 // Shadow receivers on curved ground under a low sun. See receiver.mjs.
 //   node check.mjs --receiver <capture directory from kit-check --receiver>
 //   node check.mjs --receiver --web <player folder> <new directory>
@@ -679,6 +681,17 @@ if (args[0] === '--vectors') {
   if (args[1] === '--web' && args.length === 4) await capture(serve, args[2], args[3], 'views');
   else if (args.length !== 2) throw Error('Usage: node check.mjs --views [--web <player folder>] <directory> | --views --cost <player folder>');
   check(args.at(-1));
+} else if (args[0] === '--lamps') {
+  if (args[1] !== '--cost' || args.length < 3 || (args[3] ?? '--quick') !== '--quick' || args.length > 4) throw Error('Usage: node check.mjs --lamps --cost <player folder> [--quick]');
+  const { browser, open, close } = await serve(args[2]);
+  try {
+    const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
+    await open(page, '?lamps=cost' + (args[3] ? '&quick' : ''));
+    await page.evaluate(() => window.ready);
+    console.log(await page.evaluate(() => window.times));
+  } finally {
+    await close();
+  }
 } else if (args[0] === '--options') {
   const { capture, check } = await import('./options.mjs');
   if (args[1] === '--web' && args.length === 4) await capture(serve, args[2], args[3]);

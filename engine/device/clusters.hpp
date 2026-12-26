@@ -63,8 +63,9 @@ inline float share(std::span<const unsigned> last, const Room& room) {
     return (std::max)({float(last[TRIANGLES]) / float(room.triangles), float(last[DRAWN_TAIL]) / float(room.drawn),
                        float(last[QUEUE_TAIL]) / float(room.queue), float(last[GROUP_TAIL]) / float(room.groups)});
 }
-// The triangles to aim for in a turn.
-inline unsigned aim(unsigned turn, const Room& room) { return turn >= SHADOWS ? (std::min)(AIM, room.triangles) : room.triangles; }
+// The triangles to aim for in a turn. A browser makes its lists after the shadow pages of the first frame are planned. They are
+// never shorter than LEAST, so that frame has no reason to start with more error.
+inline unsigned aim(unsigned turn, const Room& room) { return turn >= SHADOWS ? std::clamp(room.triangles, Room::LEAST, AIM) : room.triangles; }
 // The error to start the picture with, after one that needed `last`. `seeds` are the entries of its first queue.
 // Rather guess too low. That costs time and no detail, because the turn then takes more by itself.
 inline float coarser(std::span<const unsigned> last, const Room& room, std::size_t seeds) {
@@ -816,8 +817,9 @@ class Store {
     bool bodies = true;                  // See bodiesAlone().
 };
 
-// An outline shows an error later than light on a surface does, so a shadow may have twice as much.
-constexpr float SHADOW = 2;
+// An outline shows an error later than light on a surface does, so a shadow may have twice as much. Not the shadow of a
+// body: cloth and limbs lie close to each other, and a caster that bulges out of its own body darkens it.
+constexpr float SHADOW = 2, BODY_SHADOW = .5f;
 
 // What a draw asks for. The Pipeline collects it with the other settings of the draw.
 struct Choice {
@@ -895,8 +897,9 @@ class Bodies {
     [[nodiscard]] std::optional<unsigned> add(unsigned draw, std::span<const glm::mat4> joints, bool fresh) {
         const auto old = before[draw];
         const bool known = !fresh && old.count == joints.size();
-        const auto same = std::ranges::find_if(places, [&](const Place& p) { return p.from == joints.data() && p.count == joints.size() && p.fresh == fresh; });
-        if (same != places.end()) {
+        // The draws of a body follow each other, so its place is most often the last one.
+        const auto same = std::ranges::find_if(places.rbegin(), places.rend(), [&](const Place& p) { return p.from == joints.data() && p.count == joints.size() && p.fresh == fresh; });
+        if (same != places.rend()) {
             if (known && !std::exchange(same->known, true)) // The draws before this one were out of the last view.
                 for (unsigned i = 0; i < same->count; ++i)
                     std::copy_n(last.begin() + (old.first + i) * ROWS, 3, rows.begin() + (same->first + i) * ROWS + 3);
@@ -1034,6 +1037,7 @@ class Lists {
     unsigned serial = 0; // See PageWatch.
     std::uint64_t detail = 0; // Triangles of all entries together, about.
     unsigned crowded = 0; // Draws in the camera's view that keep their triangles because the lists are full.
+    bool casts = false; // The shadow pages take the bodies that have matrices from clusters too.
     float side = 1; // Texels across a shadow page.
     std::vector<render::shadows::Update> changes; // The shadow pages, with their shorter lists.
     // By view: the camera, then two for each changed page: what stands still and what moves.
@@ -1058,11 +1062,11 @@ class Lists {
         expected += triangles;
         parts[turns() - 1].error = std::clamp(expected / float(aim), 1.f, SPARED);
     }
-    // Triangles of the clustered meshes of some draws, about. Without the bodies, which cast the shadow of their triangles.
-    [[nodiscard]] static std::uint64_t weight(const Store& store, std::span<const Choice> choices, std::span<const unsigned> ids) {
+    // Triangles of the clustered meshes of some draws in a page, about. Without the bodies that cast the shadow of their triangles.
+    [[nodiscard]] std::uint64_t weight(const Store& store, std::span<const Choice> choices, std::span<const unsigned> ids) const {
         std::uint64_t sum = 0;
         for (const auto id : ids)
-            if (store.has(choices[id].mesh) && !choices[id].joints)
+            if (store.has(choices[id].mesh) && (!choices[id].joints || (casts && posed(id))))
                 sum += store.triangles(choices[id].mesh);
         return sum;
     }
@@ -1083,6 +1087,7 @@ class Lists {
         spheres.clear();
         bodies.begin(draws, joints);
         crowded = 0;
+        casts = false;
         for (auto& part : parts) {
             part.seeds.clear();
             part.bins.clear();
@@ -1100,7 +1105,7 @@ class Lists {
     }
     // The next view, the camera first and then two for each page. `ids` keeps the draws without clusters and one for each kind. `kind` is below KINDS.
     // Draws of one material and kind share everything that a device sorts by. A body needs its matrices from pose() first,
-    // and keeps its triangles in the shadow pages.
+    // and keeps its triangles in the shadow pages without `casts`.
     static constexpr unsigned KINDS = 4;
     template <class Kind>
     void add(const Store& store, std::size_t most, const render::Scene& scene, std::span<const render::Instance> instances,
@@ -1115,7 +1120,7 @@ class Lists {
             for (const auto id : ids) {
                 const auto& choice = choices[id];
                 if (!store.has(choice.mesh) || choice.joints != (store.data(choice.mesh).body != 0) ||
-                    (choice.joints && (view != CAMERA || !posed(id)))) {
+                    (choice.joints && !((view == CAMERA || casts) && posed(id)))) {
                     ids[kept++] = id;
                     continue;
                 }
@@ -1204,9 +1209,9 @@ class Lists {
     }
     // Its triangles draw it after all. The matrices stay, as the last ones of the next frame.
     void leave(unsigned id) { jointOf[id] = NONE; }
+    [[nodiscard]] bool posed(unsigned id) const { return jointOf[id] != NONE; }
 
   private:
-    [[nodiscard]] bool posed(unsigned id) const { return jointOf[id] != NONE; }
     unsigned entry(const Store& store, unsigned id, const Choice& choice, const render::Instance& instance, bool bothSides) {
         if (entryOf[id] != NONE)
             return entryOf[id];

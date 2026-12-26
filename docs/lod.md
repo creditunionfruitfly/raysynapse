@@ -18,7 +18,7 @@ stage.detail(0);    // Always draw every triangle.
 
 ### Animated models on a stage
 
-They have simpler versions too, and there is nothing to turn on. The importer bends every joint in a few poses and measures there how far each version strays, so that it still fits when an arm bends. Where many detailed bodies are in view on Windows, [virtual geometry](virtual-geometry.md#animated-models) draws them and these versions draw their shadows.
+They have simpler versions too, and there is nothing to turn on. The importer bends every joint in a few poses and measures there how far each version strays, so that it still fits when an arm bends. Where many detailed bodies are in view on Windows, [virtual geometry](virtual-geometry.md#animated-models) draws them and their shadows.
 
 ### Your own mesh
 
@@ -144,7 +144,7 @@ Triangle counts do not prove a faster frame. Measure your scene on hardware.
 
 - **`stats().simplified` stays 0 on a stage.** The model has too few triangles, stands too close or came from an older file. Import it again. A full index budget also leaves the versions out.
 - **A distant shape looks wrong on a stage.** Lower `stage.detail()`, for example to 0.5.
-- **Small dark dashes on cloth in a close-up.** The shadow comes from a simpler version. Set `DrawStyle::levelError` to 0.5 for that model, or lower `stage.detail()`.
+- **Small dark dashes on cloth in a close-up.** The shadow comes from a simpler version. Virtual geometry [avoids that](virtual-geometry.md#animated-models) for animated models on Windows. Elsewhere set `DrawStyle::levelError` to 0.5 for that model, or lower `stage.detail()`.
 - **All levels draw on top of each other.** The scene stores every level as a draw. Pass `LodPolicy` to every `prepare` and `draw`.
 - **The chain is shorter than you asked.** Level 0 is always your input. If simplification is unsafe, the chain ends early and `chain.stop` gives the reason.
 

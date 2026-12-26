@@ -166,6 +166,7 @@ if(EMSCRIPTEN)
         -sNO_EXIT_RUNTIME=1 -sMODULARIZE=1 -sEXPORT_ES6=1 --no-entry -sEXPORTED_RUNTIME_METHODS=UTF8ToString
         "SHELL:--preload-file \"${starter}/fonts@/fonts\"" "SHELL:--preload-file \"${robot}@/robot.rig\"")
     configure_file(index.html "${folder}/index.html" COPYONLY)
+    configure_file(lamps.js "${folder}/lamps.js" COPYONLY) # index.html?lamps=cost.
 else()
     add_custom_command(TARGET kit-check POST_BUILD COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different
         "${starter}/fonts" "${folder}/fonts" VERBATIM)
@@ -219,6 +220,7 @@ if(NOT KIT_CHECK_RECORD_INPUTS AND NOT KIT_CHECK_TEMPORAL_CEILING AND NOT KIT_CH
     engine_stage_material(kit-check-bodies NAME kept_seen SOURCE kept-seen.slang)
     engine_stage_material(kit-check-bodies NAME kept_behind SOURCE kept-behind.slang VERTEX OCCLUSION LOBES)
     engine_stage_baked_light(kit-check-bodies)
+    engine_stage_diffuse_grid(kit-check-bodies)
     if(MSVC)
         target_compile_options(kit-check-bodies PRIVATE /W4 /utf-8)
     endif()
