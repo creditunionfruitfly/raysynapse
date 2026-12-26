@@ -2,6 +2,31 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Storms as bright as they are thick, and no lines at sunset
+
+26 December 2026 · [Open sky](open-sky.md) · [How it works](engineering/how-it-works.md) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** The lit towers of a storm come within half a stop of light traced along paths through the same cloud, where they were up to a stop too dark. They are now a little too warm, and the part of the anvil just behind a lit tower is a quarter stop too bright and shows soft patches. Dark clouds in front of a low sun no longer carry fine level lines. Walls of a storm in shade beside lit towers stay up to 1.2 stops too dark and too blue, which is [parked](roadmap.md#parked-issues).
+
+Two views of one storm, sun 30 degrees high, against 96 traced paths a place. Stops, and red against blue where it says so.
+
+| Place | Storm at 38 km, before | After | Storm at 19 km, before | After |
+|---|---:|---:|---:|---:|
+| Lit tower | -0.76 | -0.23 | -0.74 | -0.10 |
+| Lit head | -0.48 | -0.16 | -0.42 | 0.02 |
+| Red against blue on the lit tower, traced 1.26 and 1.08 | 1.12 | 1.33 | 1.08 | 1.22 |
+| Pits between heads | -0.65 to -0.80 | -0.18 to -0.26 | -0.93 to -1.78 | -0.33 to -1.23 |
+| Anvil behind the tower | -0.68 | -0.16 | -0.63 | 0.26 |
+| Walls in shade | -0.99 to -1.16 | -0.58 to -1.04 | -1.22 and -1.32 | -1.17 and -1.05 |
+
+**Why storms were dark.** The volume of light looked 1.6 km into a cloud and stored depths up to 96. A storm holds many times that, so its walls counted as thin. In the coarse part of the volume a lit face also mixed with the clear air before it, which halved its depth. The volume now stores the depth of the whole line, which is the same on both sides of a lit face, up to 480, and looks on for as long as the cloud does. Fair and golden skies change by 0.07 of 255 on average, single pixels at edges by up to 7. Tall heaps under a sun 2 and 12 degrees high change by 0.35. The time of the volume did not change: 0.58 and 0.75 ms before, 0.56 and 0.60 after, in a storm at 1920 × 1080.
+
+**Lines at sunset.** The air before a cloud lies partly in the shade of others, and each ray looked at that shade in 16 places. Under a sun 1.4 degrees high such shade lies in level sheets, and each look drew the edge of one across the cloud. The disc of the sun blurs these edges over 100 metres and more. The looks now spread over that height, there are 64 of them under a low sun, and each ray moves them by less than the gap between them. In a turn of 6 degrees a second, over 60 frames at 1920 × 1080, lines fell from 1.68 to 0.59 of 255 at `medium` and from 1.79 to 0.75 at `low`. What changes from frame to frame in the same patch of cloud fell from 0.57 to 0.48 and from 0.50 to 0.44. The cost was not measured on a quiet machine: with other programs running, all passes of the clouds at `medium` took between 0.04 ms less and 0.47 ms more in three pairs.
+
+**Tried and dropped.** Looks placed at random for each ray: the lines were a little weaker still, but clouds before a sun 7 degrees high showed grain. Light from lit walls near by, for the walls in shade: several ways to work it out from what the volume holds, each fitted to those very walls. The best brings all five within 0.4 stops, yet makes three of them 0.28 to 0.34 too red and heaps under a low sun up to 0.15 stops worse.
+
+**Not drawn.** Direct3D 12. The programs compile to HLSL.
+
 ## Four flaws in the picture of the sky
 
 26 December 2026 · [Open sky](open-sky.md) · Chromium WebGPU · MacBook Air M5
