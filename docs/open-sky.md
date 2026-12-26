@@ -39,6 +39,8 @@ pipeline.draw(view, light, fx);
 
 The sky sets `Lighting::direction` and `Lighting::radiance` for the picture, so what you put there no longer counts. Read them from `pipeline.openSkyState().light`. `sky.sunlight` is the strength of the sun above the air, in the unit of your lamps. Use [automatic exposure](exposure.md) for a day that turns to night.
 
+Clouds are ready some frames after the first picture, and the starters keep their loading screen until then. To do the same, draw behind yours while `pipeline.openSkyState().cloudsComing` is true, for two seconds at most.
+
 ### Set the hour
 
 Point `sky.sun` and `sky.moon` yourself, or let a place and a date do it.
@@ -161,7 +163,7 @@ The sky draws rain in the distance. [Rain, snow and wet ground](rain-and-snow.md
 | `medium` | Worked out for each view, at a quarter of its pixels across and down | TBD | 99 MB, 107 with a storm |
 | `high` | More pixels, more steps, finer light. For a fast graphics card | TBD | 175 MB, 197 with a storm |
 
-A clear sky costs the air alone: TBD ms and 8 MB, or 9 at night. Clouds take memory when you first ask for them. They are made over some frames without a stop, and `openSkyState().cloudsComing` is true until they show. Until then the sky is clear, and then they grow in over about a second. To start under clouds, keep drawing behind your loading screen while `cloudsComing` is true. Then set `ViewInput::cut` for the first frame that players see, and the clouds stand at once. A storm needs a larger map than fair weather, and gives the memory back a minute after it. The first frame after a [camera cut](cameras.md) does more work than the next.
+A clear sky costs the air alone: TBD ms and 8 MB, or 9 at night. Clouds take memory when you first ask for them. They are made over some frames without a stop, and `openSkyState().cloudsComing` is true until they show. Until then the sky is clear, and then they grow in over about a second. A storm needs a larger map than fair weather, and gives the memory back a minute after it. The first frame after a [camera cut](cameras.md) does more work than the next.
 
 On the processor the sky takes TBD ms a frame. Reading `openSkyState().bytes` tells the memory of your own setup.
 
