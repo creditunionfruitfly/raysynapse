@@ -107,8 +107,8 @@ struct CloudRay {
 // The sum follows shade and sky light in proportion, so a part needs one step of the air and many looks at the shade.
 // Under a low sun shadows lie in the air like level sheets, and each look would draw the edge of one as a line across the
 // picture. The disc of the sun blurs such an edge by .0046 of its way, so the looks spread over that height, more of them
-// then, and other ones for each ray, without any order that an eye could find.
-static float airTurn=0.; // From 0 to 1, for each ray another.
+// then. Each ray moves its looks by less than the gap between them: enough to hide the lines, too little for grain.
+static float airTurn=.5; // From 0 to 1, for each ray of the picture another.
 float3 airUnder(float h,float2 eye,float3 d,float end,float less,inout float3 open) {
     AirPhases p; p.sun=phaseHaze(dot(d,sky.sun.xyz)); p.moon=phaseHaze(dot(d,sky.moon.xyz));
     float2 l=cloudLevels(); float3 air=0; skyReach=less>0. ? 1. : sky.airTint.w;
@@ -119,7 +119,7 @@ float3 airUnder(float h,float2 eye,float3 d,float end,float less,inout float3 op
         float shade=0.;
         [loop] for(int k=0;k<looks;++k) {
             float s=lerp(a,b,(k+.5)/looks), up=skyHeight(h,d.y,s);
-            float edge=.0046*min(33.,max(0.,l.y-up)/max(.03,lamp.toLight.y))*(2.*frac(.618034*(i*looks+k)+.5+airTurn)-1.);
+            float edge=.0046*min(33.,max(0.,l.y-up)/max(.03,lamp.toLight.y))*(2.*frac(.618034*(i*looks+k)+.5)-1.+2.*(airTurn-.5)/looks);
             shade+=cloudShade(float3(eye.x+d.x*s,up+edge,eye.y+d.z*s),lerp(1.,skylight[17].w,1.-smoothstep(l.x,l.y,up)))/looks;
         }
         float under=1.-smoothstep(l.x,l.y,skyHeight(h,d.y,.5*(a+b)));
