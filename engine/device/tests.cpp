@@ -2009,6 +2009,22 @@ void finish() {
     };
     require(turned(0) == 1 && turned(.01f) > .99f && turned(1) > base.feedback, "A day keeps its whole history");
     require(std::abs(turned(3) - .7925f) < .001f && turned(90) < .12f, "A fast sun keeps less history");
+    // So does a picture that lightning lights, but not by day, far away, or while the flash fades.
+    engine::render::OpenSky storm;
+    storm.tier = engine::render::SkyTier::medium;
+    storm.sun = {0, -1, 0};
+    storm.clouds.storms[0] = {.radius = 3000, .flashes = 10};
+    const auto strikes = engine::render::flashes(engine::render::skyStorm(storm, 0), 0, 600);
+    require(!strikes.empty(), "A storm that flashes");
+    const auto kept = [&](double from, double to, glm::vec3 eye) {
+        auto was = storm, now = storm;
+        was.time = strikes[0].start + from, now.time = strikes[0].start + to;
+        return gpu::detail::flashMemory(was, now, eye);
+    };
+    require(kept(-.02, -.005, {}) == 1 && kept(-.005, .03, {}) < .3f, "A strike in the night leaves little of the frame before it");
+    require(kept(.2, .216, {}) == 1 && kept(-.005, .03, {60000, 0, 0}) > .95f, "It fades slowly, and far away it changes nothing");
+    storm.sun = {0, 1, 0};
+    require(kept(-.005, .03, {}) > .95f, "By day it hardly shows");
 
     // A sun map that follows a walking player moves its footprint every frame. History must survive.
     auto walked = base;

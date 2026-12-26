@@ -30,6 +30,7 @@
 #include <map>
 #include "../materials/probes.hpp"
 #include "../render/bend.hpp"
+#include "../render/lightning.hpp"
 #include "../render/memory.hpp"
 #include "../render/profile.hpp"
 #include "../render/shadow-pages.hpp"
@@ -658,6 +659,15 @@ namespace detail {
 [[nodiscard]] inline float turningMemory(glm::vec3 was, glm::vec3 now) {
     constexpr float behind = .2f;
     return behind / (behind + std::atan2(glm::length(glm::cross(was, now)), glm::dot(was, now)));
+}
+// The same while lightning strikes: the share of the light that was there a frame ago too. Mirrors on wet ground would keep
+// dark spots from before the flash. Beside daylight, or far away, a flash changes nothing.
+[[nodiscard]] inline float flashMemory(const render::OpenSky& was, const render::OpenSky& now, glm::vec3 eye) {
+    const double before = render::detail::flashLux(was, eye), here = render::detail::flashLux(now, eye);
+    if (here <= before)
+        return 1; // It fades slower than history does.
+    const double up = now.sun.y, other = .5 + 400 * std::exp(46 * std::min(0., up)) + 1e5 * std::max(0., up); // Lux of a night, of dusk and of day.
+    return float((other + before) / (other + here));
 }
 } // namespace detail
 
@@ -1441,6 +1451,7 @@ class Pipeline final {
         Effects effects;
         Lighting light;
         glm::vec3 ambient{0}; // Of the host alone. `light` has what weather adds.
+        float struck = 1;     // See detail::flashMemory.
         bool lightsChanged = false;
         bool reconstruction = false;
         bool exposureFresh = true;
@@ -1673,7 +1684,9 @@ class Pipeline final {
         }();
         output.accumulate = integrate && output.unchangedSurfaces;
         output.resetDetail = output.accumulate != history.accumulated;
-        output.memory = detail::turningMemory(history.light.direction, lighting.direction);
+        // A mirror shows the colour of the frame before, so its light comes one frame later.
+        const float struck = detail::flashMemory(history.effects.openSky, effects.openSky, glm::vec3(packet.view.eyeTime));
+        output.memory = std::min({detail::turningMemory(history.light.direction, lighting.direction), struck, history.struck});
         if (bend)
             active.output().bend = render::BendProfile::pose(*bend, lastBend, bendSize, packet.view.reset);
         try {
@@ -1847,6 +1860,7 @@ class Pipeline final {
         history.stockMirror = stockMirror;
         history.effects = effects;
         history.light = lighting;
+        history.struck = struck;
         history.ambient = given.ambient;
         history.shot = input.shot;
         history.exposureFresh = false;

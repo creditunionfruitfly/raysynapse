@@ -397,6 +397,19 @@ inline constexpr glm::vec3 flashColor{.872f, .995f, 1.429f}; // As 10000 kelvin.
     }
     return lights;
 }
+namespace detail {
+// Lux that the flashes of a sky bring to a place at its time, near enough to tell whether they change the light there.
+[[nodiscard]] inline double flashLux(const OpenSky& sky, glm::dvec3 at) {
+    double lux = 0;
+    for (std::size_t i = 0; i < sky.clouds.storms.size() && sky.tier != SkyTier::off; ++i)
+        if (const auto s = skyStorm(sky, i); s.flashRate > 0)
+            for (const auto& f : flashes(s, sky.time - flashLong, sky.time)) {
+                const auto to = glm::dvec3(f.place.x, f.height, f.place.y) - at;
+                lux += flashCandela * double(s.look.strength * f.strength * flashGlow(f, sky.time - f.start, s.look)) / std::max(1e5, glm::dot(to, to));
+            }
+    return lux;
+}
+} // namespace detail
 
 // ---------------------------------------------------------------------------
 // Thunder
