@@ -73,14 +73,14 @@ Nothing trails. In a still view the edges of what the asphalt mirrors flicker mo
 
 **Outcome.** A game gives the weather in units, such as millimetres of rain an hour and degrees, and gets drops, flakes, splashes, wet ground, puddles, snow that stays, haze and dry places below roofs. All of it follows from the state, the time and a seed, so a moment looks the same whether it was played or sought.
 
-**Checks.** `examples/kit-check/weather.mjs --check` compares pictures in a browser. All 15 points pass: drops fall in the open and none below a roof, puddles stand on level ground and none on a slope of 10 degrees, snow lies on a road and not on a wall, and dry weather changes no pixel of a street or a polished floor. Rain shows 40 times less against the sky than against something dark. Light on level ground at noon has to stay within a third of a stop of what real days have:
+**Checks.** `examples/kit-check/weather.mjs --check` compares pictures in a browser. All 17 points pass: drops fall in the open and none below a roof, puddles stand on level ground and none on a slope of 10 degrees, snow lies on a road and not on a wall, and dry weather changes no pixel of a street or a polished floor. Rain shows more than 80 times less against the sky than against something dark. Light on level ground at noon has to stay within a third of a stop of what real days have:
 
 | Rain | Wanted | Found |
 |---|---:|---:|
-| 0.5 mm/h | 13,000 lx | 13,550 lx |
-| 2 mm/h | 9,000 lx | 8,770 lx |
-| 10 mm/h | 3,700 lx | 3,660 lx |
-| 40 mm/h | 1,300 lx | 1,285 lx |
+| 0.5 mm/h | 13,000 lx | 12,810 lx |
+| 2 mm/h | 9,000 lx | 9,200 lx |
+| 10 mm/h | 3,700 lx | 3,800 lx |
+| 40 mm/h | 1,300 lx | 1,200 lx |
 
 **Time on the graphics card** at 1920 × 1080 with the open sky at medium, on a street that fills the view. Each number is the middle of 7 turns with the same view on a dry day, with the middle half of them in brackets. Other programs were running, with a load of 4 to 16.
 
@@ -109,6 +109,10 @@ No part is clearly above 2 ms. The map of roofs costs nothing that can be measur
 The drops of 10 mm/h took 0.35, 0.63, 0.90 and 1.43 ms in four runs, and those of 50 mm/h 0.77 and 1.10 ms. The aim of 0.6 ms at 10 mm/h is not proven. A dry day against a pipeline without weather gave 38.2 and 38.0 ms with a spread of 10 ms and more, which decides nothing. That a dry day is free rests on the code: such a frame has no pass for drops or shelter and uses the same camera programs.
 
 **What the pictures found.** Snow that hung over the edge of a roof gave blocks and spikes in four versions and was left out. Puddles stood on hills and lawns. Slopes and ground with the colour of leaves or straw now carry none. A meadow of straw looked like snow from a hill until then, since water on it mirrored the bright clouds.
+
+Below an open sky the same rain was drawn twice, by the air and by the clouds. The air now leaves out what the clouds carry. Rain before dark houses hardly showed, since a drop took its light from a narrow cone. It now gathers light over the angles that its lens does. When the light below closed clouds was corrected, days of rain came out up to 2.4 times too bright, so the layers became thicker: 1.1 km at half a millimetre an hour, 2.7 km at ten and 6.4 km at forty.
+
+Pictures from the first two seconds after a start were too bright in a browser. The programs of the clouds were there after 24 frames and the light was at rest after 120. From then on it stood still for 180 frames, through a cut too.
 
 **Snow in the light.** Red against blue is 0.90 in the open sun and 0.34 to 0.37 in the shade of a street under a blue sky. Under a closed deck it is 0.76, which comes from the deck.
 
