@@ -290,7 +290,7 @@ struct Check {
     bool draw(std::size_t shot) {
         auto& s = shots.at(shot);
         if (!drawn)
-            s.begin();
+            s.begin(), late = 0;
         if (drawn && drawn % 10 == 0 && drawn <= 10 * s.look.reloads) {
             for (const auto model : models_)
                 (void)place->unload(model);
@@ -302,22 +302,28 @@ struct Check {
         note(s.state, s.look.target || s.look.beside == 2);
         if (s.name == "late-2" && drawn == 1 && pipeline->virtualGeometry().technique != gpu::GeometryTechnique::clusters)
             drawn = 0;
-        if (drawn < s.frames || arrives(s))
+        if (const bool more = arrives(s); more || drawn < s.frames)
             return true;
         drawn = 0;
         return false;
     }
-    // Whether a shot that reads files goes on until all is there, which takes as long as the disk or the server needs. It
-    // ends at the same place of the jitter as one that has everything from the start.
-    [[nodiscard]] bool arrives(const Shot& s) const {
+    // Whether a shot that reads files goes on until all is there, which takes as long as the disk or the server needs, and
+    // until the frames before that have left the picture. It ends at the same place of the jitter as one that has everything
+    // from the start.
+    [[nodiscard]] bool arrives(const Shot& s) {
         static constexpr int MOST = 12000; // Frames. Reads of 4 ms each take about a thousand.
         const bool pieces = s.look.streams == 1 || s.look.streams == 3, images = s.look.board == 2 || s.look.board == 4;
         const unsigned waiting = (pieces ? pipeline->virtualGeometry().waiting : 0) + (images ? place->images().waiting : 0);
         if ((pieces || images) && waiting && drawn >= MOST)
             throw std::runtime_error(s.name + ": " + std::to_string(waiting) + " parts are still on their way after " + std::to_string(MOST) + " frames");
-        return (pieces || images) && (waiting || (drawn - s.frames) % int(render::ViewInput{}.period));
+        const auto here = pipeline->virtualGeometry().used + place->images().used;
+        if (std::exchange(used, here) != here || waiting)
+            late = drawn;
+        return (pieces || images) && (drawn - late < 64 || (drawn - s.frames) % int(render::ViewInput{}.period));
     }
     int drawn = 0, turn = 0;
+    int late = 0; // The last frame of a shot in which something came, went or was still missing.
+    std::uint64_t used = 0; // Bytes of pieces and images.
     std::string loaded = "null";
     std::string describe() const {
         std::ostringstream text;

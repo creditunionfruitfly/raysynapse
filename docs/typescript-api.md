@@ -3515,8 +3515,8 @@ export interface GeometryState {
     /** @defaultValue 'off' */
     readonly technique: GeometryTechnique;
     /**
-     * The setting or limit in the way, or while clusters draw, how many draws kept their triangles and
-     * why the first did.
+     * The setting or limit in the way, or while clusters draw, how many draws and how many shadows of
+     * animated draws come from triangles, and why the first of each does.
      */
     readonly reason: string;
     /**

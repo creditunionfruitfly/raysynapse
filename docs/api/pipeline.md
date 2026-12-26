@@ -265,7 +265,7 @@ Headers: `engine/device/pipeline.hpp`, `engine/device/pictures.hpp`, `engine/dev
 
 ### `engine::gpu::GeometryState` — What Quality::virtualGeometry does.
 - `GeometryTechnique technique = GeometryTechnique::off`
-- `std::string reason` — The setting or limit in the way, or while clusters draw, how many draws kept their triangles and why the first did.
+- `std::string reason` — The setting or limit in the way, or while clusters draw, how many draws and how many shadows of animated draws come from triangles, and why the first of each does.
 - `std::uint64_t capacity = 0` — Bytes for clusters on the graphics card.
 - `std::uint64_t used = 0`
 - `std::uint64_t working = 0` — Bytes of its other buffers.

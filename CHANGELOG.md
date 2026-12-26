@@ -15,11 +15,13 @@ Notable changes to the RaySynapse developer preview are recorded here.
 ### Changed
 
 - [GPU skinning](docs/skinning.md) sends only the vertices of a moving face, with `animation::morphRuns` and the new `runs` of `Skinning::reshape`. It used to send the whole body.
+- Shadows of [animated models from virtual geometry](docs/virtual-geometry.md#animated-models) now come from its pieces too, on Windows without ray-traced shadows. The small dark dashes on their cloth are gone. A town with 24 characters near the camera draws a frame in 1.6 ms on an RTX 4090 instead of 2.1, and one character costs what it did.
 - [Virtual geometry](docs/virtual-geometry.md) draws in a game with [baked light](docs/baked-light.md). It was off for the whole game before. Characters and copies that take one baked value for the draw come from its pieces, and so does every model without baked light of its own. A model with values for its vertices keeps its detail levels, and `virtualGeometry().reason` counts them.
 - On Windows a game without [ray-traced shadows](docs/ray-traced-shadows.md#cost) no longer pays for them. In alpha 11 its scene pass takes 2 to 5% longer than it has to. A game that reserves them and copies its shader files by itself now also needs those that start with `rays-` and `bare-rays-`, which `engine_stage_ray_shadows` builds. Without them the pipeline refuses and names the missing file.
 
 ### Fixed
 
+- In a browser the shadows of dense models from [virtual geometry](docs/virtual-geometry.md) were too coarse in the first frame that drew them. They now begin with the detail of every other frame.
 - Shape keys now count as motion for [bodies posed on the graphics card](docs/stage.md#pose-crowds-on-the-gpu). The renderer used to see only the joints move. In our test scene the picture that is smoothed over frames comes a little closer to the one without smoothing.
 
 ## [0.1.0-alpha.11](https://github.com/georgevibing/raysynapse/releases/tag/v0.1.0-alpha.11) · 2026-12-26
