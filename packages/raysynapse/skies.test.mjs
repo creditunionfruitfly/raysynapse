@@ -13,7 +13,7 @@ const script = (text) => text.replace(/(\d|\.)f\b/g, '$1').replace(/\{(-?[\d.]+(
   .replace('State s;', '').replace('return finished(s);', '').replaceAll('render::weather::', '');
 const run = (name) => {
   const [, defaults, body] = source.match(new RegExp(`State ${name}\\(([^)]*)\\) \\{\\n([\\s\\S]*?)\\n\\}`)) ?? assert.fail(`skies.hpp has no ${name}`);
-  const s = { sky: { air: {}, clouds: { storms: [] }, highClouds: {} }, weather: {}, ground: {} };
+  const s = { sky: { air: {}, clouds: { storms: [] }, highClouds: {}, look: {} }, weather: {}, ground: {} };
   const look = script(source.match(/SkyLook blueNight\(\) \{\s*return ([\s\S]*?);/)[1]);
   new Function('s', 'toward', 'snowExposure', 'blueNight', `${defaults.replace('float', 'let')};${script(body)}`)(s, toward, ({ snowWater }) => 1.3 * (1 - Math.exp(-snowWater / 4)), () => new Function(`return ${look}`)());
   if (!s.sky.clouds.storms.length) delete s.sky.clouds.storms;

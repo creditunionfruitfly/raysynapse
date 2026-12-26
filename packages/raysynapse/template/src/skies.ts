@@ -63,10 +63,10 @@ export const skies = {
   },
   /** Chases, escapes, bad news. It hides what is far. */
   downpour: {
-    sky: { sun: toward(35, 60), clouds: { ragged: 0.6 } },
-    weather: { temperature: 14, humidity: 0.9, visibility: 30000, precipitation: 15, wind: [7, 2], gustiness: 0.3 },
+    sky: { sun: toward(35, 60), clouds: { height: 400, thickness: 1000, heaps: 0.2, ragged: 1 }, look: { cloudContrast: 0.5 } },
+    weather: { temperature: 14, humidity: 0.9, visibility: 60000, precipitation: 15, wind: [7, 2], gustiness: 0.3 },
     ground: { wetness: 1, puddles: 1 },
-    stops: 1.5,
+    stops: 1.2,
   },
   /** A threat on its way, for sailing or before a great fight. The storm stands 19 km from the middle of the world toward -Z and the wind brings it. Move storms[0] to where your player looks, and blend to a downpour when it arrives. */
   thunderstorm: {
