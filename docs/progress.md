@@ -2,6 +2,25 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Four flaws in the picture of the sky
+
+26 December 2026 · [Open sky](open-sky.md) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** Clouds no longer show dots while the exposure moves, their edges no longer step in pairs of rows, land in the rain has a clean outline, and an even sky shows no bands on an 8-bit display.
+
+| Flaw | Cause | Repair | Before | After |
+|---|---|---|---:|---:|
+| Dark dots in clouds in a turn, 1920 × 1080, `medium` | A ray that rests kept the exposure of the frame that worked it out | Kept rays are scaled by what the exposure did since | 1,528 dots | 9 |
+| Edges of clouds step on every second row | Pixels took the nearest row of rays | A pixel shares the two nearest rows | 1.9 and 11.4 | 6.6 and 7.2 |
+| A pale rim around hills behind rain | One ray stood for rain on both sides of an outline | Where it rains, a ray ends at the land of its own pixel | Seen on five cones | None seen |
+| Bands in a clear sky | The steps of 8 bits | Half a step of a fixed pattern where the codes of the display are written | Share of the pattern 0.00 | 1.00 |
+
+The second row gives the mean step between rows, in codes, at even and at odd rows. The dots are pixels at least 6 codes darker than the median around them, in even surroundings. The share says how much of the pattern is in even places of a picture.
+
+**Tried first.** The pattern in the temporal resolve alone. A game with an output pass shows its history through that pass and never saw it.
+
+**So that they stay away.** The shot `turning` of `kit-check-open-sky` turns slowly under automatic exposure, behind the output pass of a new game. It fails above 9 dots or below half of the pattern, in the browser and on Windows.
+
 ## Clusters for models with baked values, stopped
 
 26 December 2026 · [Baked static light](baked-light.md), [Virtual geometry](virtual-geometry.md) · A drawing on the processor, no renderer · Rendering P4.5

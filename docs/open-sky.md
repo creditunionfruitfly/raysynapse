@@ -170,7 +170,7 @@ On the processor the sky takes TBD ms a frame. `openSkyState().bytes` is the mem
 
 ## Limits
 
-- **Every tier draws the same sky.** On `low`, clouds are coarser, and their edges show steps when you look closely. A picture less than 256 pixels wide, and what a mirror shows of the sky, have softer clouds that follow a change over half a second. The game reads what ran in `openSkyState().tier`, and why in `reason`.
+- **Every tier draws the same sky.** On `low`, clouds are coarser, and their edges show steps when you look closely. A picture less than 256 pixels wide, and what a mirror shows of the sky, have softer clouds that follow a change over half a second, without lightning. The game reads what ran in `openSkyState().tier`, and why in `reason`.
 - **If a device cannot make the clouds,** the sky with sun, moon, stars and air still draws.
 - **Up to four storms.** Fair weather fills the rest of the sky by itself.
 - **Glass, fire and particles** show in front of a cloud that hangs before them.
