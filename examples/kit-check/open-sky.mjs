@@ -40,6 +40,7 @@ const off = {
 const small = 'width=480 height=270 ev=-.7', solid = `${small} lobes=0`;
 const windows = {
   solid: [`${solid} sun=35 frames=4`, 'checked'], low: [`${solid} sun=35 clouds=.4 cirrus=.5 tier=1 frames=4`, 'checked'], settled: [`${solid} sun=35 clouds=.4 cirrus=.5 tier=1 frames=40`],
+  turning: [`width=480 height=270 lobes=0 sun=34 azimuth=75 clouds=.5 pitch=14 tier=2 auto=1 output=1 yaw-step=.0833 frames=40`], // Rays that last must follow an exposure that moves, or dots show in the clouds.
   medium: [`${solid} sun=20 clouds=.4 cirrus=.4 ripples=.3 tier=2 frames=8`, 'checked'], high: [`${solid} sun=35 clouds=.4 cirrus=.4 tier=3 frames=8`],
   storm: [`${solid} sun=35 clouds=.1 storm=5000 storm-z=-25000 tier=2 frames=8`],
   storms: [`${solid} sun=35 clouds=.1 storm=5000 storm-x=-8000 storm-z=-25000 joins=8 tier=2 frames=14`, 'checked'], // The array of storms grows in play.
