@@ -97,7 +97,7 @@ struct CloudRay {
 float3 airUnder(float h,float2 eye,float3 d,float end,float less,inout float3 open) {
     AirPhases p; p.sun=phaseHaze(dot(d,sky.sun.xyz)); p.moon=phaseHaze(dot(d,sky.moon.xyz));
     float2 l=cloudLevels(); float3 air=0; skyReach=less>0. ? 1. : sky.airTint.w;
-    const int parts=8, looks=4;
+    const int parts=4, looks=4;
     [loop] for(int i=0;i<parts;++i) {
         float a=float(i)/parts, b=float(i+1)/parts; a*=a*end; b*=b*end;
         float shade=0.;
@@ -205,7 +205,7 @@ CloudRay cloudTrace(float h,float2 eye,float3 d,float2 span,float foot,int steps
             if(t>=span.y || left<.01 || used>=steps) break;
             s=t;
             if(state==FRONT) { s=lerp(before.x,inner.x,clamp(before.y/(before.y-inner.y),.15,.85)); width=max(foot*s,.001); }
-            else if(state==INSIDE) { ds=min(cloudStride(t)*(2.-left),span.y-t); s=t+min(.5*ds,.025); width=max(foot*s,.001)/max(left,.2); }
+            else if(state==INSIDE) { ds=min(cloudStride(t)*(3.-2.*left),span.y-t); s=t+min(.5*ds,.025); width=max(foot*s,.001)/max(left,.2); }
             p=cloudOn(h,eye,d,s);
         }
         float3 air=p+anchor;
