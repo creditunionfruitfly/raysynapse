@@ -82,9 +82,9 @@ class ClusterPass {
         fed |= stock(queue, store);
         upload(queue, store);
     }
-    // Upload what changed and the lists of this frame. `constants` has its views. Returns whether the buffers for
-    // ScenePass::bindCollected are others than before.
-    bool begin(const wgpu::Queue& queue, unsigned slot, gpu::clusters::Store& store, const gpu::clusters::Lists& lists,
+    // Upload what changed and the lists of this frame. `constants` has its views, and `plain` is Lists::plain(). Returns
+    // whether the buffers for ScenePass::bindCollected are others than before.
+    bool begin(const wgpu::Queue& queue, unsigned slot, gpu::clusters::Store& store, const gpu::clusters::Lists& lists, std::uint64_t plain,
                gpu::clusters::Constants& constants, glm::uvec2 pixels, unsigned samples, bool reversed, const gpu::pyramid::Seen& seen,
                const wgpu::Buffer& pyramid, const wgpu::Buffer& instances) {
         namespace clusters = gpu::clusters;
@@ -109,6 +109,7 @@ class ClusterPass {
         }
         if (seen.cut)
             eye.second.forget();
+        eye.second.sees(plain, now.pixels);
         store.turn(clusters::PACE);
         askBytes = store.askBytes();
         if (askBytes)

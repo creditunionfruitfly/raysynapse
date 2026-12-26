@@ -580,6 +580,9 @@ void lists() {
     f.lists.begin(8, 2);
     // Two materials: one draw of each stays for all with clusters, and so does the draw without any.
     expect(f.add({0, 1, 2, 3, 7}) == std::vector<unsigned>{0, 1, 7}, "one draw stands for its kind");
+    std::vector<render::Draw> draws(8, render::Draw{.indexCount = 30});
+    draws[7].indexCount = 300;
+    expect(f.lists.plain(draws, std::vector<unsigned>{0, 1, 7}) == 100, "and only the draw without clusters counts with its triangles");
     f.lists.page(0, 10, 1000);
     expect(f.add({7}) == std::vector<unsigned>{7} && f.lists.of(1).empty(), "a view may hold no clusters");
     expect(f.add({2, 3, 4, 5}, 1000, 2) == std::vector<unsigned>{2, 3, 4, 5}, "kinds stay apart");
@@ -1019,6 +1022,15 @@ void second() {
     expect(looks(4).empty(), "or a frame before the cut drew more");
     view.drew(last, 1920 * 1080, view.cuts());
     expect(looks(40).size() == 40, "much more wakes it before the next look");
+    view.saw(last, 1920 * 1080, view.cuts());
+    view.sees(500000, 1920 * 1080);
+    expect(looks(2).size() == 2, "so do many triangles without clusters, in the frame that has them");
+    view.saw(last, 1920 * 1080, view.cuts());
+    (void)looks(1);
+    view.sees(700000, 1920 * 1080);
+    expect(looks(4).empty(), "a few more do not");
+    view.sees(710000, 1920 * 1080);
+    expect(looks(1).size() == 1, "what counts is how many more there are than in the last look");
 }
 
 void room() {

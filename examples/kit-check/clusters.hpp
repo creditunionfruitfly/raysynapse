@@ -29,6 +29,7 @@ struct Check {
         int rests = 0;       // From this frame on a browser looks for hidden pieces in two of three, whatever that finds.
         bool jumps = false;  // From above, where nothing hides anything, the camera cuts to a wall that hides it all.
         bool swings = false; // The camera looks away from such a wall, at four rings side by side, and turns to it in ten frames.
+        bool plain = false;  // Behind the wall nothing draws from clusters. The shot ends with the turn.
         bool smoke = false;  // Glass before smoke, which Pipeline::setVolumes draws in between with programs of its own.
         bool skin = false;   // Skin on the crowns and a clear coat on the rings, with the blur of skin.
         bool air = false;    // Probes, fog, ambient occlusion and a glossy ground that reflects.
@@ -60,6 +61,17 @@ struct Check {
             Policy::configure(id, material, style);
             if (material.cutoff > 0)
                 style.cutoffScale = id % 2 ? 4.f : 0.f;
+        }
+    };
+
+    // The things keep their triangles, and the four rings of Look::swings do not.
+    struct Plain : stage::Policy {
+        unsigned first, last;
+        Plain(const stage::Policy& of, unsigned from, unsigned to) : Policy(of), first(from), last(to) {}
+        void configure(unsigned id, const render::Material& material, render::DrawStyle& style) const {
+            Policy::configure(id, material, style);
+            if (id >= first && id <= last)
+                style.clusters = render::clusters::NONE;
         }
     };
 
@@ -222,6 +234,8 @@ struct Check {
             return pipeline->draw(view, l, e, Cuts(place->policy()));
         if (look.sheet)
             return pipeline->draw(view, l, e, Sheets(place->policy()));
+        if (look.plain) // After the ground.
+            return pipeline->draw(view, l, e, Plain(place->policy(), 1, unsigned(look.things)));
         if (!look.target && !look.beside)
             return pipeline->draw(view, l, e, place->policy());
         const gpu::RenderTarget shape{.width = width, .height = height, .clearHint = {0, 0, 0, 1}};
@@ -280,6 +294,8 @@ struct Check {
         shots.back().frames = JUMP + 10;
         shot("swing", {.swings = true});
         shots.back().frames = JUMP + SWING + 6;
+        shot("swing-plain", {.swings = true, .plain = true});
+        shots.back().frames = JUMP + SWING;
         for (int i = 0; i < 3; ++i) { // One of the three ends with a frame that does not look.
             shot("doors-rest-" + std::to_string(i), {.doors = true, .rests = 20 + i});
             shot("turn-rest-" + std::to_string(i), {.turns = true, .rests = 20 + i});
@@ -333,7 +349,8 @@ struct Check {
         const auto skipped = gpu::clusters::Second::skipped;
         frame(s.look, drawn++);
         rested = gpu::clusters::Second::skipped != skipped;
-        if (drawn <= JUMP + (s.look.swings ? SWING : 0))
+        // The things come into view in the last three frames of the turn.
+        if (drawn <= JUMP + (s.look.plain ? SWING - 3 : s.look.swings ? SWING : 0))
             atJump = gpu::clusters::Second::skipped;
         note(s.state, s.look.target || s.look.beside == 2);
         if (s.name == "late-2" && drawn == 1 && pipeline->virtualGeometry().technique != gpu::GeometryTechnique::clusters)

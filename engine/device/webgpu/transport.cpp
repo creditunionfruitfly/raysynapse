@@ -2424,7 +2424,8 @@ fn gone(p: vec3<f32>) -> f32 {
                 for (const bool movers : {false, true})
                     if (const auto view = clusters::Lists::page(i, movers); view < clusters::VIEWS)
                         all.views[view] = {packet.changes[i].matrix, glm::vec2(float(packet.shadowWords.front()))};
-            if (picks.begin(queue, outputSlot, *packet.store, packet.picked, all, pixels, camera.samples, reverse, seen, farthest.texels(outputSlot), instances))
+            const auto plain = packet.picked.plain(packet.ranges.empty() ? scene.draws : packet.ranges, packet.opaque);
+            if (picks.begin(queue, outputSlot, *packet.store, packet.picked, plain, all, pixels, camera.samples, reverse, seen, farthest.texels(outputSlot), instances))
                 bindCollected(picks.drawnClusters(), picks.words(), picks.triangles(), picks.arguments());
         } else if (packet.feed) {
             picks.feed(queue, *packet.feed);

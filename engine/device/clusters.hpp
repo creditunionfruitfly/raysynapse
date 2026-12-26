@@ -953,7 +953,16 @@ class Second {
     [[nodiscard]] bool looks(bool streams) {
         rested = streams || held >= least ? 0 : (rested + 1) % rest;
         skipped += rested > 1;
+        if (rested < 2)
+            plain = passes;
         return rested < 2;
+    }
+    // Before looks(): the triangles in view that have no clusters. A look also draws their depth first, so that the light
+    // runs only on what shows. Where they are so many more than in the last look that one would pay, this frame looks.
+    void sees(std::uint64_t triangles, std::uint64_t pixels) {
+        passes = float(triangles);
+        if (passes - plain >= least * EACH * float(pixels))
+            held = 3e38f;
     }
     // What a frame that had a depth to compare with found. It may come back after a cut, so it brings the cuts() of its frame.
     void saw(std::span<const unsigned> last, std::uint64_t pixels, unsigned of) {
@@ -975,8 +984,10 @@ class Second {
 
   private:
     static constexpr unsigned GROUP = 8; // About as many clusters of a group are drawn.
+    static constexpr float EACH = 100;   // Triangles of a cluster, about.
     float held = 3e38f; // Clusters for each pixel that were hidden in the last look. Before it a view looks.
     float drawn = 0; // Clusters, in the last look.
+    float plain = 0, passes = 0; // Triangles without clusters, in the last look and in this frame.
     unsigned rested = 0, cut = 0;
 };
 
@@ -1053,6 +1064,16 @@ class Lists {
         for (const auto id : ids)
             if (store.has(choices[id].mesh) && !choices[id].joints)
                 sum += store.triangles(choices[id].mesh);
+        return sum;
+    }
+
+    // Triangles of the camera's `draws` that no list took. One that stands for others does not count.
+    [[nodiscard]] std::uint64_t plain(std::span<const render::Draw> draws, std::span<const unsigned> ids) const {
+        std::uint64_t sum = 0;
+        for (const auto id : ids)
+            sum += draws[id].indexCount / 3;
+        for (const auto& bin : of(CAMERA))
+            sum -= draws[bin.draw].indexCount / 3;
         return sum;
     }
 

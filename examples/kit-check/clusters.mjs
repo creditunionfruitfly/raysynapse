@@ -157,8 +157,9 @@ export function checkClusters(dir, web) {
     }
     if (web && rested.length !== 1) failures.push(`${name}: ${rested.length} pictures of three come from a frame without a second look`);
   }
-  // A view that rests must not go on resting after a cut, nor after a quick turn to where much is hidden.
-  for (const name of ['jump', 'swing'])
+  // A view that rests must not go on resting after a cut, nor after a quick turn to where much is hidden. Where that has no
+  // clusters it must look in the frames in which it comes into view.
+  for (const name of ['jump', 'swing', 'swing-plain'])
     if (web && (states[name].skipped < 8 || states[name].skippedLater))
       failures.push(`${name} went without a second look ${states[name].skipped} times, ${states[name].skippedLater} of them in its new place`);
   // Nothing is hidden in `far`. The others stand in the same place, but their pieces come and go. Without a look a frame
