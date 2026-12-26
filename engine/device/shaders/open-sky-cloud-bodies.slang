@@ -3,6 +3,10 @@
 //   csCloudNear, csCloudFar, csCloudHigh   the tiles of a map that are due.
 #include "open-sky-cloud-shape.slang"
 
+#define STORM_RIDERS 14
+#define STORM_CELL .75
+#define STORM_BLEND .06
+#define STORM_CREASE .035
 struct CloudTiles {
     int4 size;        // x: texels along the side of a tile. y: number of tiles. z: first layer or level. w: texels of the map.
     float4 tiles[15]; // xy: first texel. zw: its corner in the air frame.
@@ -526,7 +530,7 @@ void csCloudNear(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint member
     float step=wide/cloud.eye.z, near=min(.35,most+.03); // Puffs farther away than the map can tell do not matter.
     float2 air=tile.zw+(float2(id.xy)+.5)*step;
     uint2 at=(uint2(tile.xy)+id.xy)%uint(cloud.eye.z);
-    cloudCollect(member,tile.zw+(float2(group.xy)*8.+4.)*step,4.*step,near,1.3,true);
+    cloudCollect(member,tile.zw+(float2(group.xy)*8.+4.)*step,4.*step,near,1.3,false); // The storms have volumes of their own.
     cloudKeep(air,near);
     float3 sheet=cloudSheet(air);
     float floorHere=cloud.heaps.y+cloudFloor(air)+cloudStormFloor(air), low=cloud.sheet.y+sheet.x;
@@ -557,6 +561,136 @@ void csCloudNear(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint member
             if(i>0) cloudNearOut.Store(uint3(at,uint(i/3-1+set*last/3)),four);
             four.x=d;
         } else if(c==1) four.y=d; else four.z=d;
+    }
+}
+#endif
+
+#if defined(STORM)
+[[vk::binding(30,0)]] [format("rgba8")] WTexture2DArray<float4> cloudNearOut : register(u0);
+// The body of a storm: a heap of rising bubbles. Large ones follow each other up the towers, smaller ones ride on
+// their upper skin, and a grid of heads that rises with them covers the skin of both.
+struct Bubble { float4 ball; float3 foot; float base; }; // Centre and radius of its head, the lower end of its tail and the radius there.
+static const uint BIGS=96u, SMALLS=320u;
+groupshared Bubble bigs[BIGS];
+groupshared float4 smalls[SMALLS];
+groupshared Atomic<uint> bigCount, smallCount;
+groupshared uint bigAll, smallAll;
+static float stormR, stormHigh;
+// A bubble of the storm `index`, by its number: 14 low heaps that carry the base, 10 of the core, 5 for each of 8 towers.
+bool stormBubble(int index,int n,out Bubble o) {
+    o=(Bubble)0;
+    float4 a=cloud.storms[2*index], b=cloud.storms[2*index+1];
+    float low=cloud.heaps.y, r=stormR, high=stormHigh; int2 whole=int2(int(b.w),index);
+    float2 lean=cloud.wind.xy*cloud.habit.w;
+    float2 foot; float z, ball, tail; bool stands;
+    if(n<14) {
+        float3 c=cloudRand(cloudDice(whole,900u+uint(n)));
+        float w=2.39996323*float(n)+c.y, out_=sqrt((float(n)+.5)/14.);
+        ball=r*lerp(.24,.42,c.z)*lerp(1.15,.8,out_); foot=a.xy+float2(cos(w),sin(w))*out_*1.15*r; z=min(1.5*ball,high*lerp(.12,.3,c.x)*(1.-.45*out_)); stands=true; tail=0.;
+    } else {
+        int k=n<24 ? 0 : 1+(n-24)/5, j=n<24 ? n-14 : (n-24)%5, stages=k==0 ? 10 : 5;
+        float3 c=cloudRand(cloudDice(whole,920u+uint(k)));
+        bool line=k>4; // Four around the core, and four younger ones where the wind comes from.
+        float turn=line ? atan2(-cloud.wind.y,-cloud.wind.x)+(c.x-.5)*1.3+.4 : 1.5708*float(k)+1.2*c.x;
+        float out_=k==0 ? 0. : line ? lerp(.75,1.6,(float(k)-5.+c.y)/4.) : lerp(.42,.72,c.y);
+        float tall=k==0 ? 1.03 : line ? lerp(.6,.16,out_-.7) : lerp(.38,.85,frac(c.z+.382*float(k))), wide=k==0 ? .5 : line ? lerp(.32,.2,out_-.75) : lerp(.27,.36,c.z);
+        foot=a.xy+float2(cos(turn),sin(turn))*out_*r;
+        uint span=k==0?2400u:1500u;
+        float f=frac((float((uint(cloud.unit.z)+uint(k)*311u)%span)+cloud.place.z)/float(span)+(float(j)+.5*c.z)/float(stages));
+        float3 e=cloudRand(cloudDice(whole,1000u+uint(k*16+j)));
+        ball=wide*r*lerp(.75,1.2,e.x)*lerp(1.15,.85,f)*smoothstep(0.,.15,f)*(1.-smoothstep(.88,1.,f))*(k==0?1.+.35*smoothstep(.55,.85,f):1.);
+        z=tall*high*(1.-pow(1.-f,1.5)); foot+=(e.yz-.5)*.9*wide*r; stands=z<1.6*ball; tail=.3*ball;
+    }
+    if(ball<.05) return false;
+    float y=max(z-ball,-.25*ball), from=max(0.,y-tail);
+    o.ball=float4(foot.x+lean.x*max(0.,y),low+y,foot.y+lean.y*max(0.,y),ball);
+    o.foot=stands ? float3(foot.x,low-.25*ball,foot.y) : float3(foot.x+lean.x*from,low+from,foot.y+lean.y*from);
+    o.base=stands ? 1.1*ball : .9*ball;
+    return true;
+}
+// Distance to the bubbles on the list, below zero inside, and the way out of them.
+float stormBody(float3 p,float blend,out float3 way) {
+    float sum=1e-30; way=0;
+    [loop] for(uint i=0u;i<BIGS;++i) {
+        if(i>=bigAll) break;
+        Bubble b=bigs[i]; float3 up=b.ball.xyz-b.foot, d=p-b.foot;
+        float t=saturate(dot(d,up)/max(1e-8,dot(up,up))); d-=up*t; float l=length(d);
+        float w=exp(clamp(-(l-lerp(b.base,b.ball.w,t))/blend,-60.,60.)); sum+=w; way+=w*d/max(l,1e-4);
+    }
+    [loop] for(uint k=0u;k<SMALLS;++k) {
+        if(k>=smallAll) break;
+        float3 d=p-smalls[k].xyz; float l=length(d), w=exp(clamp(-(l-smalls[k].w)/blend,-60.,60.)); sum+=w; way+=w*d/max(l,1e-4);
+    }
+    way/=max(1e-4,length(way));
+    return -blend*log(sum);
+}
+float3 stormDirection(int k,int n,float turn) { // Even over a ball, from its top down.
+    float y=1.-2.*(float(k)+.5)/float(n), s=sqrt(max(0.,1.-y*y)), a=2.39996323*float(k)+6.2831853*turn;
+    return float3(s*cos(a),y,s*sin(a));
+}
+[numthreads(8,8,1)]
+void csCloudStorm(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint member:SV_GroupIndex) { // One layer of the dispatch is one tile.
+    float4 tile=tiles.tiles[id.z];
+    float half=.5*cloud.eye.z; int2 which=int2((tile.xy+.5)/half); int index=which.x+2*which.y;
+    float4 a=cloud.storms[2*index], b=cloud.storms[2*index+1];
+    float grow=smoothstep(0.,.3,a.w), fall=smoothstep(.7,1.,a.w);
+    stormR=a.z*lerp(.45,1.,grow)*(1.-.5*fall); stormHigh=(b.x-cloud.heaps.y)*lerp(.2,1.,grow)*(1.-.35*fall);
+    float2 first=tile.xy-half*float2(which), own=(first+float2(id.xy)+.5)/half-.5, middle=(first+float2(group.xy)*8.+4.)/half-.5;
+    // The list of the group: what comes near its columns, which lean as the storm does.
+    float corner=1.42*4./half*cloudStormBox(index,cloud.heaps.y).z, margin=.6;
+    if(member==0u) { bigCount.store(0u); smallCount.store(0u); }
+    GroupMemoryBarrierWithGroupSync();
+    Bubble o;
+    if(a.z>0. && a.w>0. && a.w<1. && stormBubble(index,int(member),o)) {
+        float3 above=cloudStormBox(index,o.ball.y), under=cloudStormBox(index,o.foot.y);
+        float away=min(length(above.xy+middle*above.z-o.ball.xz)-o.ball.w,length(under.xy+middle*under.z-o.foot.xz)-o.base);
+        if(away<margin+corner+.6) { uint n=bigCount.add(1u); if(n<BIGS) bigs[n]=o; }
+        float3 e=cloudRand(cloudDice(int2(index,int(member)),1300u)); // Smaller ones on its upper skin.
+        [loop] for(int k=0;k<STORM_RIDERS;++k) {
+            float3 c=cloudRand(cloudDice(int2(index*64+int(member),k),1301u));
+            float3 d=normalize(stormDirection(k,STORM_RIDERS+STORM_RIDERS/3,e.x)+.35*(c-.5));
+            float s=o.ball.w*lerp(.28,.55,c.x*c.x);
+            float4 rider=float4(o.ball.xyz+d*(o.ball.w-s*lerp(-.05,.45,c.y)),s);
+            float3 at=cloudStormBox(index,rider.y);
+            if(length(at.xy+middle*at.z-rider.xz)-s<margin+corner) { uint n=smallCount.add(1u); if(n<SMALLS) smalls[n]=rider; }
+        }
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if(member==0u) { bigAll=min(bigCount.load(),BIGS); smallAll=min(smallCount.load(),SMALLS); }
+    GroupMemoryBarrierWithGroupSync();
+    int last=int(cloud.drift.w)-1; uint2 at=uint2(tile.xy)+id.xy; float4 four=0;
+    const float size=STORM_CELL; const int around=int(CLOUD_UNIT/size+.5);
+    [loop] for(int i=0;i<128;++i) {
+        if(i>last) break;
+        float y=lerp(cloud.reach.x,cloud.reach.y,float(i)/float(last)); float3 box=cloudStormBox(index,y);
+        float3 p=float3(box.x+own.x*box.z,y,box.y+own.y*box.z), way;
+        float body=stormBody(p,STORM_BLEND,way), d=body;
+        if(body<.55 && body>-.5) {
+            // One head for each cell near the skin, moved onto it. It comes and goes with its distance to the skin.
+            float rise=4.*cloud.drift.z; int3 home=int3(floor(float3(p.x,p.y-rise,p.z)/size));
+            float sum=exp(-body/STORM_CREASE);
+            [loop] for(int k=0;k<125;++k) {
+                int3 c=home+int3(k%5,(k/5)%5,k/25)-2;
+                float3 v=cloudRand(cloudDice(cloudWhole(c.xz,size),1400u+uint(((c.y%around)+around)%around)));
+                float3 m=(float3(c)+.5+.8*(v-.5))*size; m.y+=rise;
+                if(length(p-m)>1.3*size) continue;
+                float3 n; float deep=stormBody(m,STORM_BLEND,n);
+                float here=1.-smoothstep(.45*size,.75*size,abs(deep)); if(here<=0.) continue;
+                float r=size*lerp(.3,.7,frac(v.x*17.3)*frac(v.y*31.7))*here*lerp(.55,1.,smoothstep(-.7,.2,n.y));
+                m-=n*(deep+.3*r);
+                sum+=exp(-clamp((length(p-m)-r)/STORM_CREASE,-60.,60.));
+            }
+            d=lerp(min(-STORM_CREASE*log(sum),.45),body-.25,smoothstep(.4,.55,body));
+        } else if(body>=.55) d=body-.25;
+        float up=y-(cloud.heaps.y+cloudFloor(p.xz)+cloudStormFloor(p.xz));
+        d=-cloudJoin(-d,up,.1);
+        float v=cloudPacked(d);
+        int c=i%3;
+        if(c==0) {
+            four.w=v;
+            if(i>0) cloudNearOut.Store(uint3(at,uint(i/3-1)+uint(cloud.eye.w*(cloud.nearRise.w-1.)/3.)),four);
+            four.x=v;
+        } else if(c==1) four.y=v; else four.z=v;
     }
 }
 #endif
