@@ -1310,7 +1310,7 @@ export interface LightningLook {
   get color(): Vector3Tuple;
   set color(value: Vec3);
   /**
-   * Of all its light. Give players a way to lower it. 0: none at all. [0, 10].
+   * Of all its light.
    * @defaultValue 1
    */
   strength: number;

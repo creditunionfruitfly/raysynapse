@@ -115,6 +115,13 @@ class CloudSchedule {
     // What a tile of a box holds: which piece of the endless air, since which frame, and whether that was empty.
     struct Held { glm::ivec2 place{std::numeric_limits<int>::min()}; int since = 0; bool clear = false; };
     std::array<std::vector<Held>, 3> held_;
+    // All that the map of an anvil follows from. It has none before an age of a quarter.
+    using Ice = std::array<float, 8>;
+    static Ice ice(const CloudFrame& f, std::size_t i) {
+        const auto &a = f.storms[2 * i], &b = f.storms[2 * i + 1];
+        return {a.z, std::max(.25f, a.w), b.x, b.y, f.wind.x, f.wind.y, f.habit.w, f.heaps.y};
+    }
+    std::array<Ice, 4> ices_{}; // What each map holds.
 
     static CloudTask work(CloudStep pass, int side, int layer, int texels) {
         CloudTask w;
@@ -211,9 +218,10 @@ class CloudSchedule {
     [[nodiscard]] int across() const { return z_.columns / 32; }
     [[nodiscard]] int stormAcross() const { return z_.stormColumns() / 32; }
     // Tile `k` of storm `i`. In scattered order, so that the busy ones in the middle of a storm do not follow each other.
-    void put(std::vector<CloudTask>& out, CloudTask& w, int i, int k) const {
-        const int h = stormAcross(), n = k * 787 % stormTiles(), j = n / (CloudSizes::stormParts + 1); // A prime that no number of tiles shares.
-        put(out, w, {j % h * 32, j / h * 32, n % (CloudSizes::stormParts + 1), i});
+    void put(std::vector<CloudTask>& out, CloudTask& w, int i, int k, bool anvil = true) const {
+        const int h = stormAcross(), n = k * 787 % stormTiles(), j = n / (CloudSizes::stormParts + 1), part = n % (CloudSizes::stormParts + 1); // A prime that no number of tiles shares.
+        if (anvil || part < CloudSizes::stormParts)
+            put(out, w, {j % h * 32, j / h * 32, part, i});
     }
 
 public:
@@ -245,8 +253,9 @@ public:
     }
     // All of the volume of storm `i` is stormTiles() tiles. Some of them, for one that has just come.
     [[nodiscard]] int stormTiles() const { return stormAcross() * stormAcross() * (CloudSizes::stormParts + 1); }
-    void storm(int i, int from, int count, std::vector<CloudTask>& out) const {
+    void storm(int i, int from, int count, std::vector<CloudTask>& out) {
         out.clear();
+        ices_[std::size_t(i)] = {}; // Its tiles may come from several frames.
         auto w = work(CloudStep::storms, 32, 0, z_.stormColumns());
         for (int k = from; k < std::min(stormTiles(), from + count); ++k)
             put(out, w, i, k);
@@ -297,7 +306,18 @@ public:
         for (int i = 0; i < 4; ++i) {
             const int at = (int(turn % stormRound) + i * stormRound / 4) % stormRound, all = stormTiles();
             for (int k = at * all / stormRound; k < (at + 1) * all / stormRound && f.storms[std::size_t(2 * i)].z > 0; ++k)
-                put(out, w, i, k);
+                put(out, w, i, k, false);
+        }
+        // An anvil grows by up to two hundred metres a second, so its map is new as a whole or its tiles would show. That
+        // happens only when it changes, and for one storm in a frame.
+        for (unsigned k = 0; k < 4; ++k) {
+            const std::size_t i = (turn + k) % 4;
+            if (f.storms[2 * i].z <= 0 || ices_[i] == ice(f, i))
+                continue;
+            ices_[i] = ice(f, i);
+            for (int j = 0, h = stormAcross(); j < h * h; ++j)
+                put(out, w, {j % h * 32, j / h * 32, CloudSizes::stormParts, int(i)});
+            break;
         }
         if (w.tiles.size.y > 0)
             out.push_back(w);
