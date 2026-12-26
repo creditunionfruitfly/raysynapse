@@ -176,9 +176,10 @@ struct SkyKey {
     float height = 0; // Of the view that the light belongs to, in kilometres.
     double glow = 0;
     bool clouds = false; // They change all the time.
+    bool settled = true; // Repeated scattering is worked out to the end.
     // A few metres up or down change nothing that shows.
     [[nodiscard]] bool same(const SkyKey& o) const {
-        return !clouds && !o.clouds && sameAir(light, o.light) && sameLook(light, o.light) && light.sun == o.light.sun && light.sunLight == o.light.sunLight && light.moon == o.light.moon &&
+        return !clouds && !o.clouds && settled == o.settled && sameAir(light, o.light) && sameLook(light, o.light) && light.sun == o.light.sun && light.sunLight == o.light.sunLight && light.moon == o.light.moon &&
                light.moonLight == o.light.moonLight && std::abs(height - o.height) <= .02f * o.height + .005f;
     }
     // Too much for one frame to be the day going on.
@@ -333,7 +334,7 @@ class SkyTrack {
         Step out;
         auto& view = views.at(slot);
         const auto basis = fogBasis(camera);
-        const auto key = skyKey(s, camera.eye.y);
+        auto key = skyKey(s, camera.eye.y);
         out.frame = key.light;
         out.air = !tables || !sameAir(out.frame, air);
         if (out.air) {
@@ -365,6 +366,8 @@ class SkyTrack {
         out.drives = drives(slot);
         if (out.drives) {
             owner = slot, idle = 0;
+            // The first light comes from a table that is a few percent off. A sky that stands still would keep it for good.
+            key.settled = owed == 0;
             out.shine = pace.step(key, gain, cut);
         } else {
             ++idle;
