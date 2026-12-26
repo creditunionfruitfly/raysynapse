@@ -193,7 +193,7 @@ ShaderModule ScenePass::shader(const std::filesystem::path& directory, const cha
     wgsl.code = std::string_view(source);
     ShaderModuleDescriptor desc{.nextInChain = &wgsl, .label = name};
     auto made = gpu.CreateShaderModule(&desc);
-    if (collecting[0])
+    if (collecting[0]) {
         for (unsigned page = 0; page < 2; ++page)
             if (const std::string_view own = name, pass = page ? "page-vs" : "scene-vs", baked = !page && bakedLight ? "baked-" : "";
                 own.starts_with(baked) && own.substr(baked.size()) == pass) {
@@ -203,6 +203,7 @@ ShaderModule ScenePass::shader(const std::filesystem::path& directory, const cha
                 if (std::filesystem::exists(directory / (other + ".wgsl")))
                     twins.push_back({made, shader(directory, other.c_str(), invariant)});
             }
+    }
     return made;
 }
 
