@@ -18,6 +18,8 @@
 //     card. Every picture must show something, and the debug layer of Windows must have nothing to say. Takes 25 minutes
 //   node open-sky.mjs --rooms <folder of the players> <new folder>
 //     measures `rooms` with the graphics card of a Windows computer, where the grid on surfaces can trace rays
+//   node open-sky.mjs --rays <folder of the players> <new folder>
+//     compares ray-traced shadows of the sun with shadow maps while clouds pass, with a card that traces rays
 // Needs Playwright. Set PLAYWRIGHT_PATH if it is installed elsewhere.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -41,6 +43,7 @@ const off = {
 // What Windows draws: all programs of the sky at least once, and those that share buffers with it. Few frames of small pictures,
 // because the processor draws them. `checked` ones run with the debug layer of Windows. None has a surface with lobes, see `cards`.
 const small = 'width=480 height=270 ev=-.7', solid = `${small} lobes=0`;
+const passing = `width=1280 height=720 ev=-.7 lobes=0 yard=1 rooms=1 land=.8 sun=35 clouds=.5 tier=2 x=40 z=-26 y=3 pitch=-8 drift=1500 drift-step=5 frames=60`; // Posts, a roof and a tower in the sun.
 const under = `${solid} yard=1 rooms=1 land=.8 sun=35 clouds=1 heaps=0 cloud-depth=1500 tier=1 x=40 z=-33 y=1.7 frames=4`; // A roof under a closed deck.
 const windows = {
   solid: [`${solid} sun=35 frames=4`, 'checked'], low: [`${solid} sun=35 clouds=.4 cirrus=.5 tier=1 frames=4`, 'checked'], settled: [`${solid} sun=35 clouds=.4 cirrus=.5 tier=1 frames=40`],
@@ -64,6 +67,8 @@ const windows = {
 const cards = {
   clear: [`${small} sun=35 frames=3`, 'checked'], 'glass-alone': [`${small} nosky=1 baked=1 frames=3`, 'checked'],
   'cloth-alone': [`${small} nosky=1 baked=1 cloth=1 frames=3`, 'checked'],
+  // The same place with shadow maps and with rays, below clouds that pass.
+  maps: [`${passing} rays=0`, 'checked'], rays: [`${passing} rays=1`, 'checked'],
 };
 
 // What is wrong in a picture of even places, in the browser and on Windows.
@@ -341,15 +346,33 @@ const roomsIn = (page) => roomsOf(async (all) => {
   return seen;
 });
 // The same with a player of Windows, where the grid on surfaces can trace rays.
-const roomsOnWindows = (players, out) => roomsOf(async (all) => {
+const onCard = (players, out, name) => async (all) => {
   mkdirSync(out, { recursive: true });
-  const list = join(out, 'rooms.txt'), folder = join(out, 'rooms');
-  writeFileSync(list, all.map((settings, i) => `${i} | ${settings} frames=${settled}\n`).join(''));
+  const list = join(out, `${name}.txt`), folder = join(out, name);
+  writeFileSync(list, all.map((settings, i) => `${i} | ${settings}${/frames=/.test(settings) ? '' : ` frames=${settled}`}\n`).join(''));
   const { status, stderr } = spawnSync(resolve(players, 'open-sky-player', 'kit-check-open-sky.exe'), [folder, list], { encoding: 'utf8', windowsHide: true });
   assert.equal(status, 0, stderr);
   const states = readFileSync(join(folder, 'states.txt'), 'utf8').trim().split('\n').map((line) => JSON.parse(line.slice(line.indexOf(' '))));
-  return all.map((_, i) => ({ light: green(readFileSync(join(folder, `${i}.png`))), bounce: states[i].bounce }));
-});
+  return all.map((_, i) => ({ light: green(readFileSync(join(folder, `${i}.png`))), ...states[i] }));
+};
+// Rays and shadow maps say what objects hide of the sun, and clouds shade what is left of it either way. So land looks the
+// same with both while clouds pass over it, and the shade below a roof does not get darker twice.
+async function raysOf(look) {
+  const places = { 'open land': 'x=0 z=20 y=2 pitch=-90', 'under the roof': 'x=40 z=-40 y=2 pitch=-90' }, order = [];
+  for (const [place, at] of Object.entries(places)) for (let drift = 0; drift < 4000; drift += 500) for (const rays of [0, 1])
+    order.push({ place, drift, rays, settings: `${yard} rooms=1 ${skies.broken} ${at} fov=30 channel=1 drift=${drift} drift-step=5 rays=${rays} frames=40` });
+  const seen = await look(order.map(({ settings }) => settings)), open = [];
+  let good = true;
+  for (let i = 0; i < order.length; i += 2) {
+    const [maps, rays] = [seen[i], seen[i + 1]], right = rays.rays && !maps.rays && Math.abs(rays.light / maps.light - 1) < .03;
+    good &&= right;
+    if (order[i].place === 'open land') open.push(rays.light);
+    console.log(`rays, ${order[i].place.padEnd(14)} drift ${String(order[i].drift).padEnd(4)} maps ${maps.light.toFixed(4)}, rays ${rays.light.toFixed(4)}${rays.rays ? '' : ', but no rays were drawn'}${right ? '' : '  LIMIT NOT MET'}`);
+  }
+  const range = Math.max(...open) / Math.min(...open);
+  console.log(`rays, open land gets up to ${range.toFixed(2)} times its least light while clouds pass${range > 1.5 ? '' : '  LIMIT NOT MET'}`);
+  return good && range > 1.5;
+}
 
 // Nothing of the sun, the moon or the blue sky comes through a deck three kilometres thick, on any tier. The deck is the same
 // when the clouds came in play as behind a cut, and none of it is missing once the sky says that no cloud is still to come.
@@ -401,7 +424,8 @@ else if (way === '--light' && rest.length > 0) {
   };
   try { await deckOf(visitor); } finally { await close?.(); }
 } else if (way === '--windows' && rest.length >= 2) await onWindows(...rest);
-else if (way === '--rooms' && rest.length === 2) assert(await roomsOnWindows(...rest), 'Light that bounces does not follow the clouds');
+else if (way === '--rooms' && rest.length === 2) assert(await roomsOf(onCard(...rest, 'rooms')), 'Light that bounces does not follow the clouds');
+else if (way === '--rays' && rest.length === 2) assert(await raysOf(onCard(...rest, 'rays')), 'Ray-traced shadows and clouds do not go together');
 else if (way === '--web' && rest.length > 2) {
   const [player, out, ...names] = rest;
   mkdirSync(out);
@@ -414,6 +438,6 @@ else if (way === '--web' && rest.length > 2) {
   });
   assert.equal(bad.length, 0, bad.join(', '));
 } else {
-  console.error('Usage: node open-sky.mjs --off <player> <player of the engine before> <new folder> | --web <player> <new folder> <name>... | --light <player> [<name>...] | --deck <player> | --windows <folder of the players> <new folder> [<name>...] | --rooms <folder of the players> <new folder>');
+  console.error('Usage: node open-sky.mjs --off <player> <player of the engine before> <new folder> | --web <player> <new folder> <name>... | --light <player> [<name>...] | --deck <player> | --windows <folder of the players> <new folder> [<name>...] | --rooms <folder of the players> <new folder> | --rays <folder of the players> <new folder>');
   process.exitCode = 2;
 }

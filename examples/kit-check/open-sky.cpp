@@ -59,7 +59,7 @@ struct Settings {
 
 // What the pipeline is built with. Everything else changes from frame to frame.
 constexpr std::array reserved{"width", "height", "samples", "reversed", "scale", "fog", "volumes", "ao", "contact", "probes", "mirrors", "planes",
-                              "lobes", "cutouts", "joint", "motion", "patches", "cascades", "output", "baked", "nosky", "plain", "rare", "alternate", "pages", "targets", "outlines", "yard", "rooms", "cloth", "seeing", "mountains", "wires", "weather", "card"};
+                              "lobes", "cutouts", "joint", "motion", "patches", "cascades", "output", "baked", "nosky", "plain", "rare", "alternate", "pages", "targets", "outlines", "yard", "rooms", "cloth", "seeing", "mountains", "wires", "weather", "card", "rays"};
 
 struct Check {
     fs::path shaders;
@@ -196,6 +196,7 @@ struct Check {
         q.ambientOcclusion = s("ao");
         q.contactShadows = s("contact");
         q.diffuseGrid = s("probes");
+        q.rayShadows = s("rays");
         q.screenReflections = s("mirrors") || s("planes");
         if (s("planes"))
             q.reflectionPlanes = {&floor, 1};
@@ -282,7 +283,7 @@ struct Check {
                     sky.time = all[std::min(all.size() - 1, std::size_t(s("flash-number")))].start + now("flash");
             };
             flash();
-            sky.driftX = double(s("wind")) * sky.time + s("drift");
+            sky.driftX = double(s("wind")) * sky.time + now("drift");
             sky.stars = s("stars", 1);
             sky.starTurn = now("star-turn");
             sky.pole = toward(s("pole", 45), s("pole-azimuth"));
@@ -338,6 +339,7 @@ struct Check {
         }
         if (s("contact"))
             e.contactShadows.enabled = true;
+        e.rayShadows.enabled = s("rays"); // Of the sun, where the card traces rays.
         if (s("probes")) // `probes=2`: the grid on surfaces instead, 3: with ray tracing where the card has it.
             e.diffuseLight = s("probes") > 2 ? gpu::DiffuseLight::enhanced : s("probes") > 1 ? gpu::DiffuseLight::shared : gpu::DiffuseLight::probes, e.indirect = 1;
         if (s("bounce")) // `bounce=8`: from the map of the sun out to 8 m, or from the land under the roof with patches=1.
@@ -380,7 +382,7 @@ struct Check {
         std::ranges::replace_if(reason, [](unsigned char c) { return c < 32 || c == '"' || c == '\\'; }, ' ');
         text << R"({"tier":)" << int(state.tier) << R"(,"reason":")" << reason << R"(","sun":[)" << state.light.direction.x << ',' << state.light.direction.y << ',' << state.light.direction.z
              << R"(],"light":[)" << state.light.radiance.x << ',' << state.light.radiance.y << ',' << state.light.radiance.z << R"(],"moon":)" << (state.light.moon ? "true" : "false")
-             << R"(,"metered":)" << (pipeline->exposure() ? pipeline->exposure()->metered : 0.f) << R"(,"age":)" << state.lightAge << R"(,"history":)" << pipeline->temporalState().historyFrames << R"(,"bytes":)" << state.bytes << R"(,"bounce":)" << int(pipeline->diffuseLight()) << R"(,"coming":)" << (state.cloudsComing ? "true" : "false") << '}';
+             << R"(,"metered":)" << (pipeline->exposure() ? pipeline->exposure()->metered : 0.f) << R"(,"age":)" << state.lightAge << R"(,"history":)" << pipeline->temporalState().historyFrames << R"(,"bytes":)" << state.bytes << R"(,"bounce":)" << int(pipeline->diffuseLight()) << R"(,"rays":)" << (pipeline->rayShadows().drawn ? "true" : "false") << R"(,"coming":)" << (state.cloudsComing ? "true" : "false") << '}';
         said = text.str();
 #else
         said = "{}";
