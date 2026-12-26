@@ -132,6 +132,59 @@ function prefix(
   }
 }
 
+// What the rig says about its face and loose parts, as an optional chunk that older readers skip: animation::FaceNotes,
+// then animation::SwingSetup. See readLiving() in import.cpp.
+export const LIVING_TAG = 'LIFE';
+export function livingChunk({ face = {}, swing = {} }) {
+  const parts = [];
+  const uints = (...values) => parts.push(Buffer.from(Uint32Array.from(values).buffer));
+  const floats = (...values) => {
+    assert(values.every(Number.isFinite), 'Invalid number in the notes of a rig');
+    parts.push(Buffer.from(Float32Array.from(values).buffer));
+  };
+  const string = (text) => {
+    const bytes = Buffer.from(text, 'utf8');
+    uints(bytes.length);
+    parts.push(bytes);
+  };
+  const { expressions = [], joints = [], gaze } = face, { bodies = [], chains = [] } = swing;
+  uints(expressions.length);
+  for (const { name, shapes, blink = 1, gaze: look = 1, speech = 1 } of expressions) {
+    string(name);
+    uints(shapes.length);
+    for (const [shape, weight] of shapes) {
+      string(shape);
+      floats(weight);
+    }
+    floats(blink, look, speech);
+  }
+  uints(joints.length);
+  for (const [name, bone] of joints) {
+    string(name);
+    uints(bone);
+  }
+  uints(gaze ? 1 : 0);
+  if (gaze) floats(...gaze.flat());
+  uints(bodies.length);
+  for (const { bone, a, b, radius } of bodies) {
+    uints(bone);
+    floats(...a, ...b, radius);
+  }
+  uints(chains.length);
+  for (const { name, joints: links, bodies: near, tip, shaped = false, anchored = false } of chains) {
+    string(name);
+    uints(links.length);
+    for (const { bone, stiffness, drag, gravity, radius, limit = Math.PI, down } of links) {
+      uints(bone);
+      floats(stiffness, drag, gravity, radius, limit, ...down);
+    }
+    uints(near.length, ...near);
+    floats(...tip);
+    uints((shaped ? 1 : 0) | (anchored ? 2 : 0));
+  }
+  return { tag: LIVING_TAG, version: 1, bytes: Buffer.concat(parts) };
+}
+
 // The animated mesh is already in one rig-local coordinate system. Each
 // influence chunk has eight uint32 indices then eight float32 weights per vertex.
 export function writeRig(
@@ -168,7 +221,7 @@ export function writeRig(
           requiredFeatures,
           headerFlags,
           toolRevision,
-          extensions: rigExtensions,
+          extensions: rig.living && version >= 2 ? [...rigExtensions, livingChunk(rig.living)] : rigExtensions,
         },
         rig,
         vertices,

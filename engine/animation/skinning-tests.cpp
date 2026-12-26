@@ -413,6 +413,32 @@ void history() {
     Fixture g;
     render::Skinning other(g.scene, g.actors());
     require(first.plan(other, other.profile(false), false).dispatch, "Another setup starts fresh");
+
+    // Only a part of an actor changes, for example a face. Bounds and stream are those of a whole change.
+    const auto size = static_cast<std::uint32_t>(other.vertices(0));
+    auto part = std::vector<render::Vertex>(other.rest().begin(), other.rest().begin() + size);
+    const std::vector<render::SkinRun> runs{{0, 1}, {size - 1, 1}};
+    for (const float by : {3.f, -.5f, 0.f}) {
+        auto whole = part;
+        for (const auto i : {0u, size - 1})
+            whole[i].position.x += by;
+        auto partial = whole;
+        for (std::uint32_t i = 1; i + 1 < size; ++i)
+            partial[i].position = glm::vec3(std::numeric_limits<float>::quiet_NaN()); // Nobody reads those.
+        Fixture h;
+        render::Skinning reference(h.scene, h.actors());
+        const auto since = other.layout();
+        require(reference.reshape(0, whole) && other.reshape(0, partial, runs), "Both change");
+        const auto a = reference.bounds(0), b = other.bounds(0);
+        require(a.minimum == b.minimum && a.maximum == b.maximum, "The same bounds");
+        for (std::uint32_t i = 0; i < size; ++i)
+            require(other.rest()[i].position == reference.rest()[i].position, "The same vertices");
+        std::uint32_t sent = 0;
+        require(other.changes(since, [&](std::uint32_t, std::uint32_t count) { sent += count; }) && sent == 2, "Two vertices to send");
+    }
+    const std::vector<render::SkinRun> outside{{size - 1, 2}}, mixed{{2, 1}, {0, 1}};
+    rejects([&] { (void)other.reshape(0, part, outside); }, "A run past the end");
+    rejects([&] { (void)other.reshape(0, part, mixed); }, "Runs out of order");
 }
 
 // Hidden actors are left out of the dispatch and return without motion.

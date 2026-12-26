@@ -20,9 +20,10 @@ export const advise = (message) =>
   HELP.find(([pattern]) => pattern.test(message))?.[1] ?? 'Export a plain triangle mesh as glTF Binary (.glb) and try again.';
 
 export const NOTES = {
-  skeleton: 'It has no animation, so it stands in its rest pose. Export its actions with it to play them.',
+  skeleton: 'It has no animation, so it stands in its rest pose. Export its actions with it to play them, or import it with --animated to keep its skeleton.',
   animation: 'Its animation was skipped.',
-  shapes: 'Its shape keys were skipped. They need an animation that moves them.',
+  shapes: 'Its shape keys were skipped. They need a skeleton, or an animation that moves them.',
+  living: 'It has no animation of its own. Its skeleton and shape keys are kept for its face, its loose parts and the clips of another model.',
   occlusion: 'Its occlusion map was skipped. Put it on the same UV map as the other textures, without a texture offset or scale.',
   glow: 'Its glow texture was skipped. Put it on the same UV map as the other textures as a PNG, JPEG or WebP, or give glowing parts their own material with a plain emission colour.',
   glowColour: 'Its glow texture has several colours. The game keeps the pattern and shows it in their average colour. Give each glow colour its own material to keep them apart.',
@@ -93,13 +94,9 @@ function keepsGlow(material) {
 }
 const glows = (json) => (json.materials ?? []).filter((material) => material.emissiveTexture);
 
-// What an import will do with this glTF JSON. The pixels and vertices are not read, so the
-// import itself can still add a note or refuse.
-//   clips    names it will play, as the import names them
-//   refused  reasons it cannot be imported, each passing through advise()
-//   notes    keys of NOTES that will apply
-//   leftOut  features of the file that are not shown
-export function foresee(json) {
+// Whether a model without clips keeps its skeleton: an avatar does, and what has both joints and shape keys, as a
+// character with a face has. Only the scene that is imported counts.
+const nodesOf = (json) => {
   const nodes = json.nodes ?? [], shown = new Set();
   const visit = (index) => {
     if (!Number.isInteger(index) || shown.has(index) || !nodes[index]) return;
@@ -107,6 +104,24 @@ export function foresee(json) {
     for (const child of nodes[index].children ?? []) visit(child);
   };
   for (const root of (json.scenes ?? [])[json.scene ?? 0]?.nodes ?? []) visit(root);
+  return shown;
+};
+export function isLiving(json) {
+  const meshes = [...nodesOf(json)].map((index) => json.nodes[index]).filter((node) => Number.isInteger(node.mesh));
+  const skinned = meshes.some((node) => Number.isInteger(node.skin));
+  return skinned && ((json.extensionsUsed ?? []).some((name) => /^VRM/.test(name)) || !!json.scenes?.[json.scene ?? 0]?.extras?.raysynapseLiving ||
+    meshes.some((node) => json.meshes?.[node.mesh]?.primitives?.some((primitive) => primitive.targets?.length)));
+}
+
+// What an import will do with this glTF JSON. The pixels and vertices are not read, so the
+// import itself can still add a note or refuse.
+//   clips    names it will play, as the import names them
+//   refused  reasons it cannot be imported, each passing through advise()
+//   notes    keys of NOTES that will apply
+//   leftOut  features of the file that are not shown
+//   animated whether it keeps its skeleton
+export function foresee(json) {
+  const nodes = json.nodes ?? [], shown = nodesOf(json);
   const clips = [];
   for (const animation of json.animations ?? []) {
     if (!(animation.channels ?? []).some((channel) => shown.has(channel.target?.node))) continue;
@@ -139,11 +154,14 @@ export function foresee(json) {
   const tooManyJoints = shownPrimitives.some((primitive) =>
     Object.keys(primitive.attributes ?? {}).some((attr) => /^(JOINTS|WEIGHTS)_[2-9]\d*$/.test(attr)),
   );
+  const living = !tooManyJoints && isLiving(json);
   if (clips.length && tooManyJoints) {
     clips.length = 0;
     notes.push('manyJoints');
   }
-  if (!clips.length) {
+  if (!clips.length && living) {
+    notes.push('living');
+  } else if (!clips.length) {
     if (meshes.some((index) => Number.isInteger(nodes[index].skin))) notes.push('skeleton');
     if ((json.animations ?? []).length) notes.push('animation');
     if (primitives.some((primitive) => primitive.targets?.length)) notes.push('shapes');
@@ -169,16 +187,16 @@ export function foresee(json) {
         if (key.endsWith('Texture') && value !== undefined && !drawable(key, value, baseSet(material))) slots.add(`${name}.${key}`);
   if (slots.size) leftOut.push(`the textures ${[...slots].join(', ')}`);
   if (meshes.length && [...shown].some((index) => Number.isInteger(nodes[index].camera))) leftOut.push('cameras');
-  return { clips, refused, notes, leftOut };
+  return { clips, refused, notes, leftOut, animated: clips.length > 0 || living };
 }
 
 const leftOutLine = (leftOut) => `It also asks for ${leftOut.join(', ')}. ${leftOut.length === 1 ? 'That is' : 'Those are'} not shown.`;
 
 // The lines a page shows before or without importing. The same sentences as report() and failure().
 export function foreseeLines(name, json) {
-  const { clips, refused, notes, leftOut } = foresee(json);
+  const { clips, refused, notes, leftOut, animated } = foresee(json);
   if (refused.length) return [`${name} cannot be imported. ${refused[0]}.`, advise(refused[0])];
-  const lines = [clips.length ? `${name} plays ${clips.join(', ')}` : `${name} stands still`];
+  const lines = [clips.length ? `${name} plays ${clips.join(', ')}` : animated ? `${name} keeps its skeleton` : `${name} stands still`];
   for (const note of notes) lines.push(`${name}: ${NOTES[note]}`);
   if (glows(json).some(keepsGlow))
     lines.push(`${name}: Its glow texture is kept as a pattern in one colour.`);
@@ -230,8 +248,9 @@ export function formatTextureCosts(textures = []) {
 export const pagesLine = ({ file, bytes }) => `${(bytes / 2 ** 20).toFixed(1)} MiB of its detail load while the game plays, from ${file.replace(/^.*[/\\]/, '')}`;
 
 // What every tool prints after an import. name is the path shown to the developer.
-export function report(name, { draws, dropped = [], clips = [], frozen, actions, leftOut = [], textures = [], converted = [], pages }) {
-  const plays = clips.length ? `, plays ${clips.join(', ')}` : '';
+export function report(name, { draws, dropped = [], clips = [], frozen, actions, leftOut = [], textures = [], converted = [], pages, expressions = 0, swinging = 0 }) {
+  const count = (n, one) => (n ? `, ${n} ${one}${n === 1 ? '' : 's'}` : '');
+  const plays = (clips.length ? `, plays ${clips.join(', ')}` : '') + count(expressions, 'expression') + count(swinging, 'swinging part');
   const lines = [`${name} imported, ${draws} ${draws === 1 ? 'draw' : 'draws'}${plays}`];
   const bound = Object.keys(actions ?? {});
   if (bound.length) lines.push(`${name}: The player. ${bound.map((action) => `${action} plays ${clips[actions[action]]}`).join(', ')}`);

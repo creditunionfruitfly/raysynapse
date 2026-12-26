@@ -1,4 +1,4 @@
-add_library(engine-animation STATIC animation.cpp graph.cpp limbs.cpp)
+add_library(engine-animation STATIC animation.cpp graph.cpp limbs.cpp face.cpp swing.cpp)
 add_library(engine::animation ALIAS engine-animation)
 target_link_libraries(engine-animation PUBLIC engine::render)
 function(check_animation target)
@@ -21,8 +21,9 @@ if(TARGET engine-assets)
         find_program(ENGINE_NODE node REQUIRED NO_CMAKE_FIND_ROOT_PATH)
         set(ribbon "${CMAKE_CURRENT_BINARY_DIR}/ribbon.rig")
         set(lobedRibbon "${CMAKE_CURRENT_BINARY_DIR}/lobed-ribbon.rig")
-        add_custom_command(OUTPUT "${ribbon}" "${lobedRibbon}"
-            COMMAND "${ENGINE_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/ribbon.mjs" "${ribbon}" "${lobedRibbon}"
+        set(livingRibbon "${CMAKE_CURRENT_BINARY_DIR}/living-ribbon.rig")
+        add_custom_command(OUTPUT "${ribbon}" "${lobedRibbon}" "${livingRibbon}"
+            COMMAND "${ENGINE_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/ribbon.mjs" "${ribbon}" "${lobedRibbon}" "${livingRibbon}"
             DEPENDS ribbon.mjs pack.mjs ../assets/pack.mjs ../assets/lobes.mjs ../assets/tool-revision.mjs
             COMMENT "Packing the independent skeletal animation fixture"
             VERBATIM)
@@ -53,6 +54,13 @@ if(BUILD_TESTING)
         target_link_options(engine-graph-tests PRIVATE -sENVIRONMENT=node)
     endif()
     add_test(NAME engine-graph-tests COMMAND engine-graph-tests)
+    add_executable(engine-living-tests living-tests.cpp)
+    check_animation(engine-living-tests)
+    target_link_libraries(engine-living-tests PRIVATE engine::animation)
+    if(EMSCRIPTEN)
+        target_link_options(engine-living-tests PRIVATE -sENVIRONMENT=node)
+    endif()
+    add_test(NAME engine-living-tests COMMAND engine-living-tests)
     if(TARGET engine-assets)
         add_executable(engine-rig-tests import-tests.cpp)
         check_animation(engine-rig-tests)
@@ -61,7 +69,7 @@ if(BUILD_TESTING)
             target_link_options(engine-rig-tests PRIVATE -sENVIRONMENT=node -sNODERAWFS=1)
         endif()
         add_dependencies(engine-rig-tests engine-animation-pack)
-        add_test(NAME engine-rig-tests COMMAND engine-rig-tests "${ribbon}")
+        add_test(NAME engine-rig-tests COMMAND engine-rig-tests "${ribbon}" "${livingRibbon}")
         # Skinning contracts. Tests that read a pack take the ribbon fixture as argv[1].
         foreach(component IN ITEMS skinning skin-range byte stability)
             set(test engine-${component}-tests)

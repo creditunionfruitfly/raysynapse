@@ -1,10 +1,15 @@
 #pragma once
 
 #include "../render/scene.hpp"
+#include <glm/gtc/constants.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <array>
+#include <limits>
 #include <span>
+#include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace engine::animation {
 using render::Vertex;
@@ -65,6 +70,63 @@ struct Cue {
 bool sampleCues(std::span<const Cue> cues, double from, double to, double loopDuration,
                 std::vector<Cue>& out);
 
+// A look of the face: shape keys by name, and how far each of them goes.
+struct ExpressionPart {
+    std::string shape;
+    float weight = 1;
+};
+struct Expression {
+    std::string name; // Such as "happy".
+    std::vector<ExpressionPart> shapes;
+    // What is left of the blinks, the gaze and the speech while it shows fully: 1 is all, 0 is nothing.
+    float blink = 1, gaze = 1, speech = 1;
+};
+// How far an eye turns for a target so many radians to the side. The turn grows evenly up to `most`.
+struct GazeRange {
+    float most = glm::radians(35.f), turn = glm::radians(35.f);
+};
+// What a model file says about its face. See face.hpp.
+struct FaceNotes {
+    std::vector<Expression> expressions;
+    // Joints by their usual names, such as "head", "leftEye" or "hips", where the file names them.
+    std::vector<std::pair<std::string, uint32_t>> joints;
+    std::array<GazeRange, 4> gaze{}; // Toward the nose, away from it, up and down.
+    bool ranged = false;             // The file set `gaze`.
+};
+
+// How a joint swings behind the one above it. See swing.hpp.
+struct SwingJoint {
+    uint32_t bone = 0;
+    float stiffness = .6f; // Pull back to its own pose, in times its weight. 0 hangs freely, 5 hardly moves.
+    float drag = .12f;     // The share of its swing that it loses in a 60th of a second, 0 to 1.
+    float gravity = 1;     // 1 is as on earth.
+    float radius = .015f;  // Metres that it keeps from the bodies.
+    float limit = glm::pi<float>(); // The most it bends away from its own pose, in radians.
+    glm::vec3 down{0, -1, 0};       // Where gravity pulls it, in the world.
+    bool operator==(const SwingJoint&) const = default;
+};
+// A capsule on a joint that nothing swings into. A sphere where both ends are the same.
+struct SwingBody {
+    uint32_t bone = 0;
+    glm::vec3 a{0}, b{0}; // In the space of the joint.
+    float radius = 0;     // In the scale of the model.
+    bool operator==(const SwingBody&) const = default;
+};
+struct SwingChain {
+    std::string name;
+    std::vector<SwingJoint> joints; // From the root to the tip. Each stands below the one before it.
+    std::vector<uint32_t> bodies;   // Of SwingSetup::bodies.
+    glm::vec3 tip{0}; // The end of the last joint, in its space. 0: that joint does not turn and only marks the end.
+    bool shaped = true;   // Upright and at rest it keeps the shape it was modelled in. False: gravity bends it from there.
+    bool anchored = true; // Drag slows it down next to the body. False: next to the world.
+    bool operator==(const SwingChain&) const = default;
+};
+struct SwingSetup {
+    std::vector<SwingBody> bodies;
+    std::vector<SwingChain> chains;
+    bool operator==(const SwingSetup&) const = default;
+};
+
 struct Rig {
     std::vector<Bone> bones; // Parent precedes child. Includes unskinned ancestors.
     std::vector<Binding> bindings;
@@ -72,6 +134,8 @@ struct Rig {
     std::vector<Influence> influences;
     std::vector<Morph> morphs;
     std::vector<Clip> clips;
+    FaceNotes face{};   // Empty where the file says nothing, as for swing.
+    SwingSetup swing{};
 
     bool validate(std::string& error) const;
     int clip(std::string_view name) const;
@@ -134,6 +198,16 @@ class Player {
     bool aim(int bone, glm::vec3 localForward, glm::vec3 target, float maxRadians, float weight = 1);
     // A valid but unreachable target extends/folds the chain without stretching.
     bool reach(int upper, int middle, int end, glm::vec3 target, glm::vec3 pole, float weight = 1);
+    // Change the pose yourself: edit(std::span<Transform> locals, std::span<float> weights). One call for many
+    // joints costs less than one rotate() for each. It lasts until the next sample, like the calls above.
+    // False, without calling edit, for a player that is not bound.
+    template <class Edit> bool amend(Edit&& edit) {
+        if (!bound())
+            return false;
+        edit(std::span<Transform>(pose.local), std::span<float>(pose.weights));
+        updateWorld();
+        return true;
+    }
     std::span<const Transform> locals() const { return pose.local; }
     std::span<const glm::mat4> joints() const { return world; }
     std::span<const float> weights() const { return pose.weights; }
@@ -182,6 +256,23 @@ class Player {
     void sample(const Cursor& cursor, Pose& dst) const;
     void updateWorld(size_t from = 0);
     bool align(int bone, glm::vec3 from, glm::vec3 to, float maxRadians, float weight);
+};
+
+// The last touch to a pose, after its clip or graph and before it is drawn: a face, swinging hair or
+// something of your own. Stage::finish keeps one for a copy and calls it in every update.
+class Finish {
+  public:
+    struct Frame {
+        glm::mat4 at{1};      // Where the character stands in the world.
+        float seconds = 0;    // Since the last call.
+        bool jumped = false;  // It was moved to another place or not shown for a while: carry no motion over.
+        float pixels = std::numeric_limits<float>::infinity(); // That a metre covers there at most, to leave out what nobody sees.
+    };
+    Finish() = default;
+    Finish(const Finish&) = delete;
+    Finish& operator=(const Finish&) = delete;
+    virtual ~Finish() = default;
+    virtual void apply(Player& player, const Frame& frame) = 0;
 };
 
 } // namespace engine::animation
