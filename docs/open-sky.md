@@ -173,9 +173,9 @@ sky.lightning = {.color = {1, .5f, 2}, .bolts = .6f, .branches = 2}; // Violet, 
 | `medium` | Worked out for each view, at a quarter of its pixels across and down | 4 to 5 ms more | 99 MB, 103 with a storm, up to 160 during a change of weather and for a minute after it |
 | `high` | More pixels, more steps, every ray in every frame. For a fast graphics card | 17 to 23 ms more | 175 MB, 182 with a storm, up to 298 during a change of weather and for a minute after it |
 
-New clouds in a clear sky take about a second to appear, and up to two after a jump in time or place. A [camera cut](cameras.md) has them at once, for one longer frame.
+New clouds in a clear sky appear in about a second, or up to two after a jump in time or place. A [camera cut](cameras.md) has them at once, for one longer frame.
 
-**A change of weather costs more, steady weather does not.** While clouds change, the sky draws two sets of them. That takes 2.5 ms more on `low` and `medium`: for six seconds in a quick change, nearly all of one of a minute, half of one of five minutes. Without room for it, change the weather with `view.cut = true` while nobody sees the sky.
+**A change of weather costs more, steady weather does not.** While clouds change, drawing two sets of them takes 2.5 ms more on `low` and `medium`: for six seconds in a quick change, nearly all of a one-minute change, half of a five-minute one. Without room for it, change the weather with `view.cut = true` while nobody sees the sky.
 
 On the processor the sky takes 0.2 ms a frame in a browser, 0.6 with clouds, 0.8 while they change. `openSkyState().bytes` is the memory of your setup.
 
@@ -183,17 +183,19 @@ On Windows the sky adds a variant of each camera program: 120 or 11 MB in the st
 
 Lightning costs a browser 1.4 ms on `low` and `medium` while a bolt burns, and nothing with `flashes = 0`. On Windows an estimated 0.2 ms in every frame.
 
+A game without `engine_stage_open_sky` pays nothing for it but 26 kB of download in a browser.
+
 ## Limits
 
 - **Clouds are softer while the weather changes.** Night to day in 5 seconds shows squares.
 - **Every tier draws the same sky.** On `low`, clouds are coarser, their edges show steps up close, and a night has fewer faint stars. Pictures less than 256 pixels wide and mirrors have softer clouds without lightning, which follow a change over half a second. The game reads what ran in `openSkyState().tier`, and why in `reason`.
-- **If a device cannot make the clouds,** the sky with sun, moon, stars and air still draws.
+- **If a device cannot make the clouds,** the rest of the sky still draws.
 - **Glass, fire and particles** show in front of a cloud before them.
-- **One sky for all views of a frame.** A second camera high above the first gets the light of the first. All views draw with the tier of the window, or of the first target if no window draws.
+- **One sky for all views of a frame.** A second camera high above the first gets the light of the first. All views draw with the tier of the window, or else of the first target.
 - **Cloud shadows** reach 24 km from the camera. Farther away the ground is evenly lit. They dim light that bounces too, but no [baked light](baked-light.md). Leave the sun out of a bake.
 - **The light of a flash** has shade within 40 metres of the camera, and only while [Weather](weather.md) wets or covers the ground. Else it passes through walls. In a browser, glass catches none.
 - **The stars are invented.** They turn as real ones do, but form no known constellation. Water and mirrors show the milky way's glow and the brightest stars.
-- **Sunlight on far water** ignores the mountain in front of the sun once it lies beyond the reach of your [shadow maps](sun-shadows.md).
+- **Sunlight on far water** ignores a mountain before the sun beyond the reach of your [shadow maps](sun-shadows.md).
 - **Parallel cameras** look in one direction only, so the sky has one colour.
 - **Photometric raster only.** `Quality::sky`, `Quality::atmosphere` and `Quality::tracing` are refused by name. To paint your own sky, use [a picture](sky.md).
 
@@ -202,7 +204,7 @@ Lightning costs a browser 1.4 ms on `low` and `medium` while a bolt burns, and n
 - **`Quality::openSky requires Quality::photometric and Tracing::raster`.** Set `q.photometric = true` and leave `q.tracing` alone.
 - **`Quality::openSky draws the sky itself. Leave out Quality::sky`.**
 - **Effects::openSky is refused.** Set `q.openSky = true` before the pipeline is created.
-- **`Missing shader open-sky-...`.** Call `engine_stage_open_sky(game)`, then rebuild.
+- **`Missing shader open-sky-...`** or **`Quality::openSky needs code ...`.** Call `engine_stage_open_sky(game)`, then rebuild.
 - **`SkyClouds::cover must be in [0, 1]`** and messages like it name the field and its range. The last good frame stays until you correct it. `render::blend needs a share in [0, 1]` asks you to clamp `t`.
 - **The picture is white or black.** Turn on [automatic exposure](exposure.md), or set `sky.sunlight` to the strength of your old sun.
 - **Clouds jump when the wind changes.** Add small steps to `driftX` and `driftZ`.

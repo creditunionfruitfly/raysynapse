@@ -3,6 +3,7 @@
 // See shaders/weather-rain.slang, detail::DropFrame and docs/rain-and-snow.md.
 
 #include "compute.hpp"
+#include "parts.hpp"
 #include "scene-pass.hpp"
 #include "../shelter.hpp"
 #include "../weather.hpp"
@@ -13,11 +14,11 @@
 
 namespace engine::webgpu {
 
-class WeatherPass {
+class WeatherPass final : public WeatherPart {
   public:
     static constexpr unsigned SLOTS = 1 + unsigned(gpu::maxTargets);
 
-    void create(const Device& device, const ComputePrograms::Load& load, bool pages, const wgpu::BindGroupLayout& scene, unsigned samples) {
+    void create(const Device& device, const ComputePrograms::Load& load, bool pages, const wgpu::BindGroupLayout& scene, unsigned samples) override {
         using namespace wgpu;
         gpu = device;
         paged = pages;
@@ -100,15 +101,13 @@ class WeatherPass {
         views.resize(SLOTS);
         page = make(BufferUsage::Uniform | BufferUsage::CopyDst, sizeof(gpu::detail::PageFrame), "Shelter constants");
     }
-    [[nodiscard]] bool ready() const { return bool(paint); }
-    [[nodiscard]] std::uint64_t memory() const { return bytes; }
+    [[nodiscard]] std::uint64_t memory() const override { return bytes; }
 
     // Draws the map of what keeps rain away when the plan of a view asks for it. `draws(pass, view)` draws what is in it
     // with the programs of the shadow pages, whose constants are constants().
-    [[nodiscard]] const wgpu::Buffer& constants() const { return page; }
-    template <class Draws>
+    [[nodiscard]] const wgpu::Buffer& constants() const override { return page; }
     void shelter(const wgpu::Queue& queue, const wgpu::CommandEncoder& encoder, unsigned slot, const gpu::detail::ShelterPlan::View& plan, float packed,
-                 float time, Draws&& draws) {
+                 float time, const Draws& draws) override {
         using namespace wgpu;
         namespace detail = gpu::detail;
         auto& view = views.at(slot);
@@ -145,7 +144,7 @@ class WeatherPass {
     }
     // What keeps the light of a flash away, from the heights above. In each frame of a flash and before share(). It works
     // when the strike, the heights or the metre of the eye are new.
-    void shade(const wgpu::Queue& queue, const wgpu::CommandEncoder& encoder, unsigned slot, const std::array<std::uint32_t, 12>& header) {
+    void shade(const wgpu::Queue& queue, const wgpu::CommandEncoder& encoder, unsigned slot, const std::array<std::uint32_t, 12>& header) override {
         auto& view = views.at(slot);
         const gpu::detail::ShadeHeld next{header, view.generation};
         if (std::exchange(view.shade, next) == next)
@@ -161,7 +160,7 @@ class WeatherPass {
     }
     // Into the air of the view, where every program of the camera reads them.
     void share(const wgpu::Queue& queue, const wgpu::CommandEncoder& encoder, unsigned slot, const AirVolume& volume, const gpu::detail::AirTable& table,
-               const gpu::detail::WeatherWork& work, const wgpu::Buffer& around, std::uint64_t aroundAt) {
+               const gpu::detail::WeatherWork& work, const wgpu::Buffer& around, std::uint64_t aroundAt) override {
         using gpu::detail::AirPart;
         const auto& air = volume.buffer();
         const auto shelterAt = table.at[unsigned(AirPart::shelter)], groundAt = table.at[unsigned(AirPart::ground)], mediumAt = table.at[unsigned(AirPart::weather)];
@@ -190,15 +189,9 @@ class WeatherPass {
         held = now;
     }
 
-    struct Lights {
-        wgpu::Buffer frame, lights, pageTable, air; // `air` holds the map of shelter and that of clouds.
-        wgpu::TextureView normals, pageAtlas;
-        wgpu::Sampler pageCompare;
-        wgpu::Buffer around; // Takes the light from all around from 64 bytes of this buffer, unless empty.
-    };
     // Over the finished light of a view. `scene` is its picture with the distance of every pixel in w.
     void drops(const wgpu::Queue& queue, const wgpu::CommandEncoder& encoder, const gpu::detail::DropPlan& plan, const Lights& in,
-               const wgpu::TextureView& scene, const wgpu::TextureView& target) {
+               const wgpu::TextureView& scene, const wgpu::TextureView& target) override {
         using namespace wgpu;
         namespace detail = gpu::detail;
         if (!falling) {
@@ -252,11 +245,11 @@ class WeatherPass {
         pass.End();
     }
     // After the sky, with the scene's bind group 0 set.
-    void background(const wgpu::RenderPassEncoder& pass, bool reversed) const {
+    void background(const wgpu::RenderPassEncoder& pass, bool reversed) const override {
         pass.SetPipeline(sky);
         pass.Draw(3, 1, reversed ? 3 : 0, 0);
     }
-    void release(unsigned slot) {
+    void release(unsigned slot) override {
         auto& view = views.at(slot);
         if (view.heights) {
             bytes -= view.heights.GetSize();

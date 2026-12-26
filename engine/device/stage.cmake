@@ -212,6 +212,10 @@ function(_engine_stage_air target kind programs)
     set_property(TARGET ${target} PROPERTY ENGINE_STAGED_${kind} TRUE)
     _engine_stage_folder(${target} ${programs})
     _engine_air_later(${target})
+    if(EMSCRIPTEN) # Their C++ stays out of a download that never needs it. See webgpu/parts.hpp.
+        string(TOLOWER "raysynapse_${kind}" code)
+        target_link_options(${target} PRIVATE "SHELL:-Wl,--undefined=${code}")
+    endif()
 endfunction()
 # Programs that the open sky and weather have variants of, beside the cameras.
 function(_engine_stage_in_air target programs)

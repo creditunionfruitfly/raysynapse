@@ -138,7 +138,7 @@ The weather builds one more variant of each camera program that you stage, also 
 
 - **`Quality::weather requires ...`.** Set `q.photometric = true` and `q.outputPass = true`.
 - **`Effects::weather requires Quality::weather`.** Set `q.weather = true` before the pipeline is created.
-- **`Missing shader weather-...`.** Call `engine_stage_weather(game)`, then rebuild and relink the player.
+- **`Missing shader weather-...`,** or in the browser **`Quality::weather needs code that this player was linked without`.** Call `engine_stage_weather(game)`, then rebuild and relink the player.
 - **`Weather::precipitation must be in [0, 150]`** and messages like it name the field and its range. The last good frame stays until you correct it.
 - **The drops hang in the air.** `fx.weather.seconds` stands still.
 - **It rains, but one hardly sees it.** Rain shows against dark things and near lamps, and almost not against the sky. Raise `veil` or the rain.

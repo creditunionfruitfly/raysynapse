@@ -36,7 +36,8 @@ set_target_properties(raysynapse PROPERTIES SUFFIX ".js" CXX_SCAN_FOR_MODULES OF
 target_link_options(raysynapse PRIVATE -sMODULARIZE=1 -sEXPORT_ES6=1 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576
     -sENVIRONMENT=web -sNO_EXIT_RUNTIME=1 -sDYNAMIC_EXECUTION=0 --closure 1
     -sEXPORTED_FUNCTIONS=_malloc,_free -sEXPORTED_RUNTIME_METHODS=specialHTMLTargets,HEAPU8,HEAP32,HEAPU32,HEAPF32,HEAPF64,getExceptionMessage,decrementExceptionRefcount,stackSave,stackRestore
-    --no-entry)
+    --no-entry
+    "SHELL:-Wl,--undefined=raysynapse_sky -Wl,--undefined=raysynapse_weather") # One build for all pages, so it has both. See engine/device/webgpu/parts.hpp.
 
 # A page without sound downloads nothing of this one, and a page with sound alone nothing of the other.
 # The same holds for the others. Pathfinding and physics also run in a worker.
