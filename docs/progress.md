@@ -16,6 +16,14 @@ Glow and occlusion now share texture decoding and sampling. Each pass still has 
 
 Removed unused code in the MP3 reader, Night Shift, the Windows viewer and the reference generator. Both ticket variants kept all 1,572,909 bytes, including mip levels. The 20 generated reference files matched. Run `node --test tools/digest.test.mjs` to check the reference. The sound tests passed on Windows and under Node with Emscripten. The Windows builds passed all 15 viewer tests and the Night Shift gameplay test.
 
+## Open a GLB in the staged Studio
+
+26 December 2026 · Adoption P0.1 and P0.2 · Chromium 161 on an RTX 4090, Windows · [Build and test Studio](../website/README.md).
+
+The site builder in `31b4b93e` omitted two modules that the importer loads when a player drops a model. Studio now ships both. It includes the optional KTX2 decoder and notices together, and removes stale copies when either decoder file is absent.
+
+On a local site with a fresh viewer build, the starter yard, a material with extra lobes and two KTX2 models (UASTC and ETC1S) all loaded on hardware WebGPU. The yard retained its camera and light warnings. With WebGPU missing or a simulated fallback adapter, the page showed guidance before fetching the player. The pinned release viewer is unchanged.
+
 ## Ray-traced shadows cost only the games that have them
 
 26 December 2026 · [Ray-traced shadows](ray-traced-shadows.md), [how it works](engineering/how-it-works.md) · Direct3D 12 on an RTX 4090 at 1920 × 1080
