@@ -377,7 +377,9 @@ void csCloudShafts(uint3 id:SV_DispatchThreadID) {
 void csCloudWhole(uint3 id:SV_DispatchThreadID) {
     uint2 at=uint2(id.x,id.y+uint(lamp.part.x));
     if(any(float2(at)>=lamp.trace.xy)) return;
-    float3 d=skyUnfold((at+.5)/lamp.trace.xy); float h=max(.0005,sky.eye.w), foot=3.545/lamp.trace.x;
+    // A third of a texel of the smaller map. At the width of a whole one the shapes lose their thin parts, and mirrors a seventh
+    // of the light of broken clouds.
+    float3 d=skyUnfold((at+.5)/lamp.trace.xy); float h=max(.0005,sky.eye.w), foot=.0046;
     float2 span=cloudSpan(h,d.y), eye=float2(sky.eye.x,sky.eye.z)*.001; float reach=span.y>span.x ? span.x : 0.; span.y=min(span.y,lamp.march.z);
     float4 high=behind.Load(int3(id.xy,0));
     if(skyGround(h,d.y)>0.) { float4 land=landUnder(); high.rgb+=land.rgb*(1.-high.a); high.a=1.-(1.-high.a)*land.a; }
