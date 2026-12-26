@@ -95,11 +95,11 @@ inline State sunShower() {
 inline State downpour() {
     State s;
     s.sky.sun = toward(35, 60);
-    s.sky.clouds.height = 400, s.sky.clouds.thickness = 1000, s.sky.clouds.heaps = .2f, s.sky.clouds.ragged = 1;
-    s.sky.look.cloudContrast = .5f; // Lighter and darker places in a closed layer.
+    s.sky.clouds.height = 400, s.sky.clouds.heaps = .2f, s.sky.clouds.ragged = 1;
+    s.sky.look.cloudContrast = .08f; // Lighter and darker places in a closed layer.
     s.weather = {.temperature = 14, .humidity = .9f, .visibility = 60000, .precipitation = 15, .wind = {7, 2}, .gustiness = .3f};
     s.ground = {.wetness = 1, .puddles = 1};
-    s.stops = 1.2f;
+    s.stops = .9f;
     return finished(s);
 }
 // A threat on its way, for sailing or before a great fight. The storm stands 19 km from the middle of the world toward -Z
@@ -117,8 +117,8 @@ inline State thunderstorm() {
 inline State snowfall() {
     State s;
     s.sky.sun = toward(18, 60);
-    s.sky.clouds.height = 350, s.sky.clouds.thickness = 450, s.sky.clouds.heaps = .2f, s.sky.clouds.ragged = 1;
-    s.sky.look.cloudContrast = .4f;
+    s.sky.clouds.height = 350, s.sky.clouds.heaps = .2f, s.sky.clouds.ragged = 1;
+    s.sky.look.cloudContrast = .15f;
     s.weather = {.temperature = -3, .humidity = .9f, .visibility = 60000, .precipitation = .8f, .wind = {1.5f, .5f}, .gustiness = .15f};
     s.ground = {.snowWater = 12};
     s.stops = 1.2f + render::weather::snowExposure(s.ground);
