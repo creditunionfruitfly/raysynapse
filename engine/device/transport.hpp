@@ -200,14 +200,14 @@ inline bool movesVertices(const std::filesystem::path& directory, const std::str
     return std::filesystem::exists(directory / (materialVertexProgram(name, "scene") + ".dxil"));
 #endif
 }
-// Whether such a shader can also move what Quality::virtualGeometry draws.
-inline bool movesClusters(const std::filesystem::path& directory, const std::string& name) {
+// Whether such a shader can also move what Quality::virtualGeometry draws, with or without Quality::bakedLight.
+inline bool movesClusters(const std::filesystem::path& directory, const std::string& name, bool baked) {
 #ifdef __EMSCRIPTEN__
     const char* const extension = ".wgsl";
 #else
     const char* const extension = ".dxil";
 #endif
-    return std::filesystem::exists(directory / (materialVertexProgram(name, "cluster-scene") + extension)) &&
+    return std::filesystem::exists(directory / ((baked ? "baked-" : "") + materialVertexProgram(name, "cluster-scene") + extension)) &&
            std::filesystem::exists(directory / (materialVertexProgram(name, "cluster-page") + extension));
 }
 // One entry per Quality::shaders entry, or empty when none moves vertices: 1 when it does and 2 when it
@@ -217,7 +217,7 @@ inline std::vector<uint8_t> movingShaders(const std::filesystem::path& directory
     std::vector<uint8_t> moving;
     bool any = false;
     for (const auto& name : quality.shaders) {
-        moving.push_back(!movesVertices(directory, name) ? 0 : movesClusters(directory, name) ? 2 : 1);
+        moving.push_back(!movesVertices(directory, name) ? 0 : movesClusters(directory, name, quality.bakedLight) ? 2 : 1);
         if (moving.back() && quality.computeBend)
             throw std::invalid_argument("Quality::computeBend cannot be combined with host shader " + name +
                                         ", which moves vertices with materialVertex");

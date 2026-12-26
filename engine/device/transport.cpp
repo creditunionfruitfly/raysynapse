@@ -337,6 +337,7 @@ void Pipeline::initShadows(const render::Scene& scene, const Quality& quality) {
     activeViews = {quality.temporalScale, quality.temporalHistory, quality.screenReflections};
     skinningSetup = quality.skinning;
     bakedLight = quality.bakedLight;
+    bakedDraws.begin(scene);
     diffuseMost = quality.diffuseDraws;
     thinVertices = scene.thin.size();
     if (thinVertices) {
@@ -389,7 +390,6 @@ const char* detail::geometryObstacle(const Quality& quality, const render::Scene
         std::pair{quality.differentialMotion, "Quality::differentialMotion"},
         std::pair{quality.sampleCutouts, "Quality::sampleCutouts"},
         std::pair{quality.materialMaps, "Quality::materialMaps"},
-        std::pair{quality.bakedLight, "Quality::bakedLight"},
         std::pair{quality.atmosphere != nullptr, "Quality::atmosphere"},
         std::pair{quality.computeBend, "Quality::computeBend"},
         std::pair{!scene.thin.empty(), "Scene::thin"},
@@ -399,10 +399,16 @@ const char* detail::geometryObstacle(const Quality& quality, const render::Scene
             return name;
 #ifdef __EMSCRIPTEN__
     const char* const program = "cluster-records.wgsl";
+    const char* const baked = "baked-cluster-scene-vs.wgsl";
 #else
     const char* const program = "cluster-records.dxil";
+    const char* const baked = "baked-cluster-scene-vs.dxil";
 #endif
-    return std::filesystem::exists(shaders / program) ? nullptr : "Its shaders are not staged. Call engine_stage_virtual_geometry";
+    if (!std::filesystem::exists(shaders / program))
+        return "Its shaders are not staged. Call engine_stage_virtual_geometry";
+    if (quality.bakedLight && !std::filesystem::exists(shaders / baked))
+        return "Its shaders for Quality::bakedLight are not staged. Call engine_stage_baked_light after engine_stage_virtual_geometry";
+    return nullptr;
 }
 
 const char* detail::cullingObstacle(const Quality& quality, const render::Scene& scene, const std::filesystem::path& shaders) {
@@ -1031,7 +1037,7 @@ void Pipeline::prepareShadows(Packet& packet, const Lighting& light, const Effec
             for (unsigned i = 0; i < std::min<std::size_t>(7, sources.size()); ++i)
                 fallback.lights.push_back(i);
     }
-    const auto& selected = automaticPages || !active ? fallback : shadowOptions;
+    const auto& selected = automaticPages ? fallback : shadowOptions;
     // A planar mirror shades points outside the view, and fog reads the sun in the air.
     const auto readers = packet.mirror.index != UINT32_MAX ? render::shadows::Readers::anywhere
                          : effects.fog.enabled()           ? render::shadows::Readers::view
@@ -1043,6 +1049,12 @@ void Pipeline::prepareShadows(Packet& packet, const Lighting& light, const Effec
         const auto finished = geometryFinished(target == UINT32_MAX ? 0 : 1 + target);
         for (const auto slot : geometryPages.again(finished, clusters::aim(clusters::SHADOWS, geometryRoom()), packet.store->arrivals(), packet.store->quiet()))
             shadowSet->redraw(slot);
+    }
+    if (!active) {
+        shadowSet->rest(pageCount, pageSize, sources);
+        packet.shadowWords = shadowSet->words();
+        packet.changes = {};
+        return;
     }
     shadowSet->build(pageCount, pageSize, selected, *shadowScene,
                      packet.instances, packet.casters, sources, light.direction, light.pointPosition,
@@ -1136,6 +1148,7 @@ SceneStorage Pipeline::edit(const render::SceneEdit& change) {
         view->renderer.checkGrowth(true);
     const auto storage = store(change);
     poseNeed.edited(change);
+    bakedDraws.edited(change);
     editDiffuse(change);
     const auto refresh = [&](render::Renderer<1, Packet>& view) {
         view.grow(true);

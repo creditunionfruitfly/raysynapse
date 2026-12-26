@@ -46,6 +46,219 @@ Median of the path on the graphics card in ms at High, before and after in the s
 
 **Checks.** `kit-check --clusters` opens three doors in three frames and brings the camera round from the side in three frames, once with every look and three times with a browser that looks in two of three frames. One of the three pictures comes from a frame that did not look. All must be the same byte for byte. The tests of the lists take 2,240 random views of 40 random models and compare what they take with what the processor expects.
 
+## Ray-traced shadows cost only the games that have them
+
+26 December 2026 · [Ray-traced shadows](ray-traced-shadows.md), [how it works](engineering/how-it-works.md) · Direct3D 12 on an RTX 4090 at 1920 × 1080
+
+**Outcome.** A game on Windows that does not reserve ray-traced shadows no longer pays for them. Since they came in, its scene pass had taken 2 to 5% longer, though no ray was ever sent. Alpha 11 still has that cost. A browser never had that code.
+
+**What was wrong.** The code that reads rays stood in the ordinary camera programs behind a branch. A graphics card plans the registers of a program for its longest way through, and so the branch itself saved nothing. A game with 46 or more lamps saw its scene pass go from 9.35 to 9.57 ms on its own scenes, median of alternating runs. Now that code is only in a second set of programs with names that start with `rays-`. `engine_stage_ray_shadows` builds them and a pipeline loads them when it reserves rays on a card that can trace.
+
+Scene pass at High with rays off, median of twelve alternating rounds in ms:
+
+| | Before | Now | Without any ray code |
+|---|---:|---:|---:|
+| 8 spotlights with shadow maps | 0.474 | **0.451** | 0.452 |
+| The same with contact shadows | 0.512 | **0.486** | 0.489 |
+| 46 lamps, 8 of them with shadow maps | 0.845 | **0.816** | 0.818 |
+| The same with contact shadows | 0.887 | **0.857** | 0.860 |
+| 46 lamps, 8 with maps, everything under clear coat | 1.587 | **1.536** | 1.537 |
+
+**Pictures.** All 138 programs of the check that read rays are byte for byte those from before, and all 185 camera programs of the browser are too. With rays on, 77 pictures of `kit-check --rays` are the same as before to the last bit. So are the five views of the table with rays off. The check also draws rays beside probe light, baked light, occlusion, reflections, skin, each of the three filters and shaders of the game, also those that keep their lobes or look behind their surface, 18 pairs in all.
+
+**The rest of the check, with rays off.** `kit-check` drew twelve modes with `main` and with this change. Eight are the same byte for byte, 9,817 shots: default 3,848, `--receiver` 3,182, `--occlusion` 2,389, `--fog` 294, `--baked` 38, `--scatter` 26, `--panes` 22 and `--hair` 18. In the other four 1,303 shots differ, all with probe light, and each of them also changes between two runs of `main`. So these shots prove nothing to the byte, in either direction. One pair of runs, and for `--shade` seven runs of each:
+
+| Mode | Shots | Equal | Most pixels, `main` twice | Most pixels, `main` and this | Largest, `main` twice | Largest, `main` and this |
+|---|---:|---:|---:|---:|---:|---:|
+| `--views` | 126 | 91 | 223 | 313 | 1 of 255 | 1 of 255 |
+| `--indirect`, 124 pictures that differ | 3,321 | 2,087 | 8,246 | 10,061 | 3 of 255 | 2 of 255 |
+| `--indirect`, 1,110 measuring shots that differ | | | 34,381 | 34,551 | 0.239 of the mean | 0.284 of the mean |
+| `--lobes` | 448 | 418 | 14,835 | 15,442 | 12 of 255 | 13 of 255 |
+| `--shade` | 41 | 37 | 15,773 | 15,442 | 0.0031 of the mean | 0.0031 of the mean |
+
+This change is the farther one in several rows. If it had an effect, runs of `main` would agree with each other more often than with it, and they do not: that is the rarest of the three ways to pair four runs in `--views`, `--indirect` and `--lobes`, and in `--shade` 44% of all ways to divide the 14 runs part them at least as well. An effect smaller than what a repeat changes cannot be ruled out.
+
+**Glass close to a floor.** Rays look from what wrote the depth, so glass and a shader that looks behind its surface have the shadow maps. The check now shows where that ends. Half a metre above the floor both kinds of pane read 0.99 of the light with rays and without, because the coarse map of this scene misses the shadow there. On the floor both read 0.00 with rays, the shade of the floor under them, and 0.77 to 0.89 without.
+
+**Without the staging call.** A pipeline that reserves rays and does not find their programs refuses with the name of the missing file and of the call. A game that makes it again without rays goes on with the maps. Both are in the check.
+
+**What it takes.** The starter gets 17 more programs on Windows, 3.4 MB in its folder and 2.4 MB in a zip file. They take 50 seconds of one processor core, once. Each further material shader takes three programs, 0.5 MB and 7 seconds. An SDK that is installed with `device` on Windows carries 50 more, so rays go on working there without `slangc`: 55.7 MB and not 47.7, and 25 seconds more to build with eight jobs. A game ships only what it stages, and the archive that vcpkg and Conan download holds sources, so both stay as they were.
+
+**A pipeline that reserves rays pays as before**, 3 to 5% of its scene pass while they are off. The starter reserves them at each of its levels, so a player can turn them on without a new pipeline.
+
+**A check nobody ran.** The test of the installed package had never asked for baked light, ray-traced shadows, focus blur or the blur of skin, because no CI job builds that package. `tools/staging.test.mjs` now fails when an effect is missing there, without a build.
+
+**Tried first.** Keeping fewer values alive through the loop over the lamps, with the ray code still in the ordinary program. It took as long as before in every row.
+
+**What is left.** Probe light does not repeat to the byte on Direct3D 12, and `Config::repeatable` works in a browser only. A check of probe light there needs limits, not equal bytes.
+
+## Clusters for models with baked values, stopped
+
+26 December 2026 · [Baked static light](baked-light.md), [Virtual geometry](virtual-geometry.md) · A drawing on the processor, no renderer · Rendering P4.5
+
+**Outcome.** Models with baked values for their vertices keep their detail levels. Two ways to draw them from clusters did not meet the limits, which stood before the trial: at least as close to every triangle as detail levels at 5, 15 and 45 m, with at most as many triangles, and with even light at most 5% more triangles than clusters without values. The number of triangles stood in for time. No time was taken.
+
+A flat wall of 8 by 4 m and 80,000 triangles has a hard shadow edge across it. Each cell has the triangles and the share of 8 by 8 blocks that differ from every triangle by more than 2 of 255.
+
+| Way | 5 m | 15 m | 45 m |
+|---|---:|---:|---:|
+| Detail levels | 1,249, 9.73% | 1,249, 14.06% | 1,249, 15.28% |
+| Clusters of today | 6,949, 4.72% | 77, 42.19% | 77, 44.44% |
+| The size of a triangle counts as error | 80,000, 0.00% | 29,310, 5.08% | 2,493, 15.28% |
+| Light error for each copy and group, the smallest factor that is as close | 39,128, 0.00% | 14,575, 6.84% | 2,493, 15.28% |
+
+**Light error.** For each group and copy it is the light that lands wrong on a simplified triangle, over the length of that triangle, and never less than that of the groups below. With even light it adds no triangle. One factor weighs it against the shape. Of 441 factors from 0.01 to 0.8 none meets both limits at any distance. With at most 1,249 triangles it comes to 14.45% at 15 m and 19.44% at 45 m. A group has about 2,000 triangles, and 1,000 once it is simplified. The whole wall as a detail level has 1,249, so clusters cannot follow the edge at that size.
+
+**The limit at 5 m** is not met by clusters of today either, with even light too: their shape alone asks for 6,949 triangles.
+
+**On relief** clusters of today are already as close as detail levels or closer at all three distances, with two to four times as many triangles. On a rough wall at 15 m it is 7.23 against 10.35%, with 18,465 against 4,998. That misses the limit on triangles and says nothing about time: 24 [bodies](#clusters-beside-baked-light) close up drew faster from clusters than from detail levels on Windows. Nobody has timed a still model with baked values.
+
+**Cost of the light error.** One byte for each group, 78 for this wall and copy. 4 ms a copy for each 100,000 triangles, after 5 to 12 seconds once for the mesh, in plain JavaScript on a busy computer.
+
+**What is known for a second try.** A corner of a simplified triangle takes its value by walking along the mesh from the vertex it came from. A wall of 1 cm that is bright on one side then leaks into 0.47% of the blocks at 5 m, where detail levels leak into 1.40%, and into none at 15 and 45 m. The nearest place alone leaks into 12 to 87%.
+
+## Clusters beside baked light
+
+26 December 2026 · [Virtual geometry](virtual-geometry.md) with [baked light](baked-light.md) · D3D12 and Chromium WebGPU on an RTX 4090 · 960 × 540
+
+**Outcome.** One setting no longer turns virtual geometry off for a whole game. Characters, copies with one baked value and models without baked light of their own draw from clusters. A model with values for its vertices keeps its triangles until clusters can carry them, and the state counts it.
+
+**Characters whose light changes in every frame** walk out of a dark room under two lamps, one with baked shadows. The table has the share of blocks of 8 × 8 pixels that differ by more than 2 of 255 from every triangle, and the most.
+
+| Shot, Direct3D 12 | Clusters | Simpler versions |
+|---|---:|---:|
+| One body | 0.00%, 1.2 | 0.00%, 1.1 |
+| Twelve bodies | 0.00%, 1.4 | 0.01%, 2.3 |
+| Four samples | 0.00%, 1.6 | 0.00%, 1.2 |
+| Outline on one of three | 0.01%, 2.1 | 0.11%, 5.3 |
+| Host material, one that looks behind its surface, cutaway, contact shadows, lobes, second view | 0.00%, 1.2 | 0.00%, 1.2 |
+| Host materials: one keeps its cloth, one could move the body | 0.00%, 1.4 | 0.00%, 1.4 |
+| Mirror | 0.00%, 1.6 | 0.00%, 1.1 |
+| Star beside a baked stump | **0.25%**, 5.8 | 0.16%, 5.8 |
+
+A browser has the same shares. A body whose shader could move its vertices comes from triangles there as well, as it does without baked light, and the state says so.
+
+**One limit is not met.** The star strays further than its simpler versions. Baked light is not the cause. This is the count of blocks that only clusters get wrong:
+
+| The star at one pixel of error | Nothing baked | Baked light |
+|---|---:|---:|
+| One frame of its own, without a history | 3 | 3 |
+| Light held still, with a history | 2 | 3 |
+| Light that rises in every frame, with a history | 5 (the sun), 6 in a browser | 7 |
+
+In a browser the star also misses this limit under a rising sun with nothing baked: 0.19% of the blocks against 0.12% with its simpler versions. The largest difference is 7.2 in both. On Windows it is 0.19% against 0.14%, which the limit allows.
+
+At next to no error no block differs. A history lags behind light that rises, and a little further where clusters have simplified the surface: by 11.1 codes against 8.9 in one of these blocks. Over the whole body the two differ by 0.01 codes on average. The largest difference is the same with simpler versions, 5.8. The check reports the miss and has two limits of its own for this: without a history baked light adds no block, and where it rises at most two to those of a rising sun.
+
+**Known values.** A wall of patches with known bounce, sky and lamp shares comes from clusters with one value for each draw, for no values and for neutral ones, with one and four samples and with a host vertex shader. Under lamps it is the picture of every triangle within 1 of 255. A patch that gets values during the game goes back to triangles at once, and to clusters when it loses them.
+
+**Off paths.** All 511 shader files of the Windows player and all 919 shaders and models of the browser build are the same bytes as without this work. So are 38 pictures of baked light and 128 of hidden objects. Pictures that come from clusters are not the same bytes twice in a row, before this work either: 15 to 18 of 48 differ between two runs of the old player, nearly all by 1 or 2 of 255 in a few bytes. The new player differs from the old one by as much.
+
+**Time, Direct3D 12.** 24 bodies of 327,680 triangles, the first row 3 m away, 1920 × 1080, two rounds with every way twice and in turns, medians in ms:
+
+| | Whole frame | With baked light | Scene pass | With baked light |
+|---|---:|---:|---:|---:|
+| Simpler versions | 1.76 | 2.05 | 0.61 | 0.90 |
+| Clusters | 0.80 | 0.92 | 0.40 | 0.52 |
+
+Baked light with its two lamps adds 0.12 ms to clusters and 0.29 ms to simpler versions, within the limit. The rule that gives bodies to clusters from 450,000 triangles in view stays right in this row: with baked light they still take less than half the time. No smaller group was timed, and no browser.
+
+**Broken on purpose.** Clusters without the neutral values, without the lamp shares, without the refusal of values for vertices, and blind to edits: each fails the wall. The first and the third also fail the bodies, with 9.5 to 17.4% and 8.5 to 8.7% of the blocks apart.
+
+**A check that failed by chance.** `bodies.mjs` counts the programs that a browser compiles for each shot. The browser goes on compiling for a player that has closed, and those counted for the next shot: 23 to 30 for the same picture. The page now waits until all are there. A body alone makes 30, the same as without clusters, and 54 with them.
+
+**What ships elsewhere.** Unreal Engine 5.9 keeps baked light for Nanite surfaces in lightmaps and has a view that shows their lightmap UVs. Its bake reads the fallback mesh, a coarse version of the model, as [the technical details](https://dev.epicgames.com/documentation/en-us/unreal-engine/nanite-technical-details) say. [The overview](https://dev.epicgames.com/documentation/en-us/unreal-engine/nanite-virtualized-geometry-in-unreal-engine) advises to leave lightmap UVs out where nothing is baked, because one more UV channel is much data on a dense mesh, and it lists forward rendering and MSAA as not supported. The page on [GPU Lightmass](https://dev.epicgames.com/documentation/en-us/unreal-engine/gpu-lightmass-global-illumination-in-unreal-engine) does not name Nanite. We found nothing about baked light on animated Nanite meshes. This comes from its documents alone. We did not measure it.
+
+## Release alpha 11
+
+26 December 2026 · Adoption P0.1 · [v0.1.0-alpha.11](https://github.com/georgevibing/raysynapse/releases/tag/v0.1.0-alpha.11) · [Release checklist](releases.md#maintain-a-release)
+
+| Check on the release commit `8831a24` | Result |
+| --- | --- |
+| The C++ core, all Node tests, the examples, lint and boundary on a MacBook Air M5 | Pass |
+| The unpacked source archive: the portable suite | 95 tests pass |
+| `packaging/candidate.mjs` on macOS | All 15 steps pass, vcpkg and Conan |
+| `packaging/candidate.mjs` on Windows | All 19 steps pass, vcpkg and Conan, with the modules and the device. The first draw reached an RTX 4090 |
+| The site and its tests | Pass |
+| The packaged viewer in Chromium on the M5, and without WebGPU | Opens a model. Explains itself after 160 KB |
+| The npm file: installed, compiled and bundled, with a surface shader of its own | Pass. CI on Linux built the same file to the byte |
+| Page tests of that file on the graphics card | 85 of 85 pass |
+| The TypeScript example with that file in Chromium and in Playwright's WebKit | Plays without an error |
+| CI on the branch and on the tag | Pass on both. The parked check on Linux without a graphics card does not count |
+| The six published files, downloaded again | The same to the byte as the tested ones. npm serves the same file as `latest` |
+
+**Kit-check in Chromium on the M5.** 29 modes ran, the bodies player and the memory check among them. 25 pass. `--fog`, `--occlusion` and `--reflections` have the misses of alpha 10 and no other, and every picture of the three is the same to the byte. `--lobes` needs reference pictures from Windows, so its pictures were compared with those of alpha 10. 149 of 448 differ, and two wanted changes explain all of them. The robot there now has [simpler versions](lod.md#animated-models-on-a-stage), and its shell is of rough glass, which [no longer moves](shaders.md#look-behind-the-surface) what lies behind it. With the robot and the one shader of alpha 10 put back, no picture differs by more than one step of 255. `--views` missed once by one step of 255 in 1,081 pixels under light probes and passed when it ran again.
+
+**`--painted` crashed, and the test was at fault.** It ended in four of five runs with an access outside the memory, in the shot that adds 300 materials while it runs. The test kept a reference to a material, added others, which moves the list, and then wrote through the reference. The same lines are in alpha 10 and had luck there. With the reference looked up each time twelve of twelve runs pass. Built with AddressSanitizer, `--painted`, `--edits`, `--views` and `--kept` touch no memory that they should not, and the old test stops at that write. The mended test is on `main` and not in the source archive of this release.
+
+**On Direct3D 12 with the debug layer**, on an RTX 4090, 33 modes drew 22,884 pictures without a message from it. 29 pass. `--fog`, `--reflections`, `--occlusion` and `--temporal` have the misses of alpha 10 and no other. Physics Yard and Toy Town each played twice without a message. Physics Yard takes as long as before, 3.2 ms for a frame. Toy Town went from 2.1 to 2.55 ms, because at High it now draws [ray-traced shadows](ray-traced-shadows.md) and has 18 birds more. These ran on `95ecd75`, which has the same engine but for the version.
+
+**A first Conan run on Windows stopped at a long path.** A test font of HarfBuzz unpacks to a path of 262 characters in a build folder with a longer name, and Windows allows 259. From a shorter folder all steps pass. In the usual Conan folder the same file has 253 characters with a user name of 20, so a much longer one would fail. To do: unpack HarfBuzz without its `test` folder in the recipe.
+
+**Not tried.** Surface shaders from TypeScript in Safari and Firefox, and phones.
+
+## Shape keys count as motion on the graphics card
+
+26 December 2026 · [Bodies posed on the graphics card](stage.md#pose-crowds-on-the-gpu), [stage test](../examples/stage-check/README.md) · Windows Direct3D 12 and Chromium WebGPU · RTX 4090
+
+**Outcome.** A shape that only shape keys move, as in a face, now has its motion. The renderer took the last place of a vertex from the joints of the last frame and the shape of this one, so smoothing over frames and motion blur never saw a shape move. Bodies that changed their shape now take the last place from the vertices that the last frame posed. All others keep their way, and their pictures. With temporal reconstruction shapes had their motion before, except in a frame in which another body arrives. That gap is closed too, and a unit test covers it.
+
+**How it came up.** `shown-again` of the stage test compares a frame posed on the graphics card with the same one posed on the processor. It failed from ff30dcbf of 24 December, and nobody saw it for two days: the test needs a graphics card, so CI never runs it. With that commit smoothing took the exact motion of thin things, and a fault that was always there came over the limit of the test. The limit is still 1 step of 255.
+
+| Check | Before | Now |
+|---|---:|---:|
+| `shown-again`, the largest difference of a colour value, three kinds of shadow | up to 80 | none |
+| Motion of the same frame against the processor | up to 0.10 pixel off | the same to the last bit |
+| A shape key that moves an edge by up to 9.3 pixels a frame, close to the camera: the largest difference of a colour value | up to 124 | none |
+| Its motion against the processor | not measured | the same to the last bit |
+| Its smoothed picture against the unsmoothed one of the same pose, mean difference: one sun map, shadow pages, sun cascades | 0.123, 0.162, 0.161 | 0.115, 0.155, 0.155 |
+
+The gain in the smoothed picture is small in this scene. Its body has one colour, so only the edges can show a trail. A face with a texture has not been tried. With one sun map the largest single difference rose from 126 to 149, the same as with the pose from the processor.
+
+**Checks.** The new shots cover the frame in which a shape starts, five to ten pixels of movement, the frame after it stopped, and a body that was hidden and comes back while its shape moves. They pass on both players with the debug layer silent. Without the change all of them and `shown-again` fail on both. 171 of 186 pictures on each player are the same byte for byte as before. The 15 others are the four new shots and `shown-again`, each in three kinds of shadow, and they differ only on bodies whose shape key moves. The motion check and the test of [bodies](../examples/kit-check/README.md) pass on both players too. A few pictures of that test differ by one to seven pixels between two runs of one engine, with this change or without it.
+
+**Cost.** 24 bodies of 16,384 triangles (a changing shape key) or 71,680 (joints only), 4 m away at 1920 × 1080 and High, medians of alternating runs.
+
+| Every frame | Graphics card before | Now | Processor before | Now |
+|---|---:|---:|---:|---:|
+| The shape key of each body changes | 1.30 ms | 1.30 ms | 8.8 ms | 8.8 ms |
+| Only joints move | 0.71 ms | 0.71 ms | 0.36 ms | 0.34 ms |
+
+The 8.8 ms are the old price of 24 shapes at once: the processor works out every new vertex and sends it.
+
+**What is left.** For one frame only the joints count when the shared vertices outgrow their buffer, after a failed frame, and when a body changes its shape for the first time in the frame in which more of it is drawn.
+
+## Do no work that a view does not show
+
+26 December 2026 · [Sun shadows](sun-shadows.md), [Loading](loading.md#limits), [Cutaways](cutaways.md) · Direct3D 12 · RTX 4090, processor with 24 threads
+
+**Outcome.** Three things take less time, and no picture changes. A view with `Effects::shadows` off no longer looks at every object that could cast one. The UASTC textures of a new `Pipeline` are transcoded on up to 16 threads. A changed `DrawStyle::cutaway` or `DrawStyle::layers` no longer draws the shadows of an object with a surface shader again.
+
+**Time.**
+
+| What | Before | After |
+|---|---:|---:|
+| 24 megapixels from UASTC to BC7 | 294 ms | 42 ms |
+| Processor, a small target without shadows in a scene of about 5,400 objects, five views | 2.1 to 2.5 ms | 1.2 to 1.6 ms |
+
+**Checks.** `kit-check --views` has a new setup in which a window with cascades stands beside a target without shadows, 126 pictures in all. `--marks` covers the cutaways, 108 pictures. Every picture is the same byte for byte before and after, except in the two setups with light probes. There 35 pictures differ by one step of 255 in at most 489 pixels. Two runs of the unchanged version differ in 35 pictures too, by the same step in at most 168 pixels. The unit tests compare the table of a view without shadows with the one that a full build writes, follow a caster that moves while nobody looks, and take textures in any order, with little room and with a broken one among them.
+
+**Looked at and left.** The pass over all casters takes 0.12 µs for each object, half a millisecond for 4,096. It could be quicker, but it is subtle and the graphics card set the pace wherever it was measured.
+
+**Not drawn.** The browser. Two of the three changes are in code that both backends share, and their unit tests run without a device. Transcoding in a browser stays as it was.
+
+## Write surface shaders in TypeScript
+
+26 December 2026 · [Surface shaders](shaders.md#use-it-in-typescript), [recipes](typescript-recipes.md#water-that-shows-its-ground) · Chromium WebGPU · MacBook Air M5 · [How it works](engineering/how-it-works.md#your-own-shaders)
+
+**Outcome.** A game in TypeScript can have surfaces of its own, with all that a C++ game can do in them. `npx raysynapse shaders` compiles them into one file, and a material names one. Before this the package had no way to compile a shader. One copy of a model can have its own numbers, in C++ too.
+
+**Checks.** The command makes the programs that the C++ build makes: 41 of 41 are the same, for a shader that cuts holes and for one that moves vertices, looks behind itself and keeps lobes. A page test on the graphics card reads the colours of drawn surfaces: a name on a material, numbers for one copy, a hole, moved vertices, the scene behind, a painted picture that stays through a change of quality, glass, ground with layers, and the levels Low, Medium and High. A fresh project installs the package, gets the line of a mistake and bundles the result. In a new game the loaded, animated robot drew with a shader, and `shot` compiled a changed one by itself.
+
+**Size and time.** One shader is 37 to 38 kB for the player, compressed, and three together 53 kB. The compiler is a download of 62 MB for the developer, once. Three shaders with 42 programs took 12 s on a busy computer, and 1 s when nothing had changed.
+
+**Open.** Safari and Firefox were not tried with own shaders. On Windows only CI runs the command.
+
 ## Keep glass and cloth under your own shader
 
 26 December 2026 · [Surface shaders](shaders.md#keep-glass-cloth-and-lacquer) · Chromium WebGPU · MacBook Air M5
@@ -58,7 +271,9 @@ Median of the path on the graphics card in ms at High, before and after in the s
 
 **Size.** Four more programs for each shader in a browser, 218 KB compressed, and 258 KB more with light probes. A game that does not ask gets none.
 
-**Not drawn.** Direct3D 12. CI builds its C++ on Windows, and nothing was drawn there. The programs of such a shader compile to HLSL here and were not built in CI.
+**Direct3D 12.** The Windows job of CI builds the programs and draws five of the pairs with the processor, with and without the debug layer: the row under both shaders, blended glass, lobes that arrive with an edit in a scene without shadow pages, and a scene with shadow pages and lobes off. Lobes together with shadow pages are left out there. That processor (WARP of Windows, 26 December 2026) needs over five minutes for them, with one material as with twelve and in a small picture as in a large one, so the time goes into translating the program and not into drawing. Then it loses the device or draws the lobes black or in wrong colours, beside plain balls that are right. Without shadow pages it takes 10 to 15 seconds and is right. The program has 321 kB against 190, and a smaller shadow filter did not help. In the browser that program never reads past the end of the page table, the lights or the shadow maps. An RTX 4090 with Direct3D 12 draws all of this right: the 71 pairs of `kit-check --kept` pass, lobes with shadow pages among them, and the debug layer has nothing to say.
+
+**Open.** What `LOBES` costs on the graphics card was not measured. A body that the graphics card skins was not drawn under a host shader that keeps its lobes.
 
 ## Look behind a surface
 
@@ -66,7 +281,7 @@ Median of the path on the graphics card in ms at High, before and after in the s
 
 **Outcome.** A surface shader can ask for the colour, distance, depth and place of the solid scene behind it. A game can now have water that shows its ground and foams at the shore, heat haze and soft edges with a shader of its own. Before this only glass saw what lies behind it.
 
-**Checks.** `kit-check --behind` compares 91 pairs of pictures. In most of them one picture asks and the other works out the same answer from known planes, or has no surface there at all. They agree within the limits set beforehand: 1 to 4 steps of 255, and up to 1500 colour values at edges where four samples or frames are averaged. All 346 programs that the same build had before are the same byte for byte, so a game without such a shader draws and loads as it did. `--options` allows such a surface beside every option it tried, and `--clusters` draws the same picture through one.
+**Checks.** `kit-check --behind` compares 112 pairs of pictures. In most of them one picture asks and the other works out the same answer from known planes, or has no surface there at all. In five a post covers what the ray meets, and the answer must be the plane behind it: with one and four samples, at 67%, in a parallel view and with a camera that leans. With the filling before this one only the parallel view fails, by up to 24 steps, so the other four guard the new code but do not show what it gained. The lake does. They agree within the limits set beforehand: 1 to 4 steps of 255, and up to 1500 colour values at edges where four samples or frames are averaged. All 346 programs that the same build had before are the same byte for byte, so a game without such a shader draws and loads as it did. `--options` allows such a surface beside every option it tried, and `--clusters` draws the same picture through one.
 
 **Time on the graphics card** at 1920 × 1080 at High, with the lake of the recipe over about half of the picture. Other programs were running, so take these as a rough size.
 
@@ -75,13 +290,29 @@ Median of the path on the graphics card in ms at High, before and after in the s
 | Copy of the scene | 0.17 to 0.36 |
 | Distances | 0.07 |
 | The lake, without looking behind it | 8.5 to 8.6 |
-| The lake as in the recipe | 9.4 to 11.3 |
+| The lake as in the recipe, before the filling below | 9.4 to 11.3 |
 
 Most of the cost is the light on a large see-through surface, and not the look behind it.
 
-**What a look showed.** A first version shifted the picture by the depth at the pixel itself. Things under water then showed twice. The ray now follows the picture. Two later versions guessed what lies behind an object from its own side and left dark or pale columns above it. The third takes the surface beside the edge. Columns are left above things that stand in the water, clearly visible where a second thing stands close behind the first, and the picture smears along its lower edge. A fourth version took the length from the depth of the place beside the edge, a fifth took colour and depth from straight behind the pixel. Both were worse and are not in: the ground behind a tall thing lies metres further out, and deeper.
+**Time of the filling.** Other programs ran and the clock of the graphics card moved between two speeds. So the versions took turns of 24 frames, six times, and each time is divided by passes of the same frame whose work never changes. The load of the machine was 12 to 20. The last column is worked out for the clock of a calm run, where those passes take 4.5 to 4.9 ms.
 
-**Not drawn.** Direct3D 12. CI builds its C++ on Windows, and nothing was drawn there. The programs of such a shader compile to HLSL here and were not built in CI.
+| The lake at 1920 × 1080 at High | No look behind | Before | Filled | More at full clock |
+|---|---:|---:|---:|---:|
+| From the shore | 1.72 | 2.29 | 2.61 | about 1.6 ms |
+| From behind the player | 2.31 | 2.98 | 3.45 | about 2.5 ms |
+| From above, with almost nothing covered | 2.84 | 3.50 | 3.48 | none |
+
+The searched pixels cost, and the longer program does not. A first version looked to the sides twice for every covered pixel. In one short run its filling took 15 to 30% more.
+
+**What a look showed.** A first version shifted the picture by the depth at the pixel itself. Things under water then showed twice. The ray now follows the picture. Two later versions guessed what lies behind an object from its own side and left dark or pale columns above it. The third took the surface beside the edge and left columns above things that stand in the water. A fourth took the length from the depth of the place beside the edge, a fifth took colour and depth from straight behind the pixel. Both were worse.
+
+The sixth is in. It fills what is covered from the ground around it: beside the edge, and to the left and right of where the ray ends. The columns above the robot, the ball and the near stones are gone, and so is the smear along the lower edge. Away from the smoothed outlines, every pixel that nothing covers has the same bits in the same frame, 718,000 from the shore and 1,339,000 from behind the player. The camera walked a metre to the side in eight steps, and the waves ran for 32 frames. The picture flickers no more than before.
+
+Behind the far end of the jetty about half of a dark patch is left, where one stone stands close behind another in shallow water seen at a flat angle. Thin lines are left above one far stone. Both change their shape while the camera walks. Softer colours far from the edge brought the colour of the cover in and were dropped.
+
+**Direct3D 12.** The Windows job of CI builds the programs and draws four of the pairs with the processor, with and without the debug layer: distances, a bent ray, a blurred look, and a surface that must vanish with four samples and reversed depth. An RTX 4090 with Direct3D 12 drew all 100 pairs that there were before the blur below was mended, without a message of the debug layer. In one of them a single pixel of glass fell on the other side of the border between two bands, which the check now allows. No graphics card has drawn the mended blur or the filling with Direct3D 12.
+
+**A blur that stays in its place.** Rough glass and a blurred look read smaller copies of the picture. Where a size did not halve evenly, each copy moved everything a little to the right and down. A blur of 16 pixels landed up to 12 pixels too low at the lower edge of 540 lines. Now each copy covers the whole of the one above it. A seam between two colours lies in the middle of its blur within 8 parts in 100 at 360, 540, 810 and 1080 lines, and rough glass shows the same picture when the camera stands on its head. With the old copies both checks fail. Looks and glass without blur are the same byte for byte. The copies take 0.8% more reads at 1920 × 1080 and 10% more at 1440 × 810. Making them took 0.68 ms against 0.67 and 0.54 ms against 0.50, the medians of four runs in turns in the browser on an Apple M5 with other programs running. Single runs differ by up to 0.2 ms, so this is a rough size.
 
 ## Let an AI agent make a game
 
@@ -188,7 +419,7 @@ Other programs used the processor in these rounds. In the calmest one, before th
 
 - Our first version closed a command list whose images a refused edit had already destroyed. The debug layer said so. The list is now dropped, and a test fails without that.
 - A cached shadow keeps the old outline when vertices move and the edit does not list their draws. It was so before. The guide now says it.
-- The [stage test](../examples/stage-check/README.md) fails on `shown-again`: a character that comes back is drawn differently on the graphics card and on the processor. It fails the same way without this change. The last run on record that passed is from 22 December. The test needs a graphics card, so CI never runs it and nobody saw it. Open.
+- The [stage test](../examples/stage-check/README.md) fails on `shown-again`: a character that comes back is drawn differently on the graphics card and on the processor. It fails the same way without this change. The last run on record that passed is from 22 December. The test needs a graphics card, so CI never runs it and nobody saw it. [Repaired since](#shape-keys-count-as-motion-on-the-graphics-card).
 
 **Dropped rows.** Two other programs used the card without our lock from 02:20 to 02:36, so nothing measured from 02:26 to 02:29 counts. In the repeat a profile and one round of the unchanged engine began with the card at 99 to 100% and do not count either. Rows were chosen by the clock and the card's load alone.
 

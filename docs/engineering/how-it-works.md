@@ -89,9 +89,11 @@ The passes run between the depth of a view and its colour, where contact shadows
 - **Round bodies made of flat triangles.** Near the edge of light a triangle can be turned away from a lamp that the round shape still sees. A ray from its surface would hit the body at once, and the triangle would show as a hard dark patch. Such a pixel sends its ray from just inside the body, and the ray may pass the back of a face as long as it is less than a pixel deep. The colour pass then fades the light where the smooth normal turns away too. The limit in pixels fits small and large bodies alike and keeps light from coming through walls. This is the [shadow terminator problem](https://doi.org/10.1145/3306307.3328172).
 - **One tree for each mesh.** All copies of a wall share it. The card builds the trees from the vertices it already has, up to half a million triangles a frame, and packs each one as soon as its final size is known. A tree over all objects is built again only when something moved.
 - **Bodies** have a tree each, which follows the pose. A tree that only follows gets slower with time, so one of them is built afresh each frame.
+- **Two sets of camera programs.** The code that reads rays costs time in every pixel even when no ray was sent, because a graphics card plans its registers for the longest way through a program. So on Windows it is only in programs whose names start with `rays-`. `engine_stage_ray_shadows` builds one for each camera with shadow pages, also for those with probe light, baked light, occlusion or a shader of the game. A pipeline loads them only when it reserves rays on a card that can trace. [What that saves](../progress.md#ray-traced-shadows-cost-only-the-games-that-have-them).
+- **Whose shade it is.** A pixel of the colour pass takes the answer of the rays when its own depth is the one they looked from. Two pixels of the slope and one part in 10,000 of the depth value may lie between. So glass that lies on a table takes the shade of the table. Calculated, not measured: with a near plane of 0.1 m the second part alone reaches 5 cm in front of a surface at 7 m from the camera and 90 cm at 30 m. With `Quality::reversedDepth` it stays below a centimetre at both. Contact shadows follow the same rule.
 - **Holes.** Only objects with a cutoff stop a ray to read their texture. A scene without them uses programs that never ask.
 - **Memory before the frame.** Everything a frame needs is taken before its commands are recorded. When the card has none left, the maps draw and nothing else fails.
-- **The maps stay.** They shade what the depth does not hold: glass, thin lines, what a mirror shows, and the other surface of a pixel with four samples. Where a host shader moves a caster or can cut holes in it, or its finest pieces stream, the triangles in the scene are not those on screen. Such a caster is in the maps alone, and the darker of both wins.
+- **The maps stay.** They shade what the depth does not hold: glass, thin lines, what a mirror shows, the surfaces of shaders that look behind them, and the other surface of a pixel with four samples. Where a host shader moves a caster or can cut holes in it, or its finest pieces stream, the triangles in the scene are not those on screen. Such a caster is in the maps alone, and the darker of both wins.
 
 ## Contact shadows of the sun and of lamps
 
@@ -223,7 +225,7 @@ One step of a direction is 0.048 of the mean, about two display codes in the mid
 
 ### Off path
 
-`Quality::bakedLight` selects `baked-` camera programs from its own staging call. Without it every stock D3D12 program is byte-identical to the build before the feature. The pipeline then refuses a scene with values.
+`Quality::bakedLight` selects `baked-` camera programs from its own staging call. Without it every stock D3D12 program is byte-identical to the build before the feature. The pipeline then refuses a scene with values. [Virtual geometry](#virtual-geometry) has variants of its own from the same call.
 
 ### Cost
 
@@ -516,7 +518,7 @@ Guide: [Draw several cameras and a HUD](../display.md).
 
 **A target beside a window.** `renderTo` puts a bit into the batch of the frame. `present` or `draw` ends the batch and restarts the history of every target without one. The rest of a window frame is shared, and these rules keep a target from changing it:
 
-- **Shadow pages.** The window and the targets each keep their own view of what casts and which pages they asked for. A page of the other side goes only when the pool is full. On Direct3D 12 each target also keeps up to three page tables of about 0.3 MB.
+- **Shadow pages.** The window and the targets each keep their own view of what casts and which pages they asked for. A page of the other side goes only when the pool is full. A view with `Effects::shadows` off asks for none. It does not look at the casters and keeps the pages of the others, and the next view with shadows finds what moved in between. On Direct3D 12 each target also keeps up to three page tables of about 0.3 MB.
 - **Bounce light.** One store holds the probe field or the surface grid. The window leads while it uses it. A target beside it reads its probes. Without a window the last target that asked leads, as before.
 - **Light lists.** Each view keeps the list it drew last. Two views that take turns with `setLights` do not cut each other's history.
 - **Skinning.** The first view of a frame poses, and all others read that pose. A target that starts its history again does not erase the motion that the window reads. A window that starts again poses once more.
@@ -731,6 +733,8 @@ Guide: [Hair and fur](../hair.md). Results: [Hair that lets light through](../pr
 
 Guide: [Write your own surface shader](../shaders.md).
 
+**In TypeScript.** The build of the npm package stages a small shader with `engine_stage_material` for every mix of what one can do, and writes down how each program is compiled. The package carries that list and the shader sources of the engine. `npx raysynapse shaders` reads from the text of a shader what it does, compiles its programs side by side and packs them. They share their lines and short names with the base programs that every page has loaded, so a shader costs little. A fingerprint of the package lies in the file, and a page refuses a file of another version. Finished programs stay in `node_modules/.cache/raysynapse`.
+
 **Units and scale.** The Pipeline grows the world bounds by the declared reach times the draw's largest stretch, so a non-uniform scale such as (0.5, 2, 1) is covered by its long axis.
 
 **Why seams stay closed.** A hard edge, a UV seam or the join between two parts stores the same position twice, with a different normal or UV. Vertices that share a position must move the same way, so the offset is derived from `position`, `time` and `parameters` only. The starter's wobble pushes away from the model's vertical axis for this reason. Moving the normal and tangent with the shape needs the derivative of the offset. The [wobble](../../examples/starter/template/shaders/wobble.slang) shows the Jacobian and its cofactor, which turns the normal.
@@ -749,7 +753,9 @@ Guide: [Write your own surface shader](../shaders.md).
 
 **Distances.** A pass reads the depth image while nothing writes it and stores metres along the view in two halves that add up, because one half is off by 3 cm at 50 metres. Four samples of one surface are averaged. Where they show two, the farther one counts. The colour copy holds a rougher distance in its alpha. A shader tests four of its texels to see that an offset does not pick up what stands in front. In front means nearer than the surface and on the side that it faces, because the ground under water can be nearer than the water beyond it.
 
-**A bent ray.** `behindAlong` follows its ray in eight steps over the picture and halves the last one six times. Where the ray meets the scene the colour of that pixel answers. Where it passes behind an edge no pixel does. The colour then comes from beside the edge and the length from the plane of the surface that shows there. An offset by the depth at the pixel itself, the usual short cut, showed things under water twice.
+**A bent ray.** `behindAlong` follows its ray in eight steps over the picture and halves the last one six times. Where the ray meets the scene the colour of that pixel answers. Where it passes behind an edge no pixel does. An offset by the depth at the pixel itself, the usual short cut, showed things under water twice.
+
+**Behind a cover.** The hole is then filled from its rim. One over the distance is even over a plane in the picture, and so is how far a straight ray has sunk below that plane, so one step finds where they meet. The first step uses the plane beside the edge. At the pixel where that ends the shader goes left and right along the way that is level in the world, 3, 8, 18, 38, 78, 158 and 318 pixels at 1080 lines, until the ground shows, and halves back to its edge. Below the surface the ground is what does not stand out against the ray by half of what the cover does. What stands in front of the surface may go on under it, so there the ground must also not lie twice as deep one step further. The planes from the edge, the left and the right count by one over the third power of their distance in pixels, in depth and in colour, so the fill meets its open neighbours without a step. A second round starts at the better end. It looks to the sides again only if that end moved by more than an eighth of the pixels to the nearer side. If what shows beside the edge is steeper than 2 in 5 against the surface it is no ground but stands on it, as a second stone behind the first. The ground beside that takes its place, and the ray ends early if it reaches that thing first. Past the picture the last place inside it counts and the plane goes on from there. At most 206 distances and five colours are read, all with bounded loops.
 
 **Fog.** The copy has the fog in it that lies before the scene. The shader takes out the share before its own surface, which gets that fog at the end like any other. A background darker than the fog cannot be recovered and ends at black.
 
@@ -873,7 +879,7 @@ Guide: [GPU skeletal skinning](../skinning.md).
 
 **Rig tags.** Because `animation::skinActor` tags the actor with its `Rig` address, `writePose` returns `GpuPose::invalid` for any other rig, even one of the same size.
 
-**Hidden actors.** `Skinning::show(actor, false)` takes an actor out of the list of runs. A run is a stretch of the tail that belongs to neighbouring shown actors, and gets one dispatch and one copy. With nobody hidden the whole tail is one run, as before. A hidden actor's last output goes stale, so when it is shown again that frame computes every actor's earlier position from the palettes, and the returning one starts without motion.
+**Hidden actors.** `Skinning::show(actor, false)` takes an actor out of the list of runs. A run is a stretch of the tail that belongs to neighbouring shown actors, and gets one dispatch and one copy. With nobody hidden the whole tail is one run, as before. A hidden actor's last output goes stale, so when it is shown again it starts without motion. The others take their earlier position from the palettes in that frame, except those with another shape.
 
 **Only what a frame reads.** Before a frame is submitted, the pipeline lists the triangles that its view, its mirror, its outlines and the changed pages of its shadows draw from the shared vertices ([pose-need.hpp](../../engine/device/pose-need.hpp)). Each version of a draw uses the vertices between its lowest and its highest index. Runs with fewer than 256 vertices between them join. The importer puts the vertices of the simplest version first, so a version is a short run at the start of its part. Parts that come from clusters read none, because those pose their own corners.
 
@@ -887,7 +893,7 @@ Motion stays right for vertices that the last frame left out. Those take their e
 
 **Packed motion.** The prior pose is the last one successfully submitted. The first frame and a direct window reset use the current pose instead.
 
-**Shape changes.** With temporal reconstruction and packed motion, each thread reads the previous position from its own output slot before replacing it. This needs 48 bytes per joint plus the profile, with no second position buffer. On buffer growth, an actor restart or addition, or a retry after an interrupted dispatch, the whole batch uses both palettes again. A simultaneous change of shape then has no vector of its own.
+**Shape changes.** Yesterday's joints cannot tell where a vertex was that had another shape. So with packed motion each thread reads the previous position from its own output slot before replacing it, with no second position buffer. With temporal reconstruction every actor does, which needs 48 bytes per joint plus the profile. Without it only those do whose shape changed since the last submitted frame, and the others keep the arithmetic of the two palettes. An actor that is new, restarted or shown again has no earlier position. On buffer growth, or for a retry after an interrupted dispatch, the whole batch uses both palettes, and a change of shape then has no vector of its own.
 
 **Ray tracing.** The D3D12 code refits the tail BLAS after a copy. This combination is unverified.
 
@@ -961,7 +967,7 @@ Guide: [Load, spawn and remove models while the game runs](../stage.md).
 
 **Handles.** A model or object belongs to the stage that issued it. A different stage rejects it even if the slot matches or a new stage uses the old address.
 
-**Shape keys on the GPU.** When a copy's weights change the stage sends that copy's vertices again in their new shape. The change of shape itself leaves no motion blur. A copy that was hidden appears in its new pose without a streak, as on the CPU.
+**Shape keys on the GPU.** When a copy's weights change the stage sends that copy's vertices again in their new shape. The change of shape is part of its [motion](#skinning). A copy that was hidden appears in its new pose without a streak, as on the CPU.
 
 **Signal Crossing.** [Signal Crossing](../../examples/stage-check/README.md#signal-crossing) loads and spawns the rig as usual. The example recolours a model and changes its surface properties. It does not replace a texture binding in flight.
 
@@ -1216,6 +1222,8 @@ Guide: [Draw scanned and sculpted models](../virtual-geometry.md).
 **One draw for each material.** The passes write the corners of all chosen triangles into one index buffer, sorted by material and view, and fill in the arguments of the draws. An index holds the number of the cluster and of the corner. The vertex program reads the vertex from a buffer and then goes on as for any other mesh, so every opaque material, fog, probes and reflections work unchanged. The clusters of one material take one indirect draw, however many objects there are.
 
 **Wind.** A shader with `materialVertex` gets a second pair of vertex programs that read clusters. `Material::displacement` widens every sphere that the walk tests, so nothing leaves the list because it moved, and such triangles skip the test above. The last position comes from the same function with the last time, which gives motion to the resolve.
+
+**Baked light.** A corner of a cluster does not know which vertex it came from, so the cluster programs for the camera give every corner a neutral value. `engine_stage_baked_light` builds those variants, `baked-cluster-scene-vs` and one for each host shader that moves vertices. What a draw adds, `DrawStyle::baked` and its lean, lies in the instance and reaches the pixels as ever. A draw with another value in `Scene::baked` keeps its triangles. [`BakedDraws`](../../engine/device/baked-draws.hpp) finds those draws. It looks through the vertices of a mesh when the first of its copies draws, keeps the answer for all of them, and looks again after an edit that lists one of its vertices, its indices or the draw. Shadow pages read no baked light and need no variant.
 
 **Bodies.** A cluster of an animated model keeps the joints and weights of its corners, and the tree keeps the joints of every record. Each frame sends the matrices of the bodies in view, those of this frame and of the last, behind the list of objects. That is 96 bytes a joint. They have room for 262,144 joints there. The draws of a view fill it in their own order, so that the camera never decides who fits. A corner is posed where it is read: once for the index pass and again in the vertex program, with the same steps as [the skinning pass](#skinning). A corner that follows several joints lies between the places to which each of them would take it. So the walk moves a sphere by every joint it follows, and leaves it out only if all places lie behind one side of the view. Its error counts as much as the joint that stretches it most. Nothing hides a body yet, and its shadow comes from its ordinary triangles. [The plan](virtual-characters.md).
 

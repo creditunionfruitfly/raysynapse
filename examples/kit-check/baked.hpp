@@ -4,9 +4,11 @@
 // carries known values in Scene::baked and DrawStyle::baked. Most shots read exposed linear
 // green (Measurement::exposed). describe() lists where to read each shot and the value to
 // expect, and baked.mjs compares them.
+#include <engine/assets/pack.hpp>
 #include <engine/device/pipeline.hpp>
 #include <engine/materials/environment.hpp>
 #include <engine/render/append.hpp>
+#include <engine/render/atmosphere.hpp>
 #include <engine/render/mesh.hpp>
 #include <engine/render/primitives.hpp>
 #include <engine/render/skinning.hpp>
@@ -58,7 +60,10 @@ struct Policy : render::ScenePolicy {
     const std::vector<render::BakedLean>* leans = nullptr;
     unsigned dimmed = ~0u; // This draw's shader takes away `dim` of its stored bounce.
     float dim = 0;
+    const render::clusters::Set* clusters = nullptr;
     void configure(unsigned id, const render::Material&, render::DrawStyle& style) const {
+        if (clusters && id < clusters->draws.size())
+            style.clusters = clusters->draws[id];
         if (styles && id < styles->size())
             style.baked = (*styles)[id];
         if (leans)
@@ -68,7 +73,10 @@ struct Policy : render::ScenePolicy {
     }
 };
 
-enum Setup { stock, plain, pages, four, occluded, sky, distant, mirrored, thin, foggy };
+enum Setup { stock, plain, pages, four, occluded, sky, distant, mirrored, thin, foggy, gathered, gathered4, triangles, triangles4 };
+// Whether every patch has 2,048 triangles that also come as clusters, for Quality::virtualGeometry.
+inline bool tiles(Setup setup) { return setup >= gathered; }
+enum Values { own, neutrals, none }; // What Scene::baked holds: the values of the patches, neutral ones or nothing.
 struct Read {
     std::string shot;
     glm::vec2 at;
@@ -87,7 +95,8 @@ struct Check {
     std::vector<Read> reads;
     std::vector<std::array<std::string, 3>> equal; // Two shots and the largest difference in codes.
     std::string refusals = "[]";
-    std::filesystem::path shaders;
+    std::string states; // What Pipeline::virtualGeometry() said, in the form of `refusals`.
+    std::filesystem::path shaders, models;
     bool debug;
     std::string canvas;
     render::Scene scene, grown;
@@ -103,6 +112,8 @@ struct Check {
     gpu::ReflectionPlane surface{{0, 0, 2}, {0, 1, 0}, {1, 0, 0}, {6, 2}, .5f};
     std::unique_ptr<gpu::Pipeline> pipeline;
     Setup current = stock;
+    Values held = own;
+    bool tiled = false;
     bool stale = false; // A shot changed the scene or the pipeline for itself. Build both again.
 
     // The four lamps that carry a channel and one without, all over the wall.
@@ -162,14 +173,23 @@ struct Check {
         }
     }
 
-    Check(const std::filesystem::path& directory, bool debugLayer, std::string selector = "#view")
-        : shaders(directory), debug(debugLayer), canvas(std::move(selector)) {
+    Check(const std::filesystem::path& directory, const std::filesystem::path& folder, bool debugLayer, std::string selector = "#view")
+        : shaders(directory), models(folder), debug(debugLayer), canvas(std::move(selector)) {
+        build(false);
+        environment = materials::bakeEnvironment(1, 1, std::array{glm::vec3(.5f)}, 64, 64);
+        makeShots();
+    }
+    void build(bool clusters) {
+        tiled = clusters;
+        render::Scene tile; // cluster-models.mjs makes it.
+        if (clusters)
+            tile = assets::loadScene(models / "tile.pack");
         const auto at = [](glm::vec3 p) { return glm::translate(glm::mat4(1), p); };
         render::MeshBuilder b;
         const auto white = b.material({.name = "White", .base = {albedo, albedo, albedo, 1}, .roughness = 1});
         const auto shaded = b.material({.name = "Host", .base = {albedo, albedo, albedo, 1}, .roughness = 1, .shader = 0});
         const auto waving = b.material({.name = "Vertex host", .base = {albedo, albedo, albedo, 1}, .roughness = 1,
-                                        .shader = 1});
+                                        .shader = 1, .displacement = clusters ? .01f : 0.f});
         render::Material cloth{.name = "Lobes", .base = {albedo, albedo, albedo, 1}, .roughness = 1};
         cloth.lobes.specular = .5f;
         const auto lobes = b.material(cloth);
@@ -177,7 +197,7 @@ struct Check {
         const auto glossy = b.material({.name = "Mirror", .base = {.95f, .95f, .95f, 1}, .roughness = .05f, .metallic = 1});
         // Four vertices per patch, except the ramp, whose value changes along x.
         for (unsigned i = 0; i < skinned; ++i)
-            draws[i] = unsigned(b.mesh(b.geometry(render::plane(side, side, i == ramp ? 8 : 1, 1)),
+            draws[i] = unsigned(b.mesh(b.geometry(clusters ? render::Geometry{tile.vertices, tile.indices} : render::plane(side, side, i == ramp ? 8 : 1, 1)),
                                        i == host ? shaded : i == swayed ? waving : i == lobed ? lobes : i == metal ? steel : white,
                                        at(centre(i))).index());
         floorDraw = unsigned(b.mesh(b.geometry(render::plane(12, 4)), glossy,
@@ -205,6 +225,12 @@ struct Check {
         scene.draws.push_back({std::uint32_t(scene.nodes.size() - 1), scene.draws[draws[neutral]].material, first,
                                std::uint32_t(shape.indices.size()), glm::vec3(-1), glm::vec3(1)});
         scene.updateWorld();
+        if (clusters) {
+            scene.clusters.meshes = tile.clusters.meshes;
+            scene.clusters.draws.assign(scene.draws.size(), render::clusters::NONE);
+            for (unsigned i = 0; i < skinned; ++i)
+                scene.clusters.draws[draws[i]] = 0;
+        }
         stream = scene.baked;
         styles.resize(scene.draws.size());
         for (unsigned i = 0; i < patchCount; ++i)
@@ -215,8 +241,6 @@ struct Check {
         weights.assign(bar.size(), {});
         for (auto& w : weights)
             w.weights[0] = 1;
-        environment = materials::bakeEnvironment(1, 1, std::array{glm::vec3(.5f)}, 64, 64);
-        makeShots();
     }
 
     gpu::Quality quality(Setup setup) {
@@ -224,10 +248,11 @@ struct Check {
         q.shaders = {"plain", "wave"};
         q.lobes = true;
         q.skinning = &*skinning;
-        if (setup == pages)
+        if (setup == pages || tiles(setup))
             q.shadowPages = 24;
-        if (setup == four)
+        if (setup == four || setup == gathered4 || setup == triangles4)
             q.sceneSamples = 4;
+        q.virtualGeometry = setup == gathered || setup == gathered4 ? 64 : 0;
         if (setup == occluded) {
             q.ambientOcclusion = true;
             q.outputPass = true;
@@ -249,13 +274,17 @@ struct Check {
         }
         return q;
     }
-    void use(Setup setup) {
-        if (pipeline && setup == current && !stale)
+    void use(Setup setup, Values values = own) {
+        if (pipeline && setup == current && values == held && !stale)
             return;
         stale = false;
         pipeline.reset(); // One pipeline per window.
+        if (tiles(setup) != tiled)
+            build(tiles(setup));
         // The plain pipeline must refuse the stream, so it draws the scene without one.
-        scene.baked = setup == plain ? std::vector<render::BakedLight>{} : stream;
+        scene.baked = setup == plain || values == none ? std::vector<render::BakedLight>{} : stream;
+        if (values == neutrals)
+            std::ranges::fill(scene.baked, render::BakedLight{});
         scene.materials[scene.draws[draws[host]].material].shader = setup == sky ? -1 : 0;
         scene.materials[scene.draws[draws[swayed]].material].shader = setup == sky ? -1 : 1;
         scene.thin.clear();
@@ -274,9 +303,9 @@ struct Check {
         gpu::Config c{.width = width, .height = height, .shaderDirectory = shaders, .debug = debug, .repeatable = true};
         c.canvas = canvas;
         pipeline = std::make_unique<gpu::Pipeline>(scene, c, quality(setup));
-        if (setup == pages)
+        if (setup == pages || tiles(setup))
             pipeline->setShadowPages(render::shadows::Options{.directional = true});
-        current = setup;
+        current = setup, held = values;
     }
 
     struct Frame {
@@ -289,9 +318,10 @@ struct Check {
         bool mirror = false; // Show the glossy floor from a low camera.
         float dim = 0;       // Share of the host patch's bounce that plain.slang takes away.
         int channel = 1;
+        Values values = own;
     };
     void render(const Frame& f) {
-        use(f.setup);
+        use(f.setup, f.values);
         for (auto& node : scene.nodes)
             node.visible = true;
         scene.nodes[scene.draws[floorDraw].node].visible = f.mirror;
@@ -315,8 +345,9 @@ struct Check {
         policy.styles = f.styled ? &styles : nullptr;
         policy.leans = f.leaning ? &leans : nullptr;
         policy.dimmed = draws[host], policy.dim = f.dim;
-        // A reflection continues from the frame before it.
-        for (int i = 0; i < (f.mirror ? 4 : 1); ++i)
+        policy.clusters = &scene.clusters;
+        // A reflection continues from the frame before it. Clusters come to the graphics card with a frame.
+        for (int i = 0; i < (f.mirror || tiles(f.setup) ? 4 : 1); ++i)
             pipeline->draw(view, light, fx, policy);
     }
 
@@ -401,6 +432,7 @@ struct Check {
         makeMirror();
         makeDistant();
         makeEdits();
+        makeClusters();
         shots.push_back({"refused", [this] { refuse(); render({}); }});
     }
     void makeLamps(const std::string& name, Setup setup) {
@@ -548,6 +580,78 @@ struct Check {
         read("grown", neutral, ambient.y * albedo, .01f, "appended without values");
         read("grown", half, ambient.y * albedo * .5f, .01f, "appended with values");
     }
+    // The same wall with Quality::virtualGeometry. Clusters have no values of their own.
+    void makeClusters() {
+        const auto says = [this](const std::string& name, unsigned count, const char* reason) {
+            const auto s = pipeline->virtualGeometry();
+            states += (states.empty() ? "" : ",") + std::string(R"({"case":")") + name + R"( by virtual geometry","expected":")" + std::to_string(count) + " draws from clusters. " + reason +
+                      R"(","message":")" + std::to_string(s.technique == gpu::GeometryTechnique::clusters ? s.draws : 0) + " draws from clusters. " + s.reason + R"("})";
+        };
+        static constexpr auto NINE = "9 draws from triangles: Scene::baked has values for its vertices", ONE = "1 draw from triangles: Scene::baked has values for its vertices";
+        const auto shot = [&, says](const std::string& name, const Frame& f, unsigned count, const char* reason) {
+            shots.push_back({name, [this, says, name, f, count, reason] { render(f), says(name, count, reason); }});
+        };
+        // Three patches have neutral vertices. The others keep their triangles and show the same as ever.
+        wall("clusters", gathered);
+        shots.back().draw = [this, says] { render({.setup = gathered}), says("clusters", 3, NINE); };
+        makeLamps("lamps-clusters", gathered);
+        // Without values for the vertices all of them come from clusters, with one value for each draw.
+        const float a = ambient.y * albedo;
+        const auto expect = [&](const std::string& name, unsigned patch, float skyShare, float bounced, const char* note) {
+            const float scale = patch == swayed ? a : 1; // Stripes, as in wall().
+            const float low = a * skyShare + bounced * albedo, high = a * skyShare + bounced * albedo * 1.05f;
+            read(name, patch, .5f * (low + high) / scale, low > 0 ? .5f * (high - low) / low + .02f : .002f, note, patch == swayed ? "open" : "");
+        };
+        for (const auto& [name, setup, values] : {std::tuple{"clusters-draws", gathered, neutrals}, std::tuple{"clusters-none", gathered, none}, std::tuple{"clusters-msaa", gathered4, neutrals}}) {
+            shot(name, {.setup = setup, .values = values}, 12, "");
+            for (const unsigned patch : {neutral, closed, half, bounce, ramp, lobed})
+                expect(name, patch, 1, 0, "open from clusters");
+            expect(name, styled, .5f, 0, "half the sky by DrawStyle from clusters");
+            expect(name, both, .5f, .4f, "draw bounce from clusters");
+            expect(name, host, .5f, .2f, "host shader from clusters");
+            expect(name, swayed, .5f, .2f, "host vertex shader from clusters");
+            expect(name, moved, .25f, .1f, "another draw bounce from clusters");
+        }
+        shot("clusters-lean", {.setup = gathered, .leaning = true, .values = neutrals}, 12, "");
+        expect("clusters-lean", neutral, 0, 0, "sky from behind on clusters");
+        expect("clusters-lean", styled, .5f * 1.6f, 0, "sky from the front on clusters");
+        expect("clusters-lean", both, .5f, .4f * .4f, "bounce from behind on clusters");
+        expect("clusters-lean", host, .5f * .4f, .2f * 1.9f, "host shader on clusters");
+        expect("clusters-lean", swayed, .5f * .4f, .2f * 1.9f, "host vertex shader on clusters");
+        expect("clusters-lean", moved, .25f, .1f * 2.2f, "bounce from the front on clusters");
+        expect("clusters-lean", lobed, 1, 0, "lobes ignore the draw on clusters");
+        shot("clusters-dim", {.setup = gathered, .dim = .75f, .values = neutrals}, 12, "");
+        expect("clusters-dim", host, .5f, .2f * .25f, "bounce scaled by the host shader on clusters");
+        // The picture of every triangle.
+        for (const auto& [name, setup, full, values, count, reason] : {std::tuple{"clusters-lit", gathered, triangles, neutrals, 12u, ""}, std::tuple{"clusters-lit-msaa", gathered4, triangles4, neutrals, 12u, ""},
+                                                                       std::tuple{"clusters-lit-own", gathered, triangles, own, 3u, NINE}}) {
+            shot(name, {.setup = setup, .measured = false, .lights = lamps(), .values = values}, count, reason);
+            shots.push_back({std::string(name) + "-full", [this, full, values] { render({.setup = full, .measured = false, .lights = lamps(), .values = values}); }});
+            equal.push_back({name, std::string(name) + "-full", "1"});
+        }
+        // One patch gets values while the game runs, and loses them again.
+        for (const bool back : {false, true}) {
+            const std::string name = back ? "clusters-cleared" : "clusters-edited";
+            shots.push_back({name, [this, says, name, back] {
+                stale = true;
+                render({.setup = gathered, .values = none});
+                const auto& d = scene.draws[draws[closed]];
+                const auto [low, high] = std::ranges::minmax(std::span(scene.indices).subspan(d.firstIndex, d.indexCount));
+                const render::SceneEdit::Range range{low, high - low + 1};
+                for (int step = 0; step <= int(back); ++step) {
+                    scene.baked.resize(high + 1);
+                    std::fill(scene.baked.begin() + low, scene.baked.end(), step ? render::BakedLight{} : render::bakeLight({0, 0, 0}, .75f));
+                    (void)pipeline->edit({.vertices = {&range, 1}});
+                    render({.setup = gathered, .values = none});
+                }
+                says(name, back ? 12 : 11, back ? "" : ONE);
+                stale = true;
+            }});
+            expect(name, closed, back ? 1 : .75f, 0, "a patch whose values change");
+            expect(name, neutral, 1, 0, "its neighbour");
+            expect(name, styled, .5f, 0, "a DrawStyle beside it");
+        }
+    }
     static render::Scene part(unsigned patch, bool valued) {
         render::MeshBuilder b;
         (void)b.mesh(b.geometry(render::plane(side, side)),
@@ -625,7 +729,8 @@ struct Check {
                 << R"(],"value":)" << r.value << R"(,"tolerance":)" << r.tolerance << R"(,"note":")" << r.note
                 << R"(","of":")" << r.of << "\"}";
         }
-        out << R"(],"refusals":)" << refusals << '}';
+        const bool any = refusals != "[]" && !states.empty(); // Both are lists.
+        out << R"(],"refusals":)" << refusals.substr(0, refusals.size() - 1) << (any ? "," : "") << states << "]}";
         return out.str();
     }
 };

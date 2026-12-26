@@ -148,7 +148,7 @@ float sunContact(float3 clip,float steep) {
 }
 // The sun that rays found, or -1 where the shadow map has to say: without them, and behind what wrote the depth.
 float sunRays(float3 clip,float steep,float3 face,float3 between) {
-#ifndef WEB
+#ifdef RAY_SHADOWS
     if(frame.rays.x>0.) {
         uint word=lightSet[contactPixel(clip)];
         if(contactOwn(word,clip,steep)) return float(word&255u)/255.*turned(face,between,frame.direction.xyz);
@@ -163,7 +163,7 @@ void lampContacts(float3 clip,float steep,float3 between) {
     uint pixel=contactPixel(clip);
     if(!contactOwn(lightSet[pixel],clip,steep)) return;
     uint shades=lightSet[pixel+uint(frame.contact.y)*uint(frame.contact.w)];
-#ifndef WEB
+#ifdef RAY_SHADOWS
     if(frame.rays.y>0.) {
         lampRays=true;
         lampSmooth=between;
@@ -518,7 +518,11 @@ Varying vsScene(Input v,uint object:TEXCOORD6
 ) {
     Varying o=vertexOf(v,object,frame.vp);
 #endif
-#ifdef BAKED_LIGHT
+#if defined(BAKED_LIGHT) && defined(CLUSTERS)
+    // Draws with other values than these keep their triangles. See BakedDraws.
+    o.baked=float4(0,0,0,1);
+    o.lamps=1.;
+#elif defined(BAKED_LIGHT)
     o.baked=float4(bakedBounce(bounce),skyShare);
     o.lamps=lamps;
 #endif

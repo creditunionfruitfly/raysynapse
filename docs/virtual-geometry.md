@@ -38,7 +38,7 @@ Pieces share `q.virtualGeometry`. Images share what `Budget::textureBytes` of th
 
 ### Animated models
 
-On Windows a [stage](stage.md) draws them from pieces that bend with the joints, in a view with a still model from pieces or with 450,000 triangles of animated models. We found that number on one graphics card. Shadows, other views and browsers use the file's [simpler versions](lod.md#animated-models-on-a-stage).
+On Windows a [stage](stage.md) draws them from pieces that bend with the joints, in a view with a still model from pieces or with 450,000 triangles of animated models. Shadows, other views and browsers use the file's [simpler versions](lod.md#animated-models-on-a-stage).
 
 Without a stage, also set `style.joints` to the matrices that posed the draw's own triangles, and keep them until the frame is drawn.
 
@@ -90,8 +90,8 @@ The starter writes `technique` and `reason` to its [state](agents.md) as `render
 
 - **Only models from a file.** Meshes made in code and models changed with `Stage::reshape` draw as before, in the same picture. So do files of an older importer.
 - **Parts of an animated model that shape keys or a shader move keep their triangles.** The rest draws from pieces beside them. Nothing skips a hidden one yet.
-- **Some draws keep their detail levels:** see-through surfaces, wireframes, [outlined](outlines.md) objects and moving vertices without a `displacement`.
-- **Some settings turn it off for the whole pipeline.** `reason` then names the one: no photometric raster, no shadow pages, ray tracing, `directionalRefinement`, `jointFiltering`, `differentialMotion`, `sampleCutouts`, `materialMaps`, `bakedLight`, `atmosphere`, `computeBend` or `Scene::thin`.
+- **Some draws keep their detail levels:** see-through surfaces, wireframes, [outlined](outlines.md) objects, moving vertices without a `displacement`, and models with [baked light](baked-light.md) for each vertex.
+- **Some settings turn it off for the whole pipeline.** `reason` then names the one: no photometric raster, no shadow pages, ray tracing, `directionalRefinement`, `jointFiltering`, `differentialMotion`, `sampleCutouts`, `materialMaps`, `atmosphere`, `computeBend` or `Scene::thin`.
 - **A browser device needs compute shaders with eight storage buffers.** A device in compatibility mode draws the detail levels.
 - **At most 65,536 objects with pieces, and 262,144 joints of animated models, in a view.** The rest draw their detail levels.
 - **A model that streams has a coarser fallback.** Where virtual geometry cannot run, it draws about 5% of its triangles, and never fewer than 10,000. `--fallback 0.2` keeps 20%. Animated models keep every triangle.
@@ -103,7 +103,7 @@ The starter writes `technique` and `reason` to its [state](agents.md) as `render
 ## When it fails
 
 - **`technique` is `levels`.** Read `reason`. Change the setting it names, or leave it: the picture is complete either way.
-- **`reason` says that its shaders are not staged.** Add `engine_stage_photometric` or `engine_stage_virtual_geometry` to CMakeLists.txt and build again.
+- **`reason` says that its shaders are not staged.** Add `engine_stage_photometric` or `engine_stage_virtual_geometry` to CMakeLists.txt and build again. `engine_stage_baked_light` comes last.
 - **`reason` says that no model has clusters.** Import a model again. A small one needs `--virtual-geometry`.
 - **`reason` says that the browser is still compiling, or that no frame has drawn the models yet.** Wait a moment.
 - **Leaves vanish at the edge of the picture or lose their shadow.** `displacement` is smaller than the movement. Raise it.
