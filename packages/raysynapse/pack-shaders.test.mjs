@@ -83,6 +83,13 @@ test('the library knows every part of the base programs and asks for it when a s
   assert.deepEqual(groupsFor(all, true, true).filter((group) => !addresses[group]), [], 'groups without a file');
 });
 
+test('the engine looks into a program only for words that packing keeps', () => {
+  const engine = (name) => readFileSync(new URL(`../../engine/device/webgpu/${name}`, import.meta.url), 'utf8');
+  const asked = ['transport.cpp', 'scene-pass.cpp', 'open-sky.hpp', 'weather.hpp'].flatMap((name) => [...engine(name).matchAll(/\bnames\(\w+, "[\w-]+", "([^"]+)"\)/g)]).map(([, word]) => word);
+  assert.ok(asked.length, 'It finds such a place');
+  assert.deepEqual(asked.filter((word) => !/^@\w+(\(\w+\))?$/.test(word)), [], 'a name is another one in the npm package');
+});
+
 test('a declaration ends where WGSL ends it', () => {
   const found = declarations(program(3));
   assert.deepEqual(found.map((one) => one.split(/[\n(]/)[0]), ['struct Light_0', '@binding', 'fn shade_0', '@fragment']);

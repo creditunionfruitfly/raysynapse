@@ -66,7 +66,7 @@ struct Pipeline::Impl final : MapScene {
                            index == 1 || index == 2 ? "propagateDiffuse" : "captureDiffuse"}};
             kernel.program = gpu.CreateComputePipeline(&desc);
         }
-        if (names(shaderDirectory, "diffuse-field", "cloudMap"))
+        if (names(shaderDirectory, "diffuse-field", "@binding(2)")) // The map of cloud shadow. The npm package shortens its name.
             cloudsOnBounce = noClouds = buffer(wgpu::BufferUsage::Storage, 16, nullptr, "No clouds");
         bindDiffuse();
     }
