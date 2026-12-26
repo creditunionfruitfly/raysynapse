@@ -319,14 +319,23 @@ void tiles() {
         CloudSchedule all(sizes);
         const auto many = cloudFrame(four, {5000, 60, -9000}, sizes, {});
         std::set<std::array<int, 3>> parts, made;
-        for (int i = 0; i < 288; ++i) {
-            all.frame(many, again);
-            int now = 0;
+        const int flat = sizes.stormColumns() / 32 * (sizes.stormColumns() / 32); // Tiles of an anvil.
+        const auto storming = [&](const CloudFrame& now) { // Parts of bodies and of anvils in the next frame.
+            all.frame(now, again);
+            glm::ivec2 sum(0);
             for (const auto& w : again)
-                for (int k = 0; k < w.tiles.size.y && w.pass == CloudStep::storms; ++k, ++now)
-                    parts.insert(key(w, k));
-            expect(now <= (tier == render::SkyTier::high ? 8 : 4), "parts of storms in a frame: " + std::to_string(now));
+                for (int k = 0; k < w.tiles.size.y && w.pass == CloudStep::storms; ++k)
+                    parts.insert(key(w, k)), ++sum[w.tiles.tiles[std::size_t(k)].z == float(CloudSizes::stormParts)];
+            return sum;
+        };
+        for (int i = 0; i < 288; ++i) {
+            const auto now = storming(many);
+            expect(now.x <= (tier == render::SkyTier::high ? 8 : 4), "parts of storms in a frame: " + std::to_string(now.x));
+            expect(now.y == (i < 4 ? flat : 0), "the anvil of one storm as a whole, and only once: " + std::to_string(now.y));
         }
+        auto older = many;
+        older.storms[2].w += .001f;
+        expect(storming(older).y == flat && storming(older).y == 0, "an anvil that has changed is new as a whole");
         for (int i = 0; i < 4; ++i)
             for (int from = 0; from < all.stormTiles(); from += 2) {
                 all.storm(i, from, 2, again);
