@@ -156,14 +156,14 @@ void storms() {
         }
     // Mean thickness of cloud over many places: one alone jumps where an overhang passes, and the anvil begins thin at its full height.
     double last = 0;
-    for (int i = 1; i < 1000; ++i) {
+    for (int i = 1; i <= 1000; ++i) {
         s.clouds.storms[2].age = float(i) * .001f;
         const SkyCloudField now(s);
         double thick = 0;
         for (int k = 0; k < 100; ++k)
             if (const auto here = now.at(20000 + (k % 10 - 5) * 900., -3000 + (k / 10 - 5) * 900.); here.cover > 0)
                 thick += (here.top - here.base - (here.clearTo - here.clearFrom)) / 100;
-        expect(i == 1 || std::abs(thick - last) < 200, "a storm grows and goes without a jump at age " + std::to_string(i) + ": " + std::to_string(last) + " to " + std::to_string(thick));
+        expect(std::abs(thick - last) < 200, "a storm grows and goes without a jump at age " + std::to_string(i) + ": " + std::to_string(last) + " to " + std::to_string(thick));
         last = thick;
     }
     s.clouds.storms[2].age = 1;

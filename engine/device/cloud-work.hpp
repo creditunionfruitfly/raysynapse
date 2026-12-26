@@ -402,7 +402,7 @@ class CloudWork {
         if (low.ready > 0) // Clouds of another height wait until the boxes have faded out.
             cloud.nearRise.y = low.rise.x, cloud.nearRise.z = low.rise.y;
         for (std::size_t i = 0; i < low.storms.size(); ++i)
-            cloud.storms[2 * i + 1].w = low.storms[i].shown;
+            cloud.storms[2 * i + 1].w *= low.storms[i].shown;
         const bool sunny = frame.sun.y > -.06f;
         const glm::dvec2 origin = glm::dvec2(glm::ivec2(cloud.unit)) * render::detail::cloudUnit;
         lamp = {};
@@ -558,7 +558,7 @@ class CloudWork {
             if (storm.made >= all)
                 storm.shown = once ? 1.f : std::min(1.f, storm.shown + FADE);
             low.coming |= storm.made < all;
-            cloud.storms[2 * i + 1].w = storm.shown;
+            cloud.storms[2 * i + 1].w = render::detail::cloudStormThere(now.age) * storm.shown;
         }
         if (made) {
             const auto way = glm::vec2(frame.forward.x, frame.forward.z);

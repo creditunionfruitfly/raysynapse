@@ -60,6 +60,7 @@ static const float CLOUD_BILLOW=.15; // The large billows move the surface by th
 static const float CLOUD_DETAIL=.06; // The detail that a march adds, at most.
 // Heads push the skin of a storm out of its volume by so much at most: those of 400 m and those of 150 m.
 static const float STORM_HEADS=.24, STORM_SMALL=.08, STORM_PUSH=STORM_HEADS+STORM_SMALL, STORM_OUT=.4;
+static const float STORM_BACK=2.4; // Mirrors cloudStormBack.
 static const float CLOUD_FRINGE=.1;  // Nothing is added farther than this from the surface that the maps hold.
 
 // Whole numbers in, whole numbers out: the same on every graphics card and on the CPU.
@@ -127,7 +128,7 @@ float cloudStormGap(float3 air) {
     [loop] for(int n=0;n<4;++n) {
         if(left==0u) break;
         int i=int(firstbitlow(left)); left&=left-1u;
-        float there=cloud.storms[2*i+1].w; // One that comes in play grows out of its middle once its volume is made.
+        float there=cloud.storms[2*i+1].w; // Less of it at both ends of its life, and while its volume is still being made.
         if(cloud.storms[2*i].z<=0. || there<=0.) continue;
         float held=cloudStormAway(i,air);
         [branch] if(held<=.6) {
@@ -135,7 +136,7 @@ float cloudStormGap(float3 air) {
             float up=saturate((air.y-cloud.reach.x)/(cloud.reach.y-cloud.reach.x))*(cloud.drift.w-1.);
             float layers=(cloud.drift.w-1.)/3., layer=min(floor(up/3.),layers-1.), f=up-3.*layer;
             float4 s=cloudNear.SampleLevel(wrap,float3(.5*(clamp(at,-.49,.49)+.5+float2(i&1,i>>1)),layer+cloud.eye.w*(cloud.nearRise.w-1.)/3.),0);
-            held=max(held,stormUnpacked(f<1. ? lerp(s.x,s.y,f) : f<2. ? lerp(s.y,s.z,f-1.) : lerp(s.z,s.w,f-2.))+CLOUD_KNOWN*(1.-there));
+            held=max(held,stormUnpacked(f<1. ? lerp(s.x,s.y,f) : f<2. ? lerp(s.y,s.z,f-1.) : lerp(s.z,s.w,f-2.))+STORM_BACK*(1.-there));
         }
         gap=min(gap,held);
     }
@@ -222,7 +223,7 @@ float2 cloudStormy(float3 air) {
         if(a.z<=0.) continue;
         float2 d=(air.xz-a.xy-cloud.wind.xy*cloud.habit.w*max(0.,air.y-cloud.heaps.y))/a.z;
         float here=1.-smoothstep(2.,2.6,length(d));
-        if(here>o.x) o=float2(here,max(smoothstep(.2,1.2,dot(d,cloud.wind.xy)),smoothstep(.72,.95,a.w)));
+        if(here>o.x) o=float2(here,max(smoothstep(.2,1.2,dot(d,cloud.wind.xy)),smoothstep(.72,.95,a.w)*(1.+.65*smoothstep(.84,1.,a.w))));
     }
     return o;
 }

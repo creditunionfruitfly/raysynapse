@@ -125,6 +125,13 @@ struct CloudFrame {
 };
 static_assert(sizeof(CloudFrame) == 30 * 16);
 
+// How much of the body of a storm is there: at first and at last its skin draws back into it until nothing is left.
+constexpr float cloudStormBack = 2.4f; // Kilometres, for all of it.
+inline float cloudStormThere(float age) {
+    const auto ease = [](float x) { x = std::clamp(x, 0.f, 1.f); return x * x * (3 - 2 * x); };
+    return ease(age / .06f) * (1 - ease((age - .76f) / .24f));
+}
+
 // The part of the constants that says what the clouds are. `eye` is a place in the scene, in metres: the numbers are
 // most exact around it.
 inline CloudFrame cloudState(const OpenSky& s, glm::dvec2 eye, const SkyCoverMap* map = nullptr) {
@@ -162,7 +169,7 @@ inline CloudFrame cloudState(const OpenSky& s, glm::dvec2 eye, const SkyCoverMap
             continue;
         const glm::dvec2 middle = glm::dvec2(storm.x, storm.z) / 1000. + place;
         f.storms[2 * i] = {middle, storm.radius / 1000, storm.age};
-        f.storms[2 * i + 1] = {anvil + 1.2, storm.anvil / 1000, storm.rain, 1};
+        f.storms[2 * i + 1] = {anvil + 1.2, storm.anvil / 1000, storm.rain, cloudStormThere(storm.age)};
         stormy = true, wet = wet || storm.rain > 0;
     }
     if (stormy)
@@ -446,12 +453,17 @@ struct CloudReader {
         const float high = (b.x - low) * mix(.2f, 1, grow) * (1 - .35f * fall);
         const float heads = .75f * (a.z < 4 ? .5f : a.z < 8 ? 1 : a.z < 16 ? 2 : 4);
         const float odd = ease(.45f, 1, std::min(r / heads / 4.5f, a.z / 2.4f)), even = ease(.15f, .4f, a.z / 2.4f); // Fewer on a young or a narrow storm.
+        const float back = cloudStormBack * (1 - b.w);
+        const auto part = [&](glm::vec2 from, float y0, float s0, glm::vec2 to, float y1, float s1) {
+            if (std::min(s0, s1) > back)
+                capsule(o, air, from, y0, s0 - back, to, y1, s1 - back, low, fall);
+        };
         for (int n = 0; n < stormBubbles; ++n) {
             const auto m = stormBubble(index, n, r, high);
             const glm::vec2 head(m.head.x, m.head.z);
             if (m.size <= 0)
                 continue;
-            capsule(o, air, {m.foot.x, m.foot.z}, m.foot.y, m.base, head, m.head.y, m.size, low, fall);
+            part({m.foot.x, m.foot.z}, m.foot.y, m.base, head, m.head.y, m.size);
             const glm::vec2 foot(m.foot.x, m.foot.z);
             const float along = share(glm::dot(air - head, foot - head) / std::max(1e-6f, glm::dot(foot - head, foot - head)));
             if (glm::length(air - mix2(head, foot, along)) > 1.6f * std::max(m.size, m.base))
@@ -465,7 +477,7 @@ struct CloudReader {
                 if (down > 0)
                     d = glm::normalize(glm::vec3(d.x, .3f * d.y, d.z));
                 const glm::vec3 at = m.head + (m.foot - m.head) * down + d * (mix(m.size, m.base, down) - s * mix(.1f, .55f, c.y));
-                capsule(o, air, {at.x, at.z}, at.y, s, {at.x, at.z}, at.y, s, low, fall);
+                part({at.x, at.z}, at.y, s, {at.x, at.z}, at.y, s);
             }
         }
     }
