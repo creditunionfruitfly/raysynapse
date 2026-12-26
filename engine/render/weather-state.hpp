@@ -250,12 +250,12 @@ struct Flake {
     // Half of the water falls in drops wider than the median one.
     n.fallSpeed = float(detail::mixed(dropSpeed(3.67e-3 / rainSlope(std::max(rain, .1))), flake(w.temperature).fall, share));
     // Rain needs cloud, and much rain a tall one. The base is where rising air reaches its dew point. A closed layer of this
-    // thickness leaves the light of real rain at noon: about 13000 lux at half a millimetre an hour, 4000 at ten and 1000 at
-    // fifty.
+    // thickness leaves the light of real rain at noon: about 13000 lux at half a millimetre an hour, 3700 at ten and 1300 at
+    // forty.
     n.clouds.base = float(std::clamp(125 * (double(w.temperature) - n.dewPoint), 60., 4000.));
     if (w.precipitation > 0) {
         n.clouds.cover = float(detail::mixed(.9, 1, detail::ease(0, .3, w.precipitation)));
-        n.clouds.thickness = float(560 + 188 * std::pow(double(w.precipitation), .69));
+        n.clouds.thickness = float(std::min(15000., 1000 + 255 * std::pow(double(w.precipitation), .83)));
     }
     return n;
 }
