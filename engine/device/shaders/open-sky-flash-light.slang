@@ -11,9 +11,14 @@ struct FlashSky {
     float4 foot;   // Where it strikes.
     float4 matte;  // What matte surfaces get of it all, as a mean and one slope for each axis.
 };
-float flashUnder(float3 d,float3 a,float3 b,float low,float to) {
-    float deep=max(300.,.5*(a.y+b.y)-low); float2 off=d.xz*to-.5*(a.xz+b.xz); float square=deep*deep+dot(off,off);
-    return deep/(square*sqrt(square));
+// Light of one stretch on the underside of the cloud, toward `way` along the ground. From far away the lit place is a stripe
+// thinner than a texel, so this is the mean over what lies between `reach.x` and `reach.y` metres there: 1.7 degrees to
+// either side of the height that is asked for.
+static const float FLASH_SIDE=.03;
+float flashUnder(float2 way,float2 reach,float3 a,float3 b,float low,float loss) {
+    float deep=max(300.,.5*(a.y+b.y)-low); float2 c=.5*(a.xz+b.xz); float along=dot(c,way), side=c.x*way.y-c.y*way.x;
+    float s=deep*deep+side*side, best=clamp(along,reach.x,reach.y), far=low*low+best*best; float2 e=reach-along; e/=sqrt(s+e*e);
+    return deep/s*(e.y-e.x)*low/(2.*FLASH_SIDE*far)*exp(-loss*sqrt(far));
 }
 // What the sky shows toward d without the channel itself. flashDome in open-sky-bolt.hpp does the same.
 float flashDome(FlashSky f,float3 d) {
@@ -25,9 +30,10 @@ float flashDome(FlashSky f,float3 d) {
     light+=cloud*flashAlong(0.,d,0.,far,f.lit[2].xyz,f.base.xyz,1e6,away)*exp(-f.color.w*away);
     light*=f.lit[1].w;
     if(low>0.) {
-        float to=low/max(.02,d.y);
-        light+=cloud/(2.*SKY_PI)*exp(-f.color.w*to)*(flashUnder(d,f.lit[0].xyz,f.lit[1].xyz,low,to)+flashUnder(d,f.lit[1].xyz,f.lit[2].xyz,low,to)
-                                                    +flashUnder(d,f.lit[2].xyz,f.base.xyz,low,to));
+        float flat=length(d.xz), run=flat/max(.001,d.y); float2 way=flat>1e-4 ? d.xz/flat : float2(1,0);
+        float2 reach=low*float2((run-FLASH_SIDE)/(1.+run*FLASH_SIDE),min(1000.,(run+FLASH_SIDE)/max(1e-4,1.-run*FLASH_SIDE)));
+        light+=cloud/(2.*SKY_PI)*(flashUnder(way,reach,f.lit[0].xyz,f.lit[1].xyz,low,f.color.w)+flashUnder(way,reach,f.lit[1].xyz,f.lit[2].xyz,low,f.color.w)
+                                 +flashUnder(way,reach,f.lit[2].xyz,f.base.xyz,low,f.color.w));
     }
     return light*up;
 }

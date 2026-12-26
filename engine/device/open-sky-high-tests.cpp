@@ -279,6 +279,26 @@ void flashOnSurfaces() {
         expect(std::abs(gpu::flashAlong(d, 900, a, b, 1e4f, away) / sum - 1) < .5, "light along a way through rain, near enough for a soft glow");
         const auto dome = [&](const gpu::FlashSky& f, glm::vec3 way) { return gpu::flashDome(f, glm::normalize(way)); };
         expect(dome(s, {-1, .2f, 0}) > 2 * dome(s, {1, .2f, 0}) && dome(s, {1, .2f, 0}) > 0 && dome(s, {0, -1, 0}) == 0, "brighter toward the strike, dark below");
+        // The lit underside 15 km away is a stripe as high as a texel. Between texels it must not break into spots.
+        gpu::FlashSky distant;
+        distant.color = {1, 1, 1, 3e-5f};
+        for (int k = 0; k < 5; ++k)
+            distant.places[k] = {-12000, std::array{5000.f, 3500.f, 2200.f, 1200.f, -60.f}[k], 9000, k == 0 ? 1.f : 0.f};
+        const auto texel = [&](glm::ivec2 i) {
+            const glm::vec2 p = (glm::vec2(i) + .5f) * (2 / 127.f) - 1.f;
+            return dome(distant, {p.x, 1 - std::abs(p.x) - std::abs(p.y), p.y});
+        };
+        float least = 1e9f, most = 0;
+        for (int k = -20; k <= 20; ++k) {
+            const float turn = std::atan2(9000.f, -12000.f) + .0025f * float(k);
+            glm::vec3 p(std::cos(turn), .08f, std::sin(turn));
+            p /= std::abs(p.x) + std::abs(p.y) + std::abs(p.z);
+            const glm::vec2 at = (glm::vec2(p.x, p.z) + 1.f) * 63.5f - .5f, part = glm::fract(at);
+            const glm::ivec2 i(glm::floor(at));
+            const float shown = glm::mix(glm::mix(texel(i), texel(i + glm::ivec2(1, 0)), part.x), glm::mix(texel(i + glm::ivec2(0, 1)), texel(i + 1), part.x), part.y);
+            least = std::min(least, shown), most = std::max(most, shown);
+        }
+        expect(least > .75f * most, "no spots in a mirror below a distant flash");
         const auto matte = [&](const gpu::FlashSky& f, glm::vec3 n) { return f.matte.x + glm::dot(glm::vec3(f.matte.y, f.matte.z, f.matte.w), n); };
         expect(matte(s, to) > 1.2f * matte(s, -to) && matte(s, {0, 1, 0}) > matte(s, {0, -1, 0}), "so a wall that faces it gets more");
         expect(matte(s, {0, 1, 0}) > 1.3f * matte(gpu::flashSky(wetter(0), eye, 3), {0, 1, 0}), "and more in rain");

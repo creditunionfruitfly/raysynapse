@@ -156,19 +156,25 @@ static_assert(sizeof(FlashSky) == 112);
     if (up <= 0)
         return 0;
     float away, light = channel > 0 ? channel * flashAlong(d, f.places[2].w, glm::vec3(f.places[3]), glm::vec3(f.places[4]), 1e4f, away) * std::exp(-f.color.w * away) : 0;
-    const float to = low / std::max(.02f, d.y); // Where it meets the underside.
+    // The mean over the underside 1.7 degrees above and below, and metres along the ground to both ends of that.
+    constexpr float side = .03f;
+    const float flat = glm::length(glm::vec2(d.x, d.z)), run = flat / std::max(.001f, d.y);
+    const glm::vec2 way = flat > 1e-4f ? glm::vec2(d.x, d.z) / flat : glm::vec2(1, 0);
+    const float begin = low * (run - side) / (1 + run * side), end = low * std::min(1000.f, (run + side) / std::max(1e-4f, 1 - run * side));
     float under = 0;
     for (std::size_t k = 0; k < 3; ++k) {
         const glm::vec3 a(f.places[k]), b(f.places[k + 1]);
         light += cloud / 3 * flashAlong(d, f.places[2].w, a, b, 1e6f, away) * std::exp(-f.color.w * away);
         const float deep = std::max(300.f, .5f * (a.y + b.y) - low);
-        const glm::vec2 off = glm::vec2(d.x, d.z) * to - .5f * glm::vec2(a.x + b.x, a.z + b.z);
-        const float square = deep * deep + glm::dot(off, off);
-        under += deep / (square * std::sqrt(square));
+        const glm::vec2 c = .5f * glm::vec2(a.x + b.x, a.z + b.z);
+        const float along = glm::dot(c, way), beside = c.x * way.y - c.y * way.x, s = deep * deep + beside * beside;
+        const auto part = [&](float x) { return (x - along) / std::sqrt(s + (x - along) * (x - along)); };
+        const float best = std::clamp(along, std::min(begin, end), end), square = low * low + best * best;
+        under += deep / s * (part(end) - part(begin)) * low / (2 * side * square) * std::exp(-f.color.w * std::sqrt(square));
     }
     light *= f.places[1].w;
     if (low > 0)
-        light += cloud / 3 * under / 6.2831853f * std::exp(-f.color.w * to);
+        light += cloud / 3 * under / 6.2831853f;
     return light * up;
 }
 // `stored`: what the atlas holds for one unit of light.
