@@ -120,6 +120,9 @@ RainRay rainTrace(float h,float2 eye,float3 d,RainPart part,float foot,float lan
         o.place+=gone*s; sum+=gone; o.first=min(o.first,s); o.left-=gone;
         if(o.left<.01) break;
     }
+    // Nothing at all comes through dense rain: the open sky above a thick deck is many times as bright as the rain, and
+    // a hundredth of it would draw pale shapes where nobody looks for the clouds any more. cloudTrace() ends the same way.
+    o.left=saturate((o.left-.01)/.99);
     o.place/=max(1e-6,sum);
     // Nothing of a flash comes from the frames before, so its grain would be seen. The middle of each step has none, and
     // steps that begin at the same places for all rays leave no mark where `span` changes. Only land cuts them: a wall
