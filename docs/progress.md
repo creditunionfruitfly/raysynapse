@@ -800,6 +800,8 @@ The first try took up to 2.9 ms a frame. The ground was 0.2 ms of that. The rest
 | Street | 1.962, 1.914, 1.914, 1.930 ms | 3.386, 3.294, 3.254, 3.210 ms |
 | Roofs | 2.060, 2.103, 2.087, 2.111 ms | 3.220, 3.300, 3.419, 3.449 ms |
 
+The Chromium column came from [a clock that also counted waits](#time-a-browser-without-its-waits). With the right one, on 26 December 2026 and with nothing else on the card, the wide maps take at most 0.02 ms a frame there. In the same order: close 1.905, 1.908, 1.912 and 1.920 ms, street 2.436, 2.435, 2.425 and 2.398, roofs 2.564, 2.582, 2.561 and 2.572. The frame that draws them again was not timed by itself.
+
 **An outside look.** A reviewer compared 90 frames each of ours without, ours with and Unreal, without knowing which was which. On the street ours with far shadows came first and Unreal second. Over the roofs Unreal came first and ours with far shadows second. Ours without came last in both. No line, no band and no sudden change was found on the ground. What is left:
 
 1. The streak of light on a shaded wall and the half-filled joint near the camera, [as before](#contact-shadows-from-the-sun). They do not come from the wide maps.
