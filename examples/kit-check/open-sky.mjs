@@ -50,8 +50,8 @@ const windows = {
   mist: [`${solid} sun=20 closed=0 mist=.06 mist-top=2 dust=.002 fog=1 frames=4`, 'checked', 'weather'],
   wet: [`width=480 height=270 lobes=0 nosky=1 ambient=.3 sunlight=1 rain=10 wet=1 puddles=.6 mirrors=0 ao=0 frames=3`, 'checked', 'weather'],
 };
-// For a real card, by name only. WARP of the runner took minutes for the program that has lobes and shadow pages, drew glass
-// white and cloth grey and lost the device after it (26 December 2026). An RTX 4090 draws the same files right in a second.
+// For a real card, by name only. WARP of the runner takes minutes for the program that has lobes and shadow pages and
+// draws glass black or white and cloth grey (26 December 2026). An RTX 4090 draws the same files right in a second.
 const cards = {
   clear: [`${small} sun=35 frames=3`, 'checked'], 'glass-alone': [`${small} nosky=1 baked=1 frames=3`, 'checked'],
   'cloth-alone': [`${small} nosky=1 baked=1 cloth=1 frames=3`, 'checked'],
