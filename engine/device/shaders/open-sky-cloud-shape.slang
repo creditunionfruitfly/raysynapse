@@ -59,7 +59,7 @@ static const float CLOUD_UNIT=24.;   // All that repeats in the air frame repeat
 static const float CLOUD_BILLOW=.15; // The large billows move the surface by this much at most.
 static const float CLOUD_DETAIL=.06; // The detail that a march adds, at most.
 // Heads push the skin of a storm out of its volume by so much at most: those of 400 m and those of 150 m.
-static const float STORM_HEADS=.26, STORM_SMALL=.09, STORM_PUSH=STORM_HEADS+STORM_SMALL;
+static const float STORM_HEADS=.2, STORM_SMALL=.07, STORM_PUSH=STORM_HEADS+STORM_SMALL;
 static const float CLOUD_FRINGE=.1;  // Nothing is added farther than this from the surface that the maps hold.
 
 // Whole numbers in, whole numbers out: the same on every graphics card and on the CPU.
@@ -118,8 +118,8 @@ float3 cloudStormBox(int i,float y) {
 }
 // A distance as a byte: steps of 2 m at the surface and wider ones away from it, up to 2 km.
 static const float CLOUD_HELD=.3, CLOUD_KNOWN=2.;
-float cloudPacked(float d) { return .5-.5*clamp(d*(1.+CLOUD_HELD/CLOUD_KNOWN)/(abs(d)+CLOUD_HELD),-1.,1.); }
-float cloudUnpacked(float v) { float s=(1.-2.*v)/(1.+CLOUD_HELD/CLOUD_KNOWN); return CLOUD_HELD*s/(1.-abs(s)); }
+float stormPacked(float d) { return .5-.5*clamp(d*(1.+CLOUD_HELD/CLOUD_KNOWN)/(abs(d)+CLOUD_HELD),-1.,1.); }
+float stormUnpacked(float v) { float s=(1.-2.*v)/(1.+CLOUD_HELD/CLOUD_KNOWN); return CLOUD_HELD*s/(1.-abs(s)); }
 // Distance to the storms without the heads on their skin, below zero inside. The layers after the boxes, only there while
 // there are storms, hold one in each quarter: the storm alone, at even heights from cloud.reach.x to cloud.reach.y.
 float cloudStormGap(float3 air) {
@@ -134,7 +134,7 @@ float cloudStormGap(float3 air) {
             float up=saturate((air.y-cloud.reach.x)/(cloud.reach.y-cloud.reach.x))*(cloud.drift.w-1.);
             float layers=(cloud.drift.w-1.)/3., layer=min(floor(up/3.),layers-1.), f=up-3.*layer;
             float4 s=cloudNear.SampleLevel(wrap,float3(.5*(clamp(at,-.49,.49)+.5+float2(i&1,i>>1)),layer+cloud.eye.w*(cloud.nearRise.w-1.)/3.),0);
-            held=max(held,cloudUnpacked(f<1. ? lerp(s.x,s.y,f) : f<2. ? lerp(s.y,s.z,f-1.) : lerp(s.z,s.w,f-2.)));
+            held=max(held,stormUnpacked(f<1. ? lerp(s.x,s.y,f) : f<2. ? lerp(s.y,s.z,f-1.) : lerp(s.z,s.w,f-2.)));
         }
         gap=min(gap,held);
     }
@@ -309,9 +309,11 @@ CloudSeen cloudDetailed(float3 air,float gap,float push,float width) {
     [branch] if(vast>0.) { // Heads push the skin of a storm outward. Between them it stays where it is.
         float3 q=float3(.6*air.x-.8*air.z,.8*air.x+.6*air.z,rise);
         float small=cloudNoise.SampleLevel(wrap,q/.6,cloudLevel(width,.0047)).r;
-        float ice=smoothstep(cloud.reach.w-3.,cloud.reach.w-.5,air.y);
-        form=rough.r-.5; crest=1.-vast;
-        gap-=vast*cloud.matter.w*smoothstep(0.,.25,up)*(1.-.7*ice)*saturate(1.-gap/.4)*(STORM_HEADS*rough.r+STORM_SMALL*small*saturate(.4+rough.r));
+        float calm=cloudBoils(air)*(1.-.7*smoothstep(cloud.reach.w-3.,cloud.reach.w-.5,air.y));
+        // A head is a third as deep as it is wide, and the small ones crowd on top of the large ones.
+        float head=saturate((rough.r-.3)/.45), knob=saturate((small-.3)/.45);
+        form=.6*(head-.5)+.3*(knob-.5)*head; crest=1.-vast;
+        gap-=vast*cloud.matter.w*smoothstep(0.,.25,up)*lerp(.35,1.,calm)*saturate(1.-gap/.4)*(STORM_HEADS*head+STORM_SMALL*knob*lerp(.35,1.,head));
     }
     o.gap=gap;
     if(gap>CLOUD_FRINGE) return o;
@@ -364,7 +366,7 @@ float cloudCoarse(float3 p,out float clear) {
     if(p.y<cloud.reach.x || p.y>cloud.reach.y) return 0.;
     float3 air=p+cloudAnchor();
     float2 stormy=cloudStormy(air); float vast=saturate(2.*stormy.x-1.);
-    float gap=cloudGap(air)-.04*vast, ice=0.; // The billows of a storm make it larger.
+    float gap=cloudGap(air)-.08*vast, ice=0.; // The billows of a storm make it larger.
     if(cloud.reach.w>0. && air.y>cloud.reach.w-CLOUD_ANVIL) { float thick=cloudHighAt(air.xz).x; ice=lerp(.75,1.,smoothstep(.7,1.6,thick))*cloud.rain.y*smoothstep(0.,.9,thick)*saturate(-cloudAnvil(air,thick)/.35); }
     if(gap>.069) { if(cloud.reach.w<=0. || air.y<cloud.reach.w-CLOUD_ANVIL-1.) clear=min(gap-.069,.95); return ice; }
     float4 column=cloudFarAt(air.xz);
