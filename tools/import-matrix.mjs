@@ -1136,25 +1136,7 @@ export async function runMatrixEntry(entry, dir) {
     assertPackBytesEqual(entry.id, readFileSync(outPath), viewerPack.bytes);
   }
 
-  entry.verify({
-    glbPath,
-    outPath,
-    glbBytes,
-    result,
-    error,
-    foreseeResult,
-    foreseeText,
-    gameText,
-    viewerPack,
-    viewerError,
-    derivedStatus,
-    derivedBrowserPreview,
-    levelResult,
-    levelError,
-    levelText,
-    derivedLevel,
-  });
-  return {
+  const outcome = {
     glbPath,
     outPath,
     glbBytes,
@@ -1172,6 +1154,8 @@ export async function runMatrixEntry(entry, dir) {
     levelText,
     derivedLevel,
   };
+  entry.verify({ ...outcome });
+  return outcome;
 }
 
 export function renderSupportMarkdown(measured = null) {

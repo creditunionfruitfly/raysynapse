@@ -151,40 +151,25 @@ Patch Patch::complete(const Surface& s) {
 }
 
 Surface Patch::apply(Surface s) const {
-    if (base)
-        s.base = *base;
-    if (emissive)
-        s.emissive = *emissive;
-    if (roughness)
-        s.roughness = *roughness;
-    if (metallic)
-        s.metallic = *metallic;
-    if (normalScale)
-        s.normalScale = *normalScale;
-    if (coat)
-        s.coat = *coat;
-    if (anisotropy)
-        s.anisotropy = *anisotropy;
-    if (rotation)
-        s.rotation = *rotation;
-    if (alpha)
-        s.alpha = *alpha;
-    if (cutoff)
-        s.cutoff = *cutoff;
-    if (doubleSided)
-        s.doubleSided = *doubleSided;
-    if (unlit)
-        s.unlit = *unlit;
-    if (albedo)
-        s.albedo = *albedo;
-    if (normal)
-        s.normal = *normal;
-    if (orm)
-        s.orm = *orm;
     const auto set = [](auto& field, const auto& value) {
         if (value)
             field = *value;
     };
+    set(s.base, base);
+    set(s.emissive, emissive);
+    set(s.roughness, roughness);
+    set(s.metallic, metallic);
+    set(s.normalScale, normalScale);
+    set(s.coat, coat);
+    set(s.anisotropy, anisotropy);
+    set(s.rotation, rotation);
+    set(s.alpha, alpha);
+    set(s.cutoff, cutoff);
+    set(s.doubleSided, doubleSided);
+    set(s.unlit, unlit);
+    set(s.albedo, albedo);
+    set(s.normal, normal);
+    set(s.orm, orm);
     set(s.transmission, transmission);
     set(s.ior, ior);
     set(s.thickness, thickness);

@@ -2,6 +2,14 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Preserve material overrides and packed textures
+
+26 December 2026 · Adoption P0.2 · Rendering P2.5 and P4.2 · Compared with `31b4b93e` on Windows.
+
+Glow and occlusion now share texture decoding and sampling. Each pass still has its own cache. Material overrides use the same presence check for all fields, including zero, false and a cleared texture. All 24 cases in `node --test tools/import-matrix.test.mjs` kept their reports and files. The combined glow and occlusion test initially expected alpha 128. Both versions wrote 127, which the test now requires.
+
+`node --test tools/textures.test.mjs` checks every 11-bit ASTC mode. Both decoders accepted the same 216 of 2,048 modes, and the software decoder matched Basis on all 349,524 reference texels. Editor, material I/O, pack and rig stability and golden asset tests passed. Physical ASTC and ETC2 hardware remain open.
+
 ## Ray-traced shadows cost only the games that have them
 
 26 December 2026 · [Ray-traced shadows](ray-traced-shadows.md), [how it works](engineering/how-it-works.md) · Direct3D 12 on an RTX 4090 at 1920 × 1080

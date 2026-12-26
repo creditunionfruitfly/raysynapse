@@ -72,14 +72,19 @@ export function bakeTransforms(doc) {
   return [...dropped];
 }
 
-// The renderer scales a material's emission colour by the alpha of its surface map. Keep the
-// pattern of a glow texture there and its colour in the emission factor. Run after
-// packOcclusion. Returns 'glow' for a texture that had to be skipped and 'glowColour' for one
-// whose colours were averaged.
-export async function packGlow(doc, { PNG, decodeJPEG, decodeKTX2 }) {
-  const notes = new Set(), done = new Map(), decoded = new Map();
-  const linear = Float64Array.from({ length: 256 }, (_, i) => (i <= 10 ? i / 3294.6 : ((i / 255 + 0.055) / 1.055) ** 2.4));
-  const pixels = async (texture) => {
+// Bilinear and repeating. Exact when the sizes match.
+const sample = (image, u, v, channel) => {
+  const x = u * image.width - 0.5, y = v * image.height - 0.5, i = Math.floor(x), j = Math.floor(y);
+  const at = (a, b) =>
+    image.data[(((b + image.height) % image.height) * image.width + ((a + image.width) % image.width)) * 4 + channel];
+  const top = at(i, j) * (i + 1 - x) + at(i + 1, j) * (x - i), low = at(i, j + 1) * (i + 1 - x) + at(i + 1, j + 1) * (x - i);
+  return top * (j + 1 - y) + low * (y - j);
+};
+
+function pixelReader(doc, { PNG, decodeJPEG, decodeKTX2 }) {
+  const decoded = new Map();
+  return async (texture) => {
+    if (!texture) return null;
     if (!decoded.has(texture)) {
       if (texture.getMimeType() === 'image/ktx2' && decodeKTX2) {
         const rgba = await decodeKTX2(texture);
@@ -93,13 +98,16 @@ export async function packGlow(doc, { PNG, decodeJPEG, decodeKTX2 }) {
     }
     return decoded.get(texture);
   };
-  const sample = (image, u, v, channel) => {
-    const x = u * image.width - 0.5, y = v * image.height - 0.5, i = Math.floor(x), j = Math.floor(y);
-    const at = (a, b) =>
-      image.data[(((b + image.height) % image.height) * image.width + ((a + image.width) % image.width)) * 4 + channel];
-    const top = at(i, j) * (i + 1 - x) + at(i + 1, j) * (x - i), low = at(i, j + 1) * (i + 1 - x) + at(i + 1, j + 1) * (x - i);
-    return top * (j + 1 - y) + low * (y - j);
-  };
+}
+
+// The renderer scales a material's emission colour by the alpha of its surface map. Keep the
+// pattern of a glow texture there and its colour in the emission factor. Run after
+// packOcclusion. Returns 'glow' for a texture that had to be skipped and 'glowColour' for one
+// whose colours were averaged.
+export async function packGlow(doc, { PNG, decodeJPEG, decodeKTX2 }) {
+  const notes = new Set(), done = new Map();
+  const linear = Float64Array.from({ length: 256 }, (_, i) => (i <= 10 ? i / 3294.6 : ((i / 255 + 0.055) / 1.055) ** 2.4));
+  const pixels = pixelReader(doc, { PNG, decodeJPEG, decodeKTX2 });
   for (const material of doc.getRoot().listMaterials()) {
     const glow = material.getEmissiveTexture();
     if (!glow) continue;
@@ -267,31 +275,9 @@ export function settle(doc) {
 // in its own image and ignores that red channel. Combine them, or write white without one.
 // Returns true after skipping occlusion that uses another UV map.
 export async function packOcclusion(doc, { PNG, decodeJPEG, decodeKTX2 }) {
-  const done = new Map(), decoded = new Map();
+  const done = new Map();
   let skipped = false;
-  // Bilinear and repeating. Exact when the sizes match.
-  const sample = (image, u, v, channel) => {
-    const x = u * image.width - 0.5, y = v * image.height - 0.5, i = Math.floor(x), j = Math.floor(y);
-    const at = (a, b) =>
-      image.data[(((b + image.height) % image.height) * image.width + ((a + image.width) % image.width)) * 4 + channel];
-    const top = at(i, j) * (i + 1 - x) + at(i + 1, j) * (x - i), low = at(i, j + 1) * (i + 1 - x) + at(i + 1, j + 1) * (x - i);
-    return top * (j + 1 - y) + low * (y - j);
-  };
-  const pixels = async (texture) => {
-    if (!texture) return null;
-    if (!decoded.has(texture)) {
-      if (texture.getMimeType() === 'image/ktx2' && decodeKTX2) {
-        const rgba = await decodeKTX2(texture);
-        decoded.set(texture, rgba ? { width: rgba.width, height: rgba.height, data: rgba.mips[0] } : null);
-      } else {
-        const copy = doc.createTexture().setImage(texture.getImage()).setMimeType(texture.getMimeType());
-        await decodeJPEG(copy);
-        decoded.set(texture, copy.getMimeType() === 'image/png' ? PNG.sync.read(Buffer.from(copy.getImage())) : null);
-        copy.dispose();
-      }
-    }
-    return decoded.get(texture);
-  };
+  const pixels = pixelReader(doc, { PNG, decodeJPEG, decodeKTX2 });
   for (const material of doc.getRoot().listMaterials()) {
     const surface = material.getMetallicRoughnessTexture(), shade = material.getOcclusionTexture();
     const strength = material.getOcclusionStrength();

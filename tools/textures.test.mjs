@@ -29,7 +29,23 @@ import { compileScene } from '../engine/assets/gltf.mjs';
 import { describeTextureCost, FORMAT, texture, validateTextureMode } from '../engine/assets/textures.mjs';
 import { formatImportReportText, inspectGlb } from '../examples/model-viewer/web/import-report.mjs';
 import { packGlb } from '../examples/model-viewer/web/pack-glb.mjs';
-import { decodeAstc4x4Image, decodeBc7Image, decodeEtc2RgbaImage } from './block-decoders.mjs';
+import { decodeAstc4x4Image, decodeAstcBlockMode, decodeBc7Image, decodeEtc2RgbaImage } from './block-decoders.mjs';
+
+test('ASTC 4x4 accepts exactly the weight grids that fit, across all 11-bit modes', () => {
+  // Encode the possible grids independently of the decoder. Void-extent blocks have no weights.
+  const expected = new Map();
+  for (const N of [2, 3, 4]) for (const M of [2, 3, 4]) {
+    const grid = (N === 4 ? 0 : 0x10c | ((N - 2) << 7)) | ((M - 2) << 5);
+    for (const D of [0, 1]) for (let rangeIdx = 0; rangeIdx < 12; ++rangeIdx) {
+      const r = 2 + rangeIdx % 6;
+      const mode = grid | (D << 10) | (rangeIdx >= 6 ? 0x200 : 0) | ((r & 1) << 4) | (r >> 1);
+      expected.set(mode, { N, M, rangeIdx, D });
+    }
+  }
+  assert.equal(expected.size, 216);
+  for (let mode = 0; mode < 2048; ++mode)
+    assert.deepEqual(decodeAstcBlockMode(mode), expected.get(mode) ?? null, 'block mode ' + mode);
+});
 
 function rgbaToPng(rgba, width, height) {
   const png = new PNG({ width, height });

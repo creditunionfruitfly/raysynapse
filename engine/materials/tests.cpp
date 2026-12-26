@@ -178,6 +178,10 @@ void author() {
     require(cover.base == paper.base && cover.coat == .65f && cover.roughness == .3f && cover.doubleSided &&
                 paper.normal.empty() && pages.albedo.empty() && !pages.doubleSided,
             "Patch inheritance");
+    const auto cleared = Patch{.coat = 0.f, .doubleSided = false, .normal = ""}.apply(cover);
+    require(cleared.coat == 0.f && !cleared.doubleSided && cleared.normal.empty() &&
+                cleared.roughness == cover.roughness && cleared.albedo == cover.albedo,
+            "Explicit zero, false and empty replace inherited values while omitted fields survive");
     require(glm::distance(linearFromSrgb({0, .5f, 1}), glm::vec3(0, .214041f, 1)) < .00001f,
             "sRGB conversion");
     require(policy.apply(0, cover) && !policy.apply(1, pages), "Rebind detection");
