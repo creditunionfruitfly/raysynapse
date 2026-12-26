@@ -23,6 +23,7 @@ inline constexpr unsigned DUCKS = 16, MIXES = 16; // Rules of one group under an
 inline constexpr unsigned LANES = 8; // Groups that are mixed by themselves first: held ones, and those with a duck of high tones.
 // Long files are read while they play. So many at once, each so many pieces ahead of so many frames.
 inline constexpr unsigned STREAMS = 16, PIECES = 4, PIECE = 8192;
+inline constexpr unsigned WATCHED = 16; // Voices whose place is reported. One more takes the place of the first.
 inline constexpr float WIDE = 14.5507468f;         // Octaves above 1 Hz: 24 kHz, so nothing is cut.
 inline constexpr unsigned speakerCount(unsigned channels) { return channels >= 8 ? 8 : channels >= 6 ? 6 : 2; }
 
@@ -35,7 +36,7 @@ struct Limits {
 
 // Commands are plain words, so that a browser can send a frame's worth as one buffer. Each starts with
 // a word that holds the operation and the number of words that follow.
-enum class Op : std::uint16_t { beat, reset, attach, drop, start, stop, volume, pitch, hold, group, holdGroup, ears, place, treble, tone, level, duck, part, blend, measure, room, pool, change, cap };
+enum class Op : std::uint16_t { beat, reset, attach, drop, start, stop, volume, pitch, hold, group, holdGroup, ears, place, treble, tone, level, duck, part, blend, measure, room, pool, change, cap, watch };
 
 struct Beat { // The game is alive. Without one for a second the mix fades out and stands still.
     std::uint32_t patient = 0; // Not zero: keep playing without beats.
@@ -124,6 +125,9 @@ struct Room { // The echo of the place where the listener is.
     float size = 6;                // Metres from wall to wall.
     float glide = 0;               // Seconds to get there.
 };
+struct Watch { // Report where this voice is in its file, with Snapshot::watched, until it ends.
+    std::uint32_t voice = 0, version = 0;
+};
 struct Measure { // Forget the loudness so far.
     std::uint32_t reserved = 0;
 };
@@ -186,6 +190,9 @@ struct Snapshot {
     std::uint32_t stalls = 0;             // Times a piece of a long file came too late.
     std::uint32_t crowded = 0;            // Long files that stay silent now because STREAMS others play.
     std::uint32_t mixed[128]{};           // One bit for each voice that was mixed in the last block.
+    struct Watched {
+        std::uint32_t voice = UINT32_MAX, version = 0, frame = 0; // The frame of its file that is mixed next.
+    } watched[WATCHED]{};
 };
 
 // One writer and one reader, no lock. Holds N - 1 items.
@@ -474,6 +481,7 @@ class Core {
     const std::int16_t* pool = nullptr;
     std::vector<Want> wanted;
     std::uint32_t wantedCount = 0, tickets = 0;
+    std::array<Watch, WATCHED> watched; // Oldest first. A version of 0 is a free place.
     std::vector<std::int16_t> window; // The part of a long file that the voice needs now.
     Change tune, coming;
     bool turning = false, cues = false; // coming waits, and so do other voices.

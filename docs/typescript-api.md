@@ -514,6 +514,18 @@ export declare class SceneObject {
         readonly position?: Vec3;
         readonly rotation?: Quat;
     }): Pose;
+    /**
+     * Its face: `hero.face.set('happy', 0.7)`, `hero.face.look(camera.position)`. The first use sets it up from the names in
+     * the model, and from then on it blinks. A model without shape keys can still turn its eyes and head.
+     */
+    get face(): Face;
+    /** Say what the face is made of, where the names in the model do not. Call it once, before you use {@link face}. */
+    setFace(options: FaceOptions): Face;
+    /**
+     * Let hair, ears, a tail or a strap swing behind the body and stay out of it: `hero.swing([{ joint: 'hair.1' }])`. Name the
+     * joint where each part starts. Without a list it is what the model file says, as VRM avatars do. An empty list stops it.
+     */
+    swing(parts?: readonly Input<SwingPart>[]): Swing;
     /** Take it out of the scene. Using it afterwards throws an error with the code `removed`. */
     remove(): void;
 }
@@ -523,6 +535,86 @@ export type Light = LightSettings & {
     remove(): void;
     readonly alive: boolean;
 };
+```
+
+## Faces, speech and swinging parts
+
+```ts
+/** The mouth shapes that speech is made of, in the order of `sounds.mouth(voice)`. */
+export declare const mouthShapes: readonly ["sil", "PP", "FF", "TH", "DD", "kk", "CH", "SS", "nn", "RR", "aa", "E", "ih", "oh", "ou"];
+export type MouthShape = (typeof mouthShapes)[number];
+/** Shape keys of the model and how much of each: `{ mouthSmileLeft: 1, mouthSmileRight: 0.8 }`. */
+export type ShapeKeys = Readonly<Record<string, number>>;
+/** Shape keys that turn an eye, or only move its lids. */
+export interface EyeKeys {
+    readonly inward?: ShapeKeys;
+    readonly outward?: ShapeKeys;
+    readonly up?: ShapeKeys;
+    readonly down?: ShapeKeys;
+}
+/** An expression of your own, with what is left of blinks, gaze and speech while it shows. */
+export interface ExpressionKeys {
+    readonly keys: ShapeKeys;
+    readonly blink?: number;
+    readonly gaze?: number;
+    readonly speech?: number;
+}
+/** What {@link SceneObject.setFace} takes. What you leave out comes from the names in the model. Left is the character's own left. */
+export interface FaceOptions extends Input<FaceSetup> {
+    /** Expressions to add or replace, for {@link Face.set}. */
+    readonly expressions?: Readonly<Record<string, ShapeKeys | ExpressionKeys>>;
+    /** Names of joints. Null is none. */
+    readonly head?: string | null;
+    readonly neck?: string | null;
+    readonly leftEye?: string | null;
+    readonly rightEye?: string | null;
+    readonly jaw?: string | null;
+    /** Shape keys that close the lids of an eye. */
+    readonly blinkLeft?: ShapeKeys;
+    readonly blinkRight?: ShapeKeys;
+    readonly lookLeft?: EyeKeys;
+    readonly lookRight?: EyeKeys;
+    /** Shape keys for the sounds of speech. */
+    readonly mouth?: Readonly<Partial<Record<MouthShape, ShapeKeys>>>;
+}
+/** The face of one copy: expressions, blinks, gaze and speech over whatever its clips do. Read it from {@link SceneObject.face}. */
+export declare class Face {
+    /** How often it blinks, and how fast. Change it at any time. */
+    readonly blinking: Blinking;
+    /** How eyes and head share a look, and how restless the eyes are. Change it at any time. */
+    readonly gaze: Gaze;
+    /** What {@link set} knows: the expressions of the file, then its shape keys. */
+    get names(): readonly string[];
+    has(name: string): boolean;
+    /** Show an expression or a shape key this much, from 0 to 1. It takes `seconds` to get there and stays. A name without its side, such as `mouthSmile`, moves left and right. */
+    set(name: string, amount: number, seconds?: number): this;
+    /** All of them back to 0. */
+    clear(seconds?: number): this;
+    /** How much of it shows now. */
+    amount(name: string): number;
+    /** Look at a place in the scene. Call it every frame for something that moves. The eyes go first and the head follows. */
+    look(at: Vec3): this;
+    /** Look at nothing. The eyes wander a little. */
+    lookAhead(): this;
+    get looking(): boolean;
+    /** Blink now, besides the blinks that come by themselves. */
+    blink(): this;
+    /** Speak: how much of each of {@link mouthShapes}. Call it every frame with `sounds.mouth(voice)`. The mouth closes when the calls end. */
+    mouth(shapes: ArrayLike<number>): this;
+    /** How far the mouth moves for the same words. 0.7 mumbles, 1.3 is clear from far away. */
+    get speech(): number;
+    set speech(value: number);
+}
+/** What swings behind one copy. Get it from {@link SceneObject.swing}. */
+export declare class Swing {
+    /** How many parts swing. */
+    readonly chains: number;
+    /** Moving air, in metres a second along the axes of the scene. Vary it a little for gusts. */
+    get wind(): Vector3Tuple;
+    set wind(value: Vec3);
+    /** Forget all motion. The parts go on from their own pose. */
+    rest(): void;
+}
 ```
 
 ## Fire, terrain and levels
@@ -2633,6 +2725,135 @@ export interface Comfort {
     /** @defaultValue 1 */
     focusBlur: number;
 }
+export interface Blinking {
+    /**
+     * Seconds between two, on average. 0 is never.
+     * @defaultValue 4
+     */
+    every: number;
+    /**
+     * Seconds that the lids take to fall, stay shut and rise.
+     * @defaultValue 0.075
+     */
+    close: number;
+    /** @defaultValue 0.035 */
+    shut: number;
+    /** @defaultValue 0.17 */
+    open: number;
+    /**
+     * The share of blinks that come as two.
+     * @defaultValue 0.12
+     */
+    twice: number;
+}
+export interface Gaze {
+    /**
+     * The eyes turn this far before the head helps.
+     * @defaultValue 0.1396
+     */
+    alone: number;
+    /**
+     * Of the rest, what neck and head take over. 0 keeps the head still.
+     * @defaultValue 0.8
+     */
+    share: number;
+    /**
+     * The most the head turns to a side, and up or down.
+     * @defaultValue 1.1345
+     */
+    side: number;
+    /** @defaultValue 0.5236 */
+    tilt: number;
+    /**
+     * That the head needs for it. The eyes are there first.
+     * @defaultValue 0.45
+     */
+    seconds: number;
+    /**
+     * How much the eyes wander over what they look at. 0 is a stare.
+     * @defaultValue 1
+     */
+    restless: number;
+    /**
+     * Further round than this the character looks ahead again.
+     * @defaultValue 2.0071
+     */
+    lost: number;
+}
+/** How far an eye turns for a target so many radians to the side. */
+export interface GazeRange {
+    /** @defaultValue 0.6109 */
+    most: number;
+    /** @defaultValue 0.6109 */
+    turn: number;
+}
+/** What a face is made of. findFace() fills it in. */
+export interface FaceSetup {
+    get range(): readonly GazeRange[];
+    set range(value: readonly Input<GazeRange>[]);
+    /**
+     * Turn of the jaw joint for the widest mouth, where no shape key opens it.
+     * @defaultValue 0.2967
+     */
+    jawOpen: number;
+    /**
+     * How far the mouth moves for the same words. .7 mumbles, 1.3 is clear from far away.
+     * @defaultValue 1
+     */
+    speech: number;
+    get blink(): Blinking;
+    set blink(value: Input<Blinking>);
+    get gaze(): Gaze;
+    set gaze(value: Input<Gaze>);
+    /**
+     * Of the model.
+     * @defaultValue [0, 0, 1]
+     */
+    get forward(): Vector3Tuple;
+    set forward(value: Vec3);
+    /** @defaultValue [0, 1, 0] */
+    get up(): Vector3Tuple;
+    set up(value: Vec3);
+    /**
+     * Of blinks and small eye movements. The same seed does the same.
+     * @defaultValue 1
+     */
+    seed: number;
+}
+/** One loose part, from the joint where it starts down to its last joint. */
+export interface SwingPart {
+    joint: string;
+    /**
+     * Pull back to its own pose, in times its weight. 0 hangs freely, 5 hardly moves.
+     * @defaultValue 0.6
+     */
+    stiffness: number;
+    /**
+     * The share of its swing that it loses in a 60th of a second, 0 to 1.
+     * @defaultValue 0.12
+     */
+    drag: number;
+    /**
+     * 1 is as on earth.
+     * @defaultValue 1
+     */
+    gravity: number;
+    /**
+     * Metres that it keeps from the body.
+     * @defaultValue 0.015
+     */
+    radius: number;
+    /**
+     * The most each joint bends away from its own pose, in radians.
+     * @defaultValue Math.PI
+     */
+    limit: number;
+    /**
+     * Stay out of the body.
+     * @defaultValue true
+     */
+    collides: boolean;
+}
 /** One moment of a shot. */
 export interface CameraKey {
     /**
@@ -3544,6 +3765,11 @@ export interface Structs {
     Orbit: Orbit;
     Offer: Offer;
     Comfort: Comfort;
+    Blinking: Blinking;
+    Gaze: Gaze;
+    GazeRange: GazeRange;
+    FaceSetup: FaceSetup;
+    SwingPart: SwingPart;
     CameraKey: CameraKey;
     FilmShot: FilmShot;
     Volume: Volume;
@@ -3640,6 +3866,12 @@ export declare class Sounds {
     treble(target: Voice | Group | null, hertz: number, seconds?: number): boolean;
     /** Give a voice a place, or a new one. Call it every frame for something that moves. */
     move(voice: Voice | null, at: Vec3, facing?: Vec3): boolean;
+    /**
+     * The mouth of whoever says this, as it is heard now: how much of each of 15 shapes, for `hero.face.mouth(...)` every frame.
+     * It comes from the sound alone, so any language will do. Play speech in `groups.speech`, and it is listened to in time.
+     * While nothing is said the first number is 1. 16 voices can speak at once.
+     */
+    mouth(voice: Voice | null): Float32Array;
     /** Also true while it is paused, delayed or loading. */
     playing(voice: Voice | null): boolean;
     /** Play this music, and fade over from what plays now. Call it as often as you like: the same piece goes on. */

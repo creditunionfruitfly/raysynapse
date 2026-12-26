@@ -83,6 +83,7 @@ class Face final : public Finish {
     [[nodiscard]] Blinking& blinking() { return setup_.blink; }
     [[nodiscard]] Gaze& gaze() { return setup_.gaze; }
     void speech(float amount) { setup_.speech = amount; }
+    [[nodiscard]] float speech() const { return setup_.speech; }
 
     void apply(Player& player, const Frame& frame) override;
 

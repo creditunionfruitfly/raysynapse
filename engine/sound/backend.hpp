@@ -58,11 +58,21 @@ struct Loaded {
     const char* format = "";
 };
 
+// Mouth shapes of a part of a file, from step `first` on. A step is Mouth::STEP seconds and has Mouth::SHAPES bytes,
+// of which 255 is fully in that shape. The parts of a file come in order.
+struct Spoken {
+    std::uint32_t sound = 0, version = 0, first = 0;
+    std::vector<std::uint8_t> shapes{};
+};
+
 class Backend {
   public:
     virtual ~Backend() = default;
     // Read a file in the background. The answer comes from poll().
     virtual void load(std::uint32_t sound, std::uint32_t version, Source file) = 0;
+    // Find the mouth shapes in a file that was read, in the background. A backend may leave this out, and mouths stay shut.
+    virtual void hear(std::uint32_t /*sound*/, std::uint32_t /*version*/) {}
+    virtual void spoken(std::vector<Spoken>& /*parts*/) {} // What it found since the last call.
     virtual void send(std::vector<std::uint32_t>& words) = 0; // Commands of core.hpp. Leaves what did not fit.
     // Not zero while a mixer runs, and another number for each new one. A new one knows nothing: the Mixer sends
     // it everything that plays. While it is zero only drops are sent.

@@ -1,8 +1,10 @@
 // Mixing into a buffer, on every platform.
 #include "backend.hpp"
+#include "hear.hpp"
 #include "shelf.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <unordered_map>
 
 namespace engine::sound {
@@ -13,6 +15,7 @@ class Buffer final : public Offline {
     Shelf shelf;
     std::vector<std::int16_t> pool;
     std::vector<Loaded> done;
+    std::vector<Spoken> parts;
     std::vector<std::uint32_t> attach;
     unsigned at = core::BLOCK; // Samples of the current block that were handed out.
     const float* block = nullptr;
@@ -43,6 +46,19 @@ class Buffer final : public Offline {
             samples[sound] = track;
         }
         done.push_back(std::move(l));
+    }
+    void hear(std::uint32_t sound, std::uint32_t version) override {
+        const auto it = samples.find(sound);
+        if (it == samples.end())
+            return;
+        Spoken all{sound, version};
+        for (Hearing hearing; hearing.step(*it->second, all.shapes);) {
+        }
+        parts.push_back(std::move(all));
+    }
+    void spoken(std::vector<Spoken>& out) override {
+        std::ranges::move(parts, std::back_inserter(out));
+        parts.clear();
     }
     void send(std::vector<std::uint32_t>& words) override {
         core.take(words);

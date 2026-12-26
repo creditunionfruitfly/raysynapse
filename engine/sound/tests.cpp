@@ -1403,6 +1403,56 @@ void longFiles() {
     check(many.sounds.state().heard == core::STREAMS && complains(many, "16 long files"), "too many of them are named");
 }
 // The audio thread alone, with a reader that is too slow.
+void mouths() { // Bursts of 0.2 s with as much silence between them.
+    const auto talk = [](double seconds) {
+        return wav(std::uint32_t(seconds * 48000), [](std::uint32_t i, std::uint32_t) { return i / 9600 % 2 ? 0 : .4 * std::sin(TAU * 220 * i / 48000.); });
+    };
+    const auto shut = [](const std::array<float, 15>& m) { return m[0] > .5f; };
+    // The share of a second in which the mouth is open while the file speaks and shut while it does not.
+    const auto follows = [&](Stage& t, Voice v, double from, double rate, double seconds) {
+        int right = 0, all = 0;
+        for (double at = 0; at < seconds; at += .01, ++all) {
+            const double place = from + at * rate + .045; // It moves a little ahead of the sound.
+            right += shut(t.sounds.mouth(v)) == (int(place / .2) % 2 == 1);
+            t.run(.01);
+        }
+        return double(right) / all;
+    };
+    for (const float whole : {20.f, .5f}) { // In memory, and read while it plays.
+        const std::string kind = whole > 1 ? "" : " in a long file";
+        Stage t({.stream = whole});
+        t.sounds.load("talk", talk(4));
+        const auto v = t.sounds.play("talk", {.group = groups::speech});
+        check(follows(t, v, 0, 1, 1) > .85, "a mouth follows its voice" + kind);
+        t.sounds.pause(v), t.run(.05);
+        check(shut(t.sounds.mouth(v)), "the mouth is shut in a pause" + kind);
+        t.sounds.resume(v), t.run(1);
+        t.sounds.pitch(v, 1.5f);
+        check(follows(t, v, 2, 1.5, 1) > .8, "the mouth of a faster voice moves faster" + kind);
+        t.run(1);
+        check(!t.sounds.playing(v) && shut(t.sounds.mouth(v)), "the mouth is shut after the last word" + kind);
+    }
+    Stage t;
+    t.sounds.load("talk", talk(4));
+    const auto from = t.sounds.play("talk", {.from = 1.2f, .group = groups::speech});
+    check(follows(t, from, 1.2, 1, 1) > .85, "a voice that starts in the middle");
+    const auto other = t.sounds.play("talk"), second = t.sounds.play("talk");
+    check(shut(t.sounds.mouth(other)) && shut(t.sounds.mouth(second)), "nobody has listened to them yet");
+    t.run(.04);
+    check(follows(t, other, .04, 1, 1) > .8, "a sound of another group is listened to when somebody asks");
+    check(!shut(t.sounds.mouth(second)) || !shut((t.run(.2), t.sounds.mouth(second))), "and so is its next copy");
+    check(shut(t.sounds.mouth({})), "nobody has a shut mouth");
+    std::vector<Voice> crowd;
+    for (int i = 0; i < 20; ++i)
+        crowd.push_back(t.sounds.play("talk", {.volume = .02f, .group = groups::speech}));
+    t.run(.1);
+    int open = 0;
+    for (const auto v : crowd)
+        open += !shut(t.sounds.mouth(v));
+    check(open == int(core::WATCHED), "sixteen can speak at once: " + std::to_string(open));
+    t.sounds.reload(), t.out->restart(), t.run(.05);
+    check(!shut(t.sounds.mouth(crowd.back())) || !shut((t.run(.2), t.sounds.mouth(crowd.back()))), "a mixer that starts again reports them again");
+}
 void slowReader() {
     core::Core core;
     std::vector<std::int16_t> file(48000 * 4), pool(core::POOL);
@@ -1880,7 +1930,7 @@ void speakersOfThisComputer() { // With or without a sound card. A build server 
 } // namespace
 
 int main(int, char** argv) {
-    playback(), together(), endings(), looping(), fades(), pausing(), placement(), speed(), distances(), directions(), headphones(), motion(), doppler(), cones(), anyFrameRate(), placeMistakes(), loudness(), treble(), ducking(), holding(), highTones(), mixes(), levels(), many(), limits(), driven(), rooms(), walls(), longFiles(), slowReader(), music(), frames(), resting();
+    playback(), together(), endings(), looping(), fades(), pausing(), placement(), speed(), distances(), directions(), headphones(), motion(), doppler(), cones(), anyFrameRate(), placeMistakes(), loudness(), treble(), ducking(), holding(), highTones(), mixes(), levels(), many(), limits(), driven(), rooms(), walls(), longFiles(), mouths(), slowReader(), music(), frames(), resting();
     mistakes(std::filesystem::path(argv[0]).parent_path() / "engine-sound-test-files");
     variations(std::filesystem::path(argv[0]).parent_path() / "engine-sound-test-steps");
     reasons(std::filesystem::path(argv[0]).parent_path() / "engine-sound-test-reasons");

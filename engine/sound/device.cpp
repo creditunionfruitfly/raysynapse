@@ -1,4 +1,5 @@
 // The Mixer's own output on a computer: one thread reads files, one feeds the speakers.
+#include "hear.hpp"
 #include "output.hpp"
 #include "shelf.hpp"
 
@@ -6,6 +7,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <iterator>
 #include <thread>
 #include <unordered_map>
 #include <utility>
@@ -59,6 +61,14 @@ class Device final : public Backend {
     std::mutex mutex;
     std::condition_variable work;
     std::deque<Job> jobs;
+    struct Talk { // A file whose mouth shapes are wanted.
+        std::uint32_t sound = 0, version = 0;
+        std::shared_ptr<Track> track;
+        std::unique_ptr<Hearing> hearing;
+        std::uint32_t steps = 0;
+    };
+    std::deque<Talk> talks;
+    std::vector<Spoken> parts;
     std::vector<Done> done, taken;
     bool quit = false;
     std::thread reader, player;
@@ -67,6 +77,23 @@ class Device final : public Backend {
     void read() {
         Shelf shelf;
         Done now;
+        Talk talk; // Listened to while no file has to be loaded.
+        const auto listen = [&] {
+            Spoken part{talk.sound, talk.version, talk.steps};
+            bool more = false;
+            try {
+                if (!talk.hearing)
+                    talk.hearing = std::make_unique<Hearing>();
+                more = talk.hearing->step(*talk.track, part.shapes);
+            } catch (const std::exception&) { // Out of memory. The mouth stays shut from here on.
+            }
+            talk.steps += std::uint32_t(part.shapes.size() / Mouth::SHAPES);
+            if (!more)
+                talk = {};
+            const std::scoped_lock lock(mutex);
+            if (!part.shapes.empty())
+                parts.push_back(std::move(part));
+        };
         for (;;) {
             for (core::Want piece; feed.wants.pull({&piece, 1});)
                 if (shelf.serve(piece, pool.data()))
@@ -75,13 +102,22 @@ class Device final : public Backend {
                 Job job;
                 {
                     std::unique_lock lock(mutex);
-                    const auto called = [&] { return quit || !jobs.empty(); };
+                    const auto called = [&] { return quit || !jobs.empty() || !talks.empty(); };
+                    if (jobs.empty() && !talk.track && !talks.empty())
+                        talk = std::move(talks.front()), talks.pop_front();
+                    if (jobs.empty() && talk.track && !quit) {
+                        lock.unlock();
+                        listen();
+                        continue;
+                    }
                     if (shelf.empty())
                         work.wait(lock, called);
                     else if (!work.wait_for(lock, std::chrono::milliseconds(20), called)) // The audio thread cannot call.
                         continue;
                     if (quit)
                         return;
+                    if (jobs.empty())
+                        continue; // Somebody speaks.
                     job = std::move(jobs.front());
                     jobs.pop_front();
                 }
@@ -129,6 +165,21 @@ class Device final : public Backend {
             jobs.push_back({sound, version, std::move(file), false});
         }
         work.notify_one();
+    }
+    void hear(std::uint32_t sound, std::uint32_t version) override {
+        const auto it = samples.find(sound);
+        if (it == samples.end())
+            return;
+        {
+            const std::scoped_lock lock(mutex);
+            talks.push_back({sound, version, it->second, nullptr});
+        }
+        work.notify_one();
+    }
+    void spoken(std::vector<Spoken>& out) override {
+        const std::scoped_lock lock(mutex);
+        std::ranges::move(parts, std::back_inserter(out));
+        parts.clear();
     }
     void send(std::vector<std::uint32_t>& words) override {
         if (feed.commands.push(words))
