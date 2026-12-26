@@ -4,7 +4,7 @@
 
 [Virtual geometry](../virtual-geometry.md) draws static models and plants from small clusters. Bodies that follow joints began without them. This page says how other renderers solve that, what we should build, in which order, and what "done" means. A limit here never moves to fit a result.
 
-**State.** Three of eight stages are done. The importer gives every skinned model simpler versions and clusters that keep their joints. On Direct3D 12 the renderer draws a body from clusters [where that is usually faster](#clusters-or-simpler-versions), and from the [simpler versions](../lod.md#animated-models-on-a-stage) elsewhere. In the browser clusters work too, but bodies do not use them by default yet. How fast they are there is [not known](#browser-times). Shadows always come from the simpler versions. Hidden bodies, shadows from clusters and the scene beside Unreal are still to come. Lines in our code are those of `ea0f3220`.
+**State.** Four of eight stages are done. The importer gives every skinned model simpler versions and clusters that keep their joints. On Direct3D 12 the renderer draws a body from clusters [where that is usually faster](#clusters-or-simpler-versions), and from the [simpler versions](../lod.md#animated-models-on-a-stage) elsewhere. In the browser clusters work too, but bodies do not use them by default yet. How fast they are there is [not known](#browser-times). Where a body comes from clusters, [its shadow does too](#shadows-from-clusters). Hidden bodies and the scene beside Unreal are still to come. Lines in our code are those of `ea0f3220`.
 
 ### Browser times
 
@@ -165,7 +165,7 @@ The vertex shader poses the corner a second time with last frame's matrices and 
 
 - The walk serves every changed shadow page already, the sun's and those of each lamp. The bodies join the list of what moves in a page. What stands still keeps its depth (`engine/render/shadow-pages.hpp:178`).
 - A page takes the box of a body from the pose of this frame. So a shadow never lags.
-- Shadows may take twice the error of the picture, as for static models.
+- A still model may stray two texels in a shadow page. A body may stray half a texel there, or it [darkens its own cloth](#dark-dashes-on-cloth).
 - **A body at rest still redraws its pages today.** Every skinned caster counts as changed in each frame (`shadow-pages.hpp:586` and `:614`). That has to follow the pose instead.
 
 ### What stays the same
@@ -279,7 +279,7 @@ Each stage leaves every player working. The feature was to stay off until stage 
 | 2 | The rig importer writes them, with detail levels for skinned bodies. The C++ reader checks them. A stage draws the detail levels | **Done, on this branch, on the processor alone.** Old readers skip the new chunk. A damaged file is refused. A distant body draws a simpler level. [How](#the-importer-the-reader-and-the-detail-levels) |
 | 3 | The camera draws posed clusters on both backends, without the hidden-object test | **Drawn on both backends. One limit is missed:** up to 40 single pixels of 518,400 stray more than 3 of 255. [Results](#bodies-in-the-camera) |
 | 4 | Last frame's box and both rounds. Motion in the first frame of a body that comes into view. Motion of the others came with stage 3 | No trail behind a hand and nothing missing for a frame |
-| 5 | Shadows of the sun and the lamps | The shadow rows hold |
+| 5 | Shadows of the sun and the lamps | **Done on Direct3D 12.** The shadow rows hold. [Results](#shadows-from-clusters) |
 | 6 | A list of matrices for each draw, pieces, fallback of one body, resting shadows, the state | Apart, Rest and each forced failure hold |
 | 7 | The scene in both engines, all rows | The table above holds, or the misses are written down for the owner |
 | 8 | Only if a limit needs it: settled copies, a buffer of posed corners, a sphere for each joint | Its own row |
@@ -390,7 +390,7 @@ The [player](../../examples/kit-check/bodies.cpp) draws a trunk of 8 joints with
 
 - **The missed limit.** The pixels are single ones on edges of leaves and holes, up to 88 of 255 without temporal antialiasing and up to 24 with it. The clusters keep positions on a grid of about a micrometre, so an edge that passes that close to the middle of a pixel falls on its other side. Today's path has the same effect: a body that the processor posed and the same one from the graphics card differ in 4 pixels, up to 20 of 255. A finer grid would not end it.
 - **The two backends** differ from each other as much as they do with every triangle.
-- **The body and its shadow.** The body comes from clusters and its shadow from the simpler versions. Close up, in a low sun and where both change their detail no stripes appeared. What differs from every triangle is the border of the shadow on the body, by up to 16 of 255, and it differs as much today, because the shadow is the same one.
+- **The body and its shadow.** In this stage the body came from clusters and its shadow from the simpler versions. Close up, in a low sun and where both change their detail no stripes appeared. What differs from every triangle is the border of the shadow on the body, by up to 16 of 255, and it differs as much today, because the shadow is the same one.
 - **The driver**, from `--rig`, with cut-out hair and lashes. Whole and from 3 m it looks the same from clusters, from the simpler versions and from every triangle. With the face 0.7 m away and no antialiasing the clusters stray more than the simpler versions: 16 blocks of 8,040 against 11, 0.20% against 0.14%. All five are at the eyes, where one pixel of error thins the lashes. At .001 pixels none differs. With temporal antialiasing both have 8. The body of this test has no such lashes, so the check does not catch it. [What was decided](#eyelashes).
 - **Rounded weights.** The same character with every triangle, imported with and without detail, differs by at most 2 of 255, and by 8 in one pixel of the close face.
 - **Scenes without such a body.** The cluster check of static models was drawn on Direct3D 12 7 times before this change and 10 times after it, in Chromium 5 and 4 times. Pictures that never change before it, 28 of 48 on Direct3D 12 and 25 of 48 in Chromium, are the same bytes after it. The others change from run to run before it as well. One run in ten after it, the first, ended the shot `disk` with four pieces still on their way from the disk, so it failed. The shot had a fixed 120 frames. [The cause](#pieces-that-came-late) is known now. All 20 pictures of `--vectors`, with a skinned model, are the same bytes on both backends.
@@ -457,7 +457,7 @@ The passes above showed that posing was the largest part of a frame with many bo
 | Reader | What it asks for |
 |---|---|
 | Draws of the view that do not come from clusters, see-through draws, mirrors, outlines | The version that they draw |
-| Shadow map, changed shadow pages | The versions of the casters |
+| Shadow map, changed shadow pages | The versions of the casters that do not [come from clusters](#shadows-from-clusters) |
 | Rays, live light that traces them, `Scene::thin`, `Finish::layers`, render targets, an actor whose shape changed | Every vertex of every body |
 | [Ray-traced shadows](../ray-traced-shadows.md) | Every vertex of each body that casts, in view or not |
 | Contact shadows, light points, fog, body shade, the blur of skin | Nothing. They read depth or joints |
@@ -471,14 +471,17 @@ A version asks for one run, from its lowest to its highest vertex. That is why t
 
 ### Pieces that came late
 
-In a check of static models the shot `disk` once ended with four pieces still on their way. Two causes were found.
+In a check of static models the shot `disk` once ended with four pieces still on their way. Three causes were found.
 
 - The check took its picture after a fixed 120 frames, however slow the disk was. It now waits until nothing is missing. With reads slowed by 4 ms it passes.
+- It then took the picture as soon as the last part was there, while the frames before still showed in the smoothing. In one of three runs in Chromium on 26 December 2026 `host` was 0.31% off the whole model, where 0.1% is allowed, and `board-host` 0.36% off the images in the pack. The other two had 0.02% and 0.00%. The check now waits until nothing has come or gone for 64 frames. Three runs after that have 0.02% and 0.00%.
 - `virtualGeometry().waiting` said 0 too early in three cases: before the first answer of a view, in a browser frame without an answer, and when a second view had all it needed.
+
+The levels of an image come one at a time. Four runs in Chromium that recorded each arrival passed, with the finest level there in the end.
 
 ### Contact shadows on a body from clusters
 
-[Contact shadows](../contact-shadows.md) march over the depth of the picture, and that depth comes from the clusters while the shadow maps come from the simpler versions. So a thin gap between the two could turn into a false shadow. The driver was drawn with contact shadows in a low sun and beside a lamp, whole from 2.4 m and the face from 0.8 m. The table counts the pixels that contact shadows darken.
+[Contact shadows](../contact-shadows.md) march over the depth of the picture, and that depth comes from the clusters while the shadow maps came from the simpler versions. So a thin gap between the two could turn into a false shadow. The driver was drawn with contact shadows in a low sun and beside a lamp, whole from 2.4 m and the face from 0.8 m. The table counts the pixels that contact shadows darken.
 
 | | Direct3D 12: clusters | Simpler versions | Every triangle | Browser: clusters | Simpler versions | Every triangle |
 |---|---|---|---|---|---|---|
@@ -558,7 +561,76 @@ Pixels more than 6 of 255 darker than with every triangle, in a square of 40 pix
 
 With bodies from clusters most of the added time lies outside the shadow pass. Only the shadow still needs posed vertices there, and a finer version has more of them. That is the likely reason. It was not measured alone.
 
-A larger step of the receiver was not tried. It lifts shadows off their contact, which people see more easily. The entry is [parked](../roadmap.md#parked-issues) until bodies cast from clusters.
+A larger step of the receiver was not tried. It lifts shadows off their contact, which people see more easily. Bodies whose shadow [comes from clusters](#shadows-from-clusters) have no dashes. Where versions still cast it, the entry stays [parked](../roadmap.md#parked-issues): in a browser, and with traced shadows on wherever a surface still reads the shadow maps.
+
+### Shadows from clusters
+
+26 December 2026 · RTX 4090, Direct3D 12 · 1920 × 1080 · Stage 5
+
+Where the camera draws bodies from clusters, the pages of the sun and the lamps draw them from clusters too. No body in such a frame has a vertex posed. Before this, posing for the shadow alone was the largest cost that was left.
+
+**A body may stray half a texel in a shadow page.** A still model may stray two. At one texel `bodies` failed: the trunk strayed in 1.88% of the blocks at the second distance, where 1% is allowed, and the star at the edge of its shadow in 3.17% against 2.96% with versions. At half a texel both pass, with 0.01% and 2.91%.
+
+**Dark patches.** A patch has 3 to 60 pixels that touch and are more than 4 of 255 darker than with a shadow from every triangle, on cloth that is even there. `bodies.mjs --patches` counts them. At most 3 in a frame and none over 8 of 255 were allowed. The same four frames as above:
+
+| Shadow from | Frame 212 | 258 | 276 | 336 |
+|---|---|---|---|---|
+| Versions | 11 | 20 | 21 | 16 |
+| Clusters | 0 | 0 | 1 | 0 |
+
+The one that is left has 7 pixels and is at most 5.0 of 255 too dark. Before, patches were up to 15.3 too dark.
+
+**Time.** Medians in ms, two pairs of runs in turns and four for one body near. A pair is before and now in one session. No row was allowed to be more than 1% slower, and 24 near had to be 10% faster:
+
+| Bodies | Versions | Shadow from versions | Shadow from clusters | Change | Shadow pages, before and now |
+|---|---:|---:|---:|---:|---:|
+| 24 near, in the town | 2.96 | 2.12 | 1.62 | −24% | 0.22, 0.19 |
+| 12 near, in the town | 2.01 | 1.60 | 1.38 | −14% | 0.14, 0.15 |
+| 1 near, in the town | 1.08 | 1.07 | 1.07 | 0% | 0.09, 0.11 |
+| 1 at 2 m, in the town | 1.09 | 1.06 | 1.06 | 0% | 0.09, 0.11 |
+| 24 at 20 m, in the town | 2.69 | 2.08 | 1.57 | −25% | 0.29, 0.22 |
+| 24 near, in the town with probe light | 4.35 | 3.50 | 2.99 | −15% | 1.14, 1.12 |
+| 24 near, alone | 2.41 | 1.72 | 1.25 | −27% | 0.14, 0.15 |
+| 12 near, alone | 1.50 | 1.16 | 0.97 | −16% | 0.07, 0.11 |
+| 24 at 20 m, alone | 1.79 | 1.38 | 0.89 | −36% | 0.16, 0.12 |
+| 12 at 20 m, alone | 1.08 | 0.89 | 0.70 | −21% | 0.09, 0.10 |
+| 24 tree trunks with cut-out leaves | 1.33 | 1.30 | 1.10 | −15% | 0.08, 0.15 |
+| 12 of them | 1.01 | 1.05 | 0.98 | −7% | 0.05, 0.11 |
+
+The pages themselves take up to 0.07 ms more in some rows, because half a texel asks for more triangles. The time without posing outweighs that everywhere. The processor's time moves by less than it differs between two runs.
+
+**Holes in a material.** For one round, parts with holes in their material kept their versions, because a mask has to be read for every pixel. Posing those parts took the gain, and it was not needed: 2.02 ms instead of 1.62 with 24 near, and `bodies` passes without it.
+
+**A body out of view.** Its shadow may still lie in the picture. Its matrices go up with those of the bodies in view, 96 bytes a joint, before the frame is recorded. With 100 such bodies the processor takes 0.16 ms more at 80 joints and 0.33 ms more at 200. The shot `behind` in `bodies` shows only such a shadow. With the joints of the frame before, 31,000 pixels are wrong. After frames without any shadow the first one is the usual picture to the byte.
+
+**The change of path** stays as quiet as it was. The strongest block changes by 5.25 of 255 on the way to clusters, where 7.20 was the number before, and by 1.44 on the way back, as before.
+
+**What still casts from versions.** Where something else reads every vertex of a body, the vertices are there and posing them again would gain nothing: traced shadows, `DiffuseLight::enhanced`, the views of render targets, layer inspection and `Scene::thin`. Browsers draw bodies from versions by default, and their shadows with them. A file without clusters does as well. Each of these is the picture from before to the byte. Still models in a browser change in one frame, see below. Probe light does not read vertices, so bodies cast from clusters beside it.
+
+**With traced shadows** some surfaces still read the shadow maps: glass, hair, thin leaves and lines, mirrors, and every surface while a scene comes in. Versions draw those maps, so dashes can show there.
+
+**Still models keep their detail.** In the walk through the town with 24 bodies, walls, houses and ground are the same as before, from the first frame on. No block of 8 × 8 pixels changes by more than 1 of 255 except on the bodies and in their shadows.
+
+**One limit is missed in one frame.** `coarserShadows` was to stay 1 in the town. It reads 1.27 in the fifth of 600 frames and 1 in all others. The number follows the picture by a few frames, so it belongs to one of the first. A cut draws every shadow page at once, and the bodies now count towards the room for them. Some pages of that frame may stray 1.27 times as far, 0.64 of a texel for a body. The renderer draws such a page again when there is room, so it clears by itself. A better guess for pages that never drew could avoid it. It would change still scenes too, for one frame after a cut, and was not tried.
+
+**A limit of baked light is missed by one block.** [Baked light that rises](../progress.md#clusters-beside-baked-light) may add two blocks to those that only clusters get wrong under a rising sun. It adds three now. Until now both ways to draw cast the same shadow, so a block with a wrong shadow was wrong in both and did not count. Now the two shadows differ, and such a block counts.
+
+| The star on Direct3D 12 | Shadow from versions | Shadow from clusters |
+|---|---:|---:|
+| Only clusters wrong, rising sun with nothing baked | 5 | 6 |
+| Only clusters wrong, rising baked light | 7 | 9 |
+| All that clusters get wrong, rising sun | 15 | 6 |
+| All that clusters get wrong, rising baked light | 20 | 18 |
+
+On the star itself baked light adds the same blocks as before. The two new ones lie on the outline of its shadow on the ground, 4.2 and 2.9 of 255 off. Under the rising sun one of them is at 1.88, just below the 2 where the count begins. Without a history baked light still adds no block. The check prints the miss in every run and fails from four added blocks on, as a guard against worse. In a browser it is the same three, 9 against 6.
+
+**An old fault in browsers.** Bodies from clusters strayed in the first frame that drew them in a browser, in 0.14% of the blocks and by up to 4.8 of 255. A browser makes its triangle lists after the shadow pages of that frame are planned. The plan found room for no triangle and began with three times the error. The plan now counts on the shortest lists there can be, a million triangles, and those frames stray in no block. On Direct3D 12 the lists come earlier, and nothing changes: twelve pictures of first frames are the same bytes. `kit-check --clusters` cannot show that to the byte there, because two runs of one player differ in 19 of its 51 pictures. `cutaway` differs most, in 136 pixels by up to 17 of 255. With and without the repair it differs in 148, by up to 17 as well.
+
+Still models had the same fault before this work, and more than first frames change for them. In Chromium 15 of the 51 pictures of `kit-check --clusters` differ from those without the repair, most of them after 40 frames, by up to 0.33 of 255 in a block of 8 pixels. Nine of these have a picture of every triangle beside them, and all nine now differ from it in fewer pixels: `still` in 7,493 and not 9,049, `far` in 17 blocks and not 19. The worst block of five grew by less than 0.1. A page that began too coarse is drawn again a few frames later, and the smoothing over frames holds on to the first ones for longer. How much each adds was not measured.
+
+**Bounce light.** With `DiffuseLight::enhanced` the picture differs from the one before as little as that differs from itself, up to 6 of 255 in single pixels. With `probes` only the bodies and their shadows change.
+
+**Who gains.** Medium, and High on a card that cannot trace. High on a card that traces poses every body for the rays, and Low has no shadow pages.
 
 ### Traced shadows of a crowd
 
@@ -703,8 +775,6 @@ Files that later stages change.
 
 | File | Stage | Change |
 |---|---|---|
-| `engine/device/shaders/shadow-pages.slang:13` | 5 | `vsPage` unpacks the colour of a posed vertex. A posed cluster keeps its own colour, so skip that for one |
-| `engine/device/clusters.hpp` | 5 | `Lists::add` keeps bodies out of every view but the camera's, and `Lists::weight` out of the guess for the shadow pages |
 | `packages/raysynapse` | 7 | The new shaders and the number of bodies that fell back, in `renderer.stats.geometry` |
 
 `constants.slang`, `raster-options.def`, `engine/CMakeLists.txt`, `engine/device/CMakeLists.txt`, `stage.cmake` and `NOTICES.md` need nothing up to stage 6: no new setting, no new program, no new content. The scene of stage 7 needs its credits in `NOTICES.md`.

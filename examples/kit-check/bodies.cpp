@@ -56,7 +56,9 @@ struct Look {
     bool mirror = false, glass = false; // The ground reflects. A half-clear sheet stands before the body.
     unsigned samples = 1; // Quality::sceneSamples.
     // Shadows from rays. The body takes another pose in the last frame alone. The camera sees only its shadow.
-    bool rays = false, leaps = false, shadow = false;
+    bool rays = false, leaps = false, shadow = false; // `leaps` goes with `moves` as well.
+    gpu::DiffuseLight bounce = gpu::DiffuseLight::off;
+    bool rests = false; // Half of the frames show no shadow, up to the last one.
     bool streams = false; // Clusters come from files while it draws. The shot ends when all are there.
     // Quality::bakedLight. The ground has values for its vertices, and each body has one that changes in every frame, as
     // if it walked out of a dark room. The others are what draws beside it.
@@ -187,11 +189,23 @@ struct Check {
         add("rays", {.error = 1, .moves = true, .rays = true}, true);
         add("rays-leap", {.error = 1, .temporal = false, .rays = true, .leaps = true}, true);
         add("rays-shadow", {.error = 1, .temporal = false, .low = true, .rays = true, .leaps = true, .shadow = true}, true);
+        // Only its shadow is in view, from the pose of this very frame.
+        const Look behind{.moves = true, .temporal = false, .low = true, .leaps = true, .shadow = true};
+        add("behind", behind, true);
+        // Probe light leaves the vertices alone. The other bounce light reads those of every body, so its shadow comes from them too.
+        for (const auto& [name, light] : {std::pair{"behind-probes", gpu::DiffuseLight::probes}, std::pair{"behind-enhanced", gpu::DiffuseLight::enhanced}}) {
+            auto look = behind;
+            look.bounce = light;
+            add(name, look, true);
+        }
+        auto lit = behind; // Baked light changes nothing about who casts.
+        lit.baked = true;
+        add("behind-lit", lit, true);
 #ifndef __EMSCRIPTEN__ // The page has no files beside it.
         // From an empty store, so that the pool grows in the middle of a frame.
         add("stream", {.second = "stump", .error = 1, .temporal = false, .streams = true}, true);
 #endif
-        // The edge between a body and its shadow, which comes from the simpler versions.
+        // The edge between a body and its shadow.
         add("edge", {.distance = .7f, .error = 1, .temporal = false, .close = true, .low = true}, true);
         add("edge-moving", {.distance = .7f, .error = 1, .moves = true, .close = true, .low = true}, true);
         add("edge-star", {.model = "star", .distance = .8f, .error = 1, .temporal = false, .close = true, .low = true}, true);
@@ -244,6 +258,11 @@ struct Check {
         add("blended", {.trick = Trick::blended});
         // A control: the joints of the frame before. It has to fail.
         shots.push_back({"late", {.moves = true, .trick = Trick::late}, Draws::clusters});
+        shots.push_back({"behind-late", behind, Draws::clusters});
+        shots.back().look.trick = Trick::late;
+        // The first shadow after frames without any has the pose of its own frame.
+        shots.push_back({"behind-rests", behind, Draws::clusters});
+        shots.back().look.rests = true;
         if (!rig.empty())
             std::erase_if(shots, [](const Shot& s) { return !s.name.starts_with("near") && !s.name.starts_with("edge") && !s.name.starts_with("far") && !s.name.starts_with("moving") && !s.name.starts_with("begin") && !s.name.starts_with("end"); });
     }
@@ -323,6 +342,7 @@ struct Check {
         q.virtualGeometry = shot.draws == Draws::clusters ? look.most : 0;
         q.sceneSamples = look.samples;
         q.rayShadows = look.rays;
+        q.diffuseGrid = look.bounce != gpu::DiffuseLight::off;
         static const gpu::ReflectionPlane ground{{0, 0, 0}, {0, 1, 0}, {1, 0, 0}, {12, 12}, .5f};
         if (look.mirror)
             q.screenReflections = true, q.reflectionPlanes = {&ground, 1};
@@ -366,7 +386,7 @@ struct Check {
             begin(shot);
         if (look.trick == Trick::late)
             remember();
-        (void)place->update(look.moves ? 1 / 60.f : look.leaps && drawn + 1 == FRAMES ? .4f : 0.f);
+        (void)place->update(look.leaps && drawn + 1 == FRAMES ? .4f : look.moves ? 1 / 60.f : 0.f);
         if (look.steps && shot.draws != Draws::triangles)
             place->detail(look.error * std::array{3.f, 1.f, .3f, 3.f, 1.f}[std::size_t(drawn / 5)]);
         (void)place->sync(*pipeline);
@@ -388,6 +408,9 @@ struct Check {
             e.outlines[0] = {.line = {1, .5f, .1f, 1}, .width = 3};
         if (look.opens)
             e.cutaways[0] = {.position = {-.25f, .8f, -1}, .radius = .3f, .margin = .1f}; // Behind the body.
+        e.shadows = !look.rests || drawn < FRAMES / 2 || drawn + 1 == FRAMES;
+        if (look.bounce != gpu::DiffuseLight::off)
+            e.indirect = 1, e.diffuseLight = look.bounce;
         const glm::vec3 aim(0, look.close && std::string_view(look.model) == "trunk" ? 1.5f : 1.f, 0), eye = aim + glm::normalize(glm::vec3(.25f, look.close ? .1f : .22f, 1)) * look.distance;
         render::ViewInput view{.camera = {eye, glm::normalize(aim - eye), look.close ? .7f : 1.1f, float(width) / height, .05f, 200},
                                .width = width, .height = height, .time = 2,
