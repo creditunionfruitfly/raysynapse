@@ -2360,11 +2360,13 @@ fn gone(p: vec3<f32>) -> f32 {
         } else if (packet.feed) {
             picks.feed(queue, *packet.feed);
         }
+        // Clusters may stand behind something. A view without such ones, or without any, has one round of them.
+        const bool again = picking && picks.again();
         // What the next draws of the camera take from the clusters.
         const auto view = [&](clusters::Current::Rounds rounds) {
-            if (picking)
-                collected.now.enter(packet.picked, clusters::Lists::CAMERA, scene.draws.size(), rounds);
             using enum clusters::Current::Rounds;
+            if (picking)
+                collected.now.enter(packet.picked, clusters::Lists::CAMERA, scene.draws.size(), again ? rounds : rounds == second ? none : first);
             packet.hidden.enter(rounds == first ? hidden::FIRST : rounds == second ? hidden::SECOND : hidden::BOTH);
         };
         unsigned fieldRead = field.read;
@@ -2478,7 +2480,7 @@ fn gone(p: vec3<f32>) -> f32 {
         const bool canDepth = camera.depth && !inspect && !effects.jointFiltering;
         // A tile-based GPU always gains. Elsewhere a view full of triangles draws once.
         const std::span<const render::Draw> triangleDraws = packet.ranges.empty() ? scene.draws : packet.ranges;
-        bool depthFirst = canDepth && (tiled || points || contact || picking || culling ||
+        bool depthFirst = canDepth && (tiled || points || contact || again || culling ||
                                        (measured && detail::depthPays(opaqueDraws, triangleDraws, packet.temporal.width,
                                                                       packet.temporal.height, 2)));
         // Only the surfaces in front have points. All others look for probes themselves.
@@ -2560,25 +2562,25 @@ fn gone(p: vec3<f32>) -> f32 {
             depthDraws(cmds, opaqueDraws, everyHost);
             cmds.End();
         };
-        const bool rounds = picking || culling;
+        const bool rounds = again || culling;
         bool depthDrawn = rounds; // Its depth is there already, from the clusters or the reflection pass.
+        if (picking)
+            picks.pick(encoder, outputSlot, clusters::PICTURE);
         if (rounds) {
             // What stood in front a frame ago goes first. Behind its depth the graphics card looks again
             // for what it held back, so nothing that shows is missing.
-            if (picking)
-                picks.pick(encoder, outputSlot, clusters::PICTURE);
             view(clusters::Current::Rounds::first);
             depthPass(true, true);
             farthest.cover(encoder, outputSlot, images.depth.view, camera.samples);
-            if (picking)
+            if (again)
                 picks.pickAgain(encoder, outputSlot);
             if (culling)
                 hiding.look(encoder);
             view(clusters::Current::Rounds::second);
-            if (picking || packet.hidden.looks())
+            if (again || packet.hidden.looks())
                 depthPass(false, true);
-            view(clusters::Current::Rounds::both);
         }
+        view(clusters::Current::Rounds::both);
         if (reflections) {
             const auto capture = [&](auto& cmds, std::span<const unsigned> ids) {
                 detail::splitShaders(ids, scene, custom, effects.disableLobes ? -1 : lobeProgram,

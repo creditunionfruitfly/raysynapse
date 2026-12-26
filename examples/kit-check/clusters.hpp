@@ -24,6 +24,9 @@ struct Check {
         int board = 0; // A painted board before the models. 1 has whole images. 2 to 4 read them as `streams` 1 to 3 does.
         float error = 1;     // Stage::detail.
         bool reveal = false; // A wall in front of everything goes away in the last frame.
+        bool doors = false;  // A wall in three parts, of which one goes away in each of the last three frames.
+        bool turns = false;  // The camera stands to the side, where one row hides the other, until the last three frames bring it round.
+        int rests = 0;       // From this frame on a browser looks for hidden pieces in two of three, whatever that finds.
         bool smoke = false;  // Glass before smoke, which Pipeline::setVolumes draws in between with programs of its own.
         bool skin = false;   // Skin on the crowns and a clear coat on the rings, with the blur of skin.
         bool air = false;    // Probes, fog, ambient occlusion and a glossy ground that reflects.
@@ -45,7 +48,7 @@ struct Check {
     std::unique_ptr<gpu::Pipeline> pipeline;
     std::unique_ptr<stage::Stage> place;
     std::vector<stage::Model> models_;
-    std::optional<stage::Object> wall;
+    std::vector<stage::Object> walls;
     // Every second crown is solid and the others are cut away entirely, shadows too.
     struct Cuts : stage::Policy {
         explicit Cuts(const stage::Policy& of) : Policy(of) {}
@@ -116,8 +119,12 @@ struct Check {
         }
         if (look.board)
             (void)place->spawn(load("board", look.board - 1), glm::rotate(glm::translate(glm::mat4(1), {.2f, .3f, 1.8f}), .5f, {0, 1, 0}));
+        walls.clear();
         if (look.reveal)
-            wall = place->spawn(load("plate"), glm::rotate(glm::translate(glm::mat4(1), {0, 1.5f, 3}), 1.5707963f, {1, 0, 0}));
+            walls = {place->spawn(load("plate"), glm::rotate(glm::translate(glm::mat4(1), {0, 1.5f, 3}), 1.5707963f, {1, 0, 0}))};
+        for (int i = 0; look.doors && i < 3; ++i) // The plate is wide. Each covers a third and the next one stands before it.
+            walls.push_back(place->spawn(load("plate"), glm::scale(glm::rotate(glm::translate(glm::mat4(1), {.8f * float(i - 1), 1.5f, 3 + .01f * float(i)}), 1.5707963f, {1, 0, 0}),
+                                                                      glm::vec3(.07f, 1, 1))));
     }
     void make(const Look& look, bool repeatable = true) {
         gpu::Quality q{.shadowResolution = 128, .photometric = true, .environment = &light};
@@ -133,6 +140,8 @@ struct Check {
             q.lobes = q.scatterBlur = true;
         if (look.air)
             q.fogTile = 16, q.diffuseGrid = q.ambientOcclusion = q.screenReflections = true;
+        gpu::clusters::Second::skipped = 0;
+        gpu::clusters::Second::rest = look.rests ? 3 : 16;
         place->detail(look.full ? 0.f : look.error);
         pipeline = std::make_unique<gpu::Pipeline>(
             place->scene(), gpu::Config{.width = width, .height = height, .shaderDirectory = shaders, .canvas = canvas.c_str(), .debug = debug, .repeatable = repeatable}, q);
@@ -155,16 +164,18 @@ struct Check {
             e.ambientOcclusion.enabled = true;
             e.indirect = e.reflections = 1;
         }
-        if (look.reveal && i == 39)
-            (void)place->remove(*wall);
+        if (!walls.empty() && i + int(walls.size()) == 40)
+            (void)place->remove(walls.back()), walls.pop_back();
+        static const float usual = gpu::clusters::Second::least;
+        gpu::clusters::Second::least = !look.rests ? usual : i < look.rests ? -1e30f : 1e30f;
         place->update(1 / 60.f);
         (void)place->sync(*pipeline);
         const gpu::VolumeSource burner{.a = {.7f, .3f, -5}, .b = {1.2f, .3f, -5}, .radius = .12f, .soot = .5f};
         const gpu::Volume fire{.lower = {.2f, 0, -5.8f}, .upper = {1.8f, 2.4f, -4.2f}, .sources = std::span(&burner, 1)};
         if (look.smoke)
             pipeline->setVolumes(std::span(&fire, 1), 1. / 30);
-        const float along = look.moves ? .02f * float(i - 40) : 0.f;
-        const glm::vec3 eye = look.far && i >= look.near ? glm::vec3(3, 9, 26) : glm::vec3(along, 1.7f, 4.5f + along);
+        const float along = look.moves ? .02f * float(i - 40) : 0.f, side = look.turns ? 2.f * float(std::clamp(39 - i, 0, 3)) : 0.f;
+        const glm::vec3 eye = look.far && i >= look.near ? glm::vec3(3, 9, 26) : glm::vec3(along + side, 1.7f, 4.5f + along);
         render::ViewInput view{.camera = {eye, glm::normalize(glm::vec3(0, .6f, -6) - eye), .8f, float(width) / height, .05f, 200},
                                .width = width, .height = height, .time = 2.5f + (look.moves ? float(i) / 60 : 0.f),
                                .sampling = render::Sampling::temporal};
@@ -196,7 +207,8 @@ struct Check {
         text << R"({"technique":")" << (s.technique == gpu::GeometryTechnique::clusters ? "clusters" : s.technique == gpu::GeometryTechnique::levels ? "levels" : "off")
              << R"(","reason":")" << s.reason << R"(","draws":)" << s.draws << R"(,"used":)" << s.used << R"(,"working":)" << s.working
              << R"(,"coarser":)" << s.coarser << R"(,"coarserShadows":)" << s.coarserShadows << R"(,"triangles":)" << s.triangles
-             << R"(,"waiting":)" << s.waiting << R"(,"failed":)" << s.failed << R"(,"error":")" << s.error << '"' << R"(,"smoke":)" << pipeline->volumeState().drawn << R"(,"missing":)" << s.missing << R"(,"full":)" << (s.full ? "true" : "false") << '}';
+             << R"(,"waiting":)" << s.waiting << R"(,"failed":)" << s.failed << R"(,"error":")" << s.error << '"' << R"(,"smoke":)" << pipeline->volumeState().drawn << R"(,"missing":)" << s.missing << R"(,"full":)" << (s.full ? "true" : "false")
+             << R"(,"skipped":)" << gpu::clusters::Second::skipped << R"(,"rested":)" << (rested ? "true" : "false") << '}';
         const auto& images = place->images();
         text.seekp(-1, std::ios::end); // Before the bracket.
         text << R"(,"images":{"images":)" << images.images << R"(,"waiting":)" << images.waiting << R"(,"failed":)" << images.failed << R"(,"used":)" << images.used
@@ -215,13 +227,18 @@ struct Check {
                              }});
         };
         for (const auto& [name, look] : {std::pair<std::string, Look>{"still", {}}, {"far", {.far = true}}, {"wind", {.wind = true}}, {"moving", {.wind = true, .moves = true}}, {"cutaway", {.opens = true}},
-                                         {"smoke", {.smoke = true}}, {"skin", {.skin = true}}, {"air", {.air = true}}, {"cuts", {.cuts = true}}, {"reveal", {.things = 96, .error = .02f, .reveal = true}}}) {
+                                         {"smoke", {.smoke = true}}, {"skin", {.skin = true}}, {"air", {.air = true}}, {"cuts", {.cuts = true}}, {"reveal", {.things = 96, .error = .02f, .reveal = true}},
+                                         {"doors", {.doors = true}}, {"turn", {.turns = true}}}) {
             auto other = look;
             shot(name, look);
             other.most = 0;
             shot(name + "-levels", other);
             other.full = true;
             shot(name + "-full", other);
+        }
+        for (int i = 0; i < 3; ++i) { // One of the three ends with a frame that does not look.
+            shot("doors-rest-" + std::to_string(i), {.doors = true, .rests = 20 + i});
+            shot("turn-rest-" + std::to_string(i), {.turns = true, .rests = 20 + i});
         }
         shot("no-pages", {.pages = false});
         shot("target", {.target = true});
@@ -266,7 +283,9 @@ struct Check {
                 frame(s.look, drawn); // One frame without them, every second time.
             things(s.look);
         }
+        const auto skipped = gpu::clusters::Second::skipped;
         frame(s.look, drawn++);
+        rested = gpu::clusters::Second::skipped != skipped;
         note(s.state, s.look.target || s.look.beside == 2);
         if (s.name == "late-2" && drawn == 1 && pipeline->virtualGeometry().technique != gpu::GeometryTechnique::clusters)
             drawn = 0;
@@ -286,6 +305,7 @@ struct Check {
         return (pieces || images) && (waiting || (drawn - s.frames) % int(render::ViewInput{}.period));
     }
     int drawn = 0, turn = 0;
+    bool rested = false; // The last frame did not look for hidden pieces.
     std::string loaded = "null";
     std::string describe() const {
         std::ostringstream text;

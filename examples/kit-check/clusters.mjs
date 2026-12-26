@@ -43,7 +43,7 @@ export function checkClusters(dir, web) {
     if (ours.share > 1 || ours.most > 16) failures.push(`${name} strays from every triangle: ${line(ours)}`);
     if (ours.share > theirs.share + .05) failures.push(`${name} strays more than detail levels: ${line(ours)}, not ${line(theirs)}`);
   };
-  for (const name of ['still', 'far', 'wind', 'moving', 'cutaway', 'smoke', 'skin', 'air', 'cuts', 'reveal']) {
+  for (const name of ['still', 'far', 'wind', 'moving', 'cutaway', 'smoke', 'skin', 'air', 'cuts', 'reveal', 'doors', 'turn']) {
     const { technique, reason, draws, used, missing, full } = states[name];
     if (technique !== 'clusters' || reason || draws !== (name === 'reveal' ? 96 : 24) || !used || missing || full) failures.push(`${name}: ${JSON.stringify(states[name])}`);
     if (states[`${name}-full`].technique !== 'off') failures.push(`${name}-full: ${JSON.stringify(states[`${name}-full`])}`);
@@ -111,13 +111,13 @@ export function checkClusters(dir, web) {
   expect('light', 'off', '');
   const lost = compare('lost', 'still-full'), light = compare('light', 'still-full');
   console.log(`lost     ${line(lost)} from every triangle, light ${line(light)}`);
-  const pixels = (a, b) => {
+  const pixels = (a, b, slack = 2) => {
     const x = image(a).data, y = image(b).data;
     let over = 0, most = 0;
     for (let i = 0; i < x.length; i += 4) {
       const apart = Math.max(...[0, 1, 2].map((k) => Math.abs(x[i + k] - y[i + k])));
       most = Math.max(most, apart);
-      over += apart > 2 ? 1 : 0;
+      over += apart > slack ? 1 : 0;
     }
     return { share: (400 * over) / x.length, most };
   };
@@ -133,6 +133,23 @@ export function checkClusters(dir, web) {
       if (apart.share > .1) failures.push(`${name} is not the picture with the images in the pack: ${line(apart)}`);
     }
   }
+  // A door that opens or a fast turn leaves no hole, whether the frame before looked for hidden pieces or not. Direct3D 12
+  // always looks. The last three frames open one door each and a browser goes without a look in one of three.
+  for (const name of ['doors', 'turn']) {
+    const shots = [0, 1, 2].map((i) => `${name}-rest-${i}`), rested = shots.filter((shot) => states[shot].rested);
+    for (const shot of shots) {
+      const apart = pixels(shot, name, 0), { skipped } = states[shot];
+      console.log(`${shot} ${skipped} frames without a second look, ${line(apart)} of the pixels differ`);
+      if (web ? skipped < 5 : skipped) failures.push(`${shot} went without a second look ${skipped} times`);
+      if (apart.most) failures.push(`${shot} is not the picture with every look: ${line(apart)}`);
+    }
+    if (web && rested.length !== 1) failures.push(`${name}: ${rested.length} pictures of three come from a frame without a second look`);
+  }
+  // Nothing is hidden in `far`. The others stand in the same place, but their pieces come and go. Without a look a frame
+  // would ask for hidden pieces too, and what shows would wait a second for their room.
+  if (web && !states.far.skipped) failures.push('far looked for hidden pieces in every frame');
+  for (const name of ['stream', 'disk', 'host'])
+    if (states[name].skipped) failures.push(`${name} went without a second look ${states[name].skipped} times while its pieces came and went`);
   if (states.board.images.images) failures.push(`board: ${JSON.stringify(states.board.images)}`);
   // Shadow pages that detail levels filled meanwhile must not stay.
   const late = compare('late-2', 'still');

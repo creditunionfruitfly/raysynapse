@@ -17,6 +17,7 @@ Notable changes to the RaySynapse developer preview are recorded here.
 
 ### Changed
 
+- [Virtual geometry](docs/virtual-geometry.md) takes up to 0.13 ms less of the graphics card in a browser, most where little stands behind something else. The picture stays the same.
 - Animated models cost less to pose. A frame poses the vertices that its view and its shadows draw, and a body that nothing draws costs only its joints. [Import a model again](docs/lod.md#cost) to get all of it. The picture stays the same.
 - `virtualGeometry().waiting` no longer says 0 while pieces are still on their way: not before the first answer of a view, not in a frame of a browser without an answer, and not when a second view has all it needs.
 - On Direct3D 12 a graphics card without free memory for [virtual geometry](docs/virtual-geometry.md#when-it-fails) or [occlusion culling](docs/culling.md#when-it-fails) draws the picture without them. `reason` says so, and they come back once there is room. A pipeline used to stop for good.

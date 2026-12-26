@@ -2,6 +2,48 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Leave out empty steps of virtual geometry in a browser
+
+26 December 2026 · [Virtual geometry](virtual-geometry.md) · Chromium WebGPU · 1920 × 1080 · RTX 4090
+
+**Outcome.** In a browser the graphics card takes 0.10 to 0.14 ms less for virtual geometry in an open field, 0.07 to 0.10 on the whole scan and 0.03 to 0.05 in the town. The picture is the same. The limit was 3% or 0.05 ms over detail levels, and five of twelve paths still miss it.
+
+**Where the time went.** Every step of the passes that pick clusters costs a browser time, also one that finds nothing to do. An indirect dispatch without work takes 0.0024 ms and a pass with a single indirect draw 0.011, where one with an ordinary draw takes 0.004. In the street of the open field all passes add up to 1.18 ms. Drawing, shadow pages and the first depth are 0.42 of that, against 0.68 with detail levels. Picking takes 0.38, more than that wins.
+
+**Two changes.**
+
+- *No second start where everything fits.* A round that finds its lists too short starts again with more error, up to twice. The steps for that were always recorded. Now the processor first adds up the most that each model in view can need at its distance, and leaves them out where the lists hold it. That takes 0.066 ms off the street of the open field. The town has more models in view than the lists hold at worst, so only its shadows gain.
+- *No second look where little is hidden.* Where the last look held back less than one cluster for every 1,024 pixels, a browser goes without the depth, the pyramid and the second round, and looks again in two of sixteen frames. That takes another 0.054 ms off. In the town much is hidden and every frame looks, and so does every view whose pieces stream. [How it works](engineering/how-it-works.md#virtual-geometry).
+
+Median of the path on the graphics card in ms at High, before and after in the same run, two to four passes, no more than 0.03 apart:
+
+| | Detail levels | Before | After |
+|---|---:|---:|---:|
+| Town, street | 1.34 | 1.74 | 1.69 |
+| Town, roofs | 2.15 | 2.07 | 2.03 |
+| Town, close | 1.01 | 1.24 | 1.21 |
+| Scan, street | 2.87 | 2.33 | 2.26 |
+| Scan, roofs | 3.91 | 2.50 | 2.41 |
+| Scan, close | 2.09 | 1.86 | 1.76 |
+| Open field, street | 1.06 | 1.25 | 1.11 |
+| Open field, roofs | 1.17 | 1.80 | 1.67 |
+| Open field, close | 0.94 | 1.15 | 1.05 |
+| Grove, street | 3.62 | 3.49 | 3.42 |
+| Grove, roofs | 3.50 | 3.55 | 3.52 |
+| Grove, close | 3.20 | 3.14 | 3.10 |
+
+**What still misses the limit.** The street of the town takes 0.35 ms more than detail levels and its wall 0.20. The open field takes 0.05, 0.50 and 0.11 ms more. No path is slower than before. From one frame to the next, script and browser included, the town takes 3 to 13% less time than with detail levels. The open field takes 1%, 17% and 3% more.
+
+**While pieces stream every frame looks.** A frame without a look also asks for pieces that are hidden, and where memory is short those would keep out what shows. Two pieces can come late there all the same. With room for three quarters of the pieces they came a second after a jump of the camera in 7 of 216 pictures before this work and in 8 of 216 after it, and the picture then strays by up to 22 of 255. Pieces of the view before keep their place until nobody has asked for them for 60 frames. This is open. One picture after this work strayed by up to 101 of 255. It did not come again in 216 more, and its cause is not known.
+
+**Tried and taken out.** A browser that draws detail levels where few triangles are in view. The number of triangles in view does not tell which way is faster: the street of the town has 14 to 17 million and is slower from clusters, because the test for hidden objects leaves most of them out of the other way too.
+
+**A view of nothing but bodies** has one round on both players, because nothing hides a body yet.
+
+**What it costs.** Adding up what a model may need happens once when it loads, about 0.4 ms for each 100,000 triangles.
+
+**Checks.** `kit-check --clusters` opens three doors in three frames and brings the camera round from the side in three frames, once with every look and three times with a browser that looks in two of three frames. One of the three pictures comes from a frame that did not look. All must be the same byte for byte. The tests of the lists take 2,240 random views of 40 random models and compare what they take with what the processor expects.
+
 ## Draw animated models from clusters
 
 25 December 2026 · [Virtual geometry](virtual-geometry.md#animated-models), [simpler versions](lod.md#animated-models-on-a-stage), on by default for models from a file · D3D12 and Chromium WebGPU on an RTX 4090 at 1920 × 1080 · [Plan, sources, all tables and misses](engineering/virtual-characters.md)

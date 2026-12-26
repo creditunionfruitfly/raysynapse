@@ -982,9 +982,9 @@ void ScenePass::draw(const RenderPassEncoder& pass, std::span<const unsigned> id
     stand.clear();
     for (const auto id : ids)
         (collected.now.bin(id) == gpu::clusters::NONE ? own : stand).push_back(id);
-    if ((rounds != second || (showing.plan && showing.plan->active())) && !own.empty())
+    if (((rounds != second && rounds != none) || (showing.plan && showing.plan->active())) && !own.empty())
         drawOwn(pass, own, pipelineSet, wire, stats, lobed, ranges, split);
-    if (stand.empty())
+    if (stand.empty() || rounds == none)
         return;
     pass.SetIndexBuffer(collected.indices, IndexFormat::Uint32);
     pass.SetBindGroup(3, collected.corners);

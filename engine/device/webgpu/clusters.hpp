@@ -90,6 +90,8 @@ class ClusterPass {
         namespace clusters = gpu::clusters;
         auto& eye = eyes.at(slot);
         told.clear();
+        fresh = seen.fresh;
+        now.pixels = std::uint64_t(pixels.x) * pixels.y;
         for (auto& [tag, counts, asks] : results.take()) {
             if (!asks.empty())
                 store.asked(asks, tag.slot);
@@ -98,7 +100,10 @@ class ClusterPass {
                     counts[turn] = {};
                 wanted = std::max(wanted, growth.saw(counts[turn], room, turn));
             }
-            eyes.at(tag.slot).last = told.emplace_back(counts);
+            auto& from = eyes.at(tag.slot);
+            from.last = told.emplace_back(counts);
+            if (tag.looked)
+                from.second.saw(counts[clusters::PICTURE], tag.pixels);
         }
         store.turn(clusters::PACE);
         askBytes = store.askBytes();
@@ -126,9 +131,12 @@ class ClusterPass {
         turns = {};
         for (unsigned turn = 0; turn < lists.turns(); ++turn) {
             const auto& part = lists.parts[turn];
-            lists.start(start[turn], turn, turn == clusters::PICTURE ? clusters::coarser(eye.last[turn], room, part.seeds.size()) : part.error, !seen.fresh);
+            lists.start(start[turn], turn, turn == clusters::PICTURE ? clusters::coarser(eye.last[turn], room, part.seeds.size()) : part.error, seen.cut);
             auto& from = turns[turn];
             from.steps = part.steps;
+            from.tries = lists.tries(turn, store, room, constants.views);
+            // The first round leaves room for what the second may add, so only lists that hold everything go without it.
+            from.last = turn != clusters::PICTURE || (!from.tries && (!part.hides || !eye.second.looks(store.streams())));
             from.seeds = bytes;
             from.seedBytes = part.seeds.size() * sizeof(glm::uvec4);
             from.counters = from.seeds + from.seedBytes;
@@ -141,7 +149,7 @@ class ClusterPass {
             gpu.replace(waiting, gpu.CreateBuffer(&desc));
         }
         for (unsigned turn = 0; turn < lists.turns(); ++turn) {
-            lists.describe(constants, turn, store, room, {glm::vec2(pixels), reversed ? 1.f : 0.f, seen.fresh ? 1.f : 0.f}, samples);
+            lists.describe(constants, turn, store, room, {glm::vec2(pixels), reversed ? 1.f : 0.f, seen.fresh && again() ? 1.f : 0.f}, samples);
             // Only the views in use. They stand last.
             send(frame[turn], 0, &constants, offsetof(clusters::Constants, views) + lists.parts[turn].views * sizeof(clusters::View));
             send(waiting, turns[turn].seeds, lists.parts[turn].seeds.data(), turns[turn].seedBytes);
@@ -167,7 +175,7 @@ class ClusterPass {
         encoder.CopyBufferToBuffer(waiting, from.counters, counters, 0, from.counterBytes);
         const wgpu::ComputePassDescriptor label{.label = turn == clusters::PICTURE ? "Pick clusters" : "Pick clusters for shadows"};
         auto pass = beginPass(encoder, label);
-        for (unsigned t = 0; t <= clusters::RETRIES; ++t) {
+        for (unsigned t = 0; t <= from.tries; ++t) {
             if (t)
                 run(pass, retry, turn);
             for (unsigned i = 0; i < from.steps; ++i)
@@ -177,11 +185,12 @@ class ClusterPass {
         }
         finish(pass, eye, turn);
         pass.End();
-        if (turn == clusters::PICTURE)
-            return;
-        if (const auto to = results.room(askBytes))
-            encoder.CopyBufferToBuffer(counters, 0, to, 4 * clusters::BINS * turn, 4 * clusters::BINS);
+        if (from.last)
+            report(encoder, slot, turn);
     }
+    // Whether the picture has a second round. Without anything that may be hidden the first one picks all of it, and
+    // nothing looks at the depth in between.
+    [[nodiscard]] bool again() const { return !turns[gpu::clusters::PICTURE].last; }
 
     // Between the depth of what the first round picked and the colour, with the pyramid of that depth: pick what
     // the last frame hid and this one does not.
@@ -190,7 +199,7 @@ class ClusterPass {
         const auto& eye = eyes.at(slot);
         const wgpu::ComputePassDescriptor label{.label = "Pick clusters again"};
         auto pass = beginPass(encoder, label);
-        for (unsigned t = 0; t <= clusters::RETRIES; ++t) {
+        for (unsigned t = 0; t <= turns[clusters::PICTURE].tries; ++t) {
             constexpr auto turn = clusters::PICTURE;
             run(pass, t ? retry : next, turn);
             indirect(pass, eye, hidden, clusters::LATER_ARGS, turn);
@@ -202,16 +211,9 @@ class ClusterPass {
         }
         finish(pass, eye, clusters::PICTURE);
         pass.End();
-        now.slot = slot;
-        for (unsigned turn = 0; turn < clusters::TURNS; ++turn)
-            now.ran[turn] = turn == clusters::PICTURE || turns[turn].seedBytes;
-        if (const auto to = results.room(askBytes)) {
-            encoder.CopyBufferToBuffer(counters, 0, to, 4 * clusters::BINS * clusters::PICTURE, 4 * clusters::BINS);
-            if (askBytes)
-                encoder.CopyBufferToBuffer(counters, 4ull * clusters::Room::counters(), to, sizeof(Counts), askBytes);
-        }
+        report(encoder, slot, clusters::PICTURE);
     }
-    // Call after the submission that holds the last pickAgain. Starts its readback.
+    // Call after the submission that holds the last pick of a picture. Starts its readback.
     void submitted() { results.submitted(now, askBytes); }
 
     // For ScenePass::bindCollected.
@@ -228,15 +230,19 @@ class ClusterPass {
     struct Ran { // The view of a frame and its turns.
         unsigned slot = 0;
         std::array<bool, gpu::clusters::TURNS> ran{};
+        bool looked = false; // Again, for what an older depth hid.
+        std::uint64_t pixels = 0;
     };
     struct Source { // Of one turn, in `waiting`.
         std::uint64_t seeds = 0, seedBytes = 0, counters = 0, counterBytes = 0;
-        unsigned steps = 0;
+        unsigned steps = 0, tries = 0; // How often it may begin again.
+        bool last = false;             // It has no second round.
     };
     struct Eye {
         wgpu::Buffer pyramid, instances;
         std::array<wgpu::BindGroup, gpu::clusters::TURNS> walk, write;
         Counts last{};
+        gpu::clusters::Second second;
     };
     void own(wgpu::Buffer& at, std::uint64_t bytes, wgpu::BufferUsage more = wgpu::BufferUsage::None) {
         const wgpu::BufferDescriptor desc{.label = "Virtual geometry", .usage = wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopyDst | more, .size = bytes};
@@ -298,6 +304,21 @@ class ClusterPass {
         }
         return moved;
     }
+    // Keep the counters of a turn for the processor. The picture is the last one of a frame.
+    void report(const wgpu::CommandEncoder& encoder, unsigned slot, unsigned turn) {
+        namespace clusters = gpu::clusters;
+        const auto to = results.room(askBytes);
+        if (to)
+            encoder.CopyBufferToBuffer(counters, 0, to, 4 * clusters::BINS * turn, 4 * clusters::BINS);
+        if (turn != clusters::PICTURE)
+            return;
+        if (to && askBytes)
+            encoder.CopyBufferToBuffer(counters, 4ull * clusters::Room::counters(), to, sizeof(Counts), askBytes);
+        now.slot = slot;
+        now.looked = fresh && again();
+        for (unsigned t = 0; t < clusters::TURNS; ++t)
+            now.ran[t] = t == clusters::PICTURE || turns[t].seedBytes;
+    }
     // Dispatches in one pass see each other's writes.
     void run(const wgpu::ComputePassEncoder& pass, const wgpu::ComputePipeline& program, unsigned turn) const {
         pass.SetPipeline(program);
@@ -336,6 +357,7 @@ class ClusterPass {
     std::vector<unsigned> zeros;
     std::uint64_t askBytes = 0; // Of the pages that the views of this frame look for, behind the counters.
     Readback<Counts, Ran> results;
+    bool fresh = false; // This frame has the depth of the last one.
     Ran now;
     std::uint64_t largest = 0;
     gpu::clusters::Room room{0};
