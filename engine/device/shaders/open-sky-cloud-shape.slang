@@ -67,6 +67,15 @@ static const float CLOUD_DETAIL=.06; // The detail that a march adds, at most.
 // Heads push the skin of a storm out of its volume by so much at most: those of 400 m and those of 150 m.
 static const float STORM_HEADS=.24, STORM_SMALL=.08, STORM_PUSH=STORM_HEADS+STORM_SMALL, STORM_OUT=.4;
 static const float STORM_BACK=2.4; // Mirrors cloudStormBack.
+// The proportions of a storm, in one place. They follow from how much air a severe storm lifts, 290 000 tonnes a second,
+// and how long it lives, see the record. Mirrored by StormForm of the CPU.
+static const float STORM_STEM=.24;    // Radius of the core over the height of the storm, at least. A tower is about as wide as it is deep.
+static const float ANVIL_ROOT=.92;    // Radius of the tower where its anvil begins, in radii of the storm. More if the core is stout, see cloudStormRoot.
+static const float ANVIL_SOURCE=1.25; // Kilometres that the ice of a storm of 1 km gets ahead of the tower against a wind of 1 m/s.
+static const float ANVIL_HOURS=3.1;   // Kilometres of anvil for each m/s of that wind,
+static const float ANVIL_STILL=3.2;   // and radii of the storm that it reaches without any.
+static const float ANVIL_LIP=.9, ANVIL_CLIMB=.5; // Kilometres: at its rim, and how much more for each one inside, up to the next.
+static const float ANVIL_DEEP=2.8, ANVIL_THINS=1.8, ANVIL_FUNNEL=1.2; // Kilometres: beside the tower, less at the far end, more over the core.
 static const float CLOUD_FRINGE=.1;  // Nothing is added farther than this from the surface that the maps hold.
 
 // Whole numbers in, whole numbers out: the same on every graphics card and on the CPU.
@@ -120,14 +129,19 @@ static uint cloudIces=15u; // The same for their anvils.
 // Kilometres to the body of a storm, never too many. Towers and scraps stay within a cone around the axis, which leans with
 // the wind: 2.1 of its radii wide at the base and 1.1 at the top for every size, age and wind, and a little more here.
 float cloudStormAway(int i,float3 air) {
-    float4 a=cloud.storms[2*i]; float up=max(0.,air.y-cloud.heaps.y), slim=1.2*a.z/(cloud.storms[2*i+1].x-cloud.heaps.y), lean=slim+cloud.habit.w;
-    float wide=max(2.4*a.z-slim*up,1.2*a.z)+.15;
+    float4 a=cloud.storms[2*i]; float high=cloud.storms[2*i+1].x-cloud.heaps.y, up=max(0.,air.y-cloud.heaps.y), top=cloudStormTop(a.z,high);
+    float slim=abs(2.4*a.z-top)/high, lean=slim+cloud.habit.w, wide=max(2.4*a.z-slim*up,top)+.15;
     return (length(air.xz-a.xy-cloud.wind.xy*cloud.habit.w*up)-wide)/sqrt(1.+lean*lean); // Its side is not upright.
 }
+// Radius of the bubbles of the core, for a storm of that radius and height.
+float cloudStormCore(float r,float high) { return max(.46*r,min(STORM_STEM*high,.9*r)); }
+float cloudStormRoot(float r,float high) { return cloudStormCore(r,high)+(ANVIL_ROOT-.46)*r; }
+// How far its towers reach from the axis at the top.
+float cloudStormTop(float r,float high) { return 1.2*r+1.4*(cloudStormCore(r,high)-.46*r); }
 // The volume of a storm leans with it and gets narrower toward its top. Its middle and its width at a height.
 float3 cloudStormBox(int i,float y) {
     float4 a=cloud.storms[2*i]; float up=y-cloud.heaps.y, tall=max(.1,cloud.storms[2*i+1].x-cloud.heaps.y);
-    return float3(a.xy+cloud.wind.xy*cloud.habit.w*up,a.z*lerp(4.8,3.4,saturate(up/tall)));
+    return float3(a.xy+cloud.wind.xy*cloud.habit.w*up,lerp(4.8*a.z,max(3.4*a.z,2.12*cloudStormTop(a.z,tall)),saturate(up/tall)));
 }
 // A distance as a byte: steps of 2 m at the surface and wider ones away from it, up to 2 km.
 static const float CLOUD_HELD=.3, CLOUD_KNOWN=2.;
@@ -154,7 +168,7 @@ float cloudStormGap(float3 air,out float away) {
             float2 rise=cloudStormRise(); float up=saturate((air.y-rise.x)/(rise.y-rise.x))*(cloud.next.w-1.);
             float layers=(cloud.next.w-1.)/3., layer=min(floor(up/3.),layers-1.), f=up-3.*layer;
             float4 s=cloudBodies.SampleLevel(wrap,float3(clamp(at,-.49,.49)+.5,layer+(layers+1.)*float(i)),0);
-            held=max(held,stormUnpacked(f<1. ? lerp(s.x,s.y,f) : f<2. ? lerp(s.y,s.z,f-1.) : lerp(s.z,s.w,f-2.))+STORM_BACK*(1.-there));
+            held=max(held,stormUnpacked(f<1. ? lerp(s.x,s.y,f) : f<2. ? lerp(s.y,s.z,f-1.) : lerp(s.z,s.w,f-2.))+STORM_BACK*saturate(a.w>.5 ? 3.*(1.-there)-2.*saturate((air.y-cloud.heaps.y)/(cloud.reach.w-cloud.heaps.y)) : 1.-there)); // It dissolves from its base upward.
         }
         gap=min(gap,held);
     }
@@ -371,7 +385,7 @@ CloudSeen cloudDetailed(float3 air,float gap,float push,float width) {
     [branch] if(vast>0.) { // Heads push the skin of a storm outward. Between them it stays where it is.
         float3 q=float3(.6*air.x-.8*air.z,.8*air.x+.6*air.z,rise);
         float small=cloudNoiseAt(q/.6,cloudLevel(width,.0047)).r;
-        float calm=cloudBoils(air)*(1.-.7*smoothstep(cloud.reach.w-3.,cloud.reach.w-.5,air.y)*(1.-smoothstep(cloud.reach.w-.1,cloud.reach.w+.3,air.y)));
+        float calm=cloudBoils(air)*(1.-.8*smoothstep(cloud.reach.w-5.5,cloud.reach.w-1.,air.y)*(1.-smoothstep(cloud.reach.w-.1,cloud.reach.w+.3,air.y)));
         // Round on top, and between them a line that is no deeper where three of them meet, or the skin would have pores.
         // The small ones stand on half of the large ones only. The others are smooth.
         float head=stormHead(rough.r), knob=stormHead(small)*cloudBoils(3.7*air.zxy);

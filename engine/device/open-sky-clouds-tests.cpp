@@ -143,17 +143,26 @@ void storms() {
     for (int i = -4; i <= 4; ++i)
         middle = std::max(middle, top(1.5f, float(i) * .5f)), upwind = std::max(upwind, top(-7.5f, float(i)));
     expect(middle > 11 && upwind > 1.5f && upwind < 8, "lower towers stand where the wind comes from: " + std::to_string(upwind) + " and " + std::to_string(middle));
-    for (float age : {.05f, .1f, .3f, .5f, .7f, .9f})
-        for (int n = 0; n < render::detail::CloudReader::stormBubbles; ++n) {
-            const float grow = render::detail::CloudReader::ease(0, .3f, age), fall = render::detail::CloudReader::ease(.7f, 1, age);
-            const auto m = reader.stormBubble(2, n, body.z * std::lerp(.45f, 1.f, grow) * (1 - .5f * fall), (levels.storms[5].x - levels.heaps.y) * std::lerp(.2f, 1.f, grow) * (1 - .35f * fall));
-            if (m.size <= 0)
-                continue;
-            const float up = std::max(0.f, m.head.y - levels.heaps.y), wide = std::max(2.4f * body.z - 1.2f * body.z * up / (levels.storms[5].x - levels.heaps.y), 1.2f * body.z);
-            const glm::vec2 off = glm::vec2(m.head.x, m.head.z) - glm::vec2(body) - glm::vec2(levels.wind) * levels.habit.w * up;
-            expect(glm::length(off) + m.size < wide + .15f, "bubble " + std::to_string(n) + " stays in the volume at age " + std::to_string(age) + ": " + std::to_string(glm::length(off) + m.size) + " of " + std::to_string(wide));
-            expect(m.head.y + m.size < levels.reach.y - .15f, "and below its ceiling: " + std::to_string(m.head.y + m.size) + " of " + std::to_string(levels.reach.y));
-        }
+    for (float radius : {1000.f, 2000.f, 3000.f, 4500.f, 6000.f, 12000.f}) {
+        auto other = s;
+        other.clouds.storms[2].radius = radius;
+        const auto state = render::detail::cloudState(other, {20000, -3000}, nullptr);
+        const render::detail::CloudReader storm{state};
+        const auto& at = state.storms[4];
+        const float high = state.storms[5].x - state.heaps.y, tip = render::detail::StormForm::top(at.z, high);
+        for (float age : {.05f, .1f, .3f, .5f, .7f, .9f})
+            for (int n = 0; n < render::detail::CloudReader::stormBubbles; ++n) {
+                const float grow = render::detail::CloudReader::ease(0, .3f, age), fall = render::detail::CloudReader::ease(.7f, 1, age);
+                const auto m = storm.stormBubble(2, n, at.z * std::lerp(.45f, 1.f, grow) * (1 - .3f * fall), high * std::lerp(.2f, 1.f, grow));
+                if (m.size <= 0)
+                    continue;
+                const float up = std::max(0.f, m.head.y - state.heaps.y), wide = std::max(std::lerp(2.4f * at.z, tip, up / high), tip);
+                const glm::vec2 off = glm::vec2(m.head.x, m.head.z) - glm::vec2(at) - glm::vec2(state.wind) * state.habit.w * up;
+                const auto which = "bubble " + std::to_string(n) + " of a storm of " + std::to_string(int(radius)) + " m at age " + std::to_string(age);
+                expect(glm::length(off) + m.size < wide + .15f, which + " stays in the volume: " + std::to_string(glm::length(off) + m.size) + " of " + std::to_string(wide));
+                expect(m.head.y + m.size < state.reach.y - .15f, which + " stays below its ceiling: " + std::to_string(m.head.y + m.size) + " of " + std::to_string(state.reach.y));
+            }
+    }
     // Mean thickness of cloud over many places: one alone jumps where an overhang passes, and the anvil begins thin at its full height.
     double last = 0;
     for (int i = 1; i <= 1000; ++i) {
