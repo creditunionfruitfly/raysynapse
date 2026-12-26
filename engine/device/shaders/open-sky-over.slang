@@ -1,5 +1,5 @@
 // Quality::openSky: lays the clouds over what a view shows already. All of them draw the triangle of vsOpenSky.
-//   WHOLE  on the far plane from the picture of the whole sky: the low tier, mirrored views and small pictures
+//   WHOLE  on the far plane from the picture of the whole sky: mirrored views and small pictures
 //   PLANE  on the far plane from the clouds of this view, with their motion
 //   NEAR   over surfaces, as far as the clouds lie in front of them
 #define SKY_SECOND 1

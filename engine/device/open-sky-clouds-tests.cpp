@@ -221,7 +221,7 @@ void tiles() {
     using namespace gpu::detail;
     const auto medium = cloudSizes(render::SkyTier::medium), low = cloudSizes(render::SkyTier::low);
     near(double(medium.columns) * medium.columns * medium.layers(false) * 4 / 1e6, 24.8, .1, "megabytes of the boxes on medium");
-    expect(low.layers(false) == 0 && low.layers(true) == 28, "low has no boxes, only room for storms");
+    expect(low.layers(false) == 14 && low.layers(true) == 42, "low has one box, and room for storms");
     for (const auto tier : {render::SkyTier::low, render::SkyTier::medium, render::SkyTier::high}) {
         const auto z = cloudSizes(tier);
         expect((z.heights - 1) % 3 == 0 && (z.stormHeights - 1) % 3 == 0, "four heights share a texel and neighbours share one");

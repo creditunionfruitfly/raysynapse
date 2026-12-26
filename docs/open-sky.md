@@ -145,9 +145,11 @@ The sky draws rain in the distance. [Weather](weather.md) adds rain, snow, fog a
 
 | Tier | Clouds | GPU time at 1080p | Memory at 1080p |
 |---|---|---|---|
-| `low` | One picture of the whole sky, renewed over many frames. For phones and small laptops | TBD | TBD |
+| `low` | Worked out for each view, at an eighth of its pixels across and down, with long steps. For phones and small laptops | TBD | TBD |
 | `medium` | Worked out for each view, at a quarter of its pixels across and down | TBD | TBD |
 | `high` | More pixels, more steps, finer light. For a fast graphics card | TBD | TBD |
+
+On `medium`, about half of the rays through the clouds rest in each frame, where the picture already knows what is there. `high` traces all of them in every frame.
 
 A clear sky costs the air alone: TBD ms and TBD MB. Clouds take memory when you first ask for them. They are made over some frames without a stop, and `openSkyState().cloudsComing` is true until they show. A storm needs a larger map than fair weather. The first frame after a [camera cut](cameras.md) does more work than the next.
 
@@ -155,7 +157,7 @@ On the processor the sky takes TBD ms a frame. Reading `openSkyState().bytes` te
 
 ## Limits
 
-- **Every tier draws the same sky.** On `low`, clouds are softer, follow a change more slowly, do not light up in a flash and cannot be flown through. The game reads what ran in `openSkyState().tier`, and why in `reason`.
+- **Every tier draws the same sky.** On `low`, clouds are coarser, and their edges show steps when you look closely. A picture less than 256 pixels wide, and what a mirror shows of the sky, have softer clouds that follow a change over half a second. The game reads what ran in `openSkyState().tier`, and why in `reason`.
 - **If a device cannot make the clouds,** the sky with sun, moon, stars and air still draws.
 - **Up to four storms.** Fair weather fills the rest of the sky by itself.
 - **Glass, fire and particles** show in front of a cloud that hangs before them.
