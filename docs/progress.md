@@ -2,6 +2,27 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Glass in the air, the shade and the rain of a browser
+
+27 December 2026 · [Open sky](open-sky.md) · [Rain and snow](rain-and-snow.md) · [How it works](engineering/how-it-works.md) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** What blends, and cut-outs with several samples, got no far air, no cloud shade and no rain from the sky in a browser. These surfaces draw with the whole camera program, and the switch for those parts was off in it. Now it is on whenever a game has a sky or weather. The texts of the programs did not change. Direct3D 12 was not affected.
+
+A white plate under a sky, one half solid and one half a blended material with nothing to see through. The light of the blended half against the solid one, red, green and blue:
+
+| Place | Before | After |
+|---|---:|---:|
+| 400 m away | 0.996, 0.994, 0.990 | 1.000 |
+| 1,500 m away | 0.978, 0.967, 0.953 | 1.000 |
+| 5,000 m away | 0.888, 0.856, 0.823 | 1.000 |
+| Near, in rain of 10 mm an hour | 2.17 | within 2 % |
+
+`open-sky.mjs` draws both as `panes` and `wet-panes`.
+
+**The largest surface shader of a game.** A shader of the game with lobes, shadow pages, probes, screen reflections, ambient occlusion and contact shadows, which reads what is behind it, was drawn in a downpour. Blended and solid gave the same light, and both came within 2 % of a stock material beside them, dry and wet. It also drew with fog, and with fire volumes and four samples. A processor instead of a graphics card compiled the program in 6 seconds, but showed no picture within the 170 seconds that it was given.
+
+**Not checked.** The cost of a frame with much glass.
+
 ## A black strip on land 400 km wide
 
 27 December 2026 · [Contact in probe light](ambient-occlusion.md#contact-shadows-for-probes) · `kit-check-open-sky` · Direct3D 12 on the processor of a Windows runner (WARP)
