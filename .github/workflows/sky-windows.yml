@@ -127,3 +127,39 @@ jobs:
           name: windows-drawn
           path: out/drawn
           if-no-files-found: ignore
+
+  # A game made with ./dev new, with sky and weather turned on as the guides say.
+  game:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@a8198c4bff370c8506180b035930dea56dbd5288
+        with:
+          version: 12.29.0
+      - name: Make the game and turn on sky and weather
+        shell: bash
+        run: |
+          ./dev new "$RUNNER_TEMP/rainy-game"
+          node tools/turn-on.mjs "$RUNNER_TEMP/rainy-game" open-sky rain-and-snow
+          cd "$RUNNER_TEMP/rainy-game"
+          ./dev build --windows
+      - name: Draw it
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/rainy-game"
+          node "$GITHUB_WORKSPACE/tools/draw-windows.mjs" "$GITHUB_WORKSPACE/out/drawn/game" --frames 40 --size 480x270 --state rendering.openSky=low --state rendering.openSkyReason= \
+            --state rendering.weather.reason= --state rendering.weather.sheltered=true --state rendering.bounceLight=probes out/windows/player/playtest.exe:high:debug
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: game-drawn
+          path: out/drawn/game
+          if-no-files-found: ignore

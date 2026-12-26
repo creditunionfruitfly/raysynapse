@@ -277,6 +277,22 @@ jobs:
           ls dist/windows/shaders/*.dxil > /dev/null
           dist/windows/ArchiveGame.exe --help
 
+      # Kit check stages its programs in an order of its own. A game that starts from the template has to get all of them too.
+      - name: Turn on sky and weather in the new game as the guides say
+        shell: bash
+        working-directory: ${{ runner.temp }}/archive-game
+        run: |
+          node "$GITHUB_WORKSPACE/tools/turn-on.mjs" . open-sky rain-and-snow
+          ./dev build --${{ matrix.player }}
+
+      - name: Draw that game with Direct3D 12
+        if: matrix.player == 'windows'
+        shell: bash
+        working-directory: ${{ runner.temp }}/archive-game
+        run: |
+          node "$GITHUB_WORKSPACE/tools/draw-windows.mjs" "$GITHUB_WORKSPACE/out/drawn/game" --frames 40 --size 480x270 --state rendering.openSky=low --state rendering.openSkyReason= \
+            --state rendering.weather.reason= --state rendering.weather.sheltered=true --state rendering.bounceLight=probes out/windows/player/playtest.exe:high:debug
+
       # The browser builds of these examples are made with the site.
       - name: Build Physics Yard and Toy Town for Windows
         if: matrix.player == 'windows'
