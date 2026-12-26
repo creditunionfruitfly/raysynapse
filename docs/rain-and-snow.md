@@ -4,7 +4,7 @@ Rain, snow, fog and dust around the camera, wet streets with puddles, and snow t
 
 ## Turn it on
 
-**Weather is off** because rain needs a sky, a sun and a clock that fit it. Add `engine_stage_weather(game)` to CMakeLists.txt. In `raster.hpp` add `q.weather = true;` after `q.shaders = looks::shaders;` in `prepared`. In `effects` add `fx.weather.precipitation = 10;` and `fx.groundWater.wetness = 1;` before `return fx;`. Set `fx.weather.seconds` to your game time each frame, or the drops hang still. Take the two numbers away for a dry day.
+**Weather is off** because rain needs a sky, a sun and a clock that fit it. Add `engine_stage_weather(game)` to CMakeLists.txt. In `raster.hpp` include `engine/render/weather-sky.hpp` and add `q.weather = true;` after `q.shaders = looks::shaders;` in `prepared`. In `effects` add `fx.weather.precipitation = 10;`, `fx.groundWater.wetness = 1;` and `fx.openSky = engine::render::weatherSky(fx.openSky, fx.weather, fx.groundWater);` before `return fx;`. The last one closes the clouds of an [open sky](open-sky.md) over the rain. Set `fx.weather.seconds` to your game time each frame, or the drops hang still. Take the two numbers away for a dry day.
 
 ### Use your own loop
 

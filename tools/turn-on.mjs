@@ -11,10 +11,10 @@ const guides = join(import.meta.dirname, '..', 'docs');
 export function wordsOf(guide) {
   const text = readFileSync(join(guides, `${guide}.md`), 'utf8');
   const said = /^\*\*[^*]+ (?:is|are) off\*\*.*$/m.exec(text.slice(text.indexOf('\n## Turn it on')))?.[0] ?? '';
-  const build = /Add `([^`]+)` to CMakeLists\.txt/.exec(said), setup = /In `raster\.hpp` add `([^`]+)` after `([^`]+)` in `(\w+)`/.exec(said);
+  const build = /Add `([^`]+)` to CMakeLists\.txt/.exec(said), setup = /In `raster\.hpp` (?:include `([^`]+)` and )?add `([^`]+)` after `([^`]+)` in `(\w+)`/.exec(said);
   const frame = /In `(\w+)` add (`[^`]+`(?:(?:,| and) `[^`]+`)*) before `([^`]+)`/.exec(said);
   if (!build || !setup || !frame) throw Error(`docs/${guide}.md does not say what to add to CMakeLists.txt and raster.hpp`);
-  return { build: build[1], setup: { add: [setup[1]], after: setup[2], in: setup[3] },
+  return { build: build[1], include: setup[1], setup: { add: [setup[2]], after: setup[3], in: setup[4] },
     frame: { add: [...frame[2].matchAll(/`([^`]+)`/g)].map(([, line]) => line), before: frame[3], in: frame[1] } };
 }
 
@@ -30,12 +30,23 @@ function addTo(source, { add, after, before, in: name }) {
   throw Error(`${name} in raster.hpp has no line ${after ?? before}`);
 }
 
+// Changes a file and keeps its line endings. Git writes those of Windows there.
+function change(file, how) {
+  const text = readFileSync(file, 'utf8'), windows = text.includes('\r\n'), changed = how(text.replaceAll('\r\n', '\n'));
+  writeFileSync(file, windows ? changed.replaceAll('\n', '\r\n') : changed);
+}
+
 export function turnOn(folder, names) {
-  for (const { build, setup, frame } of names.map(wordsOf)) {
-    const cmake = join(folder, 'CMakeLists.txt'), raster = join(folder, 'raster.hpp'), lines = readFileSync(cmake, 'utf8').split('\n');
-    lines.splice(lines.findLastIndex((line) => /^engine_stage_(?!material)\w+\(game\)/.test(line)) + 1, 0, build);
-    writeFileSync(cmake, lines.join('\n'));
-    writeFileSync(raster, addTo(addTo(readFileSync(raster, 'utf8'), setup), frame));
+  for (const { build, include, setup, frame } of names.map(wordsOf)) {
+    change(join(folder, 'CMakeLists.txt'), (text) => {
+      const lines = text.split('\n');
+      lines.splice(lines.findLastIndex((line) => /^engine_stage_(?!material)\w+\(game\)/.test(line)) + 1, 0, build);
+      return lines.join('\n');
+    });
+    change(join(folder, 'raster.hpp'), (text) => {
+      const source = addTo(addTo(text, setup), frame);
+      return include ? source.replace(/^#include/m, `#include <${include}>\n$&`) : source;
+    });
   }
 }
 
