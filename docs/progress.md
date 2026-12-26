@@ -2,6 +2,31 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Clusters for models with baked values, stopped
+
+26 December 2026 · [Baked static light](baked-light.md), [Virtual geometry](virtual-geometry.md) · A drawing on the processor, no renderer · Rendering P4.5
+
+**Outcome.** Models with baked values for their vertices keep their detail levels. Two ways to draw them from clusters did not meet the limits, which stood before the trial: at least as close to every triangle as detail levels at 5, 15 and 45 m, with at most as many triangles, and with even light at most 5% more triangles than clusters without values. The number of triangles stood in for time. No time was taken.
+
+A flat wall of 8 by 4 m and 80,000 triangles has a hard shadow edge across it. Each cell has the triangles and the share of 8 by 8 blocks that differ from every triangle by more than 2 of 255.
+
+| Way | 5 m | 15 m | 45 m |
+|---|---:|---:|---:|
+| Detail levels | 1,249, 9.73% | 1,249, 14.06% | 1,249, 15.28% |
+| Clusters of today | 6,949, 4.72% | 77, 42.19% | 77, 44.44% |
+| The size of a triangle counts as error | 80,000, 0.00% | 29,310, 5.08% | 2,493, 15.28% |
+| Light error for each copy and group, the smallest factor that is as close | 39,128, 0.00% | 14,575, 6.84% | 2,493, 15.28% |
+
+**Light error.** For each group and copy it is the light that lands wrong on a simplified triangle, over the length of that triangle, and never less than that of the groups below. With even light it adds no triangle. One factor weighs it against the shape. Of 441 factors from 0.01 to 0.8 none meets both limits at any distance. With at most 1,249 triangles it comes to 14.45% at 15 m and 19.44% at 45 m. A group has about 2,000 triangles, and 1,000 once it is simplified. The whole wall as a detail level has 1,249, so clusters cannot follow the edge at that size.
+
+**The limit at 5 m** is not met by clusters of today either, with even light too: their shape alone asks for 6,949 triangles.
+
+**On relief** clusters of today are already as close as detail levels or closer at all three distances, with two to four times as many triangles. On a rough wall at 15 m it is 7.23 against 10.35%, with 18,465 against 4,998. That misses the limit on triangles and says nothing about time: 24 [bodies](#clusters-beside-baked-light) close up drew faster from clusters than from detail levels on Windows. Nobody has timed a still model with baked values.
+
+**Cost of the light error.** One byte for each group, 78 for this wall and copy. 4 ms a copy for each 100,000 triangles, after 5 to 12 seconds once for the mesh, in plain JavaScript on a busy computer.
+
+**What is known for a second try.** A corner of a simplified triangle takes its value by walking along the mesh from the vertex it came from. A wall of 1 cm that is bright on one side then leaks into 0.47% of the blocks at 5 m, where detail levels leak into 1.40%, and into none at 15 and 45 m. The nearest place alone leaks into 12 to 87%.
+
 ## Clusters beside baked light
 
 26 December 2026 · [Virtual geometry](virtual-geometry.md) with [baked light](baked-light.md) · D3D12 and Chromium WebGPU on an RTX 4090 · 960 × 540
@@ -30,6 +55,8 @@ A browser has the same shares. A body whose shader could move its vertices comes
 | One frame of its own, without a history | 3 | 3 |
 | Light held still, with a history | 2 | 3 |
 | Light that rises in every frame, with a history | 5 (the sun), 6 in a browser | 7 |
+
+In a browser the star also misses this limit under a rising sun with nothing baked: 0.19% of the blocks against 0.12% with its simpler versions. The largest difference is 7.2 in both. On Windows it is 0.19% against 0.14%, which the limit allows.
 
 At next to no error no block differs. A history lags behind light that rises, and a little further where clusters have simplified the surface: by 11.1 codes against 8.9 in one of these blocks. Over the whole body the two differ by 0.01 codes on average. The largest difference is the same with simpler versions, 5.8. The check reports the miss and has two limits of its own for this: without a history baked light adds no block, and where it rises at most two to those of a rising sun.
 
