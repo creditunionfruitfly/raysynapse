@@ -526,9 +526,19 @@ class CloudWork {
             const auto way = glm::vec2(frame.forward.x, frame.forward.z);
             low.schedule.frame(cloud, tasks, frame.forward.w > 0 ? glm::vec2(0) : way);
             run(shape);
+            // A block of the light volume in each frame keeps up with a usual day. More are due when the light turns fast,
+            // and all of them in a few frames when it jumps, or at once behind a cut.
+            const auto light = glm::vec3(lamp.toLight);
+            if (litFrom == glm::vec3(0))
+                litFrom = light;
+            due = std::min(float(CloudDepths::blocks), due + glm::degrees(glm::distance(light, litFrom)) * CloudDepths::blocks / CloudDepths::behind);
+            litFrom = light;
             // On the low tier the light volume and the picture of the whole sky take turns.
-            if (s.tier != render::SkyTier::low || row % PACE != 0)
-                blocks = CloudDepths::due(lit++, cloudTier(s.tier).blocks);
+            if (s.tier != render::SkyTier::low || row % PACE != 0 || once) {
+                const unsigned many = std::clamp(unsigned(std::ceil(due)), cloudTier(s.tier).blocks, once ? CloudDepths::blocks : CloudDepths::most);
+                blocks = CloudDepths::due(lit, many);
+                lit = (lit + many) % CloudDepths::blocks, due = std::max(0.f, due - float(many));
+            }
         }
         if (blocks.empty())
             return;
@@ -707,7 +717,9 @@ class CloudWork {
     std::array<float, 3> gains{1, 1, 1}; // Exposure of the three pictures of the whole sky.
     unsigned older = 0, newer = 0, next = 1, turn = 0, idle = 0;
     unsigned row = 0; // Frames in the turn of the picture of the whole sky.
-    unsigned lit = 0; // Frames that renewed a part of the light volume.
+    unsigned lit = 0; // The next block of the light volume.
+    float due = 0;    // Blocks of it that the light has turned away from.
+    glm::vec3 litFrom{0};
     bool begun = false; // Shadow and whole sky are there.
     bool drawn = false; // Clouds have been in a picture.
     bool first = true;  // Nobody has seen a picture yet.

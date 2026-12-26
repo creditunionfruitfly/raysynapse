@@ -605,6 +605,24 @@ void clouds() {
         expect(work.clouds.on && work.clouds.own && work.clouds.high == CLOUD_NOTHING, "low clouds alone");
     }
     expect(most <= 16, "a small share of the maps in each frame: " + std::to_string(most));
+    // The light in clouds keeps up with the sun, whether it goes, races or jumps.
+    {
+        const auto calm = sky;
+        const auto blocks = [&](float degrees, bool cut = false) {
+            sky.sun = glm::vec3(glm::rotate(glm::mat4(1), glm::radians(degrees), {0, 0, 1}) * glm::vec4(sky.sun, 0));
+            step(0, {1920, 1080}, cut);
+            return std::ranges::count_if(work.clouds.list.before, [](const auto& p) { return p.program == CLOUD_MAKE_DEPTHS; });
+        };
+        expect(blocks(0) == 1 && blocks(.005f) == 1 && blocks(0) == 1, "one block for a usual day");
+        int all = 0;
+        for (int i = 0; i < 30; ++i)
+            all += int(blocks(.1f));
+        expect(all >= 90 && all <= 110, "a turn while a fast sun goes on by a degree and a half: " + std::to_string(all));
+        expect(blocks(20) == 12 && blocks(0) == 12 && blocks(0) == 12 && blocks(0) == 12 && blocks(0) == 1, "all in four frames after a jump");
+        expect(blocks(20, true) == CloudDepths::blocks && blocks(0) == 1, "and at once behind a cut");
+        sky = calm;
+        step(0, {1920, 1080}, true);
+    }
     // Lightning reaches the constants of the march, the picture and the list of lines, and is gone after a second.
     {
         const auto calm = sky;
