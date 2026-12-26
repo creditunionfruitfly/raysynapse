@@ -15,7 +15,7 @@
 
 namespace engine::render {
 // How much work the sky may take. Every tier shows the same sky and lights the scene with it.
-//   low     clouds come from one picture of the whole sky that is renewed over many frames
+//   low     clouds are worked out for each view, at an eighth of its pixels across and down, with long steps
 //   medium  clouds are worked out for each view, at a quarter of its pixels across and down
 //   high    finer clouds and light, for a fast graphics card
 enum class SkyTier { off, low, medium, high };

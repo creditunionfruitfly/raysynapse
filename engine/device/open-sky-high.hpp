@@ -100,7 +100,11 @@ struct HighSize {
     }
 }
 inline constexpr glm::uvec2 highAirSize{64, 320};                                        // rgba16f, dispatch {8, 5, 2} each view.
-[[nodiscard]] constexpr glm::uvec2 highPictureSize(glm::uvec2 view) { return (view + 1u) / 2u; } // rgba16f, each view.
+// rgba16f, each view.
+[[nodiscard]] constexpr glm::uvec2 highPictureSize(glm::uvec2 view, render::SkyTier tier) {
+    const unsigned part = tier == render::SkyTier::low ? 4 : 2;
+    return (view + part - 1u) / part;
+}
 
 // One dispatch that makes a part of a map, 8 x 8 texels a group. Level 0 comes from the program of the map, and any other
 // from csHighMips, which reads the level before. Steps of one map do not depend on each other within a level.
