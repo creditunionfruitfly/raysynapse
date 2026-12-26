@@ -273,6 +273,11 @@ void packing() {
     const auto night = gpu::detail::skyFrame(sky);
     near(night.stars[0].w * detail::sunLux / sky.sunlight, .25 * 2.54e-6, 1e-12, "a quarter of the lux of a star of magnitude 0");
     expect(gpu::detail::skyStarCount(night, SkyTier::high) > gpu::detail::skyStarCount(night, SkyTier::low), "more stars for a fast card");
+    for (const auto tier : {SkyTier::low, SkyTier::medium, SkyTier::high}) {
+        sky.tier = tier;
+        expect(gpu::detail::skyFrame(sky).optics.z == (tier == SkyTier::low ? 0 : 1), "the faintest stars above the low tier alone");
+    }
+    sky.tier = OpenSky{}.tier;
     near(f.haze.w, 1.2, 1e-6, "haze height in kilometres");
     near(f.ground.w, 6360, 1e-3, "radius in kilometres");
     near(f.ozone.w, 25, 1e-6, "ozone height in kilometres");

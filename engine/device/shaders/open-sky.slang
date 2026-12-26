@@ -42,7 +42,7 @@ struct SkyFrame {
     float4 glow;       // How much more the air shines along the horizon, less 1. See skyBand. Then how much stars flicker.
     float4 cloudColor; // Scale of the light of clouds that comes straight from sun or moon. w: contrast of their shade.
     float4 cloudShade; // Scale of the light of the sky in them. w: brightness of their rim before the sun.
-    float4 optics;     // Brightness of rings around sun and moon, of the rainbow.
+    float4 optics;     // Brightness of rings around sun and moon, of the rainbow. z: 1 with the faintest stars, see starCarpet.
     float4 starLook;   // Light of faint stars beside that of bright ones, size of all, strength of their colours, of their wings.
     float4 galaxyLook; // Scale of the light of the milky way. w: its contrast.
     float4 nightLook;  // Of its red gas, of the glow close around sun and moon, darkening of the sun's edge, shooting stars in an hour.

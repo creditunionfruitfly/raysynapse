@@ -79,8 +79,10 @@ SkyResult psOpenSky(SkyVarying i) {
         if(dot(d,sky.moon.xyz)<cos(sky.moon.w) && skyGround(h,d.y)<=0.) { // The moon hides it.
             float3 m=starMap(d); float band;
             behind=milkyWay(galaxy,smooth,clear,m,band);
-            float3 front=starMap(normalize(float3(frame.vp.x.w,frame.vp.y.w,frame.vp.z.w)+1e-20));
-            discs+=clear*starCarpet(m,front,sqrt(dot(dx,dx)*dot(dy,dy)),band);
+            [branch] if(sky.optics.z>0.) {
+                float3 front=starMap(normalize(float3(frame.vp.x.w,frame.vp.y.w,frame.vp.z.w)+1e-20));
+                discs+=clear*starCarpet(m,front,sqrt(dot(dx,dx)*dot(dy,dy)),band);
+            }
         }
     }
     float3 own=0;

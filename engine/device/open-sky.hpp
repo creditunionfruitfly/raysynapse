@@ -46,7 +46,7 @@ struct SkyFrame {
     glm::vec4 glow;                  // horizonGlow less 1, twinkle.
     glm::vec4 cloudColor;            // w: cloudContrast.
     glm::vec4 cloudShade;            // w: silver.
-    glm::vec4 optics;                // halo, rainbow.
+    glm::vec4 optics;                // halo, rainbow, 1 if the picture of the sky holds the faintest stars.
     glm::vec4 starLook;              // faintStars, starSize, starColor, starGlow.
     glm::vec4 galaxyLook;            // w: galaxyContrast.
     glm::vec4 nightLook;             // nebulae, aureole, sunEdge, OpenSky::shootingStars.
@@ -81,7 +81,7 @@ inline SkyFrame skyFrame(const render::OpenSky& s, double h = 0) {
     f.glow = {look.horizonGlow - 1, look.twinkle, 0, 0};
     f.cloudColor = {glm::vec3(sky::tintWaves(look.cloudColor)), look.cloudContrast};
     f.cloudShade = {glm::vec3(sky::tintWaves(look.cloudShade)), look.silver};
-    f.optics = {look.halo, look.rainbow, 0, 0};
+    f.optics = {look.halo, look.rainbow, s.tier > render::SkyTier::low ? 1.f : 0.f, 0};
     f.starLook = {look.faintStars, look.starSize, look.starColor, look.starGlow};
     f.galaxyLook = {glm::vec3(sky::tintWaves(look.galaxyColor)), look.galaxyContrast};
     f.nightLook = {look.nebulae, look.aureole, look.sunEdge, s.shootingStars};
