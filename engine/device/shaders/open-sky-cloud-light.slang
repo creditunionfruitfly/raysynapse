@@ -287,12 +287,13 @@ void csCloudDepths(uint3 id:SV_DispatchThreadID) {
             }
             [branch] if(s>free.y) { float clear; away+=cloudCoarse(p-way*s,clear)*CLOUD_TURNED*(b-a)*near; free.y=s+.9*clear; }
         }
-        // Then all the way out of the layer, or a low sun would shine through a cloud far off.
-        const int more=14;
-        [loop] for(int i=0;i<more;++i) {
-            float a=float(i)/more, b=float(i+1)/more; a=OWN_WINDOW+a*a*30.; b=OWN_WINDOW+b*b*30.;
+        // Then all the way out of the layer, or a low sun would shine through a cloud far off. Below ten degrees a section
+        // is no wider than a cloud, or the light would slip through between two looks. A higher sun leaves the layer soon.
+        float b=OWN_WINDOW, widest=lerp(1.,5.,smoothstep(.12,.19,way.y));
+        [loop] for(int i=0;i<32;++i) {
+            float a=b; b=a+min(.153*(2*i+1),widest);
             float s=.5*(a+b), y=p.y+way.y*s+s*s/(2.*sky.ground.w);
-            if(y>l.y+.05 || other>12.) break;
+            if(y>l.y+.05 || other>12. || a>OWN_WINDOW+29.9) break;
             [branch] if(s>free.x) { float clear; other+=cloudCoarse(float3(p.x+way.x*s,y,p.z+way.z*s),clear)*CLOUD_TURNED*(b-a); free.x=s+.9*clear; }
         }
         depthsOut.Store(int3(int2(lamp.block.xy)+int2(id.xy),k+level*DEPTHS_HIGH),float4(min(own,6e4),min(away,6e4),open[k],exp(-other)));
