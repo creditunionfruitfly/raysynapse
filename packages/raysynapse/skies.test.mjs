@@ -23,7 +23,7 @@ const run = (name) => {
 
 test('every sky has the numbers of skies.hpp', () => {
   const names = [...source.matchAll(/inline State (\w+)\([^)]*\) \{\n\s*State s;\n\s*s\.sky\.sun/g)].map((match) => match[1]);
-  assert.equal(names.length, 15);
+  assert.equal(names.length, 16);
   assert.deepEqual(Object.keys(skies), names);
   for (const name of names) assert.deepEqual(skies[name], run(name), name);
 });

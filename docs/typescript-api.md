@@ -2142,6 +2142,11 @@ export interface OpenSky {
      */
     starTurn: number;
     /**
+     * How many fall in an hour of a dark night, one at a time. [0, 900].
+     * @defaultValue 0
+     */
+    shootingStars: number;
+    /**
      * Seconds of the game, for months. The clouds change their shape with it.
      * @defaultValue 0
      */
@@ -2539,6 +2544,54 @@ export interface SkyLook {
      * @defaultValue 1
      */
     twinkle: number;
+    /**
+     * Light of the faint stars beside that of the bright ones. 0 leaves some hundred bright ones. [0,
+     * 10].
+     * @defaultValue 1
+     */
+    faintStars: number;
+    /**
+     * Width of all stars, 1 is a spot of 1.4 pixels. Their light grows with their area. [.5, 4].
+     * @defaultValue 1
+     */
+    starSize: number;
+    /**
+     * The faint wings of light around bright stars, which a lens and an eye add. 0 draws points. [0,
+     * 10].
+     * @defaultValue 1
+     */
+    starGlow: number;
+    /**
+     * Strength of the colours of stars. 0 makes all of them white. [0, 3].
+     * @defaultValue 1
+     */
+    starColor: number;
+    /**
+     * Scales the light of the milky way. [0, 8] each.
+     * @defaultValue [1, 1, 1]
+     */
+    get galaxyColor(): Vector3Tuple;
+    set galaxyColor(value: Vec3);
+    /**
+     * Of the milky way: more makes its dust darker and its clouds of stars brighter. [0, 3].
+     * @defaultValue 1
+     */
+    galaxyContrast: number;
+    /**
+     * Brightness of the red gas in it. [0, 10].
+     * @defaultValue 1
+     */
+    nebulae: number;
+    /**
+     * Brightness of the glow that haze makes close around sun and moon. [0, 10].
+     * @defaultValue 1
+     */
+    aureole: number;
+    /**
+     * How much darker the disc of the sun is at its edge. 0 is an even disc. [0, 4].
+     * @defaultValue 1
+     */
+    sunEdge: number;
     /**
      * Scales the light of the air in front of surfaces and clouds. Fades where they meet the sky. [0,
      * 8] each.

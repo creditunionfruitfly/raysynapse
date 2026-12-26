@@ -150,6 +150,10 @@ inline SkyLook blendLook(const SkyLook& a, const SkyLook& b, double t) {
     c.saturation = mixed(a.saturation, b.saturation, t), c.dusk = mixed(a.dusk, b.dusk, t), c.horizonGlow = mixed(a.horizonGlow, b.horizonGlow, t);
     c.nightColor = mixed(a.nightColor, b.nightColor, t), c.nightVision = mixed(a.nightVision, b.nightVision, t);
     c.nightLight = mixedRatio(a.nightLight, b.nightLight, t), c.galaxy = mixedRatio(a.galaxy, b.galaxy, t), c.twinkle = mixed(a.twinkle, b.twinkle, t);
+    c.faintStars = mixed(a.faintStars, b.faintStars, t), c.starSize = mixed(a.starSize, b.starSize, t), c.starGlow = mixed(a.starGlow, b.starGlow, t);
+    c.starColor = mixed(a.starColor, b.starColor, t), c.galaxyColor = mixed(a.galaxyColor, b.galaxyColor, t);
+    c.galaxyContrast = mixed(a.galaxyContrast, b.galaxyContrast, t), c.nebulae = mixed(a.nebulae, b.nebulae, t);
+    c.aureole = mixed(a.aureole, b.aureole, t), c.sunEdge = mixed(a.sunEdge, b.sunEdge, t);
     c.airTint = mixed(a.airTint, b.airTint, t), c.airReach = float(1 / ((1 - t) / a.airReach + t / b.airReach));
     c.cloudColor = mixed(a.cloudColor, b.cloudColor, t), c.cloudShade = mixed(a.cloudShade, b.cloudShade, t);
     c.cloudContrast = mixed(a.cloudContrast, b.cloudContrast, t), c.silver = mixed(a.silver, b.silver, t);
@@ -194,7 +198,7 @@ inline LightningLook blendLightning(const LightningLook& a, const LightningLook&
     s.sunlight = detail::mixed(a.sunlight, b.sunlight, t), s.sunColor = detail::mixed(a.sunColor, b.sunColor, t);
     s.moonlight = detail::mixedRatio(a.moonlight, b.moonlight, t), s.moonColor = detail::mixed(a.moonColor, b.moonColor, t);
     s.sunSize = detail::mixedRatio(a.sunSize, b.sunSize, t), s.moonSize = detail::mixedRatio(a.moonSize, b.moonSize, t);
-    s.stars = detail::mixedRatio(a.stars, b.stars, t);
+    s.stars = detail::mixedRatio(a.stars, b.stars, t), s.shootingStars = detail::mixed(a.shootingStars, b.shootingStars, t);
     s.starTurn = float(a.starTurn + std::remainder(double(b.starTurn) - a.starTurn, 2 * detail::skyPi) * t);
     s.air = detail::blendAir(a.air, b.air, t);
     s.clouds = detail::blendClouds(a.clouds, b.clouds, t);

@@ -273,6 +273,11 @@ void packing() {
     const auto night = gpu::detail::skyFrame(sky);
     near(night.stars[0].w * detail::sunLux / sky.sunlight, .25 * 2.54e-6, 1e-12, "a quarter of the lux of a star of magnitude 0");
     expect(gpu::detail::skyStarCount(night, SkyTier::high) > gpu::detail::skyStarCount(night, SkyTier::low), "more stars for a fast card");
+    for (const auto tier : {SkyTier::low, SkyTier::medium, SkyTier::high}) {
+        sky.tier = tier;
+        expect(gpu::detail::skyFrame(sky).optics.z == (tier == SkyTier::low ? 0 : 1), "the faintest stars above the low tier alone");
+    }
+    sky.tier = OpenSky{}.tier;
     near(f.haze.w, 1.2, 1e-6, "haze height in kilometres");
     near(f.ground.w, 6360, 1e-3, "radius in kilometres");
     near(f.ozone.w, 25, 1e-6, "ozone height in kilometres");
@@ -299,6 +304,21 @@ void packing() {
     auto v = f;
     sky.air.seaLevel = 500;
     gpu::detail::skyView(v, sky, view, nullptr, {640, 480}, {.25f, -.25f}, {0, 0}, .016f, 70000, 2);
+    // The faintest stars fade in a picture that is too wide for its pixels, by the pixel in its middle.
+    const auto faintest = [&](float fov, unsigned width, unsigned height, SkyTier tier) {
+        const float t = std::tan(glm::radians(fov) / 2);
+        gpu::detail::FogBasis eye = view;
+        eye.right = {t * float(width) / float(height), 0, 0}, eye.up = {0, t, 0};
+        sky.tier = tier;
+        auto one = gpu::detail::skyFrame(sky);
+        gpu::detail::skyView(one, sky, eye, nullptr, {width, height}, {0, 0}, {0, 0}, .016f, 1, 1);
+        sky.tier = OpenSky{}.tier;
+        return one.optics.z;
+    };
+    near(faintest(74, 1920, 1080, SkyTier::medium), 1, 1e-6, "all of them in a wide picture of full size");
+    const float some = faintest(74, 1280, 720, SkyTier::medium);
+    expect(some > .2f && some < .9f && faintest(100, 960, 540, SkyTier::high) == 0, "fewer in a small one and none in a tiny one");
+    expect(faintest(40, 1920, 1080, SkyTier::low) == 0, "none on the low tier");
     near(v.eye.w, 1, 1e-6, "height above the sea");
     expect(v.previousEye.w == 0 && glm::vec3(v.previousForward) == view.forward, "a first frame has no history");
     near(v.clock.z, 70000 % 65536, 0, "the frame number wraps");
@@ -426,11 +446,28 @@ void track() {
     sky.sun = {1, -.3f, 0};
     for (int i = 0; i < 80; ++i) {
         const auto s = step(0);
-        expect(s.strips <= 1 && s.strip + s.strips <= gpu::detail::skyGalaxyStrips, "one strip in a frame");
+        expect(s.strips <= 1 && (s.strip + s.strips) * gpu::detail::skyGalaxyStrip <= s.galaxy.y, "one strip in a frame");
         strips += s.strips;
     }
-    expect(strips == gpu::detail::skyGalaxyStrips, "all of the milky way");
-    expect(gpu::detail::SkyTrack(1).step(0, sky, camera, {64, 64}, {0, 0}, 1, false).strips == gpu::detail::skyGalaxyStrips, "at once in a first frame");
+    const auto rows = [](SkyTier tier) { return gpu::detail::skyGalaxySize(tier).y / gpu::detail::skyGalaxyStrip; };
+    expect(strips == rows(sky.tier), "all of the milky way");
+    expect(gpu::detail::SkyTrack(1).step(0, sky, camera, {64, 64}, {0, 0}, 1, false).strips == rows(sky.tier), "at once in a first frame");
+    const auto before = sky.tier;
+    for (const auto tier : {SkyTier::low, SkyTier::medium, SkyTier::high}) {
+        const auto size = gpu::detail::skyGalaxySize(tier);
+        expect(size.x % 8 == 0 && size.y % gpu::detail::skyGalaxyStrip == 0, "whole strips");
+        if (size == gpu::detail::skyGalaxySize(sky.tier))
+            continue;
+        sky.tier = tier;
+        strips = 0;
+        for (int i = 0; i < 40; ++i) {
+            const auto s = step(0);
+            expect(s.galaxy == size, "a picture of the size for this quality");
+            strips += s.strips;
+        }
+        expect(strips == rows(tier), "and drawn again when that changes");
+    }
+    sky.tier = before;
     sky.sun = {.45f, .8f, .4f};
     gpu::detail::SkyTrack alone(4);
     unsigned drove = 0;
@@ -985,7 +1022,11 @@ void look() {
         Field{"airReach", [](SkyLook& l) -> float& { return l.airReach; }, .05f, 20}, Field{"cloudColor", [](SkyLook& l) -> float& { return l.cloudColor.y; }, 0, 8},
         Field{"cloudShade", [](SkyLook& l) -> float& { return l.cloudShade.z; }, 0, 8}, Field{"cloudContrast", [](SkyLook& l) -> float& { return l.cloudContrast; }, 0, 4},
         Field{"silver", [](SkyLook& l) -> float& { return l.silver; }, 0, 10}, Field{"halo", [](SkyLook& l) -> float& { return l.halo; }, 0, 10},
-        Field{"rainbow", [](SkyLook& l) -> float& { return l.rainbow; }, 0, 10}};
+        Field{"rainbow", [](SkyLook& l) -> float& { return l.rainbow; }, 0, 10}, Field{"faintStars", [](SkyLook& l) -> float& { return l.faintStars; }, 0, 10},
+        Field{"starSize", [](SkyLook& l) -> float& { return l.starSize; }, .5f, 4}, Field{"starGlow", [](SkyLook& l) -> float& { return l.starGlow; }, 0, 10},
+        Field{"starColor", [](SkyLook& l) -> float& { return l.starColor; }, 0, 3}, Field{"galaxyColor", [](SkyLook& l) -> float& { return l.galaxyColor.y; }, 0, 8},
+        Field{"galaxyContrast", [](SkyLook& l) -> float& { return l.galaxyContrast; }, 0, 3}, Field{"nebulae", [](SkyLook& l) -> float& { return l.nebulae; }, 0, 10},
+        Field{"aureole", [](SkyLook& l) -> float& { return l.aureole; }, 0, 10}, Field{"sunEdge", [](SkyLook& l) -> float& { return l.sunEdge; }, 0, 4}};
     const auto refused = [](const OpenSky& s) -> std::string {
         try {
             validateOpenSky(s);
@@ -1016,7 +1057,7 @@ void look() {
             expect(c.sky == detail::skyPlain && c.own == detail::skyPlain, "a neutral look changes no bit of the colours");
             const auto f = skyFrame(at(height), h);
             expect(f.own[0].w == 0 && f.airTint == glm::vec4(0, 0, 0, 1) && f.glow == glm::vec4(0, 1, 0, 0) && f.cloudColor == glm::vec4(1) &&
-                       f.cloudShade == glm::vec4(1) && f.optics == glm::vec4(1, 1, 0, 0),
+                       f.cloudShade == glm::vec4(1) && f.optics == glm::vec4(1, 1, 0, 0) && f.starLook == glm::vec4(1) && f.galaxyLook == glm::vec4(1) && f.nightLook == glm::vec4(1, 1, 1, 0),
                    "nor of the constants");
         }
     // The night comes with the end of dusk, and never where the sun still shines.
@@ -1095,7 +1136,7 @@ void look() {
         auto& v = f.value(s.look);
         v = v == 0 ? .5f : 1.5f * v;
         const std::string name = f.name;
-        const bool gathered = name != "galaxy" && !name.starts_with("air") && !name.starts_with("cloud") && name != "silver" && name != "halo" && name != "rainbow" && name != "dusk";
+        const bool gathered = name != "sunEdge" && !name.starts_with("air") && !name.starts_with("cloud") && name != "silver" && name != "halo" && name != "rainbow" && name != "dusk";
         expect(skyKey(s, 0).same(skyKey(at(-30), 0)) != gathered, "the light of the sky follows " + name);
     }
 }
@@ -1107,7 +1148,7 @@ void blending() {
     a.air.visibility = 100000, a.clouds.cover = .3f, a.clouds.rain = 0;
     b.tier = SkyTier::low, b.starTurn = float(2 * detail::skyPi - .1), b.moonlight = 100, b.air.visibility = 1000, b.air.hazeTop = 300;
     b.clouds.cover = 1, b.clouds.heaps = 0, b.clouds.rain = 16, b.clouds.height = 500, b.highClouds.cirrus = .5f;
-    b.look.nightVision = 1, b.look.airReach = 4, b.look.nightLight = 16;
+    b.look.nightVision = 1, b.look.airReach = 4, b.look.nightLight = 16, b.look.starSize = 3, b.look.galaxyColor = {3, 1, 0}, b.shootingStars = 100;
     expect(blend(a, b, 0) == a, "a share of 0 is the first one");
     OpenSky end = b;
     end.tier = a.tier, end.time = a.time, end.driftX = a.driftX, end.driftZ = a.driftZ;
@@ -1119,9 +1160,10 @@ void blending() {
     near(half.moonlight, 10, 1e-4, "faint light by ratio");
     near(half.look.nightLight, 4, 1e-4, "the glow too");
     near(half.look.airReach, 1.6, 1e-5, "reach by the air that counts");
+    expect(half.look.starSize == 2 && half.look.galaxyColor == glm::vec3(2, 1, .5f) && half.shootingStars == 50, "stars and milky way go along");
     // A new field needs a line in sky-blend.hpp, or it jumps. Then write its new size here.
-    expect(sizeof(OpenSky) == 760 && sizeof(SkyAir) == 80 && sizeof(SkyClouds) == 232 && sizeof(SkyStorm) == 40 && sizeof(SkyHighClouds) == 168 &&
-           sizeof(SkyLook) == 96 && sizeof(LightningLook) == 72, "blend knows every field of a sky");
+    expect(sizeof(OpenSky) == 816 && sizeof(SkyAir) == 80 && sizeof(SkyClouds) == 232 && sizeof(SkyStorm) == 40 && sizeof(SkyHighClouds) == 168 &&
+           sizeof(SkyLook) == 140 && sizeof(LightningLook) == 72, "blend knows every field of a sky");
     auto wild = a, still = a;
     wild.lightning = {.color = {3, 1, 1}, .strength = 3, .bolts = .75f, .width = 4, .duration = 2, .flicker = true}, still.lightning.flicker = false;
     const auto flash = blend(still, wild, .5f).lightning;

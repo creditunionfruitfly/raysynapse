@@ -339,6 +339,14 @@ struct Check {
                 if (s("dry")) // No puddles or snow on the grey card.
                     e.groundWater = {};
             }
+            // The look of stars, milky way and sun, also over a sky of the starter.
+            auto& night = e.openSky.look;
+            const auto over = [&](const char* name, float& value) { value = now(name, value); };
+            over("stars-turn", e.openSky.starTurn), over("stars-light", e.openSky.stars), over("shooting", e.openSky.shootingStars);
+            over("galaxy-light", night.galaxy), over("night-glow", night.nightLight), over("faint-stars", night.faintStars), over("star-size", night.starSize);
+            over("star-glow", night.starGlow), over("star-color", night.starColor), over("galaxy-contrast", night.galaxyContrast), over("nebulae", night.nebulae);
+            over("galaxy-red", night.galaxyColor.x), over("galaxy-green", night.galaxyColor.y), over("galaxy-blue", night.galaxyColor.z);
+            over("haze-size", e.openSky.air.hazeSize), over("aureole", night.aureole), over("sun-edge", night.sunEdge), over("eyes", night.nightVision);
         }
 #endif
         if (s("fog"))
