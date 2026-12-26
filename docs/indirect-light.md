@@ -8,7 +8,7 @@ A lit red wall can tint a white floor. A ceiling lamp can light a block after it
 
 ### Light a small scene
 
-Run the [light room](../examples/light-room/README.md#run), turn bloom off with **Enter**, then switch between **1** and **2**. Look for light on the ceiling beside the panel, colour on the floor near the walls and a darker room through the doorway. Slide the short block with **Space**, move the light with **4**, change camera with **C** and add the walking character with **5**.
+Run the [light room](../examples/light-room/README.md#run), turn bloom off with **Enter**, then switch between **1** and **2**. Look for light on the ceiling beside the panel and colour on the floor near the walls. Slide the short block with **Space**, move the light with **4**, change camera with **C** and add the walking character with **5**.
 
 [![The white sphere picks up red and green light from the walls and casts a soft shadow on the floor](indirect-room.png)](../examples/light-room/README.md)
 
@@ -44,12 +44,12 @@ const bool limited = pipeline.diffuseLimited();
 const auto bytes = pipeline.diffuseBytes();
 ```
 
-Read these values after each successful draw. `technique` reports the active `gpu::DiffuseTechnique`. A true `limited` means some geometry, lighting or surface detail was approximated or omitted to fit the solve. It can also indicate a deformed mesh.
+Read these values after each draw. `technique` is the active `gpu::DiffuseTechnique`. A true `limited` means that some geometry, lighting or detail was simplified to fit, or that a mesh is deformed.
 
 | `gpu::DiffuseLight` request | What the player uses |
 |---|---|
 | `off` | Default. The previous sun gather can still run. Set `fx.indirect = 0` for a comparison without either return. |
-| `probes` | `probes` on both players. Start here for a level with streets, rooms and moving characters. Points in space around the camera, 0.75 m apart nearby, collect bounce light and the share of the sky each place can see. |
+| `probes` | `probes` on both players. Start here for a level with streets, rooms and moving characters. Points around the camera, 0.75 m apart nearby, collect bounce light and light of the sky. |
 | `shared` | `surface` on both players. Finer contact in one small room. Start there for a repeatable comparison. |
 | `automatic` | Also `surface` on both players. It keeps Windows and WebGPU on the same path. |
 | `low` | `surface` with a coarser grid, two area samples and eight visibility rays per cell. |
@@ -59,11 +59,11 @@ Use `fx.diffuseSamples` of 4, 8 or 16. Start with 8. Low and probes use fixed co
 
 ### Light a level with probes
 
-Keep the reservation and staging above. Set `fx.diffuseLight = engine::gpu::DiffuseLight::probes;` and leave `fx.indirect` at 1. In the [light room](../examples/light-room/README.md) press **6**. In [District](../examples/district/README.md) set `DISTRICT=probes`. Look at a street in shadow: it picks up warm light from the sunlit side, and a covered place gets less sky.
+Keep the reservation and staging above. Set `fx.diffuseLight = engine::gpu::DiffuseLight::probes;` and leave `fx.indirect` at 1. In the [light room](../examples/light-room/README.md) press **6**. In [District](../examples/district/README.md) set `DISTRICT=probes`. A street in shadow picks up warm light from the sunlit side.
 
 For soft contact under small objects add [traced contact shadows](ambient-occlusion.md#contact-shadows-for-probes).
 
-Probes also shade `Lighting::ambient` and the environment, so an alley or a room darkens without a bake. One field serves every view and follows the largest one. After 400 frames without a change nearby the updates stop until something moves.
+Probes also shade `Lighting::ambient` and the environment, so an alley or a room darkens without a bake. One field serves every view and follows the largest one. After 400 frames without a change nearby the updates stop.
 
 The renderer reads the probes at a few **light points** of the picture and spreads the result. Textures, normals and shadows keep every pixel. `pipeline.lightPoints()` tells whether the last view did so. Set `fx.lightPoints = engine::gpu::LightPoints::everyPixel;` to compare.
 
@@ -73,27 +73,23 @@ Import scans and props as they are. The light traces the simplest version of eac
 
 Live light sees 128 draws at once, large ones near the camera first. A lamp whose walls do not fit gives no bounce light. For a hall of props or a camera high above a level set `q.diffuseDraws = 1024;`, up to 2048. `diffuseLimited()` stays false once everything fits.
 
-Leave out what is small and many, such as bolts, papers and cables. Set `style.bounces = false;` in the [draw policy](reflections.md#leave-out-what-never-mirrors). It still receives the light, and neither stops, returns nor gives it.
+Leave out what is small and many, such as bolts and cables. Set `style.bounces = false;` in the [draw policy](reflections.md#leave-out-what-never-mirrors). It still receives the light, and neither stops, returns nor gives it.
 
 ### Follow a moving receiver
 
 Use `q.temporalScale = gpu::TemporalScale::native;` before creating the grid pipeline above and set `view.sampling = engine::render::Sampling::temporal;`. Keep `fx.indirect = 1`. [67% and 50%](lighting-motion.md) work too.
 
-### Check the energy
-
-Compare strength 1 with 0 at a constant exposure. In a room lit only by a panel, the ceiling beside it should darken. A metal needs [reflections](reflections.md) instead.
-
 ### Keep a supplied panel list
 
-Older games may use `Pipeline::setIndirectSurfaces` for a few hand-authored rectangles. The panels replace the sun gather with one diffuse bounce. Only they can reflect, emit or block this light, and the game must keep the list up to date.
+Older games may use `Pipeline::setIndirectSurfaces` for a few rectangles. They replace the sun gather with one diffuse bounce. Only they can reflect, emit or block this light, and the game must keep the list up to date.
 
-**To migrate**, make sure the visible meshes include the emitters and blockers. Remove `setIndirectSurfaces` calls, `Quality::indirectSurfaces` and `engine_stage_indirect_light`, and follow [the scene setup](#in-your-own-loop).
+**To migrate**, make sure the visible meshes include the emitters and blockers. Remove `setIndirectSurfaces`, `Quality::indirectSurfaces` and `engine_stage_indirect_light`. Follow [the scene setup](#in-your-own-loop).
 
 Light from a supplied list can [jump at a contact](progress.md#bound-indirect-light-work) while the camera turns.
 
 ### Try it in District
 
-Run `./dev district` with `DISTRICT=manual,dusk,lamp`, then `DISTRICT=manual,dusk,bounce`. For `--web` append `?district=manual,dusk,bounce` to the player address. Walk toward the screen. The second run lights the street and the crowd below the same amber lamp.
+Run `./dev district` with `DISTRICT=manual,dusk,lamp`, then `DISTRICT=manual,dusk,bounce`. For `--web` append `?district=manual,dusk,bounce` to the player address. Walk toward the screen. The second run lights the crowd below the same amber lamp.
 
 ### Supply the surfaces
 
@@ -121,7 +117,7 @@ void drawRoom(engine::render::Scene& scene, const engine::gpu::Config& config,
 }
 ```
 
-In a loop keep the Pipeline. Call `setIndirectSurfaces` between draws when the **complete list** changes. It copies at most 32 entries and starts the light history of every view again. For continuous edits use `Effects::continuousLighting` and signal discontinuities with `ViewInput::cut`.
+In a loop keep the Pipeline. Call `setIndirectSurfaces` between draws when the **complete list** changes. It copies at most 32 entries and restarts the light history of every view. For steady edits use `Effects::continuousLighting`, and `ViewInput::cut` for jumps.
 
 | Input | Meaning |
 |---|---|
@@ -138,6 +134,8 @@ Use `setIndirectSurfaces({})` to empty the list. An empty list, zero radius or z
 
 The grid reservation adds 4 MiB for surface data, 12 MiB for triangle trees and 16 MiB for probes beside the light list. More than 512 draws take 12 MiB more for each further 512. `pipeline.diffuseBytes()` reports the renderer’s allocation and peak acceleration payload without driver overhead. See the [timing procedure](../examples/kit-check/README.md#time-the-room). Prepare the pipeline during loading, especially in Chromium. Light points add 6.5 bytes per pixel, 13.5 MB at 1920 × 1080.
 
+A still scene costs no update once its light has settled. Moving clouds in an [open sky](open-sky.md) keep it working. On a fast desktop card the grid takes [about a millisecond](progress.md#light-a-level-from-probes) of each frame and the probes two thirds of it.
+
 On a MacBook Air, probes [hold 60 frames a second](progress.md#time-bounce-light-again-on-a-macbook-air) at Medium and High. [Colour history](lighting-motion.md#cost) costs extra. Check [detailed places](progress.md#light-a-place-full-of-detailed-models), [room and level costs](progress.md#indirect-light-at-level-scale) and [panel measurements](engineering/measurements.md#indirect-light-68).
 
 ### Cost and limits
@@ -152,7 +150,9 @@ Keep `indirectGrid² × source rectangles × all rectangles ≤ 256` per active 
 
 Keep `Quality::tracing` at `Tracing::raster`. Choose the grid or supplied panels for one Pipeline. Both replace the sun gather. Ambient light and probes remain additive. Exclude dynamic light from the bake. Enhanced falls back to shared where the device or its memory cannot do it.
 
-Moving contact shadows can flash. The grid can miss thin blockers. Secondary light uses material factors, not textures or cut-outs. Use finite transforms with perpendicular axes and nonzero scale. See [how the grid and panels work](engineering/how-it-works.md#indirect-lighting).
+Without `Quality::diffuseGrid`, a dim lamp on a white wall loses some of its bounce under dark clouds.
+
+A metal needs [reflections](reflections.md) instead. Moving contact shadows can flash. The grid can miss thin blockers. Secondary light uses material factors, not textures or cut-outs. Use finite transforms with perpendicular axes and nonzero scale. See [how the grid and panels work](engineering/how-it-works.md#indirect-lighting).
 
 ## When it fails
 

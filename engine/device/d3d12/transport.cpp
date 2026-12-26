@@ -1027,6 +1027,7 @@ struct Pipeline::Impl {
     bool posed = false;  // GPU skinning ran for a render target of this window frame.
     bool beside = false; // The last window frame was a draw, so render targets stand beside a window.
     std::filesystem::path shaderDirectory;
+    std::string airName; // Before the name of a program that knows the air of an open sky or weather. Empty without either.
     // Quality::outputPass: automatic exposure and HDR for the window.
     d3d12::OutputPass mapping;
     d3d12::FocusPass focus; // Quality::focusBlur.
@@ -1100,6 +1101,7 @@ struct Pipeline::Impl {
         detail::checkPicturesRead(config.shaderDirectory, quality);
         checkExtent(config.width, config.height);
         shaderDirectory = config.shaderDirectory;
+        airName = d3d12::airPrefix(quality);
         vsync = config.vsync;
         detail::resolveShadowFallback(quality, context.raytracing);
         const bool trace = quality.tracing != Tracing::raster && context.raytracing;
@@ -1301,7 +1303,7 @@ struct Pipeline::Impl {
                 readableDepth = true;
             }
             if (quality.diffuseGrid && quality.temporalScale != TemporalScale::off)
-                (void)diffuse.prepare(context, shaderDirectory, geometry, scene, skin.firstDraw(), DiffuseLight::shared);
+                (void)diffuse.prepare(context, shaderDirectory, airName, geometry, scene, skin.firstDraw(), DiffuseLight::shared);
         }
         if (quality.computeBend) {
             const auto pose = skin.bindPose();
@@ -1350,7 +1352,7 @@ struct Pipeline::Impl {
                 lightTargets(*alternate);
         }
         if (quality.ambientOcclusion) {
-            occlusion.create(context, config.shaderDirectory, quality.sceneSamples, quality.diffuseGrid);
+            occlusion.create(context, config.shaderDirectory, d3d12::airPrefix(quality), quality.sceneSamples, quality.diffuseGrid);
             readableDepth = true;
         }
         if (quality.volumes) {
@@ -2490,7 +2492,7 @@ struct Pipeline::Impl {
         if (reflecting)
             detail::enableReflections(frame, effects.screenReflections, packet.mirror.moving);
         const auto technique = packet.diffuseOffset
-                                   ? diffuse.prepare(context, shaderDirectory, geometry, scene, skin.firstDraw(),
+                                   ? diffuse.prepare(context, shaderDirectory, airName, geometry, scene, skin.firstDraw(),
                                                      effects.diffuseLight)
                                    : DiffuseTechnique::off;
         // The extra resolve constants and the borrowed frame inputs share
@@ -2552,6 +2554,10 @@ struct Pipeline::Impl {
             std::memcpy(mapped.data(), packet.lightWords.data(), bytes);
             if (opened && packet.distantWord)
                 std::memcpy(mapped.data() + 4 * (packet.distantWord + packet.distantScale), &frame.reserved[0].w, sizeof(float));
+            if (packet.diffuseOffset && opened && openSky.shadow()) {
+                const std::uint32_t flags = packet.lightWords[packet.diffuseOffset + packet.bounceFlags] | packet.bounceClouds;
+                std::memcpy(mapped.data() + 4 * (packet.diffuseOffset + packet.bounceFlags), &flags, sizeof(flags));
+            }
             // Each list has a separate ExecuteCommandLists. This buffer decays
             // to COMMON between executions. The first copy promotes it to COPY_DEST.
             const auto prefix = packet.diffuseOffset ? sizeof(uint32_t) * packet.diffuseOffset : bytes;
@@ -2669,9 +2675,11 @@ struct Pipeline::Impl {
                         all.views[view] = {packet.changes[i].matrix, glm::vec2(float(packet.shadowWords.front()))};
             picks.begin(list, outputSlot, flightIndex, *feed, packet.picked, all, pixels, samples, reverse, seen, picking ? farthest.address(outputSlot) : 0);
         }
+        auto* const shade = opened ? openSky.shadow() : nullptr; // Of clouds on everything.
+        const d3d12::GpuAddress cloudsOnBounce = airName.empty() ? 0 : shade ? shade->GetGPUVirtualAddress() : air.none();
         if (packet.diffuseOffset) {
             const TimedPass pass(list, "Bounce light");
-            diffuse.encode(list, *localData.Get(), base, packet.diffuseCells, packet.diffuseWide, technique,
+            diffuse.encode(list, *localData.Get(), base, cloudsOnBounce, packet.diffuseCells, packet.diffuseWide, technique,
                            packet.diffuseReuse, packet.masks, packet.instances, deformed, packet.diffuseField);
         }
         ID3D12DescriptorHeap* heaps[] = {active.get()};
@@ -2942,7 +2950,6 @@ struct Pipeline::Impl {
         if (fog.ready() && !fogged)
             fog.disable(outputSlot);
         const bool clear = opened && effects.measurement != Measurement::illuminance && effects.finish.debug != Finish::layers;
-        auto* const shade = opened ? openSky.shadow() : nullptr; // Of clouds on everything.
         bool reflectReady = false; // The reflections of this view are there to read.
         bool measured = false;     // The surfaces that draw now find the distance of the solid scene in the second table.
         const auto secondTable = [&](bool reflections) {
@@ -3487,7 +3494,7 @@ struct Pipeline::Impl {
             const TimedPass pass(list, "Ambient occlusion");
             occlusion.record(context, list, outputSlot, UINT(offscreen ? offscreen->cursor : cursor), depth,
                              *surface(*raster, MOTION, offscreen).Get(),
-                             lens, occlude, localData.Get());
+                             lens, occlude, localData.Get(), cloudsOnBounce);
             list.SetDescriptorHeaps(1, heaps);
         }
 #ifdef ENGINE_STUDIO_BENCHMARK

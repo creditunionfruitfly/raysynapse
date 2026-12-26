@@ -9,15 +9,18 @@
 //     draws some shots of the lists below, each in a page of its own. Only such a picture compares with one from Windows: the
 //     rays through clouds take turns, which are counted from the first frame of the player that has clouds
 //   node open-sky.mjs --light <player> [<name>...]
-//     measures the light of the sky on white land, a wall, a ceiling and in a mirror against the sky that a camera sees there
+//     measures the light of the sky on white land, a wall, a ceiling and in a mirror against the sky that a camera sees there.
+//     `rooms` measures how light that bounces follows the clouds, in a room and under a roof
 //   node open-sky.mjs --deck <player>
 //     looks at a thick closed deck, whose clouds come in play and behind a cut: no hole, no sun and no moon through it
 //   node open-sky.mjs --windows <folder of the players> <new folder> [<name>...]
 //     draws the sky, and rain, snow and mist in a street, with Direct3D 12 on the processor (WARP), for a computer without a graphics
 //     card. Every picture must show something, and the debug layer of Windows must have nothing to say. Takes 25 minutes
+//   node open-sky.mjs --rooms <folder of the players> <new folder>
+//     measures `rooms` with the graphics card of a Windows computer, where the grid on surfaces can trace rays
 // Needs Playwright. Set PLAYWRIGHT_PATH if it is installed elsewhere.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
@@ -38,6 +41,7 @@ const off = {
 // What Windows draws: all programs of the sky at least once, and those that share buffers with it. Few frames of small pictures,
 // because the processor draws them. `checked` ones run with the debug layer of Windows. None has a surface with lobes, see `cards`.
 const small = 'width=480 height=270 ev=-.7', solid = `${small} lobes=0`;
+const under = `${solid} yard=1 rooms=1 land=.8 sun=35 clouds=1 heaps=0 cloud-depth=1500 tier=1 x=40 z=-33 y=1.7 frames=4`; // A roof under a closed deck.
 const windows = {
   solid: [`${solid} sun=35 frames=4`, 'checked'], low: [`${solid} sun=35 clouds=.4 cirrus=.5 tier=1 frames=4`, 'checked'], settled: [`${solid} sun=35 clouds=.4 cirrus=.5 tier=1 frames=40`],
   turning: [`width=480 height=270 lobes=0 sun=34 azimuth=75 clouds=.5 pitch=14 tier=2 auto=1 film=1 yaw-step=.0833 frames=40`],
@@ -50,6 +54,7 @@ const windows = {
   rain: [`${solid} sun=35 clouds=1 rain=10 wind=3 wet=1 puddles=.4 lamps=1 frames=4`, 'checked', 'weather'],
   many: [`${solid} sun=35 clouds=.4 tier=2 samples=4 temporal=0 reversed=1 frames=3`, 'checked'],
   partners: [`${solid} sun=20 clouds=.4 cirrus=.4 tier=2 fog=1 volumes=1 probes=1 mirrors=1 ao=1 contact=1 scale=67 bloom=.3 frames=4`, 'checked'],
+  bounce: [`${under} probes=1 ao=2`, 'checked'], grid: [`${under} probes=3`, 'checked'], patches: [`${under} patches=1 bounce=8`, 'checked'],
   snow: [`${solid} sun=30 rain=3 temperature=-3 cover=40 wind=1 frames=4`, 'checked', 'weather'],
   mist: [`${solid} sun=20 closed=0 mist=.06 mist-top=2 dust=.002 fog=1 frames=4`, 'checked', 'weather'],
   wet: [`width=480 height=270 nosky=1 ambient=.3 sunlight=1 rain=10 wet=1 puddles=.6 mirrors=0 ao=0 frames=3`, 'checked', 'weather'],
@@ -277,6 +282,75 @@ async function lightOf(page, name) {
   }).every(Boolean);
 }
 
+// Clouds shade the sun in light that bounces as they shade what the camera draws. `look` draws settings and says how bright
+// each picture is in green, and which technique made the bounce (gpu::DiffuseTechnique). Three ways add the light of the
+// sun that land gives back, so what they add must fall as the sun on open land does. Probes hold all light. The underside of
+// a roof on posts sees nothing but land, so it must get darker with the land. In a storm a room is not judged: its window
+// looks at the bright sky beside the storm.
+const bounces = { none: '', probes: 'probes=1', 'traced occlusion': 'probes=1 ao=2', grid: 'probes=2', 'grid with rays': 'probes=3', 'sun map': 'bounce=8', patches: 'patches=1 bounce=8 lobes=0' };
+async function roomsOf(look) {
+  const views = { land: 'x=0 z=20 y=2 pitch=-90', room: 'x=-40 z=-38.5 y=1.5', roof: 'x=40 z=-40 y=1 pitch=90', 'under the roof': 'x=40 z=-40 y=2 pitch=-90' }, order = [];
+  for (const [way, how] of Object.entries(bounces)) for (const name of ['clear', 'closed', 'storm'])
+    for (const [view, at] of Object.entries(views)) order.push({ way, name, view, settings: `${yard} rooms=1 ${how} ${skies[name]} ${at} fov=30 channel=1` });
+  const seen = await look(order.map(({ settings }) => settings)), at = (way, name, view) => seen[order.findIndex((o) => o.way === way && o.name === name && o.view === view)];
+  const light = (...key) => at(...key).light, sunOn = (name) => light('none', name, 'land') - light('none', name, 'under the roof'); // No sun gets under it.
+  let good = true;
+  const say = (way, name, view, text, right) => {
+    good &&= right;
+    console.log(`rooms, ${way.padEnd(16)} ${name.padEnd(6)} ${view.padEnd(14)} ${light(way, name, view).toFixed(4)}, clear ${light(way, 'clear', view).toFixed(4)}: ${text}${right ? '' : '  LIMIT NOT MET'}`);
+  };
+  for (const way of Object.keys(bounces).slice(1)) {
+    if (way === 'grid with rays' && at(way, 'clear', 'land').bounce !== 2) {
+      console.log(`rooms, ${way.padEnd(16)} not here, this device takes the grid without`);
+      continue;
+    }
+    for (const name of ['closed', 'storm']) for (const view of ['room', 'roof', 'under the roof']) {
+      if (at(way, 'clear', 'land').bounce === 3) {
+        const follows = light(way, name, view) / light(way, 'clear', view) / (light(way, name, 'land') / light(way, 'clear', 'land'));
+        say(way, name, view, `${follows.toFixed(2)} of what the land outside keeps`, (name === 'storm' && view === 'room') || (follows > 1 / 1.6 && follows < 1.6));
+        continue;
+      }
+      const added = (sky) => light(way, sky, view) - light('none', sky, view), sun = Math.max(0, sunOn(name) / sunOn('clear'));
+      if (added('clear') < .005) continue; // Nothing bounces there.
+      const kept = added(name) / added('clear');
+      say(way, name, view, `it adds ${added(name).toFixed(4)}, ${kept.toFixed(2)} of clear, and the land has ${sun.toFixed(2)} of the sun`, Math.abs(kept - sun) < .1);
+    }
+  }
+  return good;
+}
+const settled = 90; // Frames. Probes need about 60 after the camera jumps.
+// The mean of a picture that `channel` drew.
+function green(png) {
+  const { data } = PNG.sync.read(png), one = new DataView(new ArrayBuffer(4));
+  let sum = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    one.setUint32(0, ((data[i] << 24) | (data[i + 1] << 16) | (data[i + 2] << 8)) >>> 0);
+    sum += one.getFloat32(0);
+  }
+  return 4 * sum / data.length;
+}
+const roomsIn = (page) => roomsOf(async (all) => {
+  const seen = [];
+  for (const settings of all) {
+    const draw = (k) => page.evaluate(([s, k]) => window.draw(s, k), [settings, k]);
+    let state = await draw(0);
+    for (let tries = 0; state.coming && tries < 2000; ++tries) state = await draw(0);
+    for (let k = 1; k < settled; ++k) state = await draw(k);
+    seen.push({ light: green(await page.locator('#view').screenshot()), bounce: state.bounce });
+  }
+  return seen;
+});
+// The same with a player of Windows, where the grid on surfaces can trace rays.
+const roomsOnWindows = (players, out) => roomsOf(async (all) => {
+  mkdirSync(out, { recursive: true });
+  const list = join(out, 'rooms.txt'), folder = join(out, 'rooms');
+  writeFileSync(list, all.map((settings, i) => `${i} | ${settings} frames=${settled}\n`).join(''));
+  const { status, stderr } = spawnSync(resolve(players, 'open-sky-player', 'kit-check-open-sky.exe'), [folder, list], { encoding: 'utf8', windowsHide: true });
+  assert.equal(status, 0, stderr);
+  const states = readFileSync(join(folder, 'states.txt'), 'utf8').trim().split('\n').map((line) => JSON.parse(line.slice(line.indexOf(' '))));
+  return all.map((_, i) => ({ light: green(readFileSync(join(folder, `${i}.png`))), bounce: states[i].bounce }));
+});
+
 // Nothing of the sun, the moon or the blue sky comes through a deck three kilometres thick, on any tier. The deck is the same
 // when the clouds came in play as behind a cut, and none of it is missing once the sky says that no cloud is still to come.
 async function deckOf(visitor) {
@@ -309,7 +383,7 @@ if (way === '--off' && rest.length === 3) await without(...rest);
 else if (way === '--light' && rest.length > 0) {
   const [player, ...names] = rest, failed = [];
   await visit(player, async (page) => {
-    for (const name of names.length ? names : Object.keys(skies)) if (!await lightOf(page, name)) failed.push(name);
+    for (const name of names.length ? names : [...Object.keys(skies), 'rooms']) if (!await (name === 'rooms' ? roomsIn(page) : lightOf(page, name))) failed.push(name);
   });
   assert.equal(failed.length, 0, `The light is not that of the sky: ${failed.join(', ')}`);
 } else if (way === '--deck' && rest.length === 1) {
@@ -327,6 +401,7 @@ else if (way === '--light' && rest.length > 0) {
   };
   try { await deckOf(visitor); } finally { await close?.(); }
 } else if (way === '--windows' && rest.length >= 2) await onWindows(...rest);
+else if (way === '--rooms' && rest.length === 2) assert(await roomsOnWindows(...rest), 'Light that bounces does not follow the clouds');
 else if (way === '--web' && rest.length > 2) {
   const [player, out, ...names] = rest;
   mkdirSync(out);
@@ -339,6 +414,6 @@ else if (way === '--web' && rest.length > 2) {
   });
   assert.equal(bad.length, 0, bad.join(', '));
 } else {
-  console.error('Usage: node open-sky.mjs --off <player> <player of the engine before> <new folder> | --web <player> <new folder> <name>... | --light <player> [<name>...] | --deck <player> | --windows <folder of the players> <new folder> [<name>...]');
+  console.error('Usage: node open-sky.mjs --off <player> <player of the engine before> <new folder> | --web <player> <new folder> <name>... | --light <player> [<name>...] | --deck <player> | --windows <folder of the players> <new folder> [<name>...] | --rooms <folder of the players> <new folder>');
   process.exitCode = 2;
 }

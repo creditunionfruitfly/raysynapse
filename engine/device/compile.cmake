@@ -69,9 +69,10 @@ function(engine_shader output directory name source entry stage)
         set_property(GLOBAL PROPERTY "ENGINE_BAKED_DEPS_${file}" "${ENGINE_SHADER_DEPENDS}")
     endif()
     # The air of the open sky, and that with rain, snow and wet ground: a variant of every camera pixel program, of grid and
-    # baked ones too, and of the fog, fire and smoke that stand in this air. So all other games keep theirs. In the browser
-    # one variant serves both, and a pipeline constant leaves out what a frame does not need. See _engine_air_programs.
-    if((entry STREQUAL "psScene" OR ENGINE_SHADER_IN_AIR) AND "-DPHOTOMETRIC=1" IN_LIST ARGN AND NOT "-DRAY=1" IN_LIST ARGN AND
+    # baked ones too, of the fog, fire and smoke that stand in this air, and of the rays that meet what the sun lights. So all
+    # other games keep theirs. In the browser one variant serves both, and a pipeline constant leaves out what a frame does
+    # not need. See _engine_air_programs.
+    if((ENGINE_SHADER_IN_AIR OR (entry STREQUAL "psScene" AND "-DPHOTOMETRIC=1" IN_LIST ARGN)) AND NOT "-DRAY=1" IN_LIST ARGN AND
        NOT "-DATMOSPHERE=1" IN_LIST ARGN AND NOT "-DWEATHER=1" IN_LIST ARGN AND NOT "-DSKY=1" IN_LIST ARGN)
         set(kinds SKY WEATHER)
         if(EMSCRIPTEN)

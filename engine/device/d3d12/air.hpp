@@ -22,6 +22,8 @@ class AirVolume {
     [[nodiscard]] ID3D12Resource& buffer() const { return *volume.Get(); }
     // What the programs of the camera read.
     [[nodiscard]] GpuAddress address() const { return (shows ? volume : off)->GetGPUVirtualAddress(); }
+    // A header of zeros.
+    [[nodiscard]] GpuAddress none() const { return off->GetGPUVirtualAddress(); }
     [[nodiscard]] UINT64 bytes() const { return volume ? volume->GetDesc().Width : 0; }
     // Counts how often the parts moved. While it stays, a part that nobody writes keeps what it holds.
     [[nodiscard]] unsigned moves() const { return moved; }

@@ -116,9 +116,14 @@ endif()
 # needs a separate vertex program to control clip-space contraction.
 set(physical)
 set(diffuse "${CMAKE_CURRENT_SOURCE_DIR}/shaders/diffuse.slang")
+set(ENGINE_SHADER_IN_AIR TRUE) # Clouds of the open sky shade the sun where their rays end.
 engine_shader(seed "${dir}" diffuse-seed "${diffuse}" captureDiffuse compute)
 engine_shader(wide "${dir}" diffuse-wide "${diffuse}" captureDiffuse compute -DDIFFUSE_WIDE=1)
 engine_shader(field "${dir}" diffuse-field "${diffuse}" captureField compute -DDIFFUSE_FIELD=1)
+if(NOT EMSCRIPTEN)
+    engine_shader(trace "${dir}" diffuse-trace "${diffuse}" captureDiffuse compute -DDIFFUSE_QUERY=1)
+endif()
+unset(ENGINE_SHADER_IN_AIR)
 engine_shader(step "${dir}" diffuse-step "${diffuse}" propagateDiffuse compute -DDIFFUSE_STEP=1)
 engine_shader(back "${dir}" diffuse-return "${diffuse}" propagateDiffuse compute)
 engine_shader(smooth "${dir}" diffuse-filter "${diffuse}" filterDiffuse compute)
@@ -135,7 +140,6 @@ add_custom_target(engine-point-shaders DEPENDS ${placePrograms})
 set_property(TARGET engine-point-shaders PROPERTY FILES "${placePrograms}")
 set(gridPrograms "${seed}" "${wide}" "${field}" "${step}" "${back}" "${smooth}" ${placePrograms} "${pointProbes}")
 if(NOT EMSCRIPTEN)
-    engine_shader(trace "${dir}" diffuse-trace "${diffuse}" captureDiffuse compute -DDIFFUSE_QUERY=1)
     list(APPEND gridPrograms "${trace}")
 endif()
 add_custom_target(engine-grid-shaders DEPENDS ${gridPrograms})
@@ -483,10 +487,12 @@ foreach(suffix IN ITEMS "" 4)
                   -DHORIZON=1 ${flags})
     engine_shader(filter "${dir}" ambient-occlusion-filter${suffix} "${occlusion}" filterPass compute
                   -DFILTER=1 ${flags})
+    set(ENGINE_SHADER_IN_AIR TRUE) # As for the probes.
     engine_shader(traced "${dir}" ambient-occlusion-traced${suffix} "${occlusion}" horizonPass compute
                   -DHORIZON=1 -DRELIGHT=1 ${flags})
     engine_shader(pointRays "${dir}" ambient-occlusion-point-rays${suffix} "${occlusion}" horizonPass compute
                   -DHORIZON=1 -DRELIGHT=1 -DAT_POINTS=1 ${flags})
+    unset(ENGINE_SHADER_IN_AIR)
     engine_shader(pointFilter "${dir}" ambient-occlusion-point-filter${suffix} "${occlusion}" filterPass compute
                   -DFILTER=1 -DAT_POINTS=1 ${flags})
     list(APPEND occlusions "${horizon}" "${traced}" "${filter}" "${pointRays}" "${pointFilter}")

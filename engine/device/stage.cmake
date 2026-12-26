@@ -198,7 +198,7 @@ endfunction()
 
 # Rain, snow, wet and snowy ground. Pair with Quality::weather, Quality::outputPass and the photometric programs. See
 # docs/rain-and-snow.md. Like the open sky it builds one more variant of each camera program that the target stages, and of
-# those for fog, fire and smoke, before or after it. In the browser one variant serves both.
+# those for fog, fire, smoke and bounced light, before or after it. In the browser one variant serves both.
 function(engine_stage_weather target)
     _engine_stage_air(${target} WEATHER engine-weather-shaders)
 endfunction()
@@ -253,7 +253,7 @@ function(_engine_air_programs target)
     foreach(kind IN LISTS kinds)
         get_target_property(programs ${target} ENGINE_${kind}_CAMERAS)
         set(cameras ${programs})
-        list(FILTER cameras EXCLUDE REGEX "/(fog|volume)-[^/]*$")
+        list(FILTER cameras EXCLUDE REGEX "/(fog|volume|diffuse|ambient-occlusion)-[^/]*$")
         if(NOT cameras)
             message(FATAL_ERROR "engine_stage_open_sky(${target}) and engine_stage_weather(${target}) need photometric "
                                 "lighting. Stage engine_stage_photometric(${target})")
