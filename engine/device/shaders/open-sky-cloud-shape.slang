@@ -116,6 +116,7 @@ float3 cloudStormPlace(int i) {
 }
 // Storms that a look can meet, a bit each. A march leaves out what its ray never comes near.
 static uint cloudStorms=15u;
+static uint cloudIces=15u; // The same for their anvils.
 // Kilometres to the body of a storm, never too many. Towers and scraps stay within a cone around the axis, which leans with
 // the wind: 2.1 of its radii wide at the base and 1.1 at the top for every size, age and wind, and a little more here.
 float cloudStormAway(int i,float3 air) {
@@ -165,19 +166,20 @@ float3 cloudAnvilPlace(int i) {
     float4 a=cloud.storms[2*i], b=cloud.storms[2*i+1];
     return float3(a.xy+cloud.wind.xy*(cloud.habit.w*(b.x-cloud.heaps.y)+.57*b.y-a.z),max(.57*b.y+a.z,.42*b.y+1.5*a.z)+2.);
 }
-// Thickness of the anvils over a place, below zero the distance to them. A layer holds the first kilometre of it in x, up to
+// Thickness of the anvils over a place, below zero a distance that is never more than that to them. A layer holds the first kilometre of it in x, up to
 // three more in y and the distance in z.
 float cloudAnvilAt(float2 air) {
-    float most=-3.;
+    float most=-1e3;
     [loop] for(int i=0;i<4;++i) {
+        if((cloudIces>>uint(i)&1u)==0u) continue;
         float shown=cloud.storms[2*i+1].w;
         if(cloud.storms[2*i].z<=0. || cloud.storms[2*i].w<=.25 || shown<=0.) continue;
         float3 m=cloudAnvilPlace(i); float2 d=(air-m.xy)/m.z; d=float2(dot(d,cloud.wind.xy),dot(d,float2(-cloud.wind.y,cloud.wind.x)));
         float beside=(max(abs(d.x),abs(d.y))-.99)*m.z;
-        if(beside>3.) continue;
+        if(beside>3.) { most=max(most,-beside); continue; }
         float layers=(cloud.next.w-1.)/3.; float3 s=cloudBodies.SampleLevel(wrap,float3(.5+.5*clamp(d,-.99,.99),layers+(layers+1.)*float(i)),0).xyz;
         float thick=s.x+3.*s.y-3.*s.z;
-        most=max(most,beside>0. ? min(thick,0.)-beside : thick>0. ? thick*shown : thick);
+        most=max(most,beside>0. ? -length(float2(min(thick,0.),beside)) : thick>0. ? thick*shown : thick);
     }
     return most;
 }
@@ -271,7 +273,7 @@ float2 cloudStormy(float3 air) {
     if(cloud.reach.w<=0.) return o;
     [loop] for(int i=0;i<4;++i) {
         float4 a=cloud.storms[2*i];
-        if(a.z<=0.) continue;
+        if((cloudStorms>>uint(i)&1u)==0u || a.z<=0.) continue;
         float2 d=(air.xz-a.xy-cloud.wind.xy*cloud.habit.w*max(0.,air.y-cloud.heaps.y))/a.z;
         float here=1.-smoothstep(2.,2.6,length(d));
         if(here>o.x) o=float2(here,max(smoothstep(.2,1.2,dot(d,cloud.wind.xy)),smoothstep(.72,.95,a.w)*(1.+.65*smoothstep(.84,1.,a.w))));
@@ -301,7 +303,7 @@ struct CloudNearby {
     float push;  // cloudPushes there.
 };
 // `free`: ask for the reach too. It comes from wider maps, so only where the finest one says that nothing is near.
-CloudNearby cloudNearby(float3 air,float s,CloudWay way,bool free) {
+CloudNearby cloudNearby(float3 air,float s,CloudWay way,float ice,bool free) {
     CloudNearby o; float next; int box=cloudBox(air.xz,next);
     bool low=s>=way.low.x && s<way.low.y; float3 still=air;
     o.push=cloudPushes(air.y); o.reach=0.;
@@ -336,7 +338,7 @@ CloudNearby cloudNearby(float3 air,float s,CloudWay way,bool free) {
         o.reach=way_-CLOUD_FRINGE-o.push-(cloud.sheet.x>0. ? .03 : 0.);
         if(s<way.low.x) o.reach=min(o.reach,way.low.x-s);
         o.reach=max(o.reach,min(high.z,aside)); // The map does not know storms.
-        if(s<way.ice.x) o.reach=min(o.reach,way.ice.x-s); else if(s<way.ice.y) o.reach=min(o.reach,-cloudAnvilAt(air.xz)-.8);
+        if(s<way.ice.x) o.reach=min(o.reach,way.ice.x-s); else if(s<way.ice.y) o.reach=min(o.reach,-ice-.8);
         if(o.gap<.3 && box>2 || box<3 && o.reach<.8*o.gap) o.reach=0.; // Close to a cloud the gap is better.
     }
     return o;
@@ -412,8 +414,8 @@ CloudSeen cloudDetailed(float3 air,float gap,float push,float width) {
     return o;
 }
 // The ice of an anvil, over what is known of a place already.
-void cloudIce(float3 air,float width,inout CloudSeen o) {
-    float thick=cloudAnvilAt(air.xz), anvil=cloudAnvil(air,thick);
+void cloudIce(float3 air,float width,float thick,inout CloudSeen o) {
+    float anvil=cloudAnvil(air,thick);
     o.gap=min(o.gap,anvil); // A ray outside must know of it, or it jumps across the thin end.
     [branch] if(anvil<0.) { // Thin, smooth, drawn out along the wind.
         float2 along=float2(dot(air.xz,cloud.wind.xy)/9.+.35*(air.y-cloud.reach.w),dot(air.xz,float2(-cloud.wind.y,cloud.wind.x))/1.6);

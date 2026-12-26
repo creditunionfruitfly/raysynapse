@@ -142,6 +142,18 @@ uint stormsNear(float2 eye,float3 d,float end,float aside) {
     }
     return near;
 }
+// The same for their anvils. `way`: where along the ray they hang.
+uint anvilsNear(float2 eye,float3 d,float2 way,float aside) {
+    uint near=0u;
+    [branch] if(way.y>way.x) {
+        [loop] for(int i=0;i<4;++i) {
+            if(cloud.storms[2*i].z<=0. || cloud.storms[2*i].w<=.25 || cloud.storms[2*i+1].w<=0.) continue;
+            float3 place=cloudAnvilPlace(i); float2 to=place.xy-eye-cloudAnchor().xz;
+            if(length(to-d.xz*clamp(dot(to,d.xz)/max(1e-6,dot(d.xz,d.xz)),way.x,way.y))<1.42*place.z+aside) near|=1u<<uint(i);
+        }
+    }
+    return near;
+}
 #ifdef MARCH
 // The rays of a group lie in one narrow beam. Before they start, each thread asks the maps about one section of it, so no
 // ray looks where the whole beam is surely empty, and a beam without any cloud is done at once.
@@ -160,7 +172,10 @@ void beamLook(uint part,float h,float2 eye,float3 d,float wide) {
     // Rays between the corners can enter a layer a little sooner.
     CloudWay way; way.low=low.y>low.x ? low*float2(.98,1.02) : low; way.ice=ice.y>ice.x ? ice*float2(.98,1.02) : ice;
     cloudStorms=cloud.reach.w>0. ? stormsNear(eye,d,all.y,1.+wide*all.y) : 0u;
-    float reach=cloudNearby(cloudOn(h,eye,d,s)+cloudAnchor(),s,way,true).reach;
+    cloudIces=anvilsNear(eye,d,way.ice,1.+wide*all.y); if(cloudIces==0u) way.ice=float2(0,-1);
+    float3 air=cloudOn(h,eye,d,s)+cloudAnchor(); float thick=-1e3;
+    [branch] if(s>=way.ice.x && s<way.ice.y) thick=cloudAnvilAt(air.xz);
+    float reach=cloudNearby(air,s,way,thick,true).reach;
     // The reach looks ahead only. A section also begins behind its middle, and a layer may end there.
     if(s>=way.low.y) reach=min(reach,s-way.low.y);
     if(way.ice.y>way.ice.x && s>=way.ice.y) reach=min(reach,s-way.ice.y);
@@ -193,6 +208,7 @@ CloudRay cloudTrace(float h,float2 eye,float3 d,float2 span,float foot,int steps
     CloudWay way; way.low=span; way.ice=float2(0,-1); cloudStorms=0u;
     [branch] if(cloud.reach.w>0.) {
         way.low=cloudSpan(h,d.y,cloud.reach.xz); way.ice=cloudSpan(h,d.y,cloud.reach.w-float2(CLOUD_ANVIL,0));
+        cloudIces=anvilsNear(eye,d,way.ice,1.); if(cloudIces==0u) way.ice=float2(0,-1);
         cloudStorms=stormsNear(eye,d,span.y,1.); // A look toward the light may leave the ray by a kilometre.
     }
     // Rays of a group wait for each other. So there is one loop and one look at the clouds in it, and every ray does
@@ -221,7 +237,9 @@ CloudRay cloudTrace(float h,float2 eye,float3 d,float2 span,float foot,int steps
             p=cloudOn(h,eye,d,s);
         }
         float3 air=p+anchor;
-        CloudNearby about=cloudNearby(air,s,way,state==OUTSIDE); float gap=about.gap;
+        bool icy=way.ice.y>way.ice.x && (state==SUN ? air.y>cloud.reach.w-CLOUD_ANVIL : s>=way.ice.x && s<way.ice.y); float ice=-1e3;
+        [branch] if(icy) ice=cloudAnvilAt(air.xz);
+        CloudNearby about=cloudNearby(air,s,way,ice,state==OUTSIDE); float gap=about.gap;
         if(state==OUTSIDE && about.reach>max(.5*ds,.05)) { before=float2(t,about.reach); t+=max(about.reach,least); continue; }
         if(state==SUN && k==live) {
             state=INSIDE;
@@ -262,7 +280,7 @@ CloudRay cloudTrace(float h,float2 eye,float3 d,float2 span,float foot,int steps
         CloudSeen here=cloudDetailed(air,gap,about.push,width);
         [branch] if(way.ice.y>way.ice.x) {
             if(state!=SUN && s<way.ice.x) here.gap=min(here.gap,max(.01,way.ice.x-s)); // No step across a thin end.
-            else if(state==SUN || s<way.ice.y) cloudIce(air,width,here);
+            else if(icy) cloudIce(air,width,ice,here);
         }
         if(state==OUTSIDE) {
             if(here.loss>.02) {
