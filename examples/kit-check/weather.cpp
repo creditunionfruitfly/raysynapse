@@ -3,6 +3,7 @@
 // `rain | rain=10 wind=3 wet=1 frames=24`, and weather.mjs holds those that it measures.
 //   kit-check-weather <new folder> <file of shots> [--debug] [--software]
 #include <engine/device/pipeline.hpp>
+#include <engine/render/lightning.hpp>
 #include <engine/render/mesh.hpp>
 #include <engine/render/primitives.hpp>
 #include <engine/render/weather-sky.hpp>
@@ -404,6 +405,12 @@ struct Check {
         auto& deck = sky.clouds;
         deck.thickness = s("cloud-depth", deck.thickness), deck.density = s("cloud-density", deck.density), deck.height = s("cloud-base", deck.height);
         deck.heaps = s("heaps", deck.heaps), deck.rain = s("cloud-rain", deck.rain), deck.snow = s("cloud-snow", deck.snow), deck.ragged = s("ragged", deck.ragged);
+        if (s("storm")) { // `flash=.06 flash-number=2` stops the time so many seconds after that lightning began.
+            sky.clouds.storms[0] = {.x = s("storm-x"), .z = s("storm-z"), .radius = s("storm"), .rain = s("storm-rain", 40), .flashes = s("flashes")};
+            sky.lightning.bolts = s("bolts", 1), sky.lightning.crawlers = 0, sky.lightning.ground = s("flash-ground", 1), sky.lightning.strength = s("strength", 1);
+            if (const auto all = render::flashes(render::skyStorm(sky, 0), 0, 3600); !all.empty())
+                sky.time = all[std::min(all.size() - 1, std::size_t(s("flash-number")))].start + double(now("flash"));
+        }
         e.weatherLook = {.brightness = s("bright", 1), .veil = s("veil", 2), .shutter = s("shutter", .02f), .detail = s("detail", 1), .splashes = s("splashes", 1) != 0};
         if (s("noweather"))
             e.weather = {}, e.groundWater = {}, e.weatherLook = {};

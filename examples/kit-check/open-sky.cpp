@@ -248,10 +248,12 @@ struct Check {
             low.size = now("cloud-size", low.size), low.groups = now("groups", low.groups), low.streets = now("streets", low.streets);
             low.rain = now("cloud-rain"), low.seed = unsigned(s("seed", 7));
             if (s("storm"))
-                low.storms[0] = {.x = now("storm-x", 0), .z = now("storm-z", -20000), .radius = now("storm", 0), .age = now("storm-age", .5f), .flashes = s("flashes")};
+                low.storms[0] = {.x = now("storm-x", 0), .z = now("storm-z", -20000), .radius = now("storm", 0), .age = now("storm-age", .5f), .anvil = s("storm-anvil", 40000), .rain = s("storm-rain", 40), .flashes = s("flashes")};
             if (const int from = int(s("joins")); from > 0 && k >= from) // Another storm comes in frame `joins`.
                 low.storms[1] = {.x = s("joins-x", 14000), .z = s("joins-z", -24000), .radius = 4000, .age = .5f};
-            sky.lightning.bolts = s("bolts", sky.lightning.bolts), sky.lightning.crawlers = s("crawlers", sky.lightning.crawlers);
+            auto& bolt = sky.lightning;
+            bolt.bolts = s("bolts", bolt.bolts), bolt.crawlers = s("crawlers", bolt.crawlers), bolt.forks = s("forks", bolt.forks);
+            bolt.strength = s("strength", bolt.strength), bolt.ground = s("flash-ground", bolt.ground);
             auto& high = sky.highClouds;
             high.cirrus = now("cirrus"), high.ripples = now("ripples"), high.veil = now("veil"), high.crystals = now("crystals", high.crystals);
             sky.air.visibility = now("visibility", sky.air.visibility / 1000) * 1000;
