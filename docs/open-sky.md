@@ -161,9 +161,9 @@ The sky draws rain in the distance. [Rain, snow and wet ground](rain-and-snow.md
 | Tier | Clouds | GPU time at 1080p | Memory at 1080p |
 |---|---|---|---|
 | Any | None, a clear sky | TBD | 8 MB, 9 at night |
-| `low` | Worked out for each view, at an eighth of its pixels across and down, with long steps. For phones and small laptops | TBD | 43 MB, 46 with a storm |
-| `medium` | Worked out for each view, at a quarter of its pixels across and down | TBD | 99 MB, 107 with a storm |
-| `high` | More pixels, more steps, every ray in every frame. For a fast graphics card | TBD | 175 MB, 197 with a storm |
+| `low` | Worked out for each view, at an eighth of its pixels across and down, with long steps. For phones and small laptops | TBD | 42 MB, 44 with a storm, up to 68 during a change of weather and for ten seconds after it |
+| `medium` | Worked out for each view, at a quarter of its pixels across and down | TBD | 99 MB, 103 with a storm, up to 160 during a change of weather and for a minute after it |
+| `high` | More pixels, more steps, every ray in every frame. For a fast graphics card | TBD | 175 MB, 182 with a storm, up to 298 during a change of weather and for a minute after it |
 
 Clouds take memory when you first ask for them, and each storm adds a map of its own. The first frame after a [camera cut](cameras.md) does more work than the next.
 
