@@ -471,7 +471,7 @@ void csCloudMarch(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint membe
     // Width of a rebuilt pixel at one kilometre.
     float foot=length(sky.up.xyz)*2.*sky.screen.w*lamp.rebuilt.z;
     RainRay falls=rainNone();
-    [branch] if(wet.span.y>wet.span.x) falls=rainTrace(h,eye,d,wet,foot);
+    [branch] if(wet.span.y>wet.span.x) falls=rainTrace(h,eye,d,wet,foot,far*stretch);
     // Nothing is seen of a cloud behind land or behind dense rain.
     span=min(far*stretch,land)<span.x || (falls.left<.01 && !falls.behind) ? float2(0,-1) : float2(span.x,min(span.y,land));
     if(span.y>span.x) span.x=min(span.y,max(span.x,rayClear(id.xy,d,group.xy)));
@@ -518,7 +518,7 @@ void csCloudWhole(uint3 id:SV_DispatchThreadID) {
                 if((v&1u)!=0u) { if(k<32) nearer.x|=bit; else nearer.y|=bit; }
                 if((v&2u)!=0u) { if(k<32) farther.x|=bit; else farther.y|=bit; }
             }
-            rainFound(wet,nearer,farther); falls=rainTrace(h,eye,d,wet,foot);
+            rainFound(wet,nearer,farther); falls=rainTrace(h,eye,d,wet,foot,1e9);
         }
     }
     if(span.y<=span.x && falls.left>=1. && reach<=.8*lamp.march.z) { wholeOut.Store(at,float4(high.rgb,1.-high.a)); return; }
