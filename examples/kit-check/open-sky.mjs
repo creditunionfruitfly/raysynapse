@@ -44,7 +44,7 @@ const off = {
 // because the processor draws them. `checked` ones run with the debug layer of Windows. None has a surface with lobes, see `cards`.
 const small = 'width=480 height=270 ev=-.7', solid = `${small} lobes=0`;
 const passing = `width=1280 height=720 ev=-.7 lobes=0 yard=1 rooms=1 land=.8 sun=35 clouds=.5 tier=2 x=40 z=-26 y=3 pitch=-8 drift=1500 drift-step=5 frames=60`; // Posts, a roof and a tower in the sun.
-const under = `${solid} yard=1 rooms=1 land=.8 sun=35 clouds=1 heaps=0 cloud-depth=1500 tier=1 x=40 z=-33 y=1.7 frames=4`; // A roof under a closed deck.
+const under = `${solid} yard=1 rooms=1 land=.8 sun=35 clouds=1 heaps=0 cloud-depth=1500 tier=1 x=40 z=-33 y=1.7`; // A roof under a closed deck.
 const windows = {
   solid: [`${solid} sun=35 frames=4`, 'checked'], low: [`${solid} sun=35 clouds=.4 cirrus=.5 tier=1 frames=4`, 'checked'], settled: [`${solid} sun=35 clouds=.4 cirrus=.5 tier=1 frames=40`],
   turning: [`width=480 height=270 lobes=0 sun=34 azimuth=75 clouds=.5 pitch=14 tier=2 auto=1 film=1 yaw-step=.0833 frames=40`],
@@ -57,7 +57,8 @@ const windows = {
   rain: [`${solid} sun=35 clouds=1 rain=10 wind=3 wet=1 puddles=.4 lamps=1 frames=4`, 'checked', 'weather'],
   many: [`${solid} sun=35 clouds=.4 tier=2 samples=4 temporal=0 reversed=1 frames=3`, 'checked'],
   partners: [`${solid} sun=20 clouds=.4 cirrus=.4 tier=2 fog=1 volumes=1 probes=1 mirrors=1 ao=1 contact=1 scale=67 bloom=.3 frames=4`, 'checked'],
-  bounce: [`${under} probes=1 ao=2`, 'checked'], grid: [`${under} probes=3`, 'checked'], patches: [`${under} patches=1 bounce=8`, 'checked'],
+  bounce: [`${under} probes=1 ao=2 frames=40`, 'checked'], // The probes still hold the light from before the clouds in the first frames.
+  grid: [`${under} probes=3 frames=4`, 'checked'], patches: [`${under} patches=1 bounce=8 frames=4`, 'checked'],
   snow: [`${solid} sun=30 rain=3 temperature=-3 cover=40 wind=1 frames=4`, 'checked', 'weather'],
   mist: [`${solid} sun=20 closed=0 mist=.06 mist-top=2 dust=.002 fog=1 frames=4`, 'checked', 'weather'],
   wet: [`width=480 height=270 nosky=1 ambient=.3 sunlight=1 rain=10 wet=1 puddles=.6 mirrors=0 ao=0 frames=3`, 'checked', 'weather'],
@@ -87,7 +88,25 @@ function marks({ width, height, data }) {
   }
   return { dots, share: both / own };
 }
+// A grey roof under a grey deck has few colours. So the light of its parts is compared with that of the land far away, which no
+// bounced light reaches: the land behind the roof and near it is as bright, and the roof from below and its posts, which the
+// land lights, a little darker. Where a part gets no light it is black. The numbers are shares of what the screen shows.
+const parts = {
+  'the roof from below': [180, 70, 300, 98, .7, 1.05], 'a post': [60, 80, 74, 230, .7, 1.05],
+  'the land behind the roof': [180, 146, 300, 184, .85, 1.1], 'the land near the roof': [180, 190, 300, 262, .8, 1.1],
+};
+const even = ({ width, data }) => {
+  const light = ([left, top, right, bottom]) => {
+    let sum = 0;
+    for (let y = top; y < bottom; ++y) for (let x = left; x < right; ++x) sum += luma(data.subarray(4 * (y * width + x)));
+    return sum / (right - left) / (bottom - top);
+  };
+  const far = light([180, 137, 300, 140]), shares = Object.entries(parts).map(([part, place]) => [part, light(place) / far, ...place.slice(4)]);
+  return shares.every(([, share, least, most]) => share >= least && share <= most) ? []
+    : [`the land far away has a brightness of ${far.toFixed(1)}, and of that has ${shares.map(([part, share, least, most]) => `${part} ${share.toFixed(2)} (${least} to ${most})`).join(', ')}`];
+};
 const wrong = {
+  bounce: even, grid: even, patches: even,
   turning: (picture) => { const { dots, share } = marks(picture); return [dots > 9 && `${dots} dots`, !(share > .5) && `the pattern that hides steps is not in it (${share.toFixed(2)})`].filter(Boolean); },
 };
 
@@ -162,7 +181,7 @@ async function without(player, before, out) {
 // A name can say how as well, to find out why a device is lost. `low:2` is low once more in a process of its own, `low:one` has
 // one processor, and with `low:traced` Windows checks every read and write of the shaders. They have the debug layer, `low:bare` does not.
 // `low:cirrus=0+frames=1` changes settings, and all of that goes together: `low:traced+nosky=1`. `clear:software` draws a
-// shot of the cards with the processor.
+// shot of the cards with the processor, and `low:card` one of the others with the card.
 const watch = (id, one) => `$p = Get-Process -Id ${id}; ${one ? '$p.ProcessorAffinity = 1; ' : ''}$most = 0; $free = 1e9
   while (!$p.HasExited) { $p.Refresh(); $most = [Math]::Max($most, $p.PagedMemorySize64); $free = [Math]::Min($free, (Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory); Start-Sleep -Milliseconds 500 }
   "it took up to $([int]($most / 1MB)) MB, and the computer had $([int]($free / 1KB)) MB left"`;
@@ -175,7 +194,7 @@ async function onWindows(players, out, ...names) {
     const folder = join(out, name), list = join(out, `${name}.txt`), parts = [], began = Date.now();
     writeFileSync(list, `${name} | ${settings}\n`);
     const code = await new Promise((done, fail) => {
-      const child = spawn(resolve(players, `${player}-player`, `kit-check-${player}.exe`), [folder, list, ...(windows[shot] || ways.includes('software') ? ['--software'] : []), ...((how || way) && !ways.includes('bare') ? ['--debug'] : []), ...(traced ? ['--trace'] : [])],
+      const child = spawn(resolve(players, `${player}-player`, `kit-check-${player}.exe`), [folder, list, ...((windows[shot] && !ways.includes('card')) || ways.includes('software') ? ['--software'] : []), ...((how || way) && !ways.includes('bare') ? ['--debug'] : []), ...(traced ? ['--trace'] : [])],
                           { windowsHide: true, timeout: Math.max(1000, Math.min(300000, end - Date.now())) });
       for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => parts.push(chunk));
       if (way) spawn('powershell', ['-NoProfile', '-Command', watch(child.pid, one)], { windowsHide: true }).stdout.on('data', (chunk) => process.stdout.write(`  ${name}: ${chunk}`));
@@ -189,7 +208,7 @@ async function onWindows(players, out, ...names) {
     try {
       const drawn = PNG.sync.read(readFileSync(join(folder, `${name}.png`))), picture = lookAt(drawn);
       found.push(...wrong[shot]?.(drawn) ?? []);
-      if (picture.colours < 1000 || picture.brightness < 3 || picture.brightness > 95) found.push(`it has ${picture.colours} colours and a brightness of ${picture.brightness}%`);
+      if ((picture.colours < 1000 && wrong[shot] !== even) || picture.brightness < 3 || picture.brightness > 95) found.push(`it has ${picture.colours} colours and a brightness of ${picture.brightness}%`);
     } catch { found.push('it was not drawn'); }
     console.log(`${found.length ? 'FAILED' : 'ok'}  sky on Windows, ${name}, ${Math.round((Date.now() - began) / 1000)} s`);
     for (const line of new Set(found)) console.log(`  ${line.slice(0, 1500)}`);
