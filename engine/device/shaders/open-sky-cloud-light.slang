@@ -148,6 +148,13 @@ float cloudDepthsWidth(float3 p) {
     return lamp.place[k].z/DEPTHS_WIDE;
 }
 
+#if defined(SKYLIGHT) || defined(MARCH) || defined(WHOLE)
+// Light that finds its way behind and between clouds. None are there in a clear sky, and a closed one lets none in.
+// pass: the share that all clouds around let through.
+float3 cloudWhite(float h,float pass) {
+    return .21*CLOUD_AUREOLE*pass*(1.-pass)*max(0.,lamp.toLight.y)*lamp.power.rgb*skyBeam(through,smooth,h,lamp.toLight.y,lamp.toLight.w);
+}
+#endif
 #if defined(SKYLIGHT) || defined(WHOLE) || defined(SHAFTS)
 // What falls on level land at the sea without clouds: straight from sun and moon, and from the air.
 float3 landBeam() {
@@ -184,7 +191,7 @@ void csCloudSky(uint member:SV_GroupIndex) {
     [loop] for(uint j=0u;j<64u;++j) { open+=skyOpen[j].x; pass+=skyOpen[j].y; }
     // On land under them: the beam in gaps, what the air above sends through them and light that has turned inside them and
     // comes down evenly. Land and clouds throw it back and forth, over snow most of it several times.
-    float3 lit=lamp.power.rgb*max(0.,lamp.toLight.y), white=.21*CLOUD_AUREOLE*pass*(1.-pass)*lit*skyBeam(through,smooth,h,lamp.toLight.y,lamp.toLight.w);
+    float3 white=cloudWhite(h,pass), lit=lamp.power.rgb*max(0.,lamp.toLight.y);
     lit*=skyBeam(through,smooth,l.y,lamp.toLight.y,lamp.toLight.w)/SKY_PI;
     float3 straight=landBeam()*open+landSky()*pass;
     float3 falls=(straight+SKY_PI*CLOUDS_EVEN*lit*max(0.,pass-open))/(1.-min(.95,sky.ground.rgb*(1.-pass)));
@@ -216,7 +223,6 @@ void csCloudSky(uint member:SV_GroupIndex) {
     if(member>7u) return;
     float4 up=0, down=0;
     [loop] for(uint k=member;k<64u;k+=8u) { up+=skyAbove[k]; down+=skyBelow[k]; }
-    // White is what finds its way behind and between other clouds. None are there in a clear sky, and a closed one lets none in.
     skylightOut[member]=float4(up.rgb/up.w+white,0);
     skylightOut[8u+member]=float4(down.rgb/down.w+white,0);
     if(member!=7u) return;

@@ -79,11 +79,12 @@ float3 opticsRow(Texture2D<float4> optics,SamplerState smooth,int row,float u) {
 }
 float degreesBetween(float c) { return acos(clamp(c,-1.,1.))*(180./SKY_PI); }
 // What drops of rain send to the eye, as a camera sees it, for each unit that they catch. c: cosine between the ray and
-// the sun. Most goes on forward. The bows stand opposite the sun, with the dark band between them.
+// the sun. Fitted to rays through spheres of water: half goes on within 26 degrees, and hardly any to the side. The bows
+// stand opposite the sun with the dark band between them, and inside them drops return a little more.
 float3 phaseRain(Texture2D<float4> optics,SamplerState smooth,float c) {
-    float3 p=float3(.93*lobe(c,.86)+.0053);
+    float3 p=float3(1.3*exp(-6.36*pow(max(0.,1.-c),.8))+.0018);
     [branch] if(c<-.5) {
-        float a=degreesBetween(-c); float3 bow=opticsRow(optics,smooth,0,(a-30.)/30.)*smoothstep(60.,57.,a);
+        float a=degreesBetween(-c); float3 bow=opticsRow(optics,smooth,0,(a-30.)/30.)*smoothstep(60.,57.,a)*lerp(.31,1.,smoothstep(16.,34.,a));
         if(sky.optics.y!=1.) bow*=sky.optics.y; // SkyLook::rainbow.
         p+=bow;
     }
