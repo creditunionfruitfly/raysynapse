@@ -877,51 +877,26 @@ function decodeAstcEndpoints(cem, v, off) {
   }
 }
 
-function decodeAstcBlockMode(mode) {
-  let N, M, R, H, D;
-  const r0 = mode & 3;
-  if (r0 === 0) {
-    // Table 95 rows with bits [1:0] == 00
-    const b87 = (mode >> 7) & 3;
-    D = (mode >> 10) & 1;
-    H = (mode >> 9) & 1;
-    R = ((mode >> 2) & 1) | (((mode >> 3) & 1) << 1) | (((mode >> 4) & 1) << 2);
-    // Wait: let's check Table 95 exact bit positions for bits [1:0] == 00!
-    // Row 1: D H 0 0 A A R0 R2 R1 0 0 -> N=12, M=A+2
-    // Row 2: D H 0 1 A A R0 R2 R1 0 0 -> N=A+2, M=12
-    // Row 3: D H 1 1 0 0 R0 R2 R1 0 0 -> N=6, M=10
-    // Row 4: D H 1 1 0 1 R0 R2 R1 0 0 -> N=10, M=6
-    // Row 5: B B 1 0 A A R0 R2 R1 0 0 -> D=0, H=0, N=A+6, M=B+6
-    // All of these have N or M >= 6, which exceeds 4x4 block size!
+export function decodeAstcBlockMode(mode) {
+  // Only two grid encodings in Table 95 can fit a 4x4 block.
+  // The caller handles void-extent blocks before reaching this function.
+  if ((mode & 3) === 0) return null;
+  const b32 = (mode >> 2) & 3;
+  let N;
+  if (b32 === 0) {
+    N = ((mode >> 7) & 3) + 4;
+  } else if (b32 === 3 && (mode & 0x100)) {
+    N = ((mode >> 7) & 1) + 2;
+  } else {
     return null;
   }
-  const b32 = (mode >> 2) & 3;
-  R = ((mode >> 4) & 1) | ((mode & 3) << 1);
-  D = (mode >> 10) & 1;
-  H = (mode >> 9) & 1;
-  const A = (mode >> 5) & 3;
-  const B = (mode >> 7) & 3;
-  if (b32 === 0) {
-    N = B + 4;
-    M = A + 2;
-  } else if (b32 === 1) {
-    N = B + 8;
-    M = A + 2;
-  } else if (b32 === 2) {
-    N = A + 2;
-    M = B + 8;
-  } else {
-    // b32 === 3
-    if ((mode >> 8) & 1) {
-      N = ((mode >> 7) & 1) + 2;
-      M = A + 2;
-    } else {
-      N = A + 2;
-      M = ((mode >> 7) & 1) + 6;
-    }
-  }
+  const M = ((mode >> 5) & 3) + 2;
+  if (N > 4 || M > 4) return null;
+  // The two low bits are nonzero, so R is in [2, 7].
+  const R = ((mode >> 4) & 1) | ((mode & 3) << 1);
+  const H = (mode >> 9) & 1;
+  const D = (mode >> 10) & 1;
   const rangeIdx = (H ? 6 : 0) + (R - 2);
-  if (R < 2 || N > 4 || M > 4 || rangeIdx < 0 || rangeIdx > 11) return null;
   return { N, M, rangeIdx, D };
 }
 

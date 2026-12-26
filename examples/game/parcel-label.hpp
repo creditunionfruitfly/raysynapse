@@ -17,8 +17,7 @@
 
 namespace shift::props {
 inline void parcelMips(engine::render::Texture& t) {
-    // Average opaque textures in linear light. Include the ticket's entire
-    // 3x2 final footprint and the long strap's single-row tail.
+    // Average in linear light, including the ticket's entire 3x2 final footprint.
     if (t.levels != 1 || t.bytes.size() != std::size_t(t.width) * t.height * 4)
         throw std::logic_error("Expected one opaque RGBA parcel texture");
     std::array<float, 256> linear{};
@@ -121,57 +120,6 @@ inline void parcelMips(engine::render::Texture& t) {
         varnish->bytes.resize(t.bytes.size(), 255);
         engine::render::applyRoughnessMask(*varnish, mask, .38f);
     }
-    return t;
-}
-
-// The left tile is unbroken wrapping. The right has the overlapping end
-// flaps. Keep the two edges alike where mips start to cross the join.
-[[nodiscard]] inline engine::render::Texture parcelPaper() {
-    engine::render::Texture t{"Night Shift kraft", 512, 256, 1, engine::render::Format::srgb8, {}};
-    t.bytes.reserve(t.width * t.height * 6);
-    std::uint32_t seed = 41;
-    for (int y = 0; y < 256; ++y)
-        for (int x = 0; x < 512; ++x) {
-            seed = seed * 1664525u + 1013904223u;
-            const int u = x % 256, edge = std::min(u, 255 - u);
-            int tone = int(seed >> 28) - 8 + int((seed >> 19) & 3) * 2 - 3;
-            if ((seed & 63) == 0)
-                tone -= 27;
-            if (std::min({edge, y, 255 - y}) < 3)
-                tone += 10;
-            if (x >= 256) {
-                const int fold = std::min({y, 255 - y, 110}) - edge;
-                if (fold > 0)
-                    tone -= 10;
-                if (std::abs(fold) <= 1)
-                    tone += fold > 0 ? 17 : -34;
-                if (edge > 108 && y >= 110 && y < 145)
-                    tone -= 9;
-                if (edge >= 110 && (y == 110 || y == 145))
-                    tone -= 30;
-            }
-            t.bytes.insert(t.bytes.end(), {std::uint8_t(181 + tone), std::uint8_t(144 + tone),
-                                           std::uint8_t(97 + tone), 255});
-        }
-    parcelMips(t);
-    return t;
-}
-
-// Waxed flax binding with a pair of signal-red selvedges and diagonal weave.
-[[nodiscard]] inline engine::render::Texture parcelBinding() {
-    engine::render::Texture t{"Night Shift binding", 256, 16, 1, engine::render::Format::srgb8, {}};
-    t.bytes.reserve(t.width * t.height * 6);
-    for (int y = 0; y < 16; ++y)
-        for (int x = 0; x < 256; ++x) {
-            const int edge = std::min(y, 15 - y);
-            const int weave = ((x + y) % 4) * 7 - 11;
-            const int shade = weave - (edge == 0 ? 82 : 0);
-            const bool stripe = edge == 2 || edge == 3;
-            t.bytes.insert(t.bytes.end(), {std::uint8_t((stripe ? 154 : 234) + shade),
-                                           std::uint8_t((stripe ? 43 : 216) + shade),
-                                           std::uint8_t((stripe ? 26 : 177) + shade), 255});
-        }
-    parcelMips(t);
     return t;
 }
 } // namespace shift::props

@@ -347,7 +347,7 @@ struct Pipeline::Impl final : MapScene {
     std::vector<MaterialMaps> bound;
     DisplayTargets display;
     bool beside = false; // The last window frame was a draw, so render targets stand beside a window.
-    bool mapsEnabled = false, deformsOnDevice = false, bent = false;
+    bool mapsEnabled = false, bent = false;
     std::vector<uint8_t> moving; // Host shaders with materialVertex, by Quality::shaders index.
     // Quality::outputPass: automatic exposure and the extended-range canvas.
     webgpu::OutputPass mapping;
@@ -675,7 +675,6 @@ struct Pipeline::Impl final : MapScene {
         sceneViews = views;
         bound = maps;
         mapsEnabled = quality.materialMaps;
-        deformsOnDevice = quality.computeBend || quality.skinning;
         bent = quality.computeBend;
         modes.reserve(scene.textures.size());
         formats.reserve(scene.textures.size());

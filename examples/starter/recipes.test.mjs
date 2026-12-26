@@ -13,7 +13,7 @@ import { createProject } from './create.mjs';
 import { runDoctor } from './agent.mjs';
 import { findBrowser, launchArgs, detectSoftwareAdapter } from './browser.mjs';
 import { serveFolder } from './package.mjs';
-import { diffStateKeys } from './schema-validate.mjs';
+import { diffStateKeys, stateExample } from './schema-validate.mjs';
 import { compileScript } from './script.mjs';
 import { activate, findEmscripten, findSlang, findVisualStudio, which } from '../../tools/toolchain.mjs';
 
@@ -178,7 +178,7 @@ test('docs/recipes/ meets count (>= 25), <= 60 line budget, sections, index, gam
   assert.throws(() => readGame(jsonCheckDir));
 });
 
-test('all 29 recipes compile as separate TUs on Windows (MSVC) + Slang with negative controls', async (t) => {
+test('all recipes compile as separate translation units on Windows (MSVC) with Slang and negative controls', async (t) => {
   if (process.platform !== 'win32') {
     t.skip('Windows MSVC recipe build runs on win32');
     return;
@@ -259,7 +259,7 @@ test('all 29 recipes compile as separate TUs on Windows (MSVC) + Slang with nega
   }
 });
 
-test('all 29 recipes compile as separate TUs on Emscripten (WebGPU) + Slang with negative control', async (t) => {
+test('all recipes compile as separate translation units on Emscripten (WebGPU) with Slang and a negative control', async (t) => {
   const emscripten = findEmscripten(process.env);
   if (!emscripten) {
     t.skip('Emscripten not found (set EMSDK to compile recipes for WebGPU)');
@@ -481,8 +481,7 @@ export function writeRecipeGame(project, allRecipes = loadRecipes()) {
   assert(cmakeText.includes('cmake_language(DEFER CALL engine_stage_diffuse_grid game)'));
   writeFileSync(cmakePath, cmakeText, 'utf8');
 
-  // Build one starter driver whose active recipe is selected at runtime so all 28
-  // recipes + 2 negative controls run on real GPU hardware through ./dev check --json with one build.
+  // Select recipes and negative controls at runtime so they share a single player build.
   const driverCpp = `
 #include "host/game.hpp"
 #include "host/hud.hpp"
@@ -1085,7 +1084,7 @@ export async function playWebRecipes(project, allRecipes = loadRecipes()) {
   }
 }
 
-test('all recipes (28) run on hardware Chromium with the same HUD, problem and state checks', async (t) => {
+test('all recipes run on hardware Chromium with the same HUD, problem and state checks', async (t) => {
   const project = join(temporary(t, 'recipes-all-web-'), 'game');
   createProject(project, { renderer: { repository: 'https://github.com/example/r.git', revision: 'a'.repeat(40) }, local: root });
   const doc = await runDoctor(project, { root, pinned: false });
@@ -1099,7 +1098,7 @@ test('all recipes (28) run on hardware Chromium with the same HUD, problem and s
   await playWebRecipes(project);
 });
 
-test('all recipes (28) run on Windows RTX 4090 via ./dev check --json keeping host HUD, problem channel and state snapshot, with negative controls (I4, M9, m-h, m-i)', async (t) => {
+test('all recipes run on Windows RTX 4090 via ./dev check --json keeping host HUD, problem channel and state snapshot, with negative controls (I4, M9, m-h, m-i)', async (t) => {
   if (process.platform !== 'win32') {
     t.skip('Windows hardware recipe check runs on win32');
     return;
@@ -1145,11 +1144,10 @@ export function playWindowsRecipes(project, allRecipes = loadRecipes()) {
   }
   assert.equal(tested.size, allRecipes.length, 'Every recipe in docs/recipes/ must be exercised on hardware');
 
-  // G3-m4: Compare AGENTS.md state JSON example keys against a REAL starter state capture recursively!
-  const agentsMd = readFileSync(join(templateDir, 'AGENTS.md'), 'utf8');
-  const agentsStateDoc = JSON.parse(/```json\r?\n([\s\S]*?)```/.exec(agentsMd)[1]);
+  // Compare the documented state with a live starter capture, including nested fields.
+  const agentsStateDoc = stateExample(readFileSync(join(root, 'docs/agent-json.md'), 'utf8'));
   const realPickupState = runMode('pickup', true);
-  assert.deepEqual(diffStateKeys(agentsStateDoc, realPickupState), [], 'AGENTS.md state example keys must match real Windows state at every nesting depth');
+  assert.deepEqual(diffStateKeys(agentsStateDoc, realPickupState), [], 'docs/agent-json.md state keys must match the Windows player at every nesting depth');
   // Negative control (G3-m4): dropping a nested key (rendering.fog) from the example MUST fail!
   const staleExample = structuredClone(agentsStateDoc);
   delete staleExample.rendering.fog;

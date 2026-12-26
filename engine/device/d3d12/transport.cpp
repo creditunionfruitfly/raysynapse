@@ -1023,7 +1023,7 @@ struct Pipeline::Impl {
     // Optional offscreen views, created by the first configureTargets or presentTargets.
     std::unique_ptr<d3d12::TargetSet> views;
     std::vector<render::MaterialMaps> bound; // Scene textures per material. Empty with live maps.
-    bool gpuDeformation = false, bent = false;
+    bool bent = false;
     bool posed = false;  // GPU skinning ran for a render target of this window frame.
     bool beside = false; // The last window frame was a draw, so render targets stand beside a window.
     std::filesystem::path shaderDirectory;
@@ -1237,7 +1237,6 @@ struct Pipeline::Impl {
         } else {
             bound = std::move(bindings);
         }
-        gpuDeformation = quality.computeBend || quality.skinning != nullptr;
         bent = quality.computeBend;
         if (quality.sky) {
             sky.create(context, config.shaderDirectory, *primary.states.mesh.Get(), quality.sceneSamples, *quality.sky);

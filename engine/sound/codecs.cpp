@@ -88,7 +88,6 @@ class Vorbis final : public Reader {
 
 class Mp3 final : public Reader {
     drmp3 file{};
-    std::vector<float> wide;
 
   public:
     static std::unique_ptr<Mp3> open(std::span<const std::byte> bytes) {
