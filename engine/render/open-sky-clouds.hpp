@@ -162,7 +162,7 @@ inline CloudFrame cloudState(const OpenSky& s, glm::dvec2 eye, const SkyCoverMap
             continue;
         const glm::dvec2 middle = glm::dvec2(storm.x, storm.z) / 1000. + place;
         f.storms[2 * i] = {middle, storm.radius / 1000, storm.age};
-        f.storms[2 * i + 1] = {anvil + 1.2, storm.anvil / 1000, storm.rain, float(i)};
+        f.storms[2 * i + 1] = {anvil + 1.2, storm.anvil / 1000, storm.rain, 1};
         stormy = true, wet = wet || storm.rain > 0;
     }
     if (stormy)
@@ -390,7 +390,7 @@ struct CloudReader {
     struct Bubble { glm::vec3 head{0}, foot{0}; float size = 0, base = 0; };
     [[nodiscard]] Bubble stormBubble(int index, int n, float r, float high) const {
         const auto& a = cloud.storms[std::size_t(2 * index)];
-        const glm::ivec2 w(int(cloud.storms[std::size_t(2 * index + 1)].w), index);
+        const glm::ivec2 w(index);
         const float low = cloud.heaps.y;
         const glm::vec2 at(a), lean = wind() * cloud.habit.w, along = wind(), across(-along.y, along.x);
         glm::vec2 foot;

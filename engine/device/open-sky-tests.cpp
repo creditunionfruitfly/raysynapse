@@ -651,7 +651,7 @@ void clouds() {
         }
         expect(work.clouds.own == (tier != render::SkyTier::low), "the low tier has no picture of its own");
         near(density(), 120, 1e-3, "clouds behind a cut are all there");
-        const unsigned limit = tier == render::SkyTier::low ? 70 : tier == render::SkyTier::medium ? 117 : 225; // Wanted: 45, 110 and 220.
+        const unsigned limit = tier == render::SkyTier::low ? 70 : tier == render::SkyTier::medium ? 125 : 225; // Wanted: 45, 110 and 220. The volumes of storms took 8 more on medium.
         // The air alone takes 8 MB.
         expect(peak < (limit - 8) * MB, "megabytes of a tier with everything: " + std::to_string(peak / MB + 8) + " of " + std::to_string(limit));
     }

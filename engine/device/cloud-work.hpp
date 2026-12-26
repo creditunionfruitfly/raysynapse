@@ -246,8 +246,11 @@ class CloudWork {
         const bool began = low.begun;
         if (in.drives) {
             const glm::dvec2 eye(frame.eye.x, frame.eye.z);
-            if (drawn && (glm::distance(eye - drift, centre - moved) > 1000 || (in.cut && !(s.clouds == before))))
+            const bool others = in.cut && !(s.clouds == before);
+            if (drawn && (glm::distance(eye - drift, centre - moved) > 1000 || others))
                 low.restart();
+            if (others)
+                low.storms = {};
             centre = eye, moved = drift, before = s.clouds;
             if (const auto sizes = cloudSizes(s.tier), old = low.schedule.sizes(); !(sizes == old)) { // The frame below needs them.
                 const bool wide = sizes.across != old.across || sizes.high != old.high;
@@ -256,7 +259,7 @@ class CloudWork {
                     low.restart();
                     low.begun = false;
                 }
-                low.ready = 0;
+                low.ready = 0, low.storms = {};
                 items[CLOUD_NEAR].size = {};
             }
             // Clouds that come in play grow over about a second.
@@ -370,8 +373,15 @@ class CloudWork {
         float grown = 0; // How far the clouds have appeared.
         glm::vec2 rise{0}; // The heights that the boxes hold: see CloudFrame::nearRise.
         bool begun = false;
-        [[nodiscard]] bool whole() const { return begun && box >= CloudSchedule::startSteps; }
+        bool coming = false; // A storm whose volume is not whole yet.
+        [[nodiscard]] bool whole() const { return begun && box >= CloudSchedule::startSteps && !coming; }
         void restart() { step = std::min(step, SLABS + 1), box = WIDE, ready = 0; }
+        // A storm shows when its volume is whole.
+        struct Storm {
+            int made = 0; // Tiles.
+            float shown = 0, age = 0;
+        };
+        std::array<Storm, 4> storms{};
     };
     // Blocks of constants of a view, and what there is to draw.
     struct Shared {
@@ -391,6 +401,8 @@ class CloudWork {
         cloud = cloudFrame(s, {centre.x, 0, centre.y}, low.schedule.sizes(), lastDrift, low.ready);
         if (low.ready > 0) // Clouds of another height wait until the boxes have faded out.
             cloud.nearRise.y = low.rise.x, cloud.nearRise.z = low.rise.y;
+        for (std::size_t i = 0; i < low.storms.size(); ++i)
+            cloud.storms[2 * i + 1].w = low.storms[i].shown;
         const bool sunny = frame.sun.y > -.06f;
         const glm::dvec2 origin = glm::dvec2(glm::ivec2(cloud.unit)) * render::detail::cloudUnit;
         lamp = {};
@@ -476,19 +488,22 @@ class CloudWork {
         auto& boxes = items[CLOUD_NEAR];
         const auto higher = cloudFrame(s, {centre.x, 0, centre.y}, sizes, {s.driftX, s.driftZ}).nearRise;
         const glm::vec2 rise(higher.y, higher.z);
-        bool waits = boxes.size.z < depth || low.rise != rise;
+        const bool grows = boxes.size.z < depth;
+        bool waits = grows || low.rise != rise;
         if (waits) {
             low.ready = once || !boxes.wanted() ? 0.f : std::max(0.f, low.ready - 2 * FADE);
             if (low.ready <= 0) {
                 boxes = {"Clouds near the camera", SkyShape::layers, SkyFormat::byte4, {columns, columns, std::max(depth, boxes.size.z)}};
                 low.box = CloudSchedule::farSteps, low.rise = rise;
+                if (grows)
+                    low.storms = {};
                 cloud.nearRise = higher;
                 waits = false;
             }
         }
         const bool made = low.step >= Low::STEPS;
         cloud.place.w = sizes.boxes > 0 ? low.ready : 0;
-        const auto shape = list.add(cloud);
+        const auto shape = list.add(cloud); // What makes a storm does not ask how much of it is there.
         std::vector<glm::vec4> blocks; // Of the light volume.
         while (low.step < Low::STEPS) {
             const int step = low.step++, wide = step - Low::SLABS - 1, lights = wide - Low::WIDE;
@@ -524,6 +539,26 @@ class CloudWork {
             }
             if (once)
                 low.ready = 1;
+        }
+        low.coming = false;
+        for (std::size_t i = 0; i < low.storms.size(); ++i) {
+            auto& storm = low.storms[i];
+            const auto& now = s.clouds.storms[i];
+            if (now.radius <= 0 || now.age < storm.age - .02f) // Gone, or a new one in its place.
+                storm = {};
+            storm.age = now.age;
+            if (now.radius <= 0)
+                continue;
+            const int all = low.schedule.stormTiles(), some = once ? all : now.age > .1f ? (all + 11) / 12 : 2; // As soon as the boxes, but a young one has time.
+            for (bool more = !waits && low.step > Low::SLABS + Low::WIDE; more && storm.made < all; more = once) {
+                low.schedule.storm(int(i), storm.made, some, tasks);
+                run(shape);
+                storm.made += some;
+            }
+            if (storm.made >= all)
+                storm.shown = once ? 1.f : std::min(1.f, storm.shown + FADE);
+            low.coming |= storm.made < all;
+            cloud.storms[2 * i + 1].w = storm.shown;
         }
         if (made) {
             const auto way = glm::vec2(frame.forward.x, frame.forward.z);

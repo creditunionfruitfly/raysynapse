@@ -200,25 +200,10 @@ class CloudSchedule {
     }
     [[nodiscard]] int across() const { return z_.columns / 32; }
     [[nodiscard]] int quarter() const { return across() / 2; }
-    void storms(std::vector<CloudTask>& out, const CloudFrame& f, int from, int count) const {
-        // In scattered order, so that the busy ones in the middle of a storm do not meet in one frame.
-        const int h = quarter(), own = h * h * CloudSizes::stormParts, all = stormTiles(f);
-        auto w = work(CloudStep::storms, 32, 0, z_.columns);
-        for (int k = from; k < std::min(all, from + count); ++k) {
-            const int n = int(std::int64_t(k) * 787 % all), j = n % own / CloudSizes::stormParts; // A prime that no number of tiles shares.
-            int i = 0;
-            for (int left = n / own; f.storms[std::size_t(2 * i)].z <= 0 || left-- > 0;)
-                ++i;
-            put(out, w, {(i % 2 * h + j % h) * 32, (i / 2 * h + j / h) * 32, n % CloudSizes::stormParts, 0});
-        }
-        if (w.tiles.size.y > 0)
-            out.push_back(w);
-    }
-    [[nodiscard]] int stormTiles(const CloudFrame& f) const {
-        int n = 0;
-        for (std::size_t i = 0; i < 4; ++i)
-            n += f.storms[2 * i].z > 0 ? quarter() * quarter() * CloudSizes::stormParts : 0;
-        return n;
+    // Tile `k` of storm `i`. In scattered order, so that the busy ones in the middle of a storm do not follow each other.
+    void put(std::vector<CloudTask>& out, CloudTask& w, int i, int k) const {
+        const int h = quarter(), n = k * 787 % stormTiles(), j = n / CloudSizes::stormParts; // A prime that no number of tiles shares.
+        put(out, w, {(i % 2 * h + j % h) * 32, (i / 2 * h + j / h) * 32, n % CloudSizes::stormParts, 0});
     }
 
 public:
@@ -248,8 +233,18 @@ public:
             out.push_back(w);
         }
     }
-    // Step 0 to startSteps - 1 of making all maps. The far maps and the high one are whole after farSteps, the boxes and
-    // storms after the last. Run one step a frame, or several at once behind a cut.
+    // All of the volume of storm `i` is stormTiles() tiles. Some of them, for one that has just come.
+    [[nodiscard]] int stormTiles() const { return quarter() * quarter() * CloudSizes::stormParts; }
+    void storm(int i, int from, int count, std::vector<CloudTask>& out) const {
+        out.clear();
+        auto w = work(CloudStep::storms, 32, 0, z_.columns);
+        for (int k = from; k < std::min(stormTiles(), from + count); ++k)
+            put(out, w, i, k);
+        if (w.tiles.size.y > 0)
+            out.push_back(w);
+    }
+    // Step 0 to startSteps - 1 of making all maps but those of storms. The far maps and the high one are whole after
+    // farSteps, the boxes after the last. Run one step a frame, or several at once behind a cut.
     static constexpr int farSteps = 4, startSteps = 16;
     void start(const CloudFrame& f, int step, std::vector<CloudTask>& out) {
         out.clear();
@@ -273,8 +268,6 @@ public:
                 held_[std::size_t(i)][std::size_t(at.y * grid.n + at.x)] = {t, int(turn_) - int((turned - std::floor(turned)) * period(i)), false};
             }
         }
-        const auto [from, to] = part(stormTiles(f));
-        storms(out, f, from, to - from);
     }
     // The share of one frame. Near clouds in view are new after 144 frames, distant ones and those behind the camera
     // later, the far maps after 640 and the high one after 320. Never more than two tiles of the boxes. `ahead`: X and Z of the way the camera looks, of length 1 when it looks level. Without
@@ -288,10 +281,16 @@ public:
             square(out, f, CloudStep::high, z_.highWide, z_.high, 64, 0, round % (high * high), 1);
         else
             square(out, f, CloudStep::columns, slow % 2 ? z_.farWider : z_.farWide, z_.across, 64, slow % 2, (2 * round + slow / 2) % (wide * wide), 1);
-        // All new after 288 frames: a storm is far away, and its bubbles rise by a few metres a second.
-        if (const int n = stormTiles(f), some = (n + 287) / 288; n > 0)
-            if (const int every = std::max(1, 288 / n); int(turn % unsigned(every)) == 0)
-                storms(out, f, int(turn / unsigned(every) % unsigned((n + some - 1) / some)) * some, some);
+        // All new after 288 frames: a storm is far away, and its bubbles rise by a few metres a second. Storms take turns.
+        constexpr int stormRound = 288;
+        auto w = work(CloudStep::storms, 32, 0, z_.columns);
+        for (int i = 0; i < 4; ++i) {
+            const int at = (int(turn % stormRound) + i * stormRound / 4) % stormRound, all = stormTiles();
+            for (int k = at * all / stormRound; k < (at + 1) * all / stormRound && f.storms[std::size_t(2 * i)].z > 0; ++k)
+                put(out, w, i, k);
+        }
+        if (w.tiles.size.y > 0)
+            out.push_back(w);
         overdue(out, f, ahead, 2);
     }
 };

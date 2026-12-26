@@ -285,8 +285,8 @@ float cloudAnvils(float2 air) {
         float x=dot(d,cloud.wind.xy), y=dot(d,float2(-cloud.wind.y,cloud.wind.x));
         float wide=lerp(.8,1.5,spread)*r+.32*max(0.,x);
         // Streaks run out from the core, longer and finer where the wind goes.
-        float streak=cloudNoise.SampleLevel(wrap,float3(x/40.,y/(6.+.2*max(0.,x)),b.w*.137),0).g-.5;
-        float fibre=cloudNoise.SampleLevel(wrap,float3(x/26.,y/(2.2+.07*max(0.,x)),b.w*.291),0).g-.5;
+        float streak=cloudNoise.SampleLevel(wrap,float3(x/40.,y/(6.+.2*max(0.,x)),float(i)*.137),0).g-.5;
+        float fibre=cloudNoise.SampleLevel(wrap,float3(x/26.,y/(2.2+.07*max(0.,x)),float(i)*.291),0).g-.5;
         float s=min((far-x)*.7,min(x+lerp(1.,1.9,spread)*r,(wide-abs(y))*.95))+streak*(1.4+.12*max(0.,x))+fibre*(.7+.07*max(0.,x));
         // The core opens into it like a funnel. Then a thin sheet that ends in a veil.
         float deep=3.3*exp(-pow(max(0.,length(d)/r-.5),1.1))+.25+.45*(1.-saturate(x/max(1.,far)));
@@ -552,7 +552,7 @@ float stormRisen(float f) { return 1.-pow(1.-saturate(f),1.5); }
 bool stormBubble(int index,int n,out Bubble o) {
     o=(Bubble)0;
     float4 a=cloud.storms[2*index], b=cloud.storms[2*index+1];
-    float low=cloud.heaps.y, r=stormR, high=stormHigh; int2 whole=int2(int(b.w),index);
+    float low=cloud.heaps.y, r=stormR, high=stormHigh; int2 whole=int2(index);
     float2 lean=cloud.wind.xy*cloud.habit.w, along=cloud.wind.xy, across=float2(-along.y,along.x);
     float2 foot; float z, ball, tail=0.; bool stands=true;
     if(n<STORM_HEAPS) {
@@ -593,9 +593,10 @@ bool stormBubble(int index,int n,out Bubble o) {
     o.base=stands ? 1.1*ball : .85*ball;
     return true;
 }
-// Which small bubbles and which heads come near the column of a thread, a bit each.
+// Which small bubbles and which heads come near the column of a thread, a bit each. `nearest`: no other bubble is closer to it.
 static const float STORM_NEAR=.9;
 static uint nearSmalls[15], nearHeads[11];
+static float nearest;
 struct StormSum { float sum, walls, close; float3 way, open; };
 StormSum stormLarge(float3 p,float blend) {
     StormSum o; o.sum=1e-30; o.walls=1e-30; o.close=STORM_GULLY*stormR; o.way=0; o.open=0;
@@ -622,23 +623,24 @@ float stormBody(float3 p,float blend,out float3 way) {
     way=o.way/max(1e-4,length(o.way));
     return stormSmooth(o,blend);
 }
-// The same for the column of a thread, up to STORM_NEAR away.
+// The same for the column of a thread, up to `nearest`.
 float stormColumn(float3 p,float blend) {
     StormSum o=stormLarge(p,blend); float best=6.*blend-blend*log(o.sum);
     [loop] for(uint i=0u;i<15u;++i) {
         uint left=nearSmalls[i];
         [loop] for(int n=0;n<32;++n) { if(left==0u) break; stormSmall(p,blend,32u*i+uint(firstbitlow(left)),best,o); left&=left-1u; }
     }
-    return min(STORM_NEAR,stormSmooth(o,blend));
+    return min(nearest,stormSmooth(o,blend));
 }
 float3 stormDirection(int k,int n,float turn) { // Even over a ball, from its top down.
     float y=1.-2.*(float(k)+.5)/float(n), s=sqrt(max(0.,1.-y*y)), a=2.39996323*float(k)+6.2831853*turn;
     return float3(s*cos(a),y,s*sin(a));
 }
-// Distance to the storm at a place of the column of a thread, with its heads and its base.
-float stormHere(float3 p) {
-    float body=bigAll==0u ? STORM_NEAR : stormColumn(p,STORM_BLEND), d=body-.25;
-    if(body<.55 && body>-.5) {
+// Distance to the storm at a place of the column of a thread, with its heads and its base. `large`: of the heads, against
+// those of a usual storm.
+float stormHere(float3 p,float large) {
+    float body=bigAll==0u ? nearest : stormColumn(p,STORM_BLEND), d=body-.25*large;
+    if(body<.55*large && body>-.5*large) {
         float sum=exp(-body/STORM_CREASE);
         [loop] for(uint i=0u;i<11u;++i) {
             uint left=nearHeads[i];
@@ -649,7 +651,7 @@ float stormHere(float3 p) {
                 if(far<near*near) sum+=exp(-(sqrt(far)-h.w)/STORM_CREASE);
             }
         }
-        d=lerp(min(-STORM_CREASE*log(sum),.45),body-.25,smoothstep(.4,.55,body));
+        d=lerp(min(-STORM_CREASE*log(sum),.45*large),body-.25*large,smoothstep(.4,.55,body/large));
     }
     if(p.y<cloud.heaps.y+2.5) d=-cloudJoin(-d,p.y-(cloud.heaps.y+cloudFloor(p.xz)+cloudStormFloor(p.xz)),.1);
     return d;
@@ -692,7 +694,7 @@ void csCloudStorm(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint membe
             float3 c=cloudRand(cloudDice(int2(index*128+m,k),1301u));
             float3 d=normalize(stormDirection(k,STORM_RIDERS+STORM_RIDERS/3,e.x)+.45*(c-.5));
             float down=k<STORM_RIDERS-5 ? 0. : .2+.7*c.z, wide=lerp(o.ball.w,o.base,down), s=o.ball.w*lerp(.2,.62,c.x*c.x*c.x)*((k&1)!=0 ? odd : even);
-            if(s<1.3*foot/half) continue; // Smaller than a voxel.
+            if(s<1.3*foot/min(half,192.)) continue; // Smaller than a voxel, or too many for a list.
             if(down>0.) d=normalize(float3(d.x,.3*d.y,d.z));
             float4 rider=float4(lerp(o.ball.xyz,o.foot,down)+d*(wide-s*lerp(.1,.55,c.y)),s);
             if(rider.y+s+margin<low || rider.y-s-margin>high) continue;
@@ -734,12 +736,13 @@ void csCloudStorm(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint membe
     // What can touch this column at all. It is nearly straight, so its two ends are enough.
     float3 end0=cloudStormBox(index,low), end1=cloudStormBox(index,high);
     float3 from=float3(end0.x+own.x*end0.z,low,end0.y+own.y*end0.z), along=float3(end1.x+own.x*end1.z,high,end1.y+own.y*end1.z)-from; float one=1./dot(along,along);
+    nearest=margin;
     [loop] for(uint i=0u;i<15u;++i) {
         uint bits=0u;
         [loop] for(uint n=0u;n<32u;++n) {
             uint k=32u*i+n; if(k>=smallAll) break;
-            float3 d=smalls[k].xyz-from; d-=along*saturate(dot(d,along)*one); float far=smalls[k].w+STORM_NEAR;
-            if(dot(d,d)<far*far) bits|=1u<<n;
+            float3 d=smalls[k].xyz-from; d-=along*saturate(dot(d,along)*one); float far=length(d)-smalls[k].w;
+            if(far<STORM_NEAR) bits|=1u<<n; else nearest=min(nearest,far);
         }
         nearSmalls[i]=bits;
     }
@@ -753,14 +756,14 @@ void csCloudStorm(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint membe
         nearHeads[i]=bits;
     }
     // Four heights share a texel. Away from the skin the two between are the mean of the others: the way is as good.
-    float4 four=0; float3 box=cloudStormBox(index,low);
-    four.w=stormHere(float3(box.x+own.x*box.z,low,box.y+own.y*box.z));
+    float4 four=0; float3 box=cloudStormBox(index,low); float large=max(1.,size/STORM_CELL);
+    four.w=stormHere(float3(box.x+own.x*box.z,low,box.y+own.y*box.z),large);
     [loop] for(int j=0;j<32;++j) {
         if(j>=count) break;
         four.x=four.w; four.y=9.;
         [loop] for(int i=3;i>0;--i) {
             if(i<3 && four.y>8.) { four.y=lerp(four.x,four.w,1./3.); four.z=lerp(four.x,four.w,2./3.); if(min(abs(four.x),abs(four.w))>3.2*step && four.x*four.w>0.) break; }
-            float y=low+step*float(3*j+i), d; box=cloudStormBox(index,y); d=stormHere(float3(box.x+own.x*box.z,y,box.y+own.y*box.z));
+            float y=low+step*float(3*j+i), d; box=cloudStormBox(index,y); d=stormHere(float3(box.x+own.x*box.z,y,box.y+own.y*box.z),large);
             if(i==3) four.w=d; else if(i==2) four.z=d; else four.y=d;
         }
         cloudNearOut.Store(uint3(uint2(tile.xy)+id.xy,uint(each*part+j)+uint(cloud.eye.w*(cloud.nearRise.w-1.)/3.)),float4(stormPacked(four.x),stormPacked(four.y),stormPacked(four.z),stormPacked(four.w)));
