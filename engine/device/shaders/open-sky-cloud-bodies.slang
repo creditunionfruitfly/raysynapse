@@ -107,7 +107,8 @@ static uint puffs[PUFFS];
 static int puffCount;
 static float puffTop;  // The highest point of the puffs in the list.
 static float puffBlend; // Width of the creases between puffs: wide ones have wide creases.
-static float puffFree; // No puff that is missing from the list is nearer than this.
+static float puffFree; // No puff that is missing from the list is nearer than this. One that found no room counts as
+    // just out of reach: with zero there would be cloud in the whole column, a rope from the ground up.
 
 float2 cloudCell(int2 cell,float size) { return float2(cell)*size; }
 int2 cloudWhole(int2 cell,float size) { return cell+cloud.unit.xy*int(CLOUD_UNIT/size+.5); }
@@ -202,7 +203,7 @@ void cloudPuff(float2 foot,float floorHere,float z,float r,float soft,bool stand
     float away=cloudAway(p,air);
     if(away>margin) { puffFree=min(puffFree,away); return; }
     uint n=listedCount.add(1u);
-    if(n<LISTED) listed[n]=p; else puffFree=min(puffFree,max(0.,away));
+    if(n<LISTED) listed[n]=p; else puffFree=min(puffFree,margin);
 }
 // How torn a part of a cloud is: more with its age and on the side where the wind goes.
 float cloudAged(Heap h,float2 off) {
@@ -345,7 +346,7 @@ void cloudKeep(float2 air,float margin) {
         if(i>=all) break;
         float away=cloudAway(listed[i],air), w=exp(-3.*max(-2.,away)/max(.1,listed[i].head.w));
         size+=w*listed[i].head.w; sum+=w;
-        if(away<=margin && puffCount<PUFFS) { puffs[puffCount++]=i; puffTop=max(puffTop,max(listed[i].head.y+listed[i].head.w,listed[i].foot.y+listed[i].foot.w)); } else puffFree=min(puffFree,max(0.,away));
+        if(away<=margin && puffCount<PUFFS) { puffs[puffCount++]=i; puffTop=max(puffTop,max(listed[i].head.y+listed[i].head.w,listed[i].foot.y+listed[i].foot.w)); } else puffFree=min(puffFree,margin);
     }
     puffBlend=clamp(.07*size/sum,.025,.16);
 }
@@ -414,10 +415,20 @@ float cloudRoll(float2 air,float2 along,float apart,float bend) {
     float2 p=air+float2(cloud.unit.xy)*CLOUD_UNIT;
     return .5+.5*cos(6.2831853*(dot(p,float2(-along.y,along.x))/apart+bend));
 }
+// How much a layer is still single clouds between heaps: 1 while it covers little, 0 for a deck and where there are no heaps.
+static float cloudPatchy=0.;
 // A layer of cells or rolls: base above that of the state, thickness, below zero the distance to it, and torn edges.
 float3 cloudSheet(float2 air) {
+    cloudPatchy=0.;
     if(cloud.sheet.x<=0.) return float3(0,-1e3,0);
+    float share=cloud.map.w>0. ? cloudAsked(air).y : 0., heads=1.; // What the map of a game asks for.
+    cloudPatchy=cloud.rain.w*(1.-smoothstep(.2,.7,lerp(cloud.sheet.x,share,cloud.map.w)));
     float2 bent=air+.5*(float2(cloudField(air,1.2,60),cloudField(air,1.2,61))-.5);
+    [branch] if(cloudPatchy>0.) { // The cells have straight sides. A patch that shows one alone gets bent ones, and heads.
+        float2 large=float2(cloudField(air,.6,90),cloudField(air,.6,91)), tiny=float2(cloudField(air,.3,92),cloudField(air,.3,93));
+        bent+=cloudPatchy*(.45*(large-.5)+.25*(tiny-.5));
+        heads=lerp(1.,.5+.55*large.x+.35*tiny.y,cloudPatchy);
+    }
     float broad=cloudField(air,8.,67), middle=cloudField(air,2.4,65), fine=cloudField(air,.8,66);
     float size=1.6; int2 home=int2(floor(bent/size));
     float first=1e3, second=1e3;
@@ -436,17 +447,17 @@ float3 cloudSheet(float2 air) {
         lump=lerp(lump,.15+.75*roll,cloud.sheet.w);
     }
     // The CPU chooses the level so that the asked share of the sky lies above it.
-    float level=cloud.weave.w;
+    float level=cloud.weave.w, slope=lerp(.5,.85,cloudPatchy); // A deck has steep sides and a level top, a patch is a hill.
     if(cloud.map.w>0.) {
-        float share=cloudAsked(air).y, most=clamp(share,.001,.999);
+        float most=clamp(share,.001,.999);
         float thin=(.12+(.115-.035*cloud.sheet.w)*smoothstep(.3,.8,share))/cloud.sheet.z; // cloudLevel of the CPU, by a formula.
         level=lerp(level,.5-.32*tanh(.42*log(most/(1.-most)))-.55*smoothstep(.97,1.,share)
-            +.3*(1.-smoothstep(0.,.02,share))-thin*thin/3.5,cloud.map.w);
+            +.3*(1.-smoothstep(0.,.02,share))-pow(thin,1./slope)/3.5,cloud.map.w);
     }
     float over=.42*lump+.33*broad+.15*middle+.1*fine-level;
-    float thick=over>0. ? cloud.sheet.z*sqrt(saturate(over*3.5))*lerp(.5,1.25,lump) : over*.8;
+    float thick=over>0. ? cloud.sheet.z*pow(saturate(over*3.5),slope)*lerp(.5,1.25,lump)*heads : over*.8;
     float relief=cloud.weave.x*(cloudField(bent,1.2,68)+.5*cloudField(bent,.6,69)-.75);
-    return float3(relief-.2*min(thick,.4)*(1.-saturate(over*3.5)),thick,.5*(1.-smoothstep(0.,.2,over)));
+    return float3(relief-.2*min(thick,.4)*(1.-saturate(over*3.5)),thick,max(.5*(1.-smoothstep(0.,.2,over)),.6*cloudPatchy*smoothstep(.45,.8,fine))); // Torn at the rim. Parts of a patch are old, as of a heap.
 }
 
 #if defined(NEAR)
@@ -481,8 +492,8 @@ void csCloudNear(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint member
         }
         if(sheet.y>-1.) {
             float g=cloudColumn(y,float4(low,low+max(0.,sheet.y),sheet.y>0.?-min(1.,4.*sheet.y)/6.:-sheet.y,0));
-            float crest=.35*saturate(2.*sheet.y/cloud.sheet.z), beyond=smoothstep(.05,.2,g);
-            g-=lerp(beyond<1.?cloudLobes(at3,crest)*smoothstep(.3,.8,(y-low)/max(.05,sheet.y)):0.,.35*crest,beyond);
+            float crest=lerp(.35,.5,cloudPatchy)*saturate(2.*sheet.y/cloud.sheet.z), beyond=smoothstep(.05,.2,g);
+            g-=lerp(beyond<1.?cloudLobes(at3,crest)*smoothstep(.3-.3*cloudPatchy,.8-.4*cloudPatchy,(y-low)/max(.05,sheet.y)):0.,.35*crest,beyond);
             gap=cloudJoin(gap,g,.06);
         }
         int c=i%3;
@@ -772,7 +783,7 @@ float4 cloudFarColumn(float2 air) {
     if(-s.y<h.y) { // The sheet is nearer.
         low=cloud.sheet.y+s.x;
         float top=low+max(0.,s.y);
-        top+=cloudLobes(float3(air.x,top,air.y),.35*saturate(2.*s.y/cloud.sheet.z));
+        top+=cloudLobes(float3(air.x,top,air.y),lerp(.35,.5,cloudPatchy)*saturate(2.*s.y/cloud.sheet.z));
         float edge=s.y>0.?-min(1.,4.*s.y)/6.:-s.y;
         // A column holds one cloud. Of two with clear air between them it is the thicker one, or a pillar would join them.
         bool apart=h.y>=0. || low>o.y+.05;
@@ -843,7 +854,7 @@ void csCloudHigh(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint member
     if(sheet.y>0.) wet=max(wet,smoothstep(.45,.8,sheet.y/cloud.sheet.z));
     wet*=cloud.rain.x;
     if(cloud.weave.z>0. && wet>.1) alone=0.;
-    cloudHighOut.Store(at,float4(0.,sheet.y>0.?0.:1.,max(0.,alone-CLOUD_FRINGE-.75*step),wet));
+    cloudHighOut.Store(at,float4(0.,sheet.y>0.?cloudPatchy:1.,max(0.,alone-CLOUD_FRINGE-.75*step),wet));
 }
 #endif
 #endif
