@@ -2308,7 +2308,7 @@ struct Pipeline::Impl {
             openSky.plan(context, outputSlot, effects.openSky, packet.camera,
                          {.size = size, .jitter = glm::vec2(frame.jitter) * glm::vec2(size), .gain = frame.reserved[1].x,
                           .dim = effects.environmentScale, .ambient = exposed.ambient, .fog = effects.fog.ambientScale, .cut = packet.effectCut,
-                          .depth = detail::cloudDepth(drawn.vp, packet.camera.eye, packet.camera.forward), .many = raster->profile.sceneSamples == 4});
+                          .depth = detail::cloudDepth(drawn.vp, packet.camera.eye, packet.camera.forward), .held = detail::rainInAir(effects.openSky, effects.weather), .many = raster->profile.sceneSamples == 4});
             // The atlas holds light times a scale of its own.
             frame.reserved[0].w = effects.environmentScale / openSky.scale();
         }
@@ -3755,6 +3755,9 @@ std::optional<LostDevice> Pipeline::lost() const {
 }
 void Pipeline::loseDevice() {
     impl_->context.gpu->RemoveDevice();
+}
+bool Pipeline::cloudsArrive(unsigned target) const {
+    return impl_->openSky.arrives(target == UINT32_MAX ? 0 : 1 + target);
 }
 double Pipeline::graphicsBytes() const {
     return double(impl_->context.allocated());

@@ -42,7 +42,7 @@ class OpenSkyPass {
         kinds.view = programs.kind({constant(0), filter(1), picture(3), picture(4), writes(8), writes(9)});
         kinds.galaxy = programs.kind({constant(0), writes(8, TextureViewDimension::e2D, TextureFormat::RGBA8Unorm)});
         kinds.air = programs.kind({constant(0), filter(1), picture(3), picture(4), constant(7), data(8, true)});
-        kinds.whole = programs.kind({constant(0), filter(1), filter(2), picture(3), picture(4), picture(5), constant(6, true), picture(7), writes(8, faces)});
+        kinds.whole = programs.kind({constant(0), filter(1), filter(2), picture(3), picture(4), picture(5), constant(6, true), picture(7), writes(8, faces), picture(9)});
         kinds.smaller = programs.kind({picture(3, faces), writes(8, faces)});
         kinds.tile = programs.kind({constant(1, true), filter(2), picture(3, cube), writes(8)});
         kinds.table = programs.kind({constant(1, true), writes(8)});
@@ -172,7 +172,8 @@ class OpenSkyPass {
     [[nodiscard]] bool marched() const { return work.clouds.marched; }
     [[nodiscard]] float carried() const { return work.clouds.carried(); }
     // Clouds are wanted, and what draws them is still on its way.
-    [[nodiscard]] bool waits() const { return work.clouds.coming; }
+    [[nodiscard]] bool waits() const { return work.clouds.coming || work.clouds.grows; }
+    [[nodiscard]] bool arrives(unsigned slot) const { return work.clouds.arrives(slot); }
     [[nodiscard]] std::string fault() const { return waits() ? graph.fault() : std::string(); }
     [[nodiscard]] unsigned age() const { return work.track.age(); }
     void release(unsigned slot) {
@@ -248,7 +249,8 @@ class OpenSkyPass {
             const auto edge = gpu::detail::skyCube;
             const wgpu::BindGroupEntry rest{.binding = 6, .buffer = steps, .size = sizeof(gpu::detail::SkyLightStep)};
             step(runs.whole, programs.group(kinds.whole, {place(0, frames), smoothly, turning, place(3, view), place(4, haze), place(5, through), rest,
-                                                          place(7, clouds.on ? graph.view(clouds.whole[1]) : none), place(8, levels[0])}),
+                                                          place(7, clouds.on ? graph.view(clouds.whole[1]) : none), place(8, levels[0]),
+                                                          place(9, clouds.on ? graph.view(clouds.whole[0]) : none)}),
                  REST, {edge / 8, edge / 8, 6});
             for (unsigned level = 1; level < gpu::detail::skyCubeLevels; ++level)
                 run(runs.smaller, programs.group(kinds.smaller, {place(3, levels[level - 1]), place(8, levels[level])}),
@@ -309,7 +311,8 @@ class OpenSkyPass {
         auto pass = beginPass(encoder, desc);
         pass.SetViewport(0, 0, float(size.x), float(size.y), 0, 1);
         pass.SetBindGroup(0, scene);
-        pass.SetBindGroup(1, layer(rays[samples == 4], graph.view(clouds.picture), graph.view(clouds.distances), depth));
+        const std::array next{place(6, graph.view(clouds.picture[1])), place(7, graph.view(clouds.distances[1]))};
+        pass.SetBindGroup(1, layer(rays[samples == 4], graph.view(clouds.picture[0]), graph.view(clouds.distances[0]), depth, next));
         for (const auto* program : {&planes, &nears}) {
             pass.SetPipeline((*program)[samples == 4]);
             pass.Draw(3, 1, reversed ? 3 : 0);
@@ -322,7 +325,7 @@ class OpenSkyPass {
                 bytes += all.size;
             }
             gpu.GetQueue().WriteBuffer(pieces, 0, held.data(), held.size());
-            const std::array bound{place(0, frames), wgpu::BindGroupEntry{.binding = 1, .sampler = smooth}, place(2, graph.view(clouds.picture)), place(3, graph.view(clouds.distances)),
+            const std::array bound{place(0, frames), wgpu::BindGroupEntry{.binding = 1, .sampler = smooth}, place(2, graph.view(clouds.picture[clouds.flashes])), place(3, graph.view(clouds.distances[clouds.flashes])),
                                    place(4, pieces), place(5, overs)};
             const wgpu::BindGroupDescriptor lit{.label = "Lightning", .layout = channels, .entryCount = bound.size(), .entries = bound.data()};
             pass.SetPipeline(flashes[samples == 4]);
@@ -378,13 +381,16 @@ class OpenSkyPass {
         channels = gpu.CreateBindGroupLayout(&shines);
         for (const unsigned count : counts) {
             const bool many = count == 4;
-            // The whole sky is a picture, and the clouds of a view are packed rays.
-            std::array layers{constant(0, false, FS), filter(1, FS), picture(2, TextureViewDimension::e2D, FS), picture(3, TextureViewDimension::e2D, FS),
+            // The whole sky is a picture, and the clouds of a view are packed rays, of two weathers while they change.
+            std::vector layers{constant(0, false, FS), filter(1, FS), picture(2, TextureViewDimension::e2D, FS), picture(3, TextureViewDimension::e2D, FS),
                               exact(4, many), constant(5, false, FS)};
             const BindGroupLayoutDescriptor inputs{.entryCount = layers.size(), .entries = layers.data()};
             cover[many] = gpu.CreateBindGroupLayout(&inputs);
             layers[2].texture.sampleType = TextureSampleType::Uint;
-            rays[many] = gpu.CreateBindGroupLayout(&inputs);
+            for (const unsigned i : {2u, 3u})
+                layers.push_back(layers[i]), layers.back().binding = i + 4;
+            const BindGroupLayoutDescriptor more{.entryCount = layers.size(), .entries = layers.data()};
+            rays[many] = gpu.CreateBindGroupLayout(&more);
             draws.multisample.count = count;
             colors[0].blend = &over;
             draws.vertex = {.module = load("open-sky-vs"), .entryPoint = "vsOpenSky"};
@@ -405,8 +411,10 @@ class OpenSkyPass {
                                            .format = DEPTH, .sampleCount = samples};
         return gpu.CreateTexture(&desc).CreateView();
     }
-    wgpu::BindGroup layer(const wgpu::BindGroupLayout& layout, const wgpu::TextureView& a, const wgpu::TextureView& b, const wgpu::TextureView& depth) const {
-        const std::array bound{place(0, frames), wgpu::BindGroupEntry{.binding = 1, .sampler = smooth}, place(2, a), place(3, b), place(4, depth), place(5, overs)};
+    wgpu::BindGroup layer(const wgpu::BindGroupLayout& layout, const wgpu::TextureView& a, const wgpu::TextureView& b, const wgpu::TextureView& depth,
+                          std::span<const wgpu::BindGroupEntry> more = {}) const {
+        std::vector bound{place(0, frames), wgpu::BindGroupEntry{.binding = 1, .sampler = smooth}, place(2, a), place(3, b), place(4, depth), place(5, overs)};
+        bound.insert(bound.end(), more.begin(), more.end());
         const wgpu::BindGroupDescriptor desc{.label = "Clouds", .layout = layout, .entryCount = bound.size(), .entries = bound.data()};
         return gpu.CreateBindGroup(&desc);
     }

@@ -65,7 +65,7 @@ Sun, moon, its phase and the stars then stand where they do on earth. Dusk needs
 | A red evening | `highClouds.ripples = .7f`, `highClouds.ripplesHeight = 8000`, the sun 1 to 4 degrees below the horizon |
 | A hazy or a very clear day | `air.visibility = 15000` or `150000` |
 
-Heights are metres above `air.seaLevel`. Clouds grow, thin out or close up when you change a number, so turn it slowly for a change of weather. Another `clouds.seed` gives another sky of the same kind. The [header](../engine/render/open-sky.hpp) lists every field with its unit and its range.
+Heights are metres above `air.seaLevel`. Clouds grow, thin out or close up when you change a number. The sky takes about four seconds to go over to them, and behind a [camera cut](cameras.md) they stand at once. Another `clouds.seed` gives another sky of the same kind. The [header](../engine/render/open-sky.hpp) lists every field with its unit and its range.
 
 ### Give it your own look
 
@@ -107,7 +107,7 @@ Keep each mood as an `OpenSky` of your own and blend two of them.
 fx.openSky = render::blend(calm, wild, t); // t goes from 0 to 1 over your change.
 ```
 
-Sun and moon take the shorter way, and storms grow or fade. Clouds with another `seed` clear up before the new ones grow. `tier`, `time` and the drift stay those of the first sky, so keep them running there. Turn `t` slowly when the clouds differ.
+Sun and moon take the shorter way, and storms grow or fade. Clouds with another `seed` clear up before the new ones grow. `tier`, `time` and the drift stay those of the first sky, so keep them running there. The clouds take as long as your change, at least four seconds, and go over in steps that look even to the eye. Give a change 20 seconds or more if it should look natural. Set your own numbers for clouds before the blend and not after it, or the sky follows them a few seconds late.
 
 ### Bring a storm
 
@@ -164,7 +164,7 @@ The sky draws rain in the distance. [Rain, snow and wet ground](rain-and-snow.md
 | `medium` | Worked out for each view, at a quarter of its pixels across and down | TBD | 99 MB, 107 with a storm |
 | `high` | More pixels, more steps, every ray in every frame. For a fast graphics card | TBD | 175 MB, 197 with a storm |
 
-Clouds take memory when you first ask for them. They are made over some frames without a stop, and `openSkyState().cloudsComing` is true until they show. Until then the sky is clear, and then they grow in over about a second. Each storm adds a map of its own. The first frame after a [camera cut](cameras.md) does more work than the next.
+Clouds take memory when you first ask for them. They are made over some frames without a stop, and `openSkyState().cloudsComing` is true until they show. Until then the sky is clear, and then the first clouds stand at once, as behind a camera cut. While the weather changes, two sets of clouds are drawn, and the sky takes more time and memory. Each storm adds a map of its own. The first frame after a [camera cut](cameras.md) does more work than the next.
 
 On the processor the sky takes TBD ms a frame. `openSkyState().bytes` is the memory of your own setup.
 

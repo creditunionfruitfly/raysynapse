@@ -53,6 +53,11 @@ struct SkyFrame {
 
 static const float SKY_PI=3.14159265359;
 
+// About how bright a clear sky is, exposed.
+float skyBehind() {
+    return .04*sky.clock.w*(sky.sunLight.g*sqrt(max(1e-6,sky.sun.y))+sky.moonLight.g*sqrt(max(1e-6,sky.moon.y)));
+}
+
 // Height above the sea at `along` kilometres on a ray that starts at height h with the cosine mu to the zenith.
 // Never squares the radius of the planet, so a place centimetres above the ground stays there.
 float skyHeight(float h,float mu,float along) {

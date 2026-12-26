@@ -286,7 +286,7 @@ void cloudScraps(uint index,float2 air,float margin) {
     float f=(float(t%life)+cloud.place.z)/float(life);
     float3 c=cloudRand(cloudDice(whole,881u+4u*(t/life)));
     float2 at=(float2(cell)+c.xy)*size;
-    float wet=max(cloudStormRain(at,false),cloud.rain.x);
+    float wet=max(cloudStormRain(at),cloud.rain.x);
     if(c.z>cloud.weave.z*saturate(wet*.5)) return;
     float low=(cloud.sheet.x>0.?min(cloud.sheet.y,cloud.heaps.x>0.?cloud.heaps.y:1e3):cloud.heaps.y);
     [loop] for(int i=0;i<4;++i) {
@@ -664,9 +664,9 @@ void csCloudStorm(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint membe
     float4 a=cloud.storms[2*index], b=cloud.storms[2*index+1];
     float grow=smoothstep(0.,.3,a.w), fall=smoothstep(.7,1.,a.w); bool flat=part==STORM_PARTS, stands=a.z>0. && a.w>0. && a.w<1. && !flat;
     stormR=a.z*lerp(.45,1.,grow)*(1.-.5*fall); stormHigh=(b.x-cloud.heaps.y)*lerp(.2,1.,grow)*(1.-.35*fall);
-    float2 own=(tile.xy+float2(id.xy)+.5)/half-.5, middle=(tile.xy+float2(group.xy)*8.+4.)/half-.5, reaches=cloudStormRise();
-    int layers=(int(cloud.next.w)-1)/3, first=(layers+1)*index, each=(layers+STORM_PARTS-1)/STORM_PARTS, count=min(each,layers-each*part);
-    float step=(reaches.y-reaches.x)/(cloud.next.w-1.), foot=cloudStormBox(index,cloud.heaps.y).z, corner=1.42*4./half*foot;
+    float2 own=(tile.xy+float2(id.xy)+.5)/half-.5, middle=(tile.xy+float2(group.xy)*8.+4.)/half-.5, reaches=cloudStormRise(index);
+    int layers=(int(cloud.maps.w)-1)/3, first=(layers+1)*int(cloud.slots[index]), each=(layers+STORM_PARTS-1)/STORM_PARTS, count=min(each,layers-each*part);
+    float step=(reaches.y-reaches.x)/(cloud.maps.w-1.), foot=cloudStormBox(index,cloud.heaps.y).z, corner=1.42*4./half*foot;
     float size=stormHeads(a.z*192./half), rise=4.*cloud.drift.z; int around=int(CLOUD_UNIT/size+.5);
     float low=reaches.x+step*float(3*each*part), high=low+step*float(3*each);
     if(member==0u) { bigCount.store(0u); smallCount.store(0u); headCount.store(0u); }
@@ -808,7 +808,7 @@ void csCloudFar(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint member:
 }
 #endif
 #if defined(HIGH)
-[[vk::binding(30,0)]] [format("rgba16f")] WTexture2D<float4> cloudHighOut : register(u0);
+[[vk::binding(30,0)]] [format("rgba16f")] WTexture2DArray<float4> cloudHighOut : register(u0);
 
 // What the heaps let fall, as a share of SkyClouds::rain: all of it where they are 4 km wide, less the smaller they are
 // and none below one, from when they are grown until they dissolve. Mirrors CloudReader::heapRain.
@@ -854,7 +854,7 @@ void csCloudHigh(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint member
     if(sheet.y>0.) wet=max(wet,smoothstep(.45,.8,sheet.y/cloud.sheet.z));
     wet*=cloud.rain.x;
     if(cloud.weave.z>0. && wet>.1) alone=0.;
-    cloudHighOut.Store(at,float4(0.,sheet.y>0.?cloudPatchy:1.,max(0.,alone-CLOUD_FRINGE-.75*step),wet));
+    cloudHighOut.Store(uint3(at,uint(tiles.size.z)),float4(0.,sheet.y>0.?cloudPatchy:1.,max(0.,alone-CLOUD_FRINGE-.75*step),wet));
 }
 #endif
 #endif

@@ -646,6 +646,7 @@ engine_open_shader(high-picture open-sky-high-picture csHigh compute -DPICTURE=1
 engine_open_shader(high-whole open-sky-high-picture csHighWhole compute -DWHOLE=1)
 engine_open_shader(high-shadow open-sky-high-picture csHighShadow compute -DSHADOW=1)
 engine_open_shader(cloud-head open-sky-cloud-head csCloudHead compute)
+engine_open_shader(cloud-turn open-sky-cloud-head csCloudTurn compute -DTURN=1)
 engine_open_shader(bolts-vs open-sky-bolts vsOpenBolts vertex -DPHOTOMETRIC=1)
 engine_open_shader(bolts-ps open-sky-bolts psOpenBolts fragment -DPHOTOMETRIC=1)
 engine_open_shader(over-whole open-sky-over psCloudsWhole fragment -DPHOTOMETRIC=1 -DWHOLE=1)

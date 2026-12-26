@@ -41,6 +41,12 @@ float shadeHigh(uint2 v) {
     float left=float(v.y>>24)/255.;
     return left*left;
 }
+// How much of brightness b to mix into a, `share` of the way between them, so that equal steps look equal: each changes the
+// result by the same ratio. An even mix of sunlit clouds with dark ones would look like the first until its very end.
+float evenShare(float a,float b,float share) {
+    float r=(b+1e-6)/(a+1e-6);
+    return abs(r-1.)<.01 ? share : (pow(r,share)-1.)/(r-1.);
+}
 
 // One value of the clear air in 64 bits: the light as nine bits a channel over a shared exponent, and what is left as
 // eleven, eleven and ten bits.

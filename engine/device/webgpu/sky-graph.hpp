@@ -86,7 +86,7 @@ class SkyGraph {
                 if (pass)
                     pass.End();
                 pass = nullptr;
-                const wgpu::TexelCopyTextureInfo from{.texture = images[p.uses[0].id].texture},
+                const wgpu::TexelCopyTextureInfo from{.texture = images[p.uses[0].id].texture, .origin = {0, 0, p.layer}},
                     to{.texture = images[p.uses[1].id].texture, .origin = {p.origin.x, p.origin.y, p.origin.z}};
                 const wgpu::Extent3D size{p.groups.x, p.groups.y, p.groups.z};
                 encoder.CopyTextureToTexture(&from, &to, &size);

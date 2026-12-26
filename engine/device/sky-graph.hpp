@@ -81,6 +81,7 @@ struct SkyPass {
     std::uint32_t program = 0, count = 0;
     std::array<SkyUse, 20> uses{}; // In the order of the program's bindings. A sampler has none.
     glm::uvec3 groups{1}, origin{0};
+    std::uint32_t layer = 0; // The first one that COPY reads.
 };
 
 // The passes of one view. `before` run ahead of everything that reads the light of the sky, `after` once the surfaces
@@ -127,9 +128,9 @@ struct SkyList {
         p.count = std::uint32_t(uses.size());
         return p;
     }
-    static SkyPass copy(std::uint32_t from, std::uint32_t to, glm::uvec3 size, glm::uvec3 origin) {
+    static SkyPass copy(std::uint32_t from, std::uint32_t to, glm::uvec3 size, glm::uvec3 origin, std::uint32_t layer = 0) {
         auto p = pass(SkyPass::COPY, {{from, 0}, {to, 0}}, size);
-        p.origin = origin;
+        p.origin = origin, p.layer = layer;
         return p;
     }
     static SkyPass place(std::uint32_t from, SkyUse to, glm::uvec3 size, glm::uvec3 origin = glm::uvec3(0)) {
@@ -154,7 +155,7 @@ inline std::string skyListFault(const SkyList& list, std::span<const SkyProgram>
         for (const auto& pass : *passes) {
             if (pass.program == SkyPass::COPY) {
                 const auto &from = items[pass.uses[0].id], &to = items[pass.uses[1].id];
-                if (!from.wanted() || !to.wanted() || from.format != to.format || glm::any(glm::greaterThan(pass.groups, from.size)) ||
+                if (!from.wanted() || !to.wanted() || from.format != to.format || glm::any(glm::greaterThan(pass.groups + glm::uvec3(0, 0, pass.layer), from.size)) ||
                     glm::any(glm::greaterThan(pass.origin + pass.groups, to.size)))
                     return std::string("copy to ") + to.name;
                 continue;

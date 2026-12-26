@@ -15,6 +15,8 @@
 [[vk::binding(2,1)]] Texture2D<float4> clouds;
 #else
 [[vk::binding(2,1)]] Texture2D<uint2> clouds;
+[[vk::binding(6,1)]] Texture2D<uint2> cloudsNext;
+[[vk::binding(7,1)]] Texture2D<float4> placesNext;
 #endif
 [[vk::binding(3,1)]] Texture2D<float4> places;
 [[vk::binding(5,1)]] ConstantBuffer<CloudOver> over;
@@ -24,6 +26,8 @@ SamplerState smooth : register(s1);
 Texture2D<float4> clouds : register(t1);
 #else
 Texture2D<uint2> clouds : register(t1);
+Texture2D<uint2> cloudsNext : register(t4);
+Texture2D<float4> placesNext : register(t5);
 #endif
 Texture2D<float4> places : register(t2);
 ConstantBuffer<CloudOver> over : register(b3);
@@ -44,15 +48,18 @@ static const float SKY_DEPTH=60000.; // As in open-sky-picture.slang.
 CloudResult psCloudsWhole(SkyVarying i) {
     float2 uv=skyFold(normalize(i.direction));
     float4 a=clouds.SampleLevel(smooth,uv,0), b=places.SampleLevel(smooth,uv,0);
+    a.rgb*=over.whole.x; b.rgb*=over.whole.y;
+    float open=skyBehind();
+    a=lerp(a,b,evenShare(a.g+a.a*open,b.g+b.a*open,over.whole.z));
     CloudResult o;
-    o.hdr=float4(min((a.rgb*over.whole.x+b.rgb*over.whole.y)*frame.reserved[1].w,60000.),lerp(a.a,b.a,over.whole.z));
+    o.hdr=float4(min(a.rgb*frame.reserved[1].w,60000.),a.a);
     o.motion=0; // Not written. They move as the sky does.
     return o;
 }
 #else
 #include "open-sky-cloud-rays.slang"
 // The clouds between the eye and something `far` kilometres away along the ray: light, and what is left behind them.
-float4 cloudsOver(float2 uv,float far) {
+float4 cloudsOver(Texture2D<uint2> clouds,Texture2D<float4> places,float2 uv,float far) {
     float ends; float4 c=cloudMix(clouds,uv,over.rays.xy,over.rays.zw,far>RAY_LAND && far<1e5 ? 1. : 0.,ends), p=places.SampleLevel(smooth,uv+over.spot.xy,0);
     c.rgb+=p.z*over.flash.rgb;
     if(far>=1e5 || c.a>=1.) return c;
@@ -60,6 +67,14 @@ float4 cloudsOver(float2 uv,float far) {
     // A ray that ended at the land knows it already.
     float share=lerp(saturate(1.02-1.02*exp(-max(0.,far-p.y)/max(.01,p.x-p.y))),1.,ends);
     return float4(c.rgb*share,lerp(1.,c.a,share));
+}
+float4 cloudsOver(float2 uv,float far) {
+    float4 c=cloudsOver(clouds,places,uv,far);
+    [branch] if(over.spot.z>0.) {
+        float4 next=cloudsOver(cloudsNext,placesNext,uv,far); float open=skyBehind();
+        c=lerp(c,next,evenShare(c.g+c.a*open,next.g+next.a*open,over.spot.z));
+    }
+    return c;
 }
 // Weather and fog lie in front of the clouds, and they are in the picture already.
 float4 cloudsBehindFog(float4 c,float2 pixel,float depth) {
@@ -73,7 +88,8 @@ float4 cloudsBehindFog(float4 c,float2 pixel,float depth) {
 CloudResult psCloudsPlane(SkyVarying i) {
     float2 uv=(i.position.xy-sky.jitter.xy)*sky.screen.zw;
     float4 c=cloudsOver(uv,1e6);
-    float place=c.a<.98 ? places.SampleLevel(smooth,uv+over.spot.xy,0).x : 1e4;
+    float place=1e4;
+    [branch] if(c.a<.98) { uv+=over.spot.xy; place=over.spot.z>.5 ? placesNext.SampleLevel(smooth,uv,0).x : places.SampleLevel(smooth,uv,0).x; }
     CloudResult o;
     o.hdr=cloudsBehindFog(c,i.position.xy,3.4e38);
     float3 d=normalize(i.direction);
