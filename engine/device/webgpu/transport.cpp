@@ -709,6 +709,7 @@ struct Pipeline::Impl final : MapScene {
             atmosphere = uploadAtlas(quality.atmosphere);
         lightLayout = skyLayout(11, uniform(0, BOTH), storage(1, BOTH), sampler(2));
         lit = quality.photometric;
+        wholeAir = detail::wholeAir(quality.openSky, quality.weather);
         if (quality.photometric && !atmosphere.view)
             noReflection = image({1, 1, 1}, HDR, wgpu::TextureUsage::TextureBinding, "Empty image");
         if (quality.screenReflections) {

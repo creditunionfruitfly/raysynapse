@@ -329,6 +329,9 @@ struct Check {
             (void)sheet(b.material({.name = "Polished", .base = {.12f, .12f, .13f, 1}, .roughness = x < 54 ? .06f : .25f}), {x, .5f, 20}, {3, 0, 0}, {0, 0, -8}, 4);
         for (int i = 0; i < 6; ++i)
             (void)block(i % 2 ? lit : brick, {52.7f + .92f * float(i), 1.25f, 12.6f}, {.5f, 1.5f, .3f});
+        // Ground whose right half blends, with nothing to see through. Both get as wet and as white.
+        for (const bool blend : {false, true})
+            (void)sheet(b.material({.name = blend ? "Pane" : "Plate", .base = {.8f, .8f, .8f, 1}, .roughness = 1, .blend = blend}), {blend ? 62.f : 60.f, .5f, 20}, {2, 0, 0}, {0, 0, -4}, 4);
         // A white card and the same as ground that takes the weather, to measure the light and what falls on it.
         for (const char* name : {"Card", "White ground"})
             (void)sheet(b.material({.name = name, .base = {.8f, .8f, .8f, 1}, .roughness = 1}), {name[0] == 'C' ? 40.f : 44.f, .5f, 20}, {4, 0, 0}, {0, 0, -4}, 4);
