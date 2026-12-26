@@ -327,7 +327,9 @@ jobs:
       - name: Draw the open sky with Direct3D 12
         if: matrix.player == 'windows'
         shell: bash
-        run: node examples/kit-check/open-sky.mjs --windows out/kit-check out/drawn/sky
+        run: |
+          node examples/kit-check/open-sky.mjs --windows out/kit-check out/drawn/sky
+          node examples/kit-check/open-sky.mjs --rays out/kit-check out/drawn/rays --software
 
       - name: Keep the pictures of Windows
         if: always() && matrix.player == 'windows'

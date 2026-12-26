@@ -48,6 +48,9 @@ void cover() {
         near(measured(day(asked)), asked, .08, "heaps at a cover of " + std::to_string(asked));
     for (const float asked : {.3f, .6f, .85f})
         near(measured(day(asked, 0, 400)), asked, .08, "a layer at a cover of " + std::to_string(asked));
+    for (const float thick : {600.f, 1200.f, 2000.f})
+        for (const float asked : {.4f, .55f, .7f})
+            near(measured(day(asked, 0, thick)), asked, .1, "a layer " + std::to_string(thick) + " m thick at a cover of " + std::to_string(asked));
     near(measured(day(1, 0, 450)), 1, .01, "overcast");
     near(measured(day(1, 0, 200)), 1, .01, "a thin overcast");
     auto s = day(.3f);
@@ -218,6 +221,8 @@ void layers() {
     expect(render::detail::cloudNumbers(day(.35f).clouds).sheet < .01, "a few scraps of a layer are left out");
     const auto patchy = [](float cover, float heaps) { return render::detail::cloudNumbers(day(cover, heaps).clouds).patchy; };
     expect(patchy(.4f, 1) > .95 && patchy(.55f, 1) > .7, "between heaps a layer starts as single clouds");
+    const auto domes = [](float cover, float heaps, float thickness) { return render::detail::cloudNumbers(day(cover, heaps, thickness).clouds).domes; };
+    expect(domes(.55f, 0, 1200) == 1 && domes(.55f, 0, 400) == 0 && domes(1, 0, 1200) == 0 && domes(.55f, 1, 2000) == 0, "only a thick layer with gaps is a field of domes");
     expect(patchy(.9f, 1) == 0 && patchy(1, 1) == 0 && patchy(.4f, 0) == 0, "a deck, and a layer without heaps, is none of that");
 }
 

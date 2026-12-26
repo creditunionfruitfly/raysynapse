@@ -912,7 +912,8 @@ Result psScene(Varying i,bool front:SV_IsFrontFace
     float3 d=frame.pointPosition.xyz-i.position;
     float3 key=keyLight(a);
 #ifdef OPEN_AIR
-    [branch] if(holds(PART_AIR)) key*=airSunShare(i.position);
+    [branch] if(holds(PART_AIR)) cloudLeft=airSunShare(i.position);
+    key*=cloudLeft;
 #endif
     float3 direct=key*litSurface(s,a,v,frame.direction.xyz);
 #ifdef LOBES
@@ -942,6 +943,9 @@ Result psScene(Varying i,bool front:SV_IsFrontFace
         }
 #endif
         integrateMapped(a,s,tint,i.normal,i.tangent,i.uv,du,dv,front,v,i.position,direct,fill);
+#ifdef OPEN_AIR
+        direct*=cloudLeft;
+#endif
 #ifdef REFLECT
         if(mappedHit.a>0 && frame.reserved[0].w<=0) {
             float3 f0=lerp(float3(.04),saturate(s.base.rgb),s.metal);
