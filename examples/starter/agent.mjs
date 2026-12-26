@@ -548,6 +548,20 @@ export async function resolveBuildTools(projectDir, context, target, { env = pro
   return { cmake, ninja, toolchain, slangc, childEnv };
 }
 
+/** Seconds that a command may take without --timeout. A first build with many features needs minutes, and a stuck game has its own, shorter limit. */
+export const DEFAULT_TIMEOUT = 1200;
+
+/** Runs a build with a time limit. One that takes too long comes with the problem to report: how far it got and how to go on. */
+export async function runBuild(file, args, { cwd, env, timeoutMs, limitSeconds, clean = false, mirror = null }) {
+  const built = await spawnCaptured(file, args, { cwd, env, timeoutMs, mirror });
+  if (!built.timedOut) return built;
+  const steps = [...built.stdout.matchAll(/^\[(\d+)\/(\d+)\]/gm)].at(-1), limit = limitSeconds ?? Math.round(timeoutMs / 1000);
+  return { ...built, problem: {
+    message: `Build timed out (limit ${limit} s)${steps ? ` after step ${steps[1]} of ${steps[2]}` : ''}.`,
+    fix: `Run the same command again${clean ? ' without --clean' : ''}, it goes on where it stopped. Or give it more time with --timeout ${Math.min(3600, Math.max(DEFAULT_TIMEOUT, 2 * limit))}.`,
+  } };
+}
+
 // Single shared builder for both interactive/live runs (capture=false) and structured runs (capture=true) (M12).
 export async function buildPlayer(project, context, target, {
   clean = false,
@@ -654,12 +668,12 @@ export async function buildPlayer(project, context, target, {
     return { ok: false, stage: parsed.stage, folder, player, durationMs: Date.now() - startMs, problems, dropped: parsed.dropped, log: savedLog };
   }
 
-  const built = await spawnCaptured(tools.cmake, ['--build', folder], { cwd: projectDir, env: tools.childEnv, timeoutMs, mirror });
+  const built = await runBuild(tools.cmake, ['--build', folder], { cwd: projectDir, env: tools.childEnv, timeoutMs, limitSeconds, clean, mirror });
   const fullLog = cfgLog + '\n' + built.stdout + '\n' + built.stderr;
   if (built.timedOut) {
     const savedLog = writeLogFile(resolvedLogPath, fullLog);
-    const problem = makeProblem('RS-RUN-TIMEOUT', { stage: 'build', message: `Build timed out (${timeoutDesc}).` });
-    if (!capture) throw new ProblemError('RS-RUN-TIMEOUT', problem.message, { stage: 'build' });
+    const problem = makeProblem('RS-RUN-TIMEOUT', { stage: 'build', ...built.problem });
+    if (!capture) throw new ProblemError('RS-RUN-TIMEOUT', problem.message, { stage: 'build', fix: problem.fix });
     return { ok: false, stage: 'build', folder, player, durationMs: Date.now() - startMs, problems: [problem], dropped: 0, log: savedLog };
   }
   if (built.code !== 0) {
@@ -851,7 +865,7 @@ export async function runCheck(project, context, options = {}) {
     ? resolve(process.cwd(), options.out)
     : resolve(projectDir, 'out/check', `run-${Date.now()}-${process.pid}`);
   // Whole-command deadline shared across build and run stages (with a 90 s default run cap when --timeout is omitted).
-  const totalTimeoutSec = options.timeout ?? 300;
+  const totalTimeoutSec = options.timeout ?? DEFAULT_TIMEOUT;
   const totalTimeoutMs = totalTimeoutSec * 1000;
   const commandDeadline = Date.now() + totalTimeoutMs;
   const remainingMs = () => commandDeadline - Date.now();
@@ -1065,7 +1079,7 @@ export async function runShot(project, context, options = {}) {
   const outDir = options.out
     ? resolve(process.cwd(), options.out)
     : resolve(projectDir, 'out/shots', `${target}-${Date.now()}-${process.pid}`);
-  let totalTimeoutSec = options.timeout ?? 300, commandDeadline = Date.now() + totalTimeoutSec * 1000;
+  let totalTimeoutSec = options.timeout ?? DEFAULT_TIMEOUT, commandDeadline = Date.now() + totalTimeoutSec * 1000;
   const remainingMs = () => commandDeadline - Date.now();
   let runCapMs = options.timeout !== undefined ? totalTimeoutSec * 1000 : (options.runTimeout ?? 120) * 1000;
   const debug = options.debug !== false;
