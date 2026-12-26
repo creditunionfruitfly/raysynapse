@@ -10,7 +10,7 @@
 #define STORM_CREASE .035
 struct CloudTiles {
     int4 size;        // x: texels along the side of a tile. y: number of tiles. z: first layer or level. w: texels of the map.
-    float4 tiles[15]; // xy: first texel. zw: its corner in the air frame.
+    Rows<15> tiles;   // xy: first texel. zw: its corner in the air frame.
 };
 [[vk::binding(9,0)]] ConstantBuffer<CloudTiles> tiles : register(b2);
 
@@ -390,7 +390,7 @@ float cloudCrest(float r) { return .35*min(r,CLOUD_LOBED); } // The highest lobe
 float cloudLobes(float3 air,float r) {
     // The maps of a storm are too coarse for lobes below a kilometre: they would become pits and icicles. cloudAt has them.
     float level=1.+2.*smoothstep(.7,1.5,r);
-    return cloud.matter.w*min(r,CLOUD_LOBED)*cloudCrease(cloudNoise.SampleLevel(wrap,float3(air.xz,cloudRisen(air.y))/4.8,level).r-.5,8.);
+    return cloud.matter.w*min(r,CLOUD_LOBED)*cloudCrease(cloudNoiseAt(float3(air.xz,cloudRisen(air.y))/4.8,level).r-.5,8.);
 }
 // Distance to the heaps, how far the nearest has dissolved, and its radius. The sums do not depend on the order of the
 // list, which differs from group to group.
@@ -666,8 +666,8 @@ void csCloudStorm(uint3 id:SV_DispatchThreadID,uint3 group:SV_GroupID,uint membe
     float grow=smoothstep(0.,.3,a.w), fall=smoothstep(.7,1.,a.w); bool stands=a.z>0. && a.w>0. && a.w<1.;
     stormR=a.z*lerp(.45,1.,grow)*(1.-.5*fall); stormHigh=(b.x-cloud.heaps.y)*lerp(.2,1.,grow)*(1.-.35*fall);
     float2 own=(tile.xy+float2(id.xy)+.5)/half-.5, middle=(tile.xy+float2(group.xy)*8.+4.)/half-.5, reaches=cloudStormRise();
-    int layers=(int(cloud.drift.w)-1)/3, each=(layers+STORM_PARTS-1)/STORM_PARTS, count=min(each,layers-each*part);
-    float step=(reaches.y-reaches.x)/(cloud.drift.w-1.), foot=cloudStormBox(index,cloud.heaps.y).z, corner=1.42*4./half*foot;
+    int layers=(int(cloud.next.w)-1)/3, each=(layers+STORM_PARTS-1)/STORM_PARTS, count=min(each,layers-each*part);
+    float step=(reaches.y-reaches.x)/(cloud.next.w-1.), foot=cloudStormBox(index,cloud.heaps.y).z, corner=1.42*4./half*foot;
     float size=stormHeads(a.z*192./half), rise=4.*cloud.drift.z; int around=int(CLOUD_UNIT/size+.5);
     float low=reaches.x+step*float(3*each*part), high=low+step*float(3*each);
     if(member==0u) { bigCount.store(0u); smallCount.store(0u); headCount.store(0u); }

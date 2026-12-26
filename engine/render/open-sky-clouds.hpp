@@ -122,8 +122,9 @@ struct CloudFrame {
     glm::vec4 matter{0}, rain{0};
     glm::vec4 map{0, 0, 1, 0};
     std::array<glm::vec4, 8> storms{};
+    glm::vec4 next{0}, nextRise{0};
 };
-static_assert(sizeof(CloudFrame) == 30 * 16);
+static_assert(sizeof(CloudFrame) == 32 * 16);
 
 // How much of the body of a storm is there: at first and at last its skin draws back into it until nothing is left.
 constexpr float cloudStormBack = 2.4f; // Kilometres, for all of it.

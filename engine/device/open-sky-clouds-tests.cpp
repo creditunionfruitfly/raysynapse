@@ -250,7 +250,7 @@ void tiles() {
     for (const auto& [key, places] : seen)
         different += places.size();
     expect(different == std::size_t(written), "no tile twice at the start");
-    expect(written == 64 + 2 * 256 + 3 * 144, "all tiles at the start: " + std::to_string(written));
+    expect(written == 36 + 2 * 144 + 3 * 144, "all tiles at the start: " + std::to_string(written));
     // Later every tile comes round in its time, the near ones first, and the same state gives the same tiles.
     seen.clear();
     std::map<std::pair<int, int>, float> close; // Tiles of the first box within 2.4 km, by their first texel.
@@ -276,7 +276,7 @@ void tiles() {
     for (int i = 0; i < 3; ++i)
         expect(seen[{int(CloudStep::boxes), i}].size() == 144, "every tile of every box comes round: " + std::to_string(seen[{int(CloudStep::boxes), i}].size()));
     expect(seen[{int(CloudStep::storms), 0}].size() == 36 * 7, "and those of a storm: " + std::to_string(seen[{int(CloudStep::storms), 0}].size()));
-    near(f.drift.w, medium.stormHeights, 0, "the shaders know the heights of a storm");
+    near(f.next.w, medium.stormHeights, 0, "the shaders know the heights of a storm");
     // Four storms come round as often as one, in small parts. One that has just come is made at once.
     auto four = s;
     for (std::size_t i = 0; i < 4; ++i)
@@ -303,7 +303,7 @@ void tiles() {
             }
         expect(int(parts.size()) == 4 * all.stormTiles() && made == parts, "all storms are new after 288 frames: " + std::to_string(parts.size()));
     }
-    expect(seen[{int(CloudStep::columns), 0}].size() == 256 && seen[{int(CloudStep::columns), 1}].size() == 256 && seen[{int(CloudStep::high), 0}].size() == 64, "so do the far maps");
+    expect(seen[{int(CloudStep::columns), 0}].size() == 144 && seen[{int(CloudStep::columns), 1}].size() == 144 && seen[{int(CloudStep::high), 0}].size() == 36, "so do the far maps");
     // The way of the camera only makes tiles later that lie behind it.
     const auto count = [&](glm::vec2 ahead) {
         CloudSchedule some(medium);

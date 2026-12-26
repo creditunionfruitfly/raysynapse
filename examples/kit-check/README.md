@@ -441,6 +441,17 @@ Something small changes in every frame: a place, 100 vertices, the map of a mate
 
 `node examples/kit-check/memory.mjs <player folder>` opens and closes renderers on six pages of the browser player, ten times each. The buffers and images that are left must take as many bytes after every turn as after the first. Then it closes some while they still draw. The browser must not report an error.
 
+## A game that does not use a change
+
+Two checks compare this engine with one from before a change, unpacked with `git archive`. A game that does not turn the change on must not pay for it.
+
+```sh
+node examples/kit-check/same-programs.mjs <engine before> <new folder> windows web --keep=<folder>
+node examples/kit-check/same-start.mjs <web build with the engine before> <web build with this one>
+```
+
+The first one compiles every program of the kit check with both engines and compares the texts. It also lists what each player ships more than before. The second one opens the same game built with both engines. It fails when the game loads other files or makes other buffers and images. It prints the bytes of the download, the time to the first picture from a cold start and the time of each part of a frame.
+
 ## Bounce light among detailed models
 
 `kit-check <new folder> --dense-light [--debug]` draws [probe light](../../docs/indirect-light.md#light-a-place-full-of-detailed-models) from [dense-light.hpp](dense-light.hpp). `node examples/kit-check/check.mjs --dense-light <folder>` grades it with [dense-light.mjs](dense-light.mjs). In the browser use `--dense-light --web <player folder> <new folder>`.
