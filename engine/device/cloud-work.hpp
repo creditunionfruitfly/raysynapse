@@ -681,7 +681,7 @@ class CloudWork {
                 auto l = lamp;
                 l.trace = {side, side, 0, 0};
                 l.part.x = float(i * rows);
-                l.march = {64, 2, 45, 2};
+                l.march = {64, 2, 45, 3}; // With two looks toward the light, land below broken clouds would get 4% less of it.
                 list.before.push_back(SkyList::pass(CLOUD_MAKE_WHOLE, {{sky}, {with.shape}, {CLOUD_NOISE}, {CLOUD_NEAR}, {CLOUD_FAR}, {CLOUD_HIGH}, {list.add(l)}, {CLOUD_DEPTHS},
                                                                        {CLOUD_THROUGH}, {CLOUD_AGAIN}, {CLOUD_SKYLIGHT}, {CLOUD_SHADOW}, {HIGH_OPTICS}, {with.rain}, {strip}, {result}}, groups));
             }

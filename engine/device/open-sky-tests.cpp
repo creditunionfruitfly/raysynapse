@@ -589,7 +589,6 @@ void clouds() {
         } while (work.clouds.coming && ++frames < limit);
         return !work.clouds.coming;
     };
-    constexpr std::uint64_t MB = 1 << 20;
     step(0, {1920, 1080});
     expect(work.clouds.list.empty() && !memory(), "a clear sky costs nothing for clouds");
     sky.clouds.cover = .4f;
