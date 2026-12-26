@@ -544,11 +544,13 @@ struct CloudReader {
             const float spread = ease(.25f, .75f, a.w), r = a.z, end = b.y * mix(.15f, 1, spread);
             const glm::vec2 d = air - glm::vec2(a) - wind() * cloud.habit.w * (b.x - cloud.heaps.y);
             const float x = glm::dot(d, wind()), y = glm::dot(d, {-cloud.wind.y, cloud.wind.x}), wide = mix(.8f, 1.5f, spread) * r + .32f * std::max(0.f, x);
-            const float s = std::min((end - x) * .7f, std::min(x + mix(1, 1.9f, spread) * r, (wide - std::abs(y)) * .95f));
+            const float side = .95f * wide;
+            const float s = std::min((end - x) * .7f, side - glm::length(glm::vec2(std::min(0.f, x) * side / (mix(1, 1.9f, spread) * r), y)));
             if (s <= 0)
                 continue;
             const float deep = 3.3f * std::exp(-std::pow(std::max(0.f, glm::length(d) / r - .5f), 1.1f)) + .25f + .45f * (1 - share(x / std::max(1.f, end)));
-            most = std::max(most, deep * ease(0, .6f * r + .08f * std::max(0.f, x), s) * ease(.25f, .4f, a.w) * (1 - ease(.85f, 1, a.w)));
+            const float out = share(x / std::max(1.f, end)), rim = ease(0, .6f * r + .08f * std::max(0.f, x), s);
+            most = std::max(most, deep * mix(std::sqrt(rim), rim, share(3 * out)) * ease(.25f, .4f, a.w) * (1 - ease(.85f, 1, a.w)));
         }
         return most;
     }
