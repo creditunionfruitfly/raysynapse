@@ -334,6 +334,29 @@ class SkyPace {
     bool valid = false, working = false;
 };
 
+// The views of a pipeline share the pictures and maps of the sky, whose sizes follow from the tier. So all of them have one:
+// that of the window, or of a target while no window draws. A frame that has recorded a view keeps it to the end, because
+// those commands still read what is there.
+class SkyTiers {
+  public:
+    // slot: 0 for the window and 1 more than its number for a target. recorded: a view of this frame is.
+    render::SkyTier choose(unsigned slot, render::SkyTier asked, bool recorded) {
+        if (asked == render::SkyTier::off)
+            return asked;
+        if (slot == 0 || slot == owner || idle > 64)
+            owner = slot, idle = 0, wanted = asked;
+        else
+            ++idle;
+        if (!recorded || now == render::SkyTier::off)
+            now = wanted;
+        return now;
+    }
+
+  private:
+    render::SkyTier now = render::SkyTier::off, wanted = render::SkyTier::off;
+    unsigned owner = 0, idle = 65; // Views since the owner drew.
+};
+
 // What a pipeline remembers of the sky from frame to frame, the same on both backends.
 class SkyTrack {
   public:

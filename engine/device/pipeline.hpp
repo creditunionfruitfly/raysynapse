@@ -1334,6 +1334,7 @@ class Pipeline final {
     void prepareWeather(Packet& packet, const Effects& effects, unsigned target, glm::uvec2 size, bool cut);
     float skyEye = 0;       // Height of the camera that the sun and moon of the open sky are seen from.
     bool skyWindow = false; // It is that of the window.
+    detail::SkyTiers skyTiers;
     unsigned activeContactLamps = 0;
     ScatterMode activeScatter = ScatterMode::none;
     PictureLayer activeLayer = PictureLayer::finished;
@@ -1433,7 +1434,7 @@ class Pipeline final {
     void checkShaders(const render::Scene&) const;
     void checkProfile(const render::ViewInput&, const Lighting&, const Effects&) const;
     // The light of a frame, with the sun or moon of the open sky while it is on. `eye` is the height of the camera.
-    [[nodiscard]] Lighting skyLighting(const Lighting& given, const Effects& effects, glm::vec3 eye, unsigned target);
+    [[nodiscard]] Lighting skyLighting(const Lighting& given, const Effects& effects, glm::vec3 eye, unsigned target, render::SkyTier asked);
     render::Bend lastBend{};
     struct History {
         Effects effects;
@@ -1538,7 +1539,9 @@ class Pipeline final {
             if (effects.openSky.enabled())
                 detail::weatherHaze(effects.openSky, effects.weather);
         }
-        const Lighting lighting = skyLighting(given, effects, input.camera.eye, target);
+        const auto tier = effects.openSky.tier;
+        effects.openSky.tier = skyTiers.choose(target == UINT32_MAX ? 0 : target + 1, tier, bool(batch));
+        const Lighting lighting = skyLighting(given, effects, input.camera.eye, target, tier);
         checkShaders(active.source());
         // The window keeps the store of bounce light. A view beside it reads the window's probes. A grid
         // fits only one view, so without probes it draws the light that any pipeline has.

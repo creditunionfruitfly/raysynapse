@@ -391,6 +391,57 @@ void slices() {
     }
 }
 
+void tiers() {
+    using enum engine::render::SkyTier;
+    gpu::detail::SkyTiers one;
+    expect(one.choose(0, medium, false) == medium && one.choose(1, low, false) == medium && one.choose(0, medium, false) == medium, "a target has the tier of the window");
+    expect(one.choose(1, off, false) == off && one.choose(0, medium, false) == medium, "or no sky");
+    expect(one.choose(1, high, false) == medium && one.choose(0, high, true) == medium, "a frame that has recorded a view keeps its tier");
+    expect(one.choose(1, high, false) == high && one.choose(0, high, true) == high, "and the next frame has the new one");
+    gpu::detail::SkyTiers first;
+    expect(first.choose(2, low, false) == low && first.choose(0, medium, true) == low, "a target may draw first");
+    expect(first.choose(2, low, false) == medium && first.choose(0, medium, true) == medium, "and follows the window from the next frame on");
+    unsigned views = 0;
+    while (first.choose(2, low, false) != low && views < 1000)
+        ++views;
+    expect(views > 30 && views < 100, "a target decides once no window draws any more");
+    expect(first.choose(3, high, false) == low && first.choose(2, low, false) == low && first.choose(3, high, false) == low, "and only one of them");
+}
+
+// Both devices make a picture again when its entry in the list changes. A window at medium and a small view beside it that
+// asks for low must change none. Without SkyTiers they do, so this counts what it is meant to count.
+void sharedPictures() {
+    using namespace gpu::detail;
+    using engine::render::SkyTier;
+    const auto changes = [](bool shared, bool batched) {
+        OpenSky sky;
+        sky.clouds.cover = .5f, sky.highClouds.cirrus = .4f;
+        engine::render::Perspective camera;
+        camera.eye = {0, 2, 0};
+        SkyWork work;
+        work.track = SkyTrack(2), work.clouds = CloudWork(2);
+        SkyTiers tiers;
+        std::vector<SkyItem> had;
+        int count = 0;
+        for (int frame = 0; frame < 40; ++frame)
+            for (const unsigned slot : {1u, 0u}) {
+                const auto asked = slot ? SkyTier::low : SkyTier::medium;
+                sky.time += slot ? 1 / 60. : 0;
+                sky.tier = shared ? tiers.choose(slot, asked, batched && slot == 0) : asked;
+                SkyWork::Inputs in{.size = slot ? glm::uvec2(320, 180) : glm::uvec2(960, 540)};
+                in.ready = true;
+                work.plan(slot, sky, camera, in);
+                const auto& items = work.clouds.items;
+                for (std::size_t i = 0; frame >= 30 && i < items.size(); ++i)
+                    count += !had[i].same(items[i]);
+                had = items;
+            }
+        return count;
+    };
+    expect(changes(true, false) == 0 && changes(true, true) == 0, "ten frames with a second view of another tier make no picture again");
+    expect(changes(false, false) >= 20, "which each view of its own tier would do");
+}
+
 void track() {
     gpu::detail::SkyTrack track(4);
     OpenSky sky;
@@ -1249,6 +1300,8 @@ int main() {
     air();
     packing();
     slices();
+    tiers();
+    sharedPictures();
     track();
     bindings();
     cloudMaps();

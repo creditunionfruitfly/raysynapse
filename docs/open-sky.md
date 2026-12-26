@@ -179,16 +179,16 @@ On Windows the sky builds one more variant of each camera program that you stage
 
 ## Limits
 
-- **Every tier draws the same sky.** On `low`, clouds are coarser, their edges show steps when you look closely, and a night has fewer faint stars. A picture less than 256 pixels wide, and what a mirror shows of the sky, have softer clouds that follow a change over half a second, without lightning. The game reads what ran in `openSkyState().tier`, and why in `reason`.
+- **Every tier draws the same sky.** On `low`, clouds are coarser, their edges show steps up close, and a night has fewer faint stars. A picture less than 256 pixels wide, and what a mirror shows of the sky, have softer clouds that follow a change over half a second, without lightning. The game reads what ran in `openSkyState().tier`, and why in `reason`.
 - **If a device cannot make the clouds,** the sky with sun, moon, stars and air still draws.
-- **The first 20 to 40 frames have no clouds,** so the sun shines unshaded even in rain. Draw them behind your loading picture, as shown above.
-- **Glass, fire and particles** show in front of a cloud that hangs before them.
-- **One sky for all views of a frame.** A second camera high above the first gets the light of the first.
+- **The first 20 to 40 frames have no clouds,** so the sun shines unshaded even in rain, with shadows until frame 60. Draw them behind your loading picture.
+- **Glass, fire and particles** show in front of a cloud before them.
+- **One sky for all views of a frame.** A second camera high above the first gets the light of the first. All views draw with the tier of the window, or of the first target if no window draws.
 - **Cloud shadows** reach 24 km from the camera. Farther away the ground is evenly lit. They dim light that bounces too, but no [baked light](baked-light.md). Leave the sun out of a bake.
 - **Clouds are not solid.** They stop no bullet and no ray of your own.
 - **The stars are invented.** They turn as real ones do, but form no known constellation. The milky way has its real shape. Water and mirrors show its glow and the brightest stars.
 - **Sunlight on far water** ignores the mountain in front of the sun once it lies beyond the reach of your [shadow maps](sun-shadows.md).
-- **Parallel cameras** see the sky in one direction only, so it looks like one colour.
+- **Parallel cameras** look in one direction only, so the sky has one colour.
 - **Photometric raster only.** `Quality::sky`, `Quality::atmosphere` and `Quality::tracing` are refused by name. To paint your own sky, use [a picture](sky.md).
 
 ## When it fails
@@ -197,9 +197,8 @@ On Windows the sky builds one more variant of each camera program that you stage
 - **`Quality::openSky draws the sky itself. Leave out Quality::sky`.** Use the picture or the open sky, not both.
 - **Effects::openSky is refused.** Set `q.openSky = true` before the pipeline is created.
 - **`Missing shader open-sky-...`.** Call `engine_stage_open_sky(game)`, then rebuild and relink the player.
-- **`SkyClouds::cover must be in [0, 1]`** and messages like it name the field and its range. The last good frame stays until you correct it.
-- **`SkyLook::dusk must be in [0, 3]`** and the like work the same way. `render::blend needs a share in [0, 1]` asks you to clamp `t`.
-- **The picture is white or black.** Turn on [automatic exposure](exposure.md), or set `sky.sunlight` to the strength that your sun had.
+- **`SkyClouds::cover must be in [0, 1]`** and messages like it name the field and its range. The last good frame stays until you correct it. `render::blend needs a share in [0, 1]` asks you to clamp `t`.
+- **The picture is white or black.** Turn on [automatic exposure](exposure.md), or set `sky.sunlight` to the strength of your old sun.
 - **Clouds jump when the wind changes.** Add small steps to `driftX` and `driftZ` as above. Never multiply the wind by the whole time.
 - **Clouds do not change.** `sky.time` stands still.
 - **There are no clouds.** Look at `openSkyState()`. While `cloudsComing` is true they are being made. After that `reason` says what is missing.
