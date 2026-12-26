@@ -37,7 +37,8 @@ float2 rainWhere(float h,float2 eye,float3 d,float2 span) {
     [loop] for(int i=0;i<looks;++i) {
         float s=span.x+(i+.5)*size; float2 at=eye+d.xz*s;
         float down=max(0.,cloudBase(at)-max(0.,skyHeight(h,d.y,s)));
-        if(cloudRain(at-rain.lean.xy*(down*down))<=.05) continue;
+        at-=rain.lean.xy*(down*down);
+        if(cloudRain(at+rainPush(rain,at)*down)<=.05) continue;
         low=min(low,s-size); high=s+size;
     }
     return float2(max(low,span.x),min(high,span.y));
@@ -73,7 +74,7 @@ RainRay rainTrace(float h,float2 eye,float3 d,float2 span,float foot,float dice)
     float middle=.5*(span.x+span.y), up=skyHeight(h,d.y,middle), c=dot(d,lamp.toLight.xyz);
     float3 beam=lamp.power.rgb*skyBeam(through,smooth,max(0.,up),lamp.toLight.y,lamp.toLight.w)*rainPhase(optics,smooth,rain,c);
     // Between the clouds and the ground light has turned in the rain and haze before it arrives here, so the edges of
-    // shade are soft: a random place in a disc across the beam, for each step.
+    // shade are soft: another place in a disc across the beam for each look, the same for all rays, or it would be grain.
     float3 east=normalize(cross(lamp.toLight.xyz,float3(.1,0,1))), north=cross(east,lamp.toLight.xyz);
     [loop] for(int i=0;i<steps;++i) {
         a+=size; size=(a+near)*(grows-1.);
@@ -83,7 +84,7 @@ RainRay rainTrace(float h,float2 eye,float3 d,float2 span,float foot,float dice)
         float gone=o.left*(1.-exp(-loss*size)), shade=0.;
         // Three looks for each step, or a thin beam through a gap would hit some pixels and miss others.
         [unroll] for(int j=0;j<3;++j) {
-            float n=3.*i+j, turn=6.2831853*frac(5.*dice+.618*n), wide=.45*sqrt(frac(11.*dice+.7549*n)), t=a+(j+dice)/3.*size;
+            float n=3.*i+j, turn=6.2831853*frac(.618*n), wide=.45*sqrt(frac(.5+.7549*n)), t=a+(j+dice)/3.*size;
             float3 q=float3(eye.x+d.x*t,skyHeight(h,d.y,t),eye.y+d.z*t);
             shade+=cloudShade(q+wide*(cos(turn)*east+sin(turn)*north),skylight[17].w)/3.;
         }

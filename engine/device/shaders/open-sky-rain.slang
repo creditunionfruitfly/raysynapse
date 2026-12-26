@@ -33,6 +33,12 @@ float rainVeins(float2 p) { // Repeats after 256.
     int2 i=int2(floor(p)); float2 f=p-i; f=f*f*(3.-2.*f);
     return lerp(lerp(rainDice(int3(i,3)),rainDice(int3(i.x+1,i.y,3)),f.x),lerp(rainDice(int3(i.x,i.y+1,3)),rainDice(int3(i+1,3)),f.x),f.y)-.5;
 }
+// Kilometres that the air has pushed aside what falls, one kilometre below its cloud, together here and apart there. So
+// veins are of many widths, some meet, and the edge of a shaft is not straight.
+float2 rainPush(RainFrame rain,float2 from) {
+    float2 at=from-rain.streaks.xy, w=.125*float2(4.*at.x-3.*at.y,3.*at.x+4.*at.y);
+    return float2(rainVeins(w+31.),rainVeins(w.yx+97.));
+}
 // The mean over a step of a ray of what falls, per kilometre of it. p: a place in that step, `along`: the whole step,
 // level, kilometres. pixel: kilometres that one ray stands for. Structure finer than that is left out. roof: share of
 // the sky that the cloud above hides from there.
@@ -42,25 +48,28 @@ float rainAt(RainFrame rain,float3 p,float2 along,float pixel,out float roof) {
     float base=cloudBase(p.xz), fallen=base-p.y;
     if(fallen<=-.3) return 0.;
     float2 from=p.xz-rain.lean.xy*(fallen*abs(fallen));
-    float rate=cloudRain(from);
+    // Four looks for each step: a shaft below a single cloud is narrower than the long steps far away.
+    float2 push=rainPush(rain,from), there=from+push*max(0.,fallen); float4 rates;
+    [unroll] for(int k=0;k<4;++k) rates[k]=cloudRain(there+along*(.25*k-.375));
+    float rate=dot(rates,.25);
     if(rate<=0.) return 0.;
     fallen=cloudBase(from)-p.y; from=p.xz-rain.lean.xy*(fallen*abs(fallen));
-    float down=max(0.,fallen), wet=1.-down*rain.lean.z;
+    float down=max(0.,fallen);
     roof=6./(6.+down*down)*rate/(rate+3.); // Of a cloud 5 km wide.
-    // Rain comes in shafts, drawn out along the fall: broad ones that move down, and in them many thin ones from the
-    // cloud to the ground. Few are strong and most are weak. A look through kilometres of rain evens out the thin ones,
-    // so take the mean of several in each step.
-    float2 at=from-rain.streaks.xy; float3 seen=smoothstep(float3(1.2,.5,.12),float3(.4,.15,.04),pixel.xxx);
+    // Rain comes in shafts, drawn out along the fall: broad ones that move down, and in them many veins from the cloud to
+    // the ground. Few are strong and most are weak.
+    float2 at=from-rain.streaks.xy; float3 seen=smoothstep(float3(1.2,.4,.2),float3(.4,.12,.06),pixel.xxx);
     // Each scale is turned another way, by 3:4:5 or 5:12:13, so no grid shows and all of them still repeat.
     float2 b=.25*float2(3.*at.x-4.*at.y,4.*at.x+3.*at.y);
-    float broad=2.4*seen.x*(rainNoise(float3(b.x,(rain.streaks.z-down)*.125,b.y))-.5), sum=0.;
+    float broad=3.6*seen.x*(rainNoise(float3(b.x,(rain.streaks.z-down)*.5,b.y))-.5), sum=0.;
+    at+=push*(.7+.8*down);
     [unroll] for(int i=0;i<4;++i) {
-        float2 q=at+along*(.25*i-.375), m=.375*float2(4.*q.x-3.*q.y,3.*q.x+4.*q.y), n=.625*float2(5.*q.x-12.*q.y,12.*q.x+5.*q.y);
-        sum+=.25*exp(rain.streaks.w*(broad+4.5*seen.y*rainVeins(m+17.)+5.5*seen.z*rainVeins(n+5.))-.75);
+        float2 q=at+along*(.25*i-.375), m=.5*float2(4.*q.x-3.*q.y,3.*q.x+4.*q.y), n=.375*float2(5.*q.x-12.*q.y,12.*q.x+5.*q.y);
+        float v=rain.streaks.w*(broad+6.*seen.y*rainVeins(m+17.)+5.*seen.z*rainVeins(n+5.));
+        // Small drops of weak veins dry up first, so these end above the ground.
+        sum+=.25*rates[i]*exp(v-1.)*smoothstep(0.,.55,1.-down*rain.lean.z*exp(-.9*v));
     }
-    // Weak shafts dry up first, so the lower end is ragged and not cut.
-    wet+=.3*rain.streaks.w*broad*saturate(down*rain.lean.z*1.5);
-    return rainLoss(rate*sum*smoothstep(0.,.55,wet),rain.lean.w)*smoothstep(-.3,.1,fallen);
+    return rainLoss(sum,rain.lean.w)*smoothstep(-.3,.1,fallen);
 }
 // What it returns of the light of the sun or moon to the eye. c: cosine between the ray and the light. Drops make the
 // bows. Flakes tumble and make none.

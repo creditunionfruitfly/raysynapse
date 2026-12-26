@@ -425,7 +425,7 @@ struct CloudReader {
             if (a.z <= 0 || b.z <= 0)
                 continue;
             const float d = glm::length(air - glm::vec2(a) - wind() * .35f * a.z) / a.z;
-            wet = std::max(wet, b.z * ease(.2f, .4f, a.w) * (1 - ease(.85f, 1, a.w)) * ease(1, .3f, d));
+            wet = std::max(wet, b.z * ease(.2f, .4f, a.w) * (1 - ease(.85f, 1, a.w)) * ease(1.2f, .25f, d));
         }
         return wet;
     }
