@@ -68,25 +68,27 @@ window.ready = (async () => {
         const stamp = i => {
             const commands = gpu.createCommandEncoder();
             commands.beginComputePass({timestampWrites: {querySet: stamps, [i ? 'endOfPassWriteIndex' : 'beginningOfPassWriteIndex']: i}}).end();
-            if (i) {
-                commands.resolveQuerySet(stamps, 0, 2 + 2 * passes.length, found, 0);
-                commands.copyBufferToBuffer(found, 0, read, 0, 16 + 16 * passes.length);
-            }
-            submit([commands.finish()]);
+            return commands.finish();
         };
-        // The clock starts with the first commands of the frame. Before them the graphics card only waits.
-        let first = false;
+        // The clock runs inside the submissions of the frame, from the first commands to the last. A browser needs up to a
+        // millisecond to record a frame, and with a submission of its own on either side the card waited for that and
+        // the wait counted. The last submission of a frame leaves the last stamp.
+        let first = false, timed = false;
         gpu.queue.submit = commands => {
-            if (first) { first = false; stamp(0); }
-            submit(commands);
+            submit(timed ? [...(first ? [stamp(0)] : []), ...commands, stamp(1)] : commands);
+            first = false;
         };
         // Milliseconds of the processor and of the graphics card, and of the passes with one name together.
         window.costFrame = async () => {
-            first = true;
+            first = timed = true;
             passes = [];
             const start = performance.now(), drawn = mod._costFrame(), sent = performance.now();
-            stamp(1);
+            timed = false;
             checked(drawn);
+            const commands = gpu.createCommandEncoder();
+            commands.resolveQuerySet(stamps, 0, 2 + 2 * passes.length, found, 0);
+            commands.copyBufferToBuffer(found, 0, read, 0, 16 + 16 * passes.length);
+            submit([commands.finish()]);
             await read.mapAsync(GPUMapMode.READ);
             const ticks = new BigUint64Array(read.getMappedRange()).slice(0, 2 + 2 * passes.length), parts = {};
             read.unmap();
