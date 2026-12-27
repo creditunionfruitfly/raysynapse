@@ -116,6 +116,7 @@ class FogPass {
             context.drain(); // A submitted frame may still read the old froxels.
             view.scatter = {};
             view.stored = false;
+            view.grid = {}; // A failed allocation starts again.
         }
         // History is made on the first frame that can keep it for the next: a view drawn once,
         // or cut every frame, never holds it.

@@ -2235,6 +2235,57 @@ struct Pipeline::Impl {
         fog.record(context, list, slot, effects.fog, packet.camera, size, in);
     }
 
+    // A frame until the graphics card has it. One that ends before, for example because there is no memory for something
+    // that it needs, is given up: the next one can begin, and nothing counts on commands that never ran.
+    struct Unsent {
+        Impl& my;
+        UINT view;                          // The output slot.
+        detail::OutputTrack::View exposure; // As it was before this frame.
+        UINT flight = 0;                    // Which of the frames of the view.
+        d3d12::List* list = nullptr;        // Once it is open.
+        bool opened = false;                // The sky has planned it.
+        bool sent = false;
+        ~Unsent() {
+            if (!sent)
+                my.giveUp(*this);
+        }
+    };
+    // What a pass notes while it records, and nobody else takes back. The states of images begin and end each list the
+    // same, and buffers fall back to COMMON. Painted pictures, skin, clusters, histories of the picture and the field
+    // wait for the submission. Pipeline::run starts the view, its shadow pages, the gas and the bounce light again.
+    void giveUp(const Unsent& frame) noexcept {
+        if (frame.list)
+            (void)frame.list->Close(); // An open list keeps its allocator, so no frame could begin again.
+        try {
+            context.drain(); // Frames on their way may read what this one replaced.
+        } catch (const std::exception&) { // It has stopped, and the next call says so. A mistake is in the log.
+        }
+        if (mapping.ready()) {
+            mapping.abandon();
+            track.views[frame.view] = frame.exposure;
+        }
+        if (fog.ready())
+            fog.disable(frame.view);
+        if (occlusion.ready())
+            occlusion.forget(frame.view);
+        if (overlay)
+            overlay->pass.lost();
+        if (rays)
+            rays->lost();
+        diffuse.lost();
+        rayShadows.scene.lost();
+        volumes.lost();
+        if (frame.opened)
+            openSky.lost(*context.gpu.Get());
+        falling.lost();
+        hiding.lost(frame.view, frame.flight);
+        picks.lost(frame.view, frame.flight);
+        if (frame.view)
+            views->failed = false; // Nothing of it was sent.
+        else
+            posed = false; // As after any frame of the window.
+    }
+
     bool record(const Packet& packet, const Lighting& lights, const Effects& effects, FrameStats::Totals* stats,
                 bool separateResolve) {
         using namespace d3d12;
@@ -2267,6 +2318,7 @@ struct Pipeline::Impl {
         Lighting exposed = lights;
         D3D12_CPU_DESCRIPTOR_HANDLE linearTarget{};
         float historyScale = 1;
+        Unsent unsent{*this, outputSlot, track.views[outputSlot]};
         if (mapping.ready()) {
             // Every frame of the view, so the history scale stays current across paths. The reading
             // this frame stores must be here, so scripted runs repeat their pixels.
@@ -2275,6 +2327,7 @@ struct Pipeline::Impl {
             mapping.poll(context, [&](UINT at, std::uint32_t generation, const ExposureReading& reading) {
                 track.read(at, generation, reading);
             });
+            unsent.exposure = track.views[outputSlot];
             exposed.exposure = track.begin(outputSlot, lights.exposure, packet.hostCut, automatic);
             historyScale = track.historyScale(outputSlot, exposed.exposure);
         }
@@ -2322,6 +2375,7 @@ struct Pipeline::Impl {
             auto drawn = frame; // With the direction of depth that draws.
             if (reverse)
                 detail::reverseDepth(drawn, packet.clipPlanes);
+            unsent.opened = true;
             openSky.plan(context, outputSlot, effects.openSky, packet.camera,
                          {.size = size, .jitter = glm::vec2(frame.jitter) * glm::vec2(size), .gain = frame.reserved[1].x,
                           .dim = effects.environmentScale, .ambient = exposed.ambient, .fog = effects.fog.ambientScale, .cut = packet.effectCut,
@@ -2502,8 +2556,8 @@ struct Pipeline::Impl {
                 return detail::fieldResolve(frame, packet.field, field->program, lights.ambient);
             return detail::customResolve(frame, effects.resolve, lights.ambient);
         };
-        // What may find no memory comes before the list, which could not close after it.
-        const UINT flightIndex = UINT(offscreen ? offscreen->cursor : cursor);
+        // What the frame can do without asks for its memory before the list opens. Later a refusal costs the frame.
+        const UINT flightIndex = unsent.flight = UINT(offscreen ? offscreen->cursor : cursor);
         const glm::uvec2 pixels{packet.temporal.width, packet.temporal.height};
         const bool picking = packet.store && packet.picked.active();
         auto* const feed = picking ? packet.store : packet.feed;
@@ -2535,6 +2589,7 @@ struct Pipeline::Impl {
             hiding.begin(outputSlot, packet.hidden, frame.vp, pixels, reverse, seen, farthest.address(outputSlot));
         auto& list = separateResolve ? slot.begin(context, std::array{frame, post()}, packet.instances)
                                      : slot.begin(context, frame, packet.instances);
+        unsent.list = &list;
         PassTimer::Submission timed(timing, context); // After the wait for this slot, so that its times are there.
         if (offscreen)
             views->failed = true; // Cleared once this view is submitted.
@@ -3670,6 +3725,7 @@ struct Pipeline::Impl {
         try {
             if (culling)
                 hiding.close(packet.hidden);
+            unsent.sent = true; // Whether the card gets it is no longer sure, so a failure from here on ends the pipeline.
             if (transfer) {
                 slot.serial = context.submit(*transfer);
             }

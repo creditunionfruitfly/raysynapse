@@ -152,6 +152,7 @@ class HiddenPass {
         std::memcpy(mapped.data() + now->commands, plan.commands.data(), plan.commands.size() * sizeof(hidden::Command));
         std::memcpy(mapped.data() + now->list, plan.list.data(), 4 * plan.list.size());
     }
+    void lost(UINT slot, UINT flight) { eyes[slot].flights[flight].words = 0; } // No results come from this frame.
     // Draws that follow each other in the plan and share a program and a material.
     void draw(List& list, UINT command, UINT many) const {
         list.ExecuteIndirect(indexed.Get(), many, args.Get(), 20ull * command, nullptr, 0);

@@ -473,6 +473,17 @@ It compiles every camera program of the kit check with the open sky and weather 
 
 `node examples/kit-check/memory.mjs <player folder>` opens and closes renderers on six pages of the browser player, ten times each. The buffers and images that are left must take as many bytes after every turn as after the first. Then it closes some while they still draw. The browser must not report an error.
 
+## A card without memory
+
+`kit-check-refusals` is a player of its own, for Windows only. It stands between the renderer and `CreateCommittedResource` and refuses each piece of memory that a frame asks for: one at a time and then all of them, in the first two frames and in one where bodies, fires, painted pictures, night, another quality of the sky or a storm arrive. It also refuses twice in a row, and while the window grows or shrinks. Once more, a panel of the game fails when everything else has been recorded.
+
+```sh
+cmake --build out/kit-check --target kit-check-refusals
+out/kit-check/refusals-player/kit-check-refusals.exe out/refusals --debug
+```
+
+It fails when one of the next ten frames does not draw, the error does not name what was missing, or the picture differs in any byte from a run without the refusal. A frame that did not draw starts the history and the gas again, so there the other run gives the same frame up before the renderer begins. Where a state says that an effect does with less, its picture is not compared. `--only fire` plays one scene, and `--tell` lists what each frame says without judging it.
+
 ## A game that does not use a change
 
 Two checks compare this engine with one from before a change, unpacked with `git archive`. A game that does not turn the change on must not pay for it.

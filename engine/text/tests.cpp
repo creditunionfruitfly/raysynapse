@@ -150,6 +150,9 @@ void sheets() {
     (void)fonts.layout(id, "A", {.size = 100});
     rows = uploads.take(first);
     check(rows.first == 16 && rows.count == 72, "only new rows");
+    uploads.again();
+    rows = uploads.take(first);
+    check(rows.first == 0 && rows.count == 88, "rows of a lost frame come again");
 
     // One frame with more sizes than a small sheet can hold. Nothing is overwritten,
     // the rest is reported, and the next frames grow the sheet until all of it fits.

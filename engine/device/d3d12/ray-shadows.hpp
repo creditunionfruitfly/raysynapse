@@ -106,6 +106,7 @@ class RayScene {
     static constexpr unsigned PAUSE = 300;
     unsigned rest = 0, patience = 0; // Frames until memory is asked for again, after there was none: for rays, and to pack trees.
     bool remap = true, holes = false, wrote = false;
+    bool sent = true;   // Nothing has been recorded since submitted().
     bool fresh = false; // A tree changed since the one over all objects was built. A new one can lie where an old one did.
 
     void drop(Resource memory) {
@@ -523,6 +524,7 @@ class RayScene {
 
     // Into the open frame, after look() and once the pose lies in the vertex buffer.
     void update(List& list, const Geometry& geometry, bool traces) {
+        sent = false;
         settle(list);
         build(list, plan.still);
         build(list, plan.animated);
@@ -554,7 +556,19 @@ class RayScene {
         held = objects, heldCuts = cuts;
         wrote = true, fresh = false;
     }
+    // The list with update() never ran, and nothing is on its way any more. All trees come again, because an old one
+    // may have moved or followed a pose there.
+    void lost() {
+        if (std::exchange(sent, true))
+            return;
+        for (auto& mesh : meshes)
+            if (mesh.tree)
+                forget(mesh);
+        batches.clear(), old.clear(), held.clear(), heldCuts.clear();
+        fresh = true, wrote = false;
+    }
     void submitted(const Context& context, UINT64 serial) {
+        sent = true;
         std::erase_if(old, [&](const Old& o) { return o.serial != UNSENT && context.finished(o.serial); });
         // Frames after this one may read the same objects, so the latest of them counts.
         if (!sheets.empty() && (!held.empty() || wrote))

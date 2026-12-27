@@ -2,6 +2,97 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Go on after a frame without memory
+
+27 December 2026 · [Go on after a frame without memory](graphics-failures.md#go-on-after-a-frame-without-memory), [how it works](engineering/how-it-works.md#the-report-of-a-stopped-graphics-card) · Direct3D 12 on an RTX 4090 · 480 × 270 · Compared with `985d2c16`
+
+**Outcome.** When the graphics card refuses memory while a frame is recorded, that frame is lost and the next one draws. Before, no later frame could draw at all, so a game had to end or make a new `Pipeline`.
+
+**How it was checked.** `kit-check-refusals` refuses every piece of memory that a frame asks for, one at a time and then all of them. It does so in the first two frames and in one where four bodies, a fire and larger painted pictures arrive. Under an open sky it also does so in the frame with the first clouds, and in one that brings night, another quality, or a storm with rain, lightning and wet ground. The next ten frames follow, the last one after a cut. The debug layer was on and had nothing to say about the repaired renderer. The scenes without a sky ran on `5fad949f`, five with a sky on `a0f367a9`, and the last ones in the table on the merged state. The modes `rays`, `views`, `edits` and `clusters` of kit-check pass.
+
+| Scene | Refusals | Main: no later frame draws | Main: only the name is missing | Now |
+|---|---:|---:|---:|---:|
+| Bodies | 22 | 14 | 5 | 22 right |
+| Painted pictures | 19 | 13 | 4 | 19 right |
+| Fire | 50 | 25 | 4 | 50 right |
+| Planar mirror | 16 | 9 | 4 | 16 right |
+| A view in a target | 24 | 14 | 7 | 24 right |
+| A target beside the window | 14 | 6 | 0 | 14 right |
+| Fog and shade in corners | 31 | 22 | 5 | 31 right |
+| Bounced light | 24 | 9 | 12 | 24 right |
+| Traced frames | 14 | 9 | 2 | 14 right |
+| All of these at once | 126 | 44 | 27 | 126 right |
+| Sky: night comes | 74 | 65 | 4 | 74 right |
+| Sky: a storm comes | 120 | 91 | 5 | 120 right |
+| Sky: a storm for one frame | 120 | 91 | 5 | 120 right |
+| Sky: another quality | 95 | | | 95 right |
+| Sky: two frames in a row | 72 | | | 72 right |
+| Sky: the window grows | 13 | | | 13 right |
+| Sky: it grows for one frame | 13 | | | 13 right |
+| Sky: it grows, two frames in a row | 13 | | | 13 right |
+| Fog and shade, the window shrinks | 5 | | | 5 right |
+| Fog and shade, it shrinks and grows back | 4 | | | 4 right |
+| Contact from rays, light from probes | 21 | | | 21 right |
+
+All 890 refusals are right now. Empty places were not measured. Main got 516 of the 654 refusals wrong that it was given: 412 ended the game, 84 only lacked the name, and 20 gave another picture.
+
+The names of what ended a game: the poses of bodies, painted pictures, flames, sparks, solids and smoke, all three pieces of the fog, a font, and nearly every piece of an open sky with clouds and rain. A panel of the game that throws did the same. Main always failed in the same call, `Reset frame allocator`, because the list of the lost frame was still open.
+
+**Where nothing was wrong.** The targets of a planar reflection come at the start and with a new size, so no frame asks for them. What a frame can do without, such as clusters, culling, trees for rays and finer gas, already asked before the list opened, and its state says what is missing.
+
+**The picture.** After a frame that threw, the window keeps the last picture byte for byte. After ten frames the picture is the one of a run without a refusal, byte for byte. A fire starts again after a lost frame, and the light of a sky is one frame behind. So scenes with a fire or a sky are compared with a run in which the same frame was given up before the renderer began it.
+
+**What a lost frame had noted.** Each of these is written down while the frame records. None may count on commands that never ran.
+
+| Kept between frames | After a lost frame |
+|---|---|
+| States of images and buffers | Images begin and end each list in the same state, and buffers fall back to `COMMON`. Nothing to take back |
+| History of the picture | The two images change places only after the submission. The view starts without a history |
+| History of shade in corners, fog and reflections | Shade and fog are forgotten. When their size was changing, all their buffers are made again. The mirror stores its camera only after the submission |
+| Exposure | Takes back the value from before the frame. The reading that it waited for is given up |
+| Shadow pages | All are drawn again |
+| Poses of bodies | The next frame sends all rows and poses all vertices. A body that was posed in the lost frame counts as not posed |
+| Painted pictures and edited vertices | Stay in line until a submission has them |
+| Bounced light of the probes | It comes in one go at the start and after a jump. When that frame is lost, the next one does it |
+| Trees for shadow rays | All are forgotten and built again, because an old one may have followed a pose or moved in the lost list |
+| Trees for bounce light and traced frames | Follow the pose again, and the one over all objects is built again |
+| Answers about hidden objects and clusters | None is expected from the lost frame |
+| Farthest depth | Not used in the next frame, as after a cut |
+| Gas | Starts again, and its pattern is sent again |
+| Light of the sky, clouds and stars | Go on from the plan of the frame before. Images that the lost frame replaced come back |
+| Shelter from rain, wet ground and cloud shadow in the air | Drawn and copied again |
+| Letters of a font | Sent again |
+
+**What the test notices.** Each step of the repair was left out once, some of them in an earlier test with fewer refusals.
+
+| Left out | Wrong |
+|---|---:|
+| Closing the list | 12 of 17, bodies |
+| Forgetting that the frame failed | 12 of 18, a view in a target |
+| Exposure from before the frame | 15 of 110, all at once |
+| Letters of the font | 3 of 110, all at once |
+| Trees for shadow rays | 1 of 110, and the graphics card stopped |
+| Poses | 9 of 9, a target beside the window |
+| History of the fog | 9 of 31, fog and shade |
+| Pattern of the gas | 1 of 16, fire |
+| Plan of the sky | 69 of 120, a storm for one frame |
+| First rounds of the probes | 13 of 21, contact from rays |
+| New buffers of the fog after another size | The player crashed |
+
+New buffers of the shade after another size were not left out, so that line is only shown to do no harm. No run noticed the wait for frames on their way, the history of the shade, the trees for bounced light and traced frames, the reading of the exposure, or the answers about hidden objects and clusters. These steps rest on reading the code. The parts of the sky's plan were not left out one by one.
+
+**Cost.** The graphics card takes the same time, and a frame asks for the same memory. 24 bodies stood at 3 m. Each number is the median of twelve runs that took turns with `985d2c16`, in milliseconds:
+
+| | Graphics card before | Now | Processor before | Now |
+|---|---:|---:|---:|---:|
+| Detail levels | 1.15 | 1.15 | 0.48 | 0.50 |
+| Virtual geometry | 0.70 | 0.71 | 0.57 | 0.61 |
+| Virtual geometry with ray-traced shadows | 2.08 | 2.08 | 0.79 | 0.80 |
+
+The processor times say little. One program took between 0.53 and 0.72 ms for the same picture. An earlier round against `c9057350` pointed the other way: 0.44, 0.48 and 0.65 ms before, 0.43, 0.45 and 0.63 ms with the repair. A cost below 0.05 ms could hide in this. Under an open sky a copy of its plan comes on top, 12 KB and about 6 µs.
+
+**What stays.** `presentTargets`, which draws the window when it only shows render targets, still needs a new `Pipeline` after a refusal. A refusal in `resize` is not covered either. In a browser nothing throws, see [the limits](graphics-failures.md#limits). There a frame can also find no surface to draw on. When the light of the probes was due in it, the next frame does it now. That branch is read and not tested, because no test can stand in for the browser's surface.
+
 ## Clouds that look the same at every start
 
 27 December 2026 · [Open sky](open-sky.md) · Direct3D 12 and Chromium WebGPU on an RTX 4090
@@ -242,7 +333,9 @@ The likely cause is the third try. The shadow passes of the street start 53 step
 
 **The misses.** In `culling` and `clusters` every picture that differs has a map with another depth range, and none differs without one. In `culling` 112 of the 118 changed pixels are nearer to the picture from rays. In `clusters` all changes are one code. The 30 pictures of `receiver` differ in 1 to 25 pixels by at most 7 codes. All of them use maps fitted to the view, and none of those with nested pages or a single map differs. Beside the same shots drawn with rays, 110 of their 206 changed pixels are nearer to the rays than before, 31 are further away and 65 are as near as they were.
 
-**First use.** A draw with a box wider than 6.25 km has its triangles read once, when a map first asks. The window and the render targets each pay it once. Moving land does not pay again, another mesh does.
+**First use.** A draw with a box wider than 6.25 km has its triangles read once, when a map first asks. The window and the render targets each pay it once. Moving land does not pay again, another mesh does. With a million triangles the processor takes 6.9 ms for the sun maps of that frame instead of 2.4 ms.
+
+**Every frame.** Working out the sun maps takes the processor 0.11 ms more with 10,000 objects, 4%, while the camera walks. That is 2.77 ms instead of 2.66 without wide land, and 2.73 instead of 2.62 on that land. On it 4,992 maps were drawn in 1,500 frames, before 4,912. All times are medians of five runs on an AMD Ryzen 9 7900X, before and after in turns. Only this step was timed, not the rest of a frame. An early version of the repair had taken 0.02 ms, and no limit was set for this time.
 
 **Tried and left out**
 

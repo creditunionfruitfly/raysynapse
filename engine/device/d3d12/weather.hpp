@@ -253,7 +253,7 @@ class WeatherPass {
         constexpr auto PIXEL = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, COMPUTE = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
         constexpr auto WRITES = D3D12_RESOURCE_STATE_UNORDERED_ACCESS, COMMON = D3D12_RESOURCE_STATE_COMMON;
         auto& gpu = *context.gpu.Get();
-        if (!falling) {
+        if (!shine) { // The last of them.
             falling = work(context, UINT64(detail::dropBytes) * detail::dropCapacity, L"Drops");
             behind = work(context, 16ull * detail::behindAcross * detail::behindDown, L"Light behind drops");
             own = context.buffer(sizeof(detail::DropFrame) + CONSTANT_REACH, COMMON, D3D12_HEAP_TYPE_DEFAULT, L"Drop constants under a sky");
@@ -371,6 +371,12 @@ class WeatherPass {
             bytes -= view.heights->GetDesc().Width;
         view = {};
         held = {};
+    }
+    // A list never ran, so no map in it was drawn, and the air holds nothing of it.
+    void lost() {
+        for (auto& view : views)
+            view.generation = 0, view.shade = {};
+        held = {}, tiled = 0, shaded = false;
     }
     // How often a map was drawn so far.
     [[nodiscard]] unsigned maps() const { return changes; }

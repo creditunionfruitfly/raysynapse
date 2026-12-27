@@ -174,8 +174,18 @@ class OpenSkyPass {
 
     // What this frame of a view has to do. After it scale() is known, and encode() must follow.
     void plan(Context& context, unsigned slot, const render::OpenSky& sky, const render::Perspective& camera, Inputs in) {
+        before.work = work, before.galaxy = galaxy, before.size = galaxySize, before.newest = newest, before.blank = blank, before.first = first;
+        graph.next();
         in.ready = work.clouds.wants(sky) && graph.want(context, cover);
         work.plan(slot, sky, camera, in);
+    }
+
+    // The frame of plan() never reached the graphics card, and nothing is on its way any more. The sky goes on from the one before.
+    void lost(ID3D12Device& gpu) {
+        work = before.work, newest = before.newest, blank = before.blank, first = before.first;
+        if (before.galaxy && galaxy != before.galaxy)
+            milkyWay(gpu, before.galaxy, before.size);
+        graph.lost();
     }
 
     // First in the frame of a view: whatever else reads the light of the sky comes after it. The caller binds its own
@@ -241,15 +251,7 @@ class OpenSkyPass {
             if (galaxySize != now.galaxy) { // It gets dark for the first time. No list has used these tables yet.
                 if (galaxy)
                     context.drain(); // Or the quality is another, and a submitted frame may still read the old picture.
-                bytes -= 4ull * galaxySize.x * galaxySize.y;
-                galaxySize = now.galaxy;
-                galaxy = texture(context, galaxySize, 1, 1, L"Milky way", DXGI_FORMAT_R8G8B8A8_UNORM);
-                auto& gpu = *context.gpu.Get();
-                gpu.CreateUnorderedAccessView(galaxy.Get(), nullptr, nullptr, heap.cpu(GALAXY * PER_TABLE + SRVS));
-                gpu.CreateShaderResourceView(galaxy.Get(), nullptr, heap.cpu(NIGHT * PER_TABLE + 3));
-                for (UINT i = 0; i < WHOLES; ++i)
-                    gpu.CreateShaderResourceView(galaxy.Get(), nullptr, heap.cpu((WHOLE + WHOLES + i) * PER_TABLE + 5));
-                graph.give(detail::CLOUD_GALAXY, galaxy.Get());
+                milkyWay(*context.gpu.Get(), texture(context, now.galaxy, 1, 1, L"Milky way", DXGI_FORMAT_R8G8B8A8_UNORM), now.galaxy);
             }
             turn({galaxy.Get()}, READS, WRITES);
             run(runs.galaxy, GALAXY, cells({galaxySize.x, now.strips * detail::skyGalaxyStrip}));
@@ -530,6 +532,16 @@ class OpenSkyPass {
         }
     }
 
+    void milkyWay(ID3D12Device& gpu, Resource picture, glm::uvec2 size) {
+        bytes += 4ull * size.x * size.y - 4ull * galaxySize.x * galaxySize.y;
+        galaxy = std::move(picture), galaxySize = size;
+        gpu.CreateUnorderedAccessView(galaxy.Get(), nullptr, nullptr, heap.cpu(GALAXY * PER_TABLE + SRVS));
+        gpu.CreateShaderResourceView(galaxy.Get(), nullptr, heap.cpu(NIGHT * PER_TABLE + 3));
+        for (UINT i = 0; i < WHOLES; ++i)
+            gpu.CreateShaderResourceView(galaxy.Get(), nullptr, heap.cpu((WHOLE + WHOLES + i) * PER_TABLE + 5));
+        graph.give(detail::CLOUD_GALAXY, galaxy.Get());
+    }
+
     // Nothing here is ever made again, so each table is written once. Only that of the far air follows its volume.
     void tables(ID3D12Device& gpu) {
         heap.create(gpu, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, TABLES * PER_TABLE);
@@ -604,8 +616,8 @@ class OpenSkyPass {
         gpu.CreateUnorderedAccessView(&r, nullptr, &desc, heap.cpu(at * PER_TABLE + SRVS));
     }
     Resource texture(Context& context, glm::uvec2 size, UINT levels, UINT layers, const wchar_t* name, DXGI_FORMAT format = HDR_FORMAT) {
-        for (UINT level = 0; level < levels; ++level)
-            bytes += (format == HDR_FORMAT ? 8ull : 4ull) * std::max(1u, size.x >> level) * std::max(1u, size.y >> level) * layers;
+        for (UINT level = 0; level < levels && format == HDR_FORMAT; ++level) // milkyWay() counts the other one.
+            bytes += 8ull * std::max(1u, size.x >> level) * std::max(1u, size.y >> level) * layers;
         return context.create(imageDesc(size.x, size.y, format, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, UINT16(levels), UINT16(layers)),
                               READS, D3D12_HEAP_TYPE_DEFAULT, name);
     }
@@ -644,6 +656,13 @@ class OpenSkyPass {
     unsigned tile = 0, newest = 0;
     bool blank = false; // The atlases have no table yet.
     bool first = false; // Repeated scattering has never been worked out.
+    struct {
+        detail::SkyWork work;
+        Resource galaxy;
+        glm::uvec2 size{0};
+        unsigned newest = 0;
+        bool blank = false, first = false;
+    } before; // All that a frame notes, as it was when the frame was planned.
 };
 
 } // namespace engine::gpu::d3d12
