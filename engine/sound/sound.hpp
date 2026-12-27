@@ -405,6 +405,7 @@ class Mixer {
     [[nodiscard]] std::string json() const; // All of this for tools and agents.
 
   private:
+    [[nodiscard]] std::array<float, 15> lips(Voice voice); // mouth() is in speak.cpp, for programs that call it.
     struct Impl;
     std::unique_ptr<Impl> impl;
 };
