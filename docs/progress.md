@@ -2,6 +2,32 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Release alpha 12
+
+27 December 2026 · Adoption P0.1 · [v0.1.0-alpha.12](https://github.com/georgevibing/raysynapse/releases/tag/v0.1.0-alpha.12) · [Release checklist](releases.md#maintain-a-release)
+
+| Check on the release commit `415451c` | Result |
+| --- | --- |
+| The C++ core, all Node tests, the examples, lint and boundary on a MacBook Air M5 | Pass |
+| The unpacked source archive: the portable suite | 109 tests pass |
+| `packaging/candidate.mjs` on macOS | All 15 steps pass, vcpkg and Conan |
+| `packaging/candidate.mjs` on Windows, in a short and in a longer folder | All 19 steps pass in both, vcpkg and Conan, with the modules and the device. The first draw reached an RTX 4090 |
+| The site and its tests | Night Shift needs Blender, which this Mac does not have. The other players build, and 44 of 45 tests pass without it. The build on GitHub has Blender and passes for `main`, which holds this engine and later changes |
+| The packaged viewer in Chromium on the M5, and without WebGPU | Opens a model. Explains itself after 160 KB |
+| The npm file: installed, compiled and bundled | Pass |
+| Page tests of that file on the graphics card | 91 of 91 pass |
+| The TypeScript example with that file in Chromium and in Playwright's WebKit | Plays without an error |
+| CI on the branch and on the tag | Pass on both. The parked check on Linux without a graphics card does not count |
+| The six published files, downloaded again | The same to the byte as the tested ones. npm serves the same file as `latest` |
+
+**A first candidate could not be built for debugging on Windows.** `candidate.mjs` stopped when vcpkg built the device module as Debug: `transport.cpp` had 73,888 sections, and an object file holds 65,279 without `/bigobj`. Physics Yard was over the limit too, and the starter close to it. All three have the switch now. CI was green with the fault in it, because it builds these only as Release. A job that builds them as Debug follows.
+
+**Kit-check in Chromium on the M5.** 29 modes ran on `52403a5`, which has the same browser code. 25 pass. `--fog`, `--occlusion` and `--reflections` have the misses of alpha 11 and no other. `--lobes` needs reference pictures from Windows, so its pictures were compared with those of alpha 11: 403 of 448 are the same to the byte, and in the others at most 0.002% of the pixels differ by more than two steps of 255. Rain, snow, the cloud deck and the light of the sky pass. Apple's driver takes all 2,124 shaders.
+
+**On Direct3D 12 with the debug layer**, on an RTX 4090, all 34 modes drew without a message from it. 33 have the result of alpha 11. `--bodies` misses three limits in pictures with baked light, which are new since alpha 11. Physics Yard, Toy Town and First Words each played twice, and the open sky drew rain, lightning, snow, storm and dusk, without a message. These ran on `52403a5`. Its optimised objects are the same as those of the release in all 15 files that were compared. Without the debug layer Toy Town takes 2.64 ms for a frame against 2.61 in alpha 11, and Physics Yard 4.57 against 4.48.
+
+**Not tried.** The starter as a finished game on Windows, a browser on Windows, another graphics card than the RTX 4090 on Windows, and phones.
+
 ## Ground that turned dark with ray-traced shadows
 
 27 December 2026 · [Ray-traced shadows](ray-traced-shadows.md) · Direct3D 12 on an RTX 4090 · Rendering
