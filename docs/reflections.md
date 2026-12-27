@@ -51,7 +51,7 @@ Set the last five fields on `fx.screenReflections`.
 | `fx.reflections` | 1 | Strength from 0 to 1. Zero skips the effect. On DXR this controls ray-traced reflections. |
 | `maxRoughness` | 0.5 | 0.05 to 1. Surfaces at or above this value keep the environment. |
 | `maxDistance` | 20 m | 0.1 to 1000 m. Reflections fade near the end of this distance. |
-| `thickness` | 0.3 m | 0.01 to 100 m. How far an object is assumed to extend behind its visible surface. |
+| `thickness` | 0.3 m | 0.01 to 100 m. How far an object is assumed to extend behind its visible surface. On ground that [rain](rain-and-snow.md) wets, a wide object such as a car counts as at least 3 m deep and a post as deep as it is wide. |
 | `edgeFade` | 0.1 | 0.01 to 0.5. Fraction of the image over which the reflection fades at each edge. |
 | `quality` | `medium` | `low`, `medium` or `high`. Higher settings search more finely for a hit. |
 
@@ -88,7 +88,7 @@ Each window or render target reserves about 26.5 MiB at 1920 × 1080. Changing s
 
 ### Tiers
 
-**Shared screen trace.** Both players need a photometric raster pipeline. Use High with one scene sample. For [temporal reconstruction](lighting-motion.md), use native or 67% with automatic history. Try `medium` then `low` if the floor slows the game down. At zero strength the pipeline skips both the search and the image copies. To free the reservation, recreate the pipeline with `q.reflectionPlanes = {};` and `q.screenReflections = false;`.
+**Shared screen trace.** Both players need a photometric raster pipeline. Use High with one scene sample. For [temporal reconstruction](lighting-motion.md), use native or 67% with automatic history. Try `medium` then `low` if the floor slows the game down. To free the reservation, recreate the pipeline with `q.reflectionPlanes = {};` and `q.screenReflections = false;`.
 
 **Mirrored view.** Supply a plane and choose `automatic`. The nearest eligible rectangle gets one extra scene draw. Medium draws at half width and height over 75% of the range. High draws at three quarters over the full range. Low, a missing plane or a view over the memory budget uses the shared screen trace. At 1080p allow another 28.2 MiB for a compact mirror, 75.1 MiB for the combined WebGPU pass or 89.0 MiB at four samples. When [temporal reconstruction](lighting-motion.md) is reserved, allow another 17.8 MiB for mirror history at 1080p and reduced levels at four samples. The cap is 128 MiB per view.
 
@@ -108,7 +108,7 @@ Each window or render target reserves about 26.5 MiB at 1920 × 1080. Changing s
 - **Glass.** With reconstruction, `active.glassFallback` reflects the room or sky. You see the reflected floor through it but lose moving highlights on the glass. Without reconstruction the pane traces its own reflection and its edge can sparkle. Screen-space transmission can shift a lit edge or miss objects hidden behind the pane. Parallel views of the glass use the room or sky. The mirrored camera sees glass as opaque. Stacked transmission is unavailable.
 - **Smoke and blending.** The mirrored camera leaves out what is less than half opaque and draws the rest solid. A dim hologram is missing from the floor.
 - **Thin objects.** The screen can hide a back face. The size estimate can still miss a long, narrow object.
-- **Rough surfaces.** A screen trace can show diagonal grain. When `active.roughFallback` is true, broad reflections fade into the room probe or sky. This can soften or hide moving objects far from contact. A wheel can show a narrow stripe at contact. A seam can step on a wet street. Lower the plane’s `maxRoughness` to leave rougher materials to the screen trace.
+- **Rough surfaces.** A screen trace can show diagonal grain. At high quality, half rough metal can show faint level bands where rays step over what they should mirror. When `active.roughFallback` is true, broad reflections fade into the room probe or sky. This can soften or hide moving objects far from contact. A wheel can show a narrow stripe at contact. A seam can step on a wet street. Lower the plane’s `maxRoughness` to leave rougher materials to the screen trace.
 - **Motion.** `active.movingMirror` marks a matched mirror grid for moving solids fully inside both views. The ordinary mirrored view covers the rest, including objects off screen. A rolling object can leave a short trail. At native with one sample, a view using planes without lobes or marked widths selects `stock` temporal resolve to keep the edge tight. You lose finer history for that view. Read `pipeline.temporalState().technique`. Check the moving rim of a light at 67%. At 50% thin reflections lose contrast. Four samples without reconstruction use the raw mirrored samples and can show hard edges.
 
 ### Read the result

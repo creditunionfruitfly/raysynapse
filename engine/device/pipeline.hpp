@@ -18,6 +18,9 @@
 #include "output.hpp"
 #include "focus.hpp"
 #include "fog.hpp"
+#include "open-sky.hpp"
+#include "shelter.hpp"
+#include "weather.hpp"
 #include "pictures.hpp"
 #include "pose-need.hpp"
 #include "../render/ray-versions.hpp"
@@ -28,6 +31,7 @@
 #include <map>
 #include "../materials/probes.hpp"
 #include "../render/bend.hpp"
+#include "../render/lightning.hpp"
 #include "../render/memory.hpp"
 #include "../render/profile.hpp"
 #include "../render/shadow-pages.hpp"
@@ -115,15 +119,15 @@ struct TerrainPack;
 
 // Whether a draw can show a reflection of the picture. Unmapped roughness can round down by .001 in
 // encodeSurface. Programs, lobe maps and ORM can change it. No strand of hair is a mirror. Unlit
-// surfaces and those without DrawStyle::reflects show none.
+// surfaces and those without DrawStyle::reflects show none. In `wet` weather everything with DrawStyle::weathers can.
 inline bool canReflect(const render::Scene& scene, const render::Instance& instance, unsigned id, float limit,
-                       bool liveMaps = false) {
+                       bool liveMaps = false, bool wet = false) {
     if (instance.detail.w != 0 || instance.emissive.w < 0)
         return false;
     const auto& m = scene.materials[scene.draws[id].material];
     if (m.shader < 0 && m.lobes.hair > 0)
         return false;
-    return liveMaps || m.shader >= 0 || m.orm >= 0 || m.lobes.active() || instance.surface.x <= limit + .001f;
+    return liveMaps || (wet && render::detail::packedWeathers(instance.emissive.w)) || m.shader >= 0 || m.orm >= 0 || m.lobes.active() || instance.surface.x <= limit + .001f;
 }
 }
 // Name of the engine's terrain layer program in Quality::shaders. Stage it with
@@ -260,6 +264,13 @@ struct Quality {
     // photometric raster and engine_stage_sky. Lighting::clear then shows only in orthographic
     // views. Effects::environmentScale dims it together with its light. See docs/sky.md.
     const materials::SkyPicture* sky = nullptr;
+    // Reserve a sky that is worked out from sun and air while the game runs, for Effects::openSky. Takes about
+    // 9 MB. Requires photometric raster and engine_stage_open_sky. See docs/open-sky.md.
+    bool openSky = false;
+    // Reserve rain, snow and wet ground for Effects::weather and Effects::groundWater. Takes about 7 MB when they are
+    // first used, and nothing is drawn while it is dry. Requires photometric raster, outputPass and engine_stage_weather.
+    // See docs/rain-and-snow.md.
+    bool weather = false;
     const render::atmosphere::Atlas* atmosphere = nullptr; // Immutable upload, also borrowed only at setup.
 #ifdef ENGINE_STUDIO_BENCHMARK
     bool benchmark = false; // Opt in to per-pass timestamp queries in the test build.
@@ -510,6 +521,15 @@ struct Effects {
     RayShadows rayShadows{};
     // Volumetric fog. Empty by default. Needs Quality::fogTile. See docs/fog.md.
     Fog fog{};
+    // The sky with its sun and moon, and the air in front of everything. Off by default. While it is on it replaces
+    // Lighting::direction and radiance and stands in for Quality::environment. Needs Quality::openSky. See
+    // docs/open-sky.md.
+    render::OpenSky openSky{};
+    // Rain, snow, dust, fog and wind around the camera, and what they left on the ground. Clear and dry by default. Fill
+    // both in from a render::weather::Schedule or from your own numbers. Both need Quality::weather. See docs/rain-and-snow.md.
+    render::Weather weather{};
+    render::GroundWater groundWater{};
+    WeatherLook weatherLook{};
     // Shape of the screen-space reflections. Needs Quality::screenReflections to change from the
     // defaults. See docs/reflections.md.
     ScreenReflections screenReflections{};
@@ -566,6 +586,11 @@ struct Effects {
         previous.center = center;
         previous.extent = extent;
         previous.fog = fog;           // Fog keeps its own history and changes the scene colour smoothly.
+        if (openSky.enabled() && previous.openSky.enabled())
+            previous.openSky = openSky; // A day goes on smoothly. Pipeline looks for jumps of its light.
+        previous.weather = weather; // Drops draw over the finished picture, and the ground turns wet slowly.
+        previous.groundWater = groundWater;
+        previous.weatherLook = weatherLook;
         previous.screenReflections = screenReflections; // Reflections read history, they keep none.
         previous.outlines = outlines; // Drawn over the finished picture.
         previous.outlineMargin = outlineMargin;
@@ -580,6 +605,35 @@ struct Effects {
     }
 };
 namespace detail {
+// Whether two still views show the same. The clock of a clear sky changes nothing in it, once the last cloud has left.
+inline bool sameStill(const Effects& was, Effects now, bool cloudy) {
+    if (!now.groundWater.any()) // Drops draw over the picture later. Only puddles would show their time.
+        now.weather.seconds = was.weather.seconds, now.weather.drift = was.weather.drift, now.weather.driftAloft = was.weather.driftAloft;
+    if (!now.openSky.enabled())
+        return was == now;
+    if (!cloudy && !now.openSky.clouds.any() && !now.openSky.highClouds.any())
+        now.openSky.time = was.openSky.time;
+    return was == now;
+}
+// Whether the sun of an open sky went on by more than a day does in a frame. Sun and moon take turns in the dark.
+inline bool skyJumps(const Lighting& now, const Lighting& was) {
+    const glm::vec3 weight(.2126f, .7152f, .0722f);
+    const float a = glm::dot(now.radiance, weight), b = glm::dot(was.radiance, weight);
+    if (std::max(a, b) <= 0)
+        return false;
+    const bool turned = glm::dot(glm::normalize(now.direction), glm::normalize(was.direction)) < .99905f;
+    return turned ? std::min(a, b) > .01f * std::max(a, b) : a > 2 * b + 1e-4f || b > 2 * a + 1e-4f;
+}
+// Takes what an open sky and its weather moved in a frame into the light that the last frame is compared with. The rest
+// still counts as a change. `sameAmbient`: the host's own ambient light is that of the last frame, so weather moved it.
+inline void followSky(Lighting& compared, const Lighting& now, bool sameAmbient) {
+    if (skyJumps(now, compared))
+        return;
+    compared.direction = now.direction;
+    compared.radiance = now.radiance;
+    if (sameAmbient)
+        compared.ambient = now.ambient;
+}
 // Prepares a view for Finish::layer: takes its number and turns off what would falsify the layer.
 void revealLayer(render::ViewInput& input, Effects& effects);
 // Whether a view with these effects blurs what lies out of focus. Inspection and measurements stay sharp.
@@ -606,6 +660,15 @@ namespace detail {
 [[nodiscard]] inline float turningMemory(glm::vec3 was, glm::vec3 now) {
     constexpr float behind = .2f;
     return behind / (behind + std::atan2(glm::length(glm::cross(was, now)), glm::dot(was, now)));
+}
+// The same while lightning strikes: the share of the light that was there a frame ago too. Mirrors on wet ground would keep
+// dark spots from before the flash. Beside daylight, or far away, a flash changes nothing.
+[[nodiscard]] inline float flashMemory(const render::OpenSky& was, const render::OpenSky& now, glm::vec3 eye) {
+    const double before = render::detail::flashLux(was, eye), here = render::detail::flashLux(now, eye);
+    if (here <= before)
+        return 1; // It fades slower than history does.
+    const double up = now.sun.y, other = .5 + 400 * std::exp(46 * std::min(0., up)) + 1e5 * std::max(0., up); // Lux of a night, of dusk and of day.
+    return float((other + before) / (other + here));
 }
 } // namespace detail
 
@@ -724,6 +787,9 @@ class Pipeline final {
     // time. A material that needs one sooner holds the page, so give the scene one draw of
     // each kind that will come: your shader, blended or not, one-sided or not.
     [[nodiscard]] unsigned compiling() const noexcept;
+    // Whether the graphics driver refused a program that a browser compiled in the background. Nobody asks for one again.
+    // Always empty on Windows, where the constructor throws instead.
+    [[nodiscard]] ProgramState programState() const;
     // Whether Quality::virtualGeometry draws, and what the last view of the window or a target used.
     [[nodiscard]] GeometryState virtualGeometry(unsigned target = UINT32_MAX) const;
     // Whether Quality::occlusionCulling runs, and what it left out of the last view of the window or a target.
@@ -744,6 +810,10 @@ class Pipeline final {
     [[nodiscard]] LightPointState lightPoints() const noexcept { return activePoints; }
     // Whether rays drew the shadows of the last submitted view with Effects::rayShadows, and why not.
     [[nodiscard]] const RayShadowState& rayShadows() const noexcept { return activeRays; }
+    // What Effects::openSky did in the last submitted view: its tier, and the light it gave the scene.
+    [[nodiscard]] const OpenSkyState& openSkyState() const noexcept { return activeSky; }
+    // What Effects::weather did in the last submitted view: its numbers, the drops and what is missing.
+    [[nodiscard]] const WeatherState& weatherState() const noexcept { return activeWeather; }
     // True when the last submitted view drew Effects::contactShadows. The shadow map alone draws elsewhere.
     [[nodiscard]] bool contactShadows() const noexcept { return activeContact; }
     // How many lamps had them in that view, at most ContactShadows::lamps.
@@ -970,7 +1040,8 @@ class Pipeline final {
 
     // Draw one offscreen view of this frame, before the draw or present that shows it. A target
     // drawn in every window frame keeps its own history and exposure. One that a frame leaves out
-    // keeps its picture and restarts its history at its next renderTo.
+    // keeps its picture and restarts its history at its next renderTo. Under an open sky a picture that is drawn
+    // once has its light at once, and its clouds when openSkyState().cloudsComing is false behind the call.
     template <class Policy = render::ScenePolicy>
     void renderTo(unsigned target, render::ViewInput input, const Lighting& lighting = {},
                   const Effects& effects = {}, Policy&& policy = Policy{},
@@ -1016,10 +1087,10 @@ class Pipeline final {
         // others only hide them.
         std::vector<unsigned> receivers, panes;
         bool captureFront() const { return !receivers.empty() || !panes.empty(); }
-        void collectReceivers(const render::Scene& scene, float limit, bool liveMaps) {
+        void collectReceivers(const render::Scene& scene, float limit, bool liveMaps, bool wet) {
             const auto collect = [&](std::vector<unsigned>& out, std::span<const unsigned> ids) {
                 for (const auto id : ids)
-                    if (detail::canReflect(scene, instances[id], id, limit, liveMaps))
+                    if (detail::canReflect(scene, instances[id], id, limit, liveMaps, wet))
                         out.push_back(id);
             };
             collect(receivers, opaque);
@@ -1066,6 +1137,12 @@ class Pipeline final {
         bool diffuseLimited = false, diffuseReuse = false, diffuseWide = false;
         bool diffuseLeads = false; // This view decides what the shared store of bounce light holds.
         unsigned diffuseField = 0; // Passes over the probe field, 0 for the surface grid.
+        // First of 16 words in lightWords for the light of an open sky, which the graphics card writes there. 0 for none.
+        unsigned distantWord = 0;
+        static constexpr unsigned distantScale = 21; // Words from there to the scale of that light.
+        // The word of flags in the header of bounce light, and the flag for a map of what clouds leave of the sun. The
+        // transport sets it once it has that map. See shaders/cloud-shade.slang.
+        static constexpr unsigned bounceFlags = 10, bounceClouds = 16;
         bool lampMoved = false;    // A mesh light moved in the last frames. Traced occlusion forgets faster.
         bool diffuseMasks = false;
         bool hasLocalLights() const { return (shadeOffset ? shadeOffset : lobeOffset ? lobeOffset : diffuseOffset ? diffuseOffset : patchOffset ? patchOffset : lightWords.size()) > 4; }
@@ -1101,6 +1178,7 @@ class Pipeline final {
         mutable hidden::Plan hidden; // It counts its draws while a backend records them.
         std::span<const uint32_t> shadowWords;
         std::span<const render::shadows::Update> changes;
+        detail::WeatherWork weather;
         unsigned firstDynamic = UINT32_MAX;
         render::BendProfile bend{};
         render::Perspective camera{}; // The view's camera, for passes that rebuild its rays.
@@ -1257,6 +1335,11 @@ class Pipeline final {
     std::vector<std::pair<unsigned, std::array<glm::vec3, 2>>> fieldPlaces; // Each draw a frame ago.
     unsigned fieldHaste = 0;                 // Quick updates left after the light jumped.
     float fieldLight = 0;
+    render::OpenSky cloudsSeen; // Of the last bounce light, and frames until clouds count as standing still.
+    unsigned cloudsMoved = 0;
+    unsigned cloudsShown = 0; // Frames until the light has forgotten the last clouds of the picture.
+    glm::vec3 cloudsEye{0};
+    bool cloudsLate = false; // They were still being made.
     std::uint64_t fieldState = 0;
     glm::vec3 fieldEye{0};    // Where the main view last centred it.
     std::array<glm::vec3, 4> distantLight{}; // Quality::environment for the probes.
@@ -1265,6 +1348,17 @@ class Pipeline final {
     LightPointState activePoints;
     bool activeContact = false;
     RayShadowState activeRays;
+    OpenSkyState activeSky;
+    WeatherState activeWeather;
+    bool weatherReserved = false; // Quality::weather.
+    detail::WeatherTrack weatherTrack;
+    detail::ShelterPlan shelterPlan;
+    std::vector<detail::WeatherEye> weatherEyes; // The camera of the window and then of each target.
+    std::vector<glm::vec2> shelterLeans;         // The way of what last fell in it.
+    void prepareWeather(Packet& packet, const Effects& effects, unsigned target, glm::uvec2 size, bool cut);
+    float skyEye = 0;       // Height of the camera that the sun and moon of the open sky are seen from.
+    bool skyWindow = false; // It is that of the window.
+    detail::SkyTiers skyTiers;
     unsigned activeContactLamps = 0;
     ScatterMode activeScatter = ScatterMode::none;
     PictureLayer activeLayer = PictureLayer::finished;
@@ -1364,10 +1458,14 @@ class Pipeline final {
     void prepareShadows(Packet&, const Lighting&, const Effects&, const render::Perspective&, unsigned target);
     void checkShaders(const render::Scene&) const;
     void checkProfile(const render::ViewInput&, const Lighting&, const Effects&) const;
+    // The light of a frame, with the sun or moon of the open sky while it is on. `eye` is the height of the camera.
+    [[nodiscard]] Lighting skyLighting(const Lighting& given, const Effects& effects, glm::vec3 eye, unsigned target, render::SkyTier asked);
     render::Bend lastBend{};
     struct History {
         Effects effects;
         Lighting light;
+        glm::vec3 ambient{0}; // Of the host alone. `light` has what weather adds.
+        float struck = 1;     // See detail::flashMemory.
         bool lightsChanged = false;
         bool reconstruction = false;
         bool exposureFresh = true;
@@ -1426,9 +1524,10 @@ class Pipeline final {
     [[nodiscard]] std::optional<ExposureReading> reading(unsigned slot) const;
     [[nodiscard]] std::optional<ExposureReading> manualReading(const History& history) const;
     [[nodiscard]] double graphicsBytes() const; // In use now, for the profiler. 0 when that is not known.
+    [[nodiscard]] bool cloudsArrive(unsigned target) const; // The clouds that a sky has from its start come in this frame.
     template <class Policy>
     void run(render::Renderer<1, Packet>& active, History& history, unsigned target, unsigned w,
-             unsigned h, render::ViewInput input, const Lighting& lighting, Effects effects,
+             unsigned h, render::ViewInput input, const Lighting& given, Effects effects,
              Policy&& policy, const render::Bend* bend, FrameStats::Totals* stats,
              FieldFrame field = {}) {
         const render::Zone zone(target == UINT32_MAX ? render::ProfileName("Draw") : render::ProfileName("Draw a render target"));
@@ -1439,6 +1538,7 @@ class Pipeline final {
             stats = &counted;
         field.validate(fieldProgram);
         input.cut |= input.shot && input.shot != history.shot;
+        input.cut |= effects.openSky.enabled() && cloudsArrive(target);
         if (!field.inputs.empty() && effects.measurement != Measurement::none)
             throw std::invalid_argument("Disable the field for photometric measurement");
         if ((!field.inputs.empty() || effects.resolve.enabled) &&
@@ -1461,7 +1561,15 @@ class Pipeline final {
             bend->validate();
             input.cut |= !bend->compatible(lastBend);
         }
-        checkProfile(input, lighting, effects);
+        checkProfile(input, given, effects);
+        if (weatherReserved) {
+            weatherTrack.advance(effects.weather);
+            if (effects.openSky.enabled())
+                detail::weatherHaze(effects.openSky, effects.weather);
+        }
+        const auto tier = effects.openSky.tier;
+        effects.openSky.tier = skyTiers.choose(target == UINT32_MAX ? 0 : target + 1, tier, bool(batch));
+        const Lighting lighting = skyLighting(given, effects, input.camera.eye, target, tier);
         checkShaders(active.source());
         // The window keeps the store of bounce light. A view beside it reads the window's probes. A grid
         // fits only one view, so without probes it draws the light that any pipeline has.
@@ -1503,7 +1611,7 @@ class Pipeline final {
         output.temporal.radialCoverage = radialWidths && scale != TemporalScale::off && activeRaster.sceneSamples == 1;
         output.temporal.splitCoverage = stripWidths && !output.temporal.radialCoverage && scale != TemporalScale::off &&
                                         activeRaster.sceneSamples == 1 && !effects.continuousLighting;
-        output.diffuseOffset = output.diffuseCells = 0;
+        output.diffuseOffset = output.diffuseCells = output.distantWord = 0;
         output.diffuseReuse = output.diffuseLimited = false;
         output.diffuseUpload = {};
         if (diffuse) {
@@ -1534,6 +1642,10 @@ class Pipeline final {
         auto compared = history.light;
         if (adapting)
             compared.exposure = lighting.exposure;
+        // Neither is the way of the sun over an open sky. Only a jump is.
+        const bool sameSky = lighting.direction == compared.direction && lighting.radiance == compared.radiance && lighting.ambient == compared.ambient;
+        if (effects.openSky.enabled() && history.effects.openSky.enabled())
+            detail::followSky(compared, lighting, given.ambient == history.ambient);
         const bool hostCut = detail::hostCut(input.cut, history.exposureFresh, history.size, glm::uvec2(w, h),
                                              history.effects.exposure.mode, effects.exposure.mode);
         // Manual and automatic exposure store history at different pre-exposures and the
@@ -1550,7 +1662,7 @@ class Pipeline final {
         output.unchangedSurfaces =
             surfaceHistory && scale != TemporalScale::off && history.finer && !input.cut && !bend &&
             input.jitter && input.period == render::ViewInput{}.period && effects.feedback > 0 &&
-            !history.lightsChanged && lighting == compared && history.effects == effects &&
+            !history.lightsChanged && lighting == compared && sameSky && detail::sameStill(history.effects, effects, cloudsShown > 0) &&
             camera.eye == lastCamera.eye && camera.forward == lastCamera.forward && camera.up == lastCamera.up &&
             camera.fovY == lastCamera.fovY && camera.aspect == lastCamera.aspect &&
             camera.orthoHeight == lastCamera.orthoHeight && camera.nearClip == lastCamera.nearClip &&
@@ -1586,7 +1698,9 @@ class Pipeline final {
         }();
         output.accumulate = integrate && output.unchangedSurfaces;
         output.resetDetail = output.accumulate != history.accumulated;
-        output.memory = detail::turningMemory(history.light.direction, lighting.direction);
+        // A mirror shows the colour of the frame before, so its light comes one frame later.
+        const float struck = detail::flashMemory(history.effects.openSky, effects.openSky, glm::vec3(packet.view.eyeTime));
+        output.memory = std::min({detail::turningMemory(history.light.direction, lighting.direction), struck, history.struck});
         if (bend)
             active.output().bend = render::BendProfile::pose(*bend, lastBend, bendSize, packet.view.reset);
         try {
@@ -1612,7 +1726,8 @@ class Pipeline final {
             output.receivers.clear();
             output.panes.clear();
             if (reflecting)
-                output.collectReceivers(active.source(), effects.screenReflections.maxRoughness, !mapState.empty());
+                output.collectReceivers(active.source(), effects.screenReflections.maxRoughness, !mapState.empty(),
+                                        weatherReserved && effects.groundWater.shines());
             if (output.collectMirror && output.captureFront())
                 prepareMirror(output, effects.screenReflections);
             active.output().volumes = volumePlan.capacity() ? &volumePlan : nullptr;
@@ -1640,6 +1755,8 @@ class Pipeline final {
                 active.output().layeredLamps = layeredLamps;
                 active.output().plainSpots = reconstructedList && shadowOptions.lights.empty() && !automaticPages;
             }
+            if (weatherReserved)
+                prepareWeather(active.output(), effects, target, {w, h}, hostCut);
             if (shadowSet) {
                 prepareShadows(active.output(), lighting, effects, input.camera, target);
                 // Surfaces and fog read the sun from its pages. Only the gathered bounce needs the map.
@@ -1760,6 +1877,8 @@ class Pipeline final {
         history.stockMirror = stockMirror;
         history.effects = effects;
         history.light = lighting;
+        history.struck = struck;
+        history.ambient = given.ambient;
         history.shot = input.shot;
         history.exposureFresh = false;
         history.size = {w, h};

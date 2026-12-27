@@ -276,7 +276,7 @@ class Stage {
         glm::vec3 glow{0};
         bool visible = true;
         std::uint32_t layers = 1, outline = 0;
-        bool cutaway = false;
+        bool cutaway = false, weathers = true;
         std::optional<glm::vec4> parameters; // Without them it has those of its material.
     };
     struct Pose {
@@ -309,7 +309,7 @@ class Stage {
         glm::vec3 glow{0};
         std::uint32_t on = 0;
         std::uint32_t layers = 1, outline = 0;
-        bool cutaway = false;
+        bool cutaway = false, weathers = true;
         std::optional<glm::vec4> parameters;
     };
 
@@ -715,7 +715,7 @@ class Stage {
         shownDraws += on;
         shownDraws -= shown[id].on;
         shown[id] = {thing.look.tint, thing.look.opacity, thing.look.glow, on, thing.look.layers, thing.look.outline,
-                     thing.look.cutaway, thing.look.parameters};
+                     thing.look.cutaway, thing.look.weathers, thing.look.parameters};
     }
     void restyle(const Thing& thing) {
         for (std::size_t i = 0; i < thing.slots.size(); ++i)
@@ -1572,6 +1572,16 @@ class Stage {
         restyle(*thing);
         return true;
     }
+    // Whether rain wets it and snow lies on it with gpu::Effects::weather. True by default. Roofs keep them off by
+    // themselves. Clear it for somebody indoors and for water. See docs/rain-and-snow.md.
+    bool weathers(Object object, bool takes) {
+        auto* thing = find(object);
+        if (!thing)
+            return false;
+        thing->look.weathers = takes;
+        restyle(*thing);
+        return true;
+    }
     // The four numbers that a surface shader of yours reads, for this copy alone, such as how far it has dissolved.
     // Every copy starts with Material::parameters, and std::nullopt goes back to them. See docs/shaders.md.
     bool parameters(Object object, std::optional<glm::vec4> numbers) {
@@ -2365,6 +2375,7 @@ inline void Policy::configure(unsigned id, const render::Material&, render::Draw
     style.layers = look.layers;
     style.outline = look.outline;
     style.cutaway = look.cutaway;
+    style.weathers = look.weathers;
     if (look.parameters)
         style.parameters = *look.parameters;
     if (look.opacity < 1) {

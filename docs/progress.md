@@ -72,6 +72,368 @@ In the browser the whole frame of the yard with lamp shadows takes 1.139 ms in p
 
 **Found on the way.** On Direct3D 12 Night Shift draws faster with a pool of shadow pages than without one: its scene pass takes 3.10 ms with a pool and no lamp shadow, 3.35 with the shadows, and 4.74 without a pool. Only the programs for pages draw the depth of solid things before their colour. This is [parked](roadmap.md#parked-issues) as the most promising next step.
 
+## Go on when the driver refuses a shader
+
+27 December 2026 · [Why the graphics card failed](graphics-failures.md) · [Your own shaders](shaders.md) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** A browser game goes on when the graphics driver refuses one of its shaders, and the state says which one. Own shaders that keep glass or cloth draw with their short programs under a sky again.
+
+**What was wrong.** Apple's compiler stops over some large programs with "Failed to encode" and names no line. Chromium then answers with the whole text of the program, over 300 KB. The bridge to WebAssembly copied that to the stack of the game, which is smaller, and the game's memory was damaged. The engine also asked again for a program that was refused before, with each new camera.
+
+| Case, refused by the real driver | Before | Now |
+|---|---|---|
+| Own shader with lobes under a sky | stopped at frame 110 | 400 frames, the whole program draws |
+| Layer of the light with a cutaway and lobes, no sky | stopped at frame 175 | 400 frames |
+| The same own shader with two render targets | not run | 300 frames, asked once |
+
+With every program of a shader refused, which was only simulated, its surfaces were missing and the rest drew for 300 frames.
+
+**The shader.** Programs with lobes had the air of the sky in them twice. They now work it out once. Twenty cases, own shaders with and without a look behind themselves, own glass and stock glass, each in clear air, two kinds of fog and rain: at most one step of 255 apart when both players draw the same frames. The shader that was refused was compared without clouds in clear air and rain, since it cannot draw a fixed number of frames before the change. Own surfaces that fill a picture of 1920 × 1080 take 7.9 instead of 9.7 ms, because the short program draws. Stock glass takes 13.6 ms as before. Load of the computer 2.1, three rounds in turns.
+
+**Without a sky** 51 versions of the three stock programs with lobes were compiled. One number is refused in each: rare parts, cutaways and the bit of the layers, without lamp pages. The engine asks for it in the [layer view](picture-layers.md) alone. It is [parked](roadmap.md#parked-issues).
+
+**A check for a Mac.** [`compile.mjs`](../examples/kit-check/README.md#shaders-that-a-mac-refuses) compiles every camera program of the kit check with a sky: 236 programs in nine versions, and this Mac takes all 2,124. On the shader of before it names 21 of 27 versions of an own shader with lobes. Our first version of the check named none, because it gave the programs no picture to write to and the compiler left everything out.
+
+**Not checked.** Safari, and Macs with another graphics card.
+
+## Render targets and new window sizes under a sky
+
+27 December 2026 · [Open sky](open-sky.md) · [Render targets](display.md) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** A render target beside the window has the same light in haze, rain, fog and smoke as the window. A portrait that is drawn before the first frame of the window has the light of the sky at once. Four faults are repaired.
+
+Brightness of a target, of 255, and of a window with the same camera.
+
+| Place | Target before | Target now | Window |
+|---|---:|---:|---:|
+| Fog at night, exposure +15 | 254 | 28 | 28 |
+| Rain at night, exposure +15 | 207 | 27 | 27 |
+| Fog by day | 105 | 108 | 108 |
+| Horizon in rain, less than 256 pixels wide | 87 | 107 | 108 |
+
+- **Haze in a target** read the light of the sky without the exposure in which the window had made it.
+- **A portrait before the window** found no light of the sky, so its shade was black. Until a window draws, the target now makes the light. Its first picture has no clouds yet, and `cloudsComing` says so.
+- **Rain in small pictures** fell twice, once in the picture of the whole sky and once in the air.
+- **Probes** hurry when the first clouds come. A target that was drawn before the window took that message, and the window stayed up to 21 codes too bright under a roof for a second.
+
+**The window beside two targets** is the one without them, up to 2 codes in single pixels, by day and at night: with rain, fog, probes, the grid, light from the sun map, mirrors and occlusion. Fire in smoke had another age in the comparison and was judged by eye.
+
+**Ten new sizes in play,** 640 × 360 and 1280 × 720 in turn, with clouds and rain, each beside a window that kept its size. No frame was black. Clouds were there in the frame of the change, a little coarser, and like those of the steady window after ten frames. The memory was the same to the byte at each of the five visits to a size: 77.7 and 84.3 MB for the sky, 126.6 and 164.5 MB for everything. Before the first change the sky took 75.4 MB at the smaller size. Four pictures that all views share stay as large as the largest view, 3.4 bytes for each pixel that the window loses. Another tier gives them back. They do not shrink at once, because that replaces memory in the middle of a frame.
+
+**New shots of the kit check.** `clusters` turns the camera past models that are drawn in clusters and hidden behind others. `targets` has two targets, probes and a roof, with haze, rain and another window size in play. The engine before these repairs fails `targets`. Longer ones, `same-clusters` and `same-targets`, are drawn a second time without clusters or without targets and must look the same.
+
+**Direct3D 12** drew the longer ones right on a processor, without a card, and its debug layer had nothing to say. They took 85 and 150 seconds, so the CI draws the short ones. Their times there are not known yet.
+
+**A flaw of a scene.** In the kit check's scene with four balls, a plate lies 6 cm above a single sheet of 400 km. At 640 × 360 the sheet comes through the plate in some frames, in a window that keeps its size and without any sky too. The depth of so large a sheet is not exact enough. The yard, whose land has many pieces, stands still.
+
+**Not checked.** Reflection probes that a game bakes were read in the code, not drawn.
+
+## Lightning lights land, walls and wet streets
+
+27 December 2026 · [Open sky](open-sky.md) · [How it works](engineering/how-it-works.md) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** A strike lights what stands around it, brighter near it, with the shade of houses within 40 metres of the camera. Without a flash a browser takes the same time as before. With one it takes about 1.4 ms more, which misses the limits of 1.0 ms on `medium` and 0.7 ms on `low`. Storms flash at most 30 times a minute, for up to a second each.
+
+Whole frames at 1920 × 1080, a wet street with the strike behind the houses, in turns with the build before. The control is a copy of that build. Medians of 23 or 24 turns. Other work ran on the laptop.
+
+| Level | Frame before | More with this light | Control |
+|---|---:|---:|---:|
+| `medium`, no flash | 26.9 ms | -0.34 ms | -0.08 ms |
+| `medium`, flash | 29.7 ms | 1.41 ms | -0.04 ms |
+| `low`, no flash | 25.7 ms | -0.11 ms | -0.13 ms |
+| `low`, flash | 27.0 ms | 1.40 ms | 0.02 ms |
+
+The laptop was warm. Cool, the same frame with a flash took 18.8 ms before, and an earlier build of this light added 1.23 ms. Of the 1.56 ms of a build before the last savings, reading the shade took about 0.5 ms, the light of the channel on surfaces 0.3 ms and the rest 0.75 ms. Only 8 of 24 turns were steady enough for that.
+
+Direct3D 12 draws with one program for all frames, so the light costs a little without a flash too. Builds on this Mac with the code always in say 0.15 to 0.2 ms.
+
+**One flash, frame by frame,** at 960 × 540 and 60 frames a second. No program, buffer or texture is made during it. After its end the kerb is as bright as before its last tenth of a second, and stays so. Dark specks in the wet road stood for about five frames, because its mirror mixes with the frames before. Now the picture keeps less of them while a flash rises, and two frames have some.
+
+**Spots in calm water.** Below a strike 15 km away, the light in mirrors rose and fell by 70 % from texel to texel. The lit strip under the cloud is thinner than a texel. With its mean over three degrees of height 20 % is left, with 93 % of the light.
+
+**Crawlers.** Storms got a thicker anvil, and channels along it ran inside of it. They follow its underside again.
+
+**Not checked.** A Direct3D 12 device. The C++ passes a type check for Windows and the shaders translate to HLSL.
+
+## No black moment between night and day
+
+27 December 2026 · [Open sky](open-sky.md) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** A change from night to day, or back, went through a black sky in the starter, whether it took 5, 20 or 60 seconds. Now the night stays as it is until dawn is as bright. The starters in C++ and TypeScript have the same repair.
+
+Mean brightness of the sky at its darkest in a change, of 255, at `medium`. The night at rest has 45, the one with the galaxy 17.
+
+| Change | Before, 20 s | Before, 60 s | After, 20 s | After, 60 s |
+|---|---:|---:|---:|---:|
+| Deep blue night to clear day | 1.5 | 1.5 | 31 | 32 |
+| Bright galaxy to clear day | 0.8 | 0.8 | 17 | 17 |
+| Clear day to deep blue night | 1.5 | 1.5 | 31 | 31 |
+
+The sky stays under four fifths of the night for 0.2 seconds of 20, and for 0.5 of 60, where it was 4.5 and 13.
+
+**Why it was black.** The limit of the exposure went over with the time of the change, so a night got darker from the first second. The light that the starter adds to a night was gone 4 degrees below the horizon and mostly gone at 9, where dusk is still darker than that night. And the renderer lets `nightLight` in only from 6 to 13 degrees. Now the limit follows the sun from 8 degrees below the horizon up to it, the added light goes between 8 and 3 degrees, and what the renderer holds back is made up for.
+
+**Checks.** All 17 skies at rest get the same numbers as before, and every change between two of them begins and ends on theirs.
+
+**A night with a moon.** Between moonlit clouds and fair weather the moon went to its place by day while the sun was still down, so its light was gone before dawn. Now it stays where it is, and full, until the sun is up. In 20 seconds the sky falls from 74 to 17 and is under half of the night for 0.7 seconds, where it was black for 2.5. The way back falls to 12 for 0.8. **That dark moment is still open.** It comes where the added light of the night ends and dusk is not yet as bright as a full moon in this sky.
+
+**Not drawn.** Direct3D 12, and the tiers `low` and `high`.
+
+## Clouds that cost less, and weather that changes without a jump
+
+27 December 2026 · [Open sky](open-sky.md) · [How it works](engineering/how-it-works.md) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** Eight steps, each measured against the state before it, together leave about a quarter of the time that rays through clouds took. One of them, half of the rays, was judged blind in four films on a phone, and all four looked the same. The other seven were compared only in pictures, during the work on them. Clouds became richer meanwhile, so the first state and the last were not compared directly. `low` works out the clouds of each view as the other tiers do. When the weather changes, one whole picture goes over to the next, where tiles of old and new clouds used to stand side by side with straight cuts and jumps. A change costs more than the limit set for it before it could be measured, 1.5 ms at `medium` and 0.7 at `low`. **That limit is missed.**
+
+What each step saved in the rays at `medium`, 1920 × 1080, against the state before it. The machine was busy, so only the shares count.
+
+| Step | Fair | Closed layer | Storm |
+|---|---:|---:|---:|
+| Noise in two channels where four were read | 25% | 35% | 5% |
+| One level of the noise and no mix of two | 14% | 20% | 0% |
+| One loop for all that a ray does, with one look at the maps in each turn | 23% | 0% | 34% |
+| One look for a jump and for a close step | 5% | 2% | 8% |
+| A test of the whole beam of 64 rays for empty air | 0% | 0% | 8% |
+| Half of the rays in each frame | 38% | 41% | 46% |
+| Fewer steps where a cloud hides what they add | 19% | 15% | 6% |
+| Rays start shortly before the clouds of the last frame | 0% | 9% | 12% |
+
+What clouds cost at rest, 1920 × 1080, over a meadow with mountains, in ms. A tenth of the frames were faster. What they add to a frame is the time in which the graphics card was busy less that with a clear sky, 6.10 at `medium` and 6.11 at `low`, so it also holds what the weather changes in the other passes. A fixed test pass read 4.15 before and 4.73 after, and reads 3.42 on the machine at rest. The scaled columns are the measured ones times 0.77.
+
+| Tier and sky | Rays | Rays, scaled | Maps, light and shade | Added to a frame | Added, scaled |
+|---|---:|---:|---:|---:|---:|
+| `medium`, fair | 2.62 | 2.0 | 0.83 | **4.1** | 3.2 |
+| `medium`, closed layer | 2.88 | 2.2 | 0.73 | **4.4** | 3.4 |
+| `medium`, storm | 2.65 | 2.0 | 1.08 | **4.1** | 3.2 |
+| `low`, fair | 1.29 | 1.0 | 0.75 | **3.7** | 2.8 |
+| `low`, closed layer | 1.44 | 1.1 | 0.60 | **3.9** | 3.0 |
+| `low`, storm | 1.30 | 1.0 | 0.88 | **2.3** | 1.7 |
+
+`high` traces every ray in every frame: 18 to 22 ms for the rays and 20 to 24 added to a frame, in an earlier and less quiet run. It is not for this machine.
+
+**On a quiet machine.** A second run had the graphics card to itself, with a load of 1.3 to 1.8 on ten cores. Five frames were sent one behind the other, so that the card kept its clock, and the time in which it was busy was shared by five. The ground and balls of the picture check with nothing but the sky, 1920 × 1080, the middle of three rounds, in ms a frame. Without a sky it is 1.3. A clear sky is drawn alike at every tier and takes 2.2.
+
+| Tier | Fair | Closed layer | Storm | Clouds add |
+|---|---:|---:|---:|---:|
+| `low` | 4.6 | 4.3 | 5.1 | **2.1 to 2.9** |
+| `medium` | 6.3 | 6.0 | 7.2 | **3.8 to 5.0** |
+| `high` | 19.1 | 19.4 | 25.1 | **17 to 23** |
+
+The [guide](open-sky.md#cost) uses these. Single rounds were off by up to 3 ms, one of a closed layer at `medium` and some of a clear sky.
+
+A camera cut works out light, shade and the picture of the whole sky in one frame. With the sun somewhere else after the cut that takes 17 to 26 ms at `medium` over two evenings of three rounds, where 33 were allowed, 18 to 21 at `low`, and 27 to 28 at `high`, where 50 were. With the same light it takes 7 to 10 at `medium`.
+
+The maps of light and shade in clouds take 32 looks along each way. With 24 a frame in play took 0.0 to 0.1 ms less, and the frame of a cut nothing that shows. It stays at 32.
+
+**A large shader of your own.** The largest one that a game can build, 281 KB and 188 without `LOBES`, compiled for the first time in Chromium with every part on, two rounds of five turns, the middle in ms. The limit was a fifth longer than before the sky.
+
+| | Before the sky | Now, no sky | Clear sky | Sky and weather | With a flash |
+|---|---:|---:|---:|---:|---:|
+| With lobes | 2013, 1861 | 1780, 1858 | 1851, 2009 | 2033, 2195 | 2050, 2203 |
+| Without lobes | 1040, 1066 | 1017, 1069 | 1121, 1179 | **1277, 1334** | 1296, 1337 |
+
+Without a sky nothing changes. With lobes a sky and weather take up to 18% longer. Without them it is 23 and 25%, so **that limit is missed**, by about 0.05 seconds. An earlier check of the same limit had loaded the text without the code of the sky and proved nothing for a game that has one.
+
+A change from fair weather to a storm in 5 seconds, 1920 × 1080, the time in which the graphics card was busy at all, in ms, half of the frames below it.
+
+| | At rest | Makes the next clouds | Middle of the mix | Right after |
+|---|---:|---:|---:|---:|
+| `medium`, whole frame | 10.75 | +1.5 | **+2.7** | +0.3 |
+| `medium`, rays | 3.11 | +0.2 | +1.35 | +0.15 |
+| `medium`, maps, light and shade | 1.30 | +0.8 | +0.35 | +0.4 |
+| `low`, whole frame | 8.89 | +0.6 | **+2.5** | +0.4 |
+| `low`, rays | 1.30 | 0 | +0.85 | +0.45 |
+| `low`, maps, light and shade | 0.96 | +0.4 | +0.55 | +0.25 |
+
+The rest up to the whole frame is laying the second picture over the view and what waits for it. Without the picture of the whole sky, the light in clouds, the mixed shade or the map of shadow a change at `low` was at most 0.5 ms cheaper, so no single part is to blame.
+
+How long that lasts, at 60 frames a second, worked out on the processor for three pairs of skies:
+
+| A change of | Makes the next clouds | Shows two pictures |
+|---|---:|---:|
+| 2 or 5 s | 1.9 s | 4.0 s |
+| 20 s | 4 to 6 s | 13 to 14 s |
+| 1 minute | 13 s | 36 to 38 s |
+| 5 minutes | 33 to 48 s | 100 to 140 s |
+| 20 minutes | 51 to 104 s | 148 to 302 s |
+
+What the sky takes on the processor, in ms a frame. In the browser it is the time of its own calls in the page, 300 frames each, the middle of three rounds on a busy machine. The browser's own work with these commands is not in it. In C++ it is the choice of all work of a frame without its recording. A change is the first five seconds of one from fair weather to a storm in 20.
+
+| Sky | Browser, `medium` | Browser, `low` | C++, `medium` | C++, `low` |
+|---|---:|---:|---:|---:|
+| Clear | 0.16 | 0.15 | 0.01 | 0.01 |
+| Fair weather | 0.55 | 0.53 | 0.02 | 0.02 |
+| In a change | 0.75 | 0.71 | 0.09 | 0.07 |
+
+Memory of the sky at 1920 × 1080, in MB, read from a running player.
+
+| Tier | Fair weather | Most during a change to a storm | After it, until the second set is given back | Given back after |
+|---|---:|---:|---:|---:|
+| `low` | 41.9 | 67.6 | 62.2 | 10 s |
+| `medium` | 99.1 | 160.0 | 148.1 | 60 s |
+| `high` | 174.8 | 298.0 | 268.4 | 60 s |
+
+The goals for the most were 66, 164 and 292 MB. `low` misses its goal by 1.6 MB and `high` by 6.
+
+**Download.** The starter for the browser without a sky, its program packed with Brotli: 847 kB before the sky came, 958 kB with it, and 873 kB since the code of both passes is linked only into games that stage them. The 26 kB that are left hold the settings and what the pipeline asks of a sky. The shaders of such a game are the same byte for byte. Last Coal, which links only drawing and sound, did not change at all.
+
+**What made the mix dear.** While the light changes, a kept ray is held within what the rays around it see. Each such correction also made the place young, and a young place asks for a ray of its own at once. So every edge asked in every frame, for both pictures, and half of the rays saved nothing: a change cost 6 ms at `medium`. Now the place stays known.
+
+**The picture.** One walk from fair weather to a storm, a downpour and back, measured from frame to frame and looked at in single pictures. At `medium`, with 20 seconds for each change, no frame of a change jumps. At `low`, with 5 seconds, two do, by 2 to 3 levels of 255: where the sun of the change turns the shade of the storm off the meadow and exposure follows, and where a closing sky stops getting darker. A layer that closes from 0.80 to 1 in 20 seconds changes at most 0.05% of the sky by more than 24 levels within ten frames, where it was 2.24%. In a turn of 5 degrees a second a change makes no larger steps than the same turn in steady weather. When a storm comes, nothing changes away from it. The first clouds of a game are whole in the second frame after a start with loaded programs, and exposure is within 0.004 stops from the third.
+
+**What a player may still see.** In a change of 5 seconds, rain falls for about two seconds in front of blue sky, and the edges of a storm at `low` show combs for half a second while its light turns. All clouds lose their fine relief within a few frames when a change begins, however long it takes, and have it back two to four seconds after its end. From a moonlit night to day in 5 seconds, clouds show a raster of squares at half way. In 20 seconds a faint one is left in the darkest moment. At `medium` in 20 seconds, rain still begins while a few blue holes are open. `low` was not looked at in 20 seconds. A downpour at rest has no shapes in its clouds at `low`, where `medium` shows them, and had none before its layer became 6000 m deep.
+
+**Tried and dropped.** Clouds of both weathers in one march, and a surface that moves from one weather to the next, see [how it works](engineering/how-it-works.md#a-sky-with-weather). A sixth of the rays for each picture of a change at `medium`: no time saved that shows. A third at `low`: 0.2 ms, and softer clouds. A looser hold on the rays of earlier frames, to keep the relief in a change: they are held to what the rays around them see now, so that they follow the light. Loose in slow light and close in fast light kept nearly all of the relief in a change of 20 seconds by day. Two settings were tried. The first combed the edges of clouds at dawn. The second did so only while the view turned, where the close hold of today stays clean. Its time was not measured.
+
+**Not drawn.** Direct3D 12. The programs compile to HLSL.
+
+## Stars, the milky way and storms seen from far off
+
+27 December 2026 · [Open sky](open-sky.md) · `OpenSky::look` · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** The night has a milky way with its real shape, single stars in their colours and, on `medium` and `high`, a carpet of the faintest ones. Stars twinkle, more near the horizon. The starter has two skies more, a bright galaxy and a storm at dusk, and its thunderstorm stands far enough away to be seen whole. A layer of cloud with gaps no longer grows into pillars. The night on `medium` costs more than was allowed.
+
+A clear sky at 1920 × 1080 beside the sky before this work. Two players took turns in one browser, 20 rows each, at a load of 8 and with nothing else on the graphics card. The night was measured twice.
+
+| Sky | Before | After | More | Allowed |
+|---|---:|---:|---:|---:|
+| Night, `medium` | 3.09 and 2.98 ms | 3.50 and 3.39 ms | 0.39 ms, over the limit | 0.1 ms |
+| Night, `low` | 2.97 and 2.91 ms | 3.10 and 3.00 ms | 0.12 ms, over the limit | 0.05 ms |
+| Day, `medium` | 2.55 ms | 2.57 ms | 0.02 ms, within the scatter | 0 |
+
+The card did not run at its full clock. The same night took about 1.8 ms at its fastest in other runs, so there the difference on `medium` would be about 0.23 ms. That is worked out, not measured. The carpet stays, because the sky between the stars looks empty without it. `look.faintStars = 0` leaves it out.
+
+**Memory.** A clear night takes 10.4 MB on `low`, 13.0 on `medium` and 16.7 on `high`, a clear day 8.3 on each. The rest is the picture of the milky way, made when it first gets dark.
+
+**Even from the middle to the sides.** In a turn the faintest stars grew 2.5 times as bright from the middle of a wide picture to its side, since each pixel decided by its own size how far they fade. One size for each view decides now. What is left is 1.2 to 1.7 times, as for all stars.
+
+**Steady in a turn.** A slow turn without twinkling changes the light of single stars by 1.8 to 2.4 % on `medium` and 1.6 to 2.2 % on `low`. With twinkling it is 2.5 to 4.4 % near the horizon.
+
+**Pillars.** A layer with gaps that was asked to be 6,000 metres thick stood as pillars with straight walls, in a sky set that way and in the middle of a change from fair weather to a downpour. It now stays below 1,200 metres while it has gaps. All 17 skies of the starter keep their numbers. Limiting the depth only in `blend()` was tried first and dropped, because a game can set the same sky by itself.
+
+**Flashes inside a cloud** were strewn over the whole radius of a storm, which is wider than its towers, and hung as lines in clear air. They start in the towers now and draw no line. A strong one makes the picture of the storm 0.1 % brighter with the sun half a degree below the horizon, 3 to 4 % at 4 degrees, and 24 to 35 % in the deep blue night of the starter.
+
+**Tried and dropped for the faintest stars.** Two for each cell without a look at its neighbours: cheap, but it showed columns, and stars stretched sideways in the corners of the picture. 60,000 single stars instead of the carpet: dearer.
+
+**Known limit.** The thin front of an anvil can show soft upright and level steps, probably from the coarse cells of the light far away. This is not proven.
+
+**Not drawn.** Direct3D 12. The programs compile to HLSL.
+
+## Glass in the air, the shade and the rain of a browser
+
+27 December 2026 · [Open sky](open-sky.md) · [Rain and snow](rain-and-snow.md) · [How it works](engineering/how-it-works.md) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** What blends, and cut-outs with several samples, got no far air, no cloud shade and no rain from the sky in a browser. These surfaces draw with the whole camera program, and the switch for those parts was off in it. Now it is on whenever a game has a sky or weather. The texts of the programs did not change. Direct3D 12 was not affected.
+
+A white plate under a sky, one half solid and one half a blended material with nothing to see through. The light of the blended half against the solid one, red, green and blue:
+
+| Place | Before | After |
+|---|---:|---:|
+| 400 m away | 0.996, 0.994, 0.990 | 1.000 |
+| 1,500 m away | 0.978, 0.967, 0.953 | 1.000 |
+| 5,000 m away | 0.888, 0.856, 0.823 | 1.000 |
+| Near, in rain of 10 mm an hour | 2.17 | within 2 % |
+
+`open-sky.mjs` draws both as `panes` and `wet-panes`.
+
+**The largest surface shader of a game.** A shader of the game with lobes, shadow pages, probes, screen reflections, ambient occlusion and contact shadows, which reads what is behind it, was drawn in a downpour. Blended and solid gave the same light, and both came within 2 % of a stock material beside them, dry and wet. It also drew with fog, and with fire volumes and four samples. A processor instead of a graphics card compiled the program in 6 seconds, but showed no picture within the 170 seconds that it was given.
+
+**Cost.** A pane over the whole picture, 1920 × 1080 at `medium`, before and after in turns on a quiet machine. Under a sky the pass that blends took 28.0 and 28.2 ms, clouds in front of it and waiting included, so nothing that shows. In rain of 10 mm an hour it took 8.6 and 10.8 ms: 2.2 ms for the drops and the wet that such a pane did not show before.
+
+## A black strip on land 400 km wide
+
+27 December 2026 · [Contact in probe light](ambient-occlusion.md#contact-shadows-for-probes) · `kit-check-open-sky` · Direct3D 12 on the processor of a Windows runner (WARP)
+
+**Outcome.** The shot `bounce` showed the land black from 9 to 50 m away, with Direct3D 12 on the processor alone. The land was one square of two triangles, 400 km wide, and from 8.6 m on its depth put it at least 10 cm too low. Traced contact starts its rays at that depth, so they met the land from below and found no light. The engine stays as it is. The land of this shot now has pieces of 6 km. Not measured on a graphics card.
+
+**How it was found.** The strip came from the second frame on, only with `OcclusionQuality::traced`, and also without a sky. It was gone with a near distance of 1 m and with reversed depth. A small scene then drew the height of the floor as its depth has it, with a near distance of 0.1 m and at 480 × 270. The picture showed heights from -100 to 140 mm.
+
+| Floor | To 8 m | 10 to 40 m | From 52 m |
+|---|---:|---:|---:|
+| 60 m and 1 km | 0 mm | 0 mm | 0 mm |
+| 10 km | 0 mm | 0 mm | 0 to 2 mm |
+| 100 km | 0 mm | 0 mm | 17 to 19 mm |
+| 400 km | 0 mm | -100 mm or lower | -87 mm or lower |
+| 400 km in 64 × 64 pieces | 0 mm | 0 mm | 2 mm |
+| 400 km, near distance 1 m | 0 mm | 0 mm | 0 to 2 mm |
+| 400 km, reversed depth | 0 mm | 0 mm | 0 mm |
+
+**Tried and dropped.** Rays that may leave the surface they start under, as far as they start above it. That is 5 cm at 30 m, and the strip stayed. A way out of 10 cm and more would let light through thin things.
+
+**Limit.** Build ground that reaches over 100 km from pieces when `traced` contact stands on it.
+
+**So that it stays away.** `open-sky.mjs` compares the light of the land under the roof in four strips, from 10 to 40 m away, in a picture of any size. One strip had hidden in the mean of the whole.
+
+## The new shape of storms beside traced light
+
+27 December 2026 · [Open sky](open-sky.md) · [How it works](engineering/how-it-works.md) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** The light of storms was fitted to a storm with a thin anvil. On the new shape, whose anvil is up to 2.8 km thick, the lit towers still come within 0.3 stops of traced light by day and within about half a stop shortly before sunset. The thick middle of the anvil and the foot of the storm are too dark, which is [parked](roadmap.md#parked-issues). Beside a lit tower the anvil shows soft patches. A repair was tried twice and dropped, so the light did not change.
+
+Three views, 96 traced paths a place. The sun stands behind the camera and to its left. Stops, and red against blue where it says so.
+
+| Place | Sun 35 degrees, storm at 26 km | Sun 5 degrees, same view | Sun 25 degrees, storm at 19 km |
+|---|---:|---:|---:|
+| Lit towers | -0.19 to 0.25 | -0.52 to -0.39 | -0.31 to 0.09 |
+| Foot of the storm | -0.69 to -0.38 | -0.91 to -0.72 | |
+| Anvil, middle of its underside | -1.23 | -0.78 | -1.07 and -1.15 |
+| Its red against blue, traced 0.83, 1.73, 0.82 and 0.75 | 0.50 | 1.41 | 0.61 and 0.51 |
+| Anvil, rim toward the sun | -0.64 | -0.86 | -0.20 |
+| Anvil close above and beside a tower | -0.95 | -0.63 | -0.34 and 0.07 |
+| Side of a tower in shade | | | -1.38 |
+
+**The dark middle.** By day almost only the blue light of the sky arrives there. What is missing is sunlight that wanders through the thick ice. Whether the rule for light through thick cloud or the coarse volume that holds the depth toward the sun is to blame was not tested. Nor is the cause of the dark foot known: its colour is nearly right, only its level is low.
+
+**The patches.** Traced light falls evenly beside the tower, from 20.5 to 14.0, 10.4 and 8.7 thousand cd/m². Ours is bright where the tower stands behind the ice, because the depth of the line then counts the tower too. Light by the distance to the tower took the patches away and brought most places of the anvil closer. But the lobes of the anvil then stood out more: a contrast of 0.225, where traced light has 0.080 and the light before had 0.139. The mean thickness of the ice around each place, instead of that above it, gave 0.221. The limit was 0.139.
+
+**Closed.** The straight upright edge on the anvil and the repeated outlines beside the tower were seen on the old shape. Neither shows on the new one in three views of the player at 1920 × 1080.
+
+**Not checked.** Other ages and sizes of a storm against traced light, and Direct3D 12.
+
+## Storms as bright as they are thick, and no lines at sunset
+
+26 December 2026 · [Open sky](open-sky.md) · [How it works](engineering/how-it-works.md) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** The lit towers of a storm come within half a stop of light traced along paths through the same cloud, where they were up to a stop too dark. They are now a little too warm, and the part of the anvil just behind a lit tower is a quarter stop too bright and shows soft patches. Dark clouds in front of a low sun no longer carry fine level lines. Walls of a storm in shade beside lit towers stay up to 1.2 stops too dark and too blue, which is [parked](roadmap.md#parked-issues).
+
+Two views of one storm, sun 30 degrees high, against 96 traced paths a place. Stops, and red against blue where it says so.
+
+| Place | Storm at 38 km, before | After | Storm at 19 km, before | After |
+|---|---:|---:|---:|---:|
+| Lit tower | -0.76 | -0.23 | -0.74 | -0.10 |
+| Lit head | -0.48 | -0.16 | -0.42 | 0.02 |
+| Red against blue on the lit tower, traced 1.26 and 1.08 | 1.12 | 1.33 | 1.08 | 1.22 |
+| Pits between heads | -0.65 to -0.80 | -0.18 to -0.26 | -0.93 to -1.78 | -0.33 to -1.23 |
+| Anvil behind the tower | -0.68 | -0.16 | -0.63 | 0.26 |
+| Walls in shade | -0.99 to -1.16 | -0.58 to -1.04 | -1.22 and -1.32 | -1.17 and -1.05 |
+
+**Why storms were dark.** The volume of light looked 1.6 km into a cloud and stored depths up to 96. A storm holds many times that, so its walls counted as thin. In the coarse part of the volume a lit face also mixed with the clear air before it, which halved its depth. The volume now stores the depth of the whole line, which is the same on both sides of a lit face, up to 480, and looks on for as long as the cloud does. Fair and golden skies change by 0.07 of 255 on average, single pixels at edges by up to 7. Tall heaps under a sun 2 and 12 degrees high change by 0.35. The time of the volume did not change: 0.58 and 0.75 ms before, 0.56 and 0.60 after, in a storm at 1920 × 1080.
+
+**Lines at sunset.** The air before a cloud lies partly in the shade of others, and each ray looked at that shade in 16 places. Under a sun 1.4 degrees high such shade lies in level sheets, and each look drew the edge of one across the cloud. The disc of the sun blurs these edges over 100 metres and more. The looks now spread over that height, there are 64 of them under a low sun, and each ray moves them by less than the gap between them. In a turn of 6 degrees a second, over 60 frames at 1920 × 1080, lines fell from 1.68 to 0.59 of 255 at `medium` and from 1.79 to 0.75 at `low`. What changes from frame to frame in the same patch of cloud fell from 0.57 to 0.48 and from 0.50 to 0.44. The cost was not measured on a quiet machine: with other programs running, all passes of the clouds at `medium` took between 0.04 ms less and 0.47 ms more in three pairs.
+
+**Tried and dropped.** Looks placed at random for each ray: the lines were a little weaker still, but clouds before a sun 7 degrees high showed grain. Light from lit walls near by, for the walls in shade: several ways to work it out from what the volume holds, each fitted to those very walls. The best brings all five within 0.4 stops, yet makes three of them 0.28 to 0.34 too red and heaps under a low sun up to 0.15 stops worse.
+
+**Not drawn.** Direct3D 12. The programs compile to HLSL.
+
+## Four flaws in the picture of the sky
+
+26 December 2026 · [Open sky](open-sky.md) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** Clouds no longer show dots while the exposure moves, their edges no longer step in pairs of rows, land in the rain has a clean outline, and an even sky shows no bands on an 8-bit display.
+
+| Flaw | Cause | Repair | Before | After |
+|---|---|---|---:|---:|
+| Dark dots in clouds in a turn, 1920 × 1080, `medium` | A ray that rests kept the exposure of the frame that worked it out | Kept rays are scaled by what the exposure did since | 1,528 dots | 9 |
+| Edges of clouds step on every second row | Pixels took the nearest row of rays | A pixel shares the two nearest rows | 1.9 and 11.4 | 6.6 and 7.2 |
+| A pale rim around hills behind rain | One ray stood for rain on both sides of an outline | Where it rains, a ray ends at the land of its own pixel | Seen on five cones | None seen |
+| Bands in a clear sky | The steps of 8 bits | Half a step of a fixed pattern where the codes of the display are written | Share of the pattern 0.00 | 1.00 |
+
+The second row gives the mean step between rows, in codes, at even and at odd rows. The dots are pixels at least 6 codes darker than the median around them, in even surroundings. The share says how much of the pattern is in even places of a picture.
+
+**Tried first.** The pattern in the temporal resolve alone. A game with an output pass shows its history through that pass and never saw it.
+
+**So that they stay away.** The shot `turning` of `kit-check-open-sky` turns slowly under automatic exposure, behind the output pass of a new game. It fails above 9 dots or below half of the pattern, in the browser and on Windows.
+
 ## Leave out empty steps of virtual geometry in a browser
 
 27 December 2026 · [Virtual geometry](virtual-geometry.md) · Chromium WebGPU · 1920 × 1080 · RTX 4090
@@ -560,6 +922,139 @@ The 8.8 ms are the old price of 24 shapes at once: the processor works out every
 **Size and time.** One shader is 37 to 38 kB for the player, compressed, and three together 53 kB. The compiler is a download of 62 MB for the developer, once. Three shaders with 42 programs took 12 s on a busy computer, and 1 s when nothing had changed.
 
 **Open.** Safari and Firefox were not tried with own shaders. On Windows only CI runs the command.
+
+## Fewer rays on wet ground
+
+26 December 2026 · [Rain and snow on the player](rain-and-snow.md#cost) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** On wet ground one pixel in each block of 2x2 traces its reflection, another one with each frame, and its neighbours take what the nearest rays found. Puddles still trace every pixel, and so does all wet ground at `ReflectionQuality::high`. The trace takes about half the time. The limits that were set beforehand, 3.5 ms at medium and 1.5 ms at low for all that reflections add, are both missed.
+
+**Time on the graphics card** at 1920 × 1080 with rain of 10 mm/h, more than on a dry street. Two runs or more each, in turns, with a load of 4 to 37.
+
+| | Before | One ray for four pixels | Four threads for each ray |
+|---|---:|---:|---:|
+| Trace at medium | 5.9 to 6.4 ms | 3.1 ms | 3.5 to 3.8 ms |
+| Trace at low | 4.0 to 5.5 ms | 2.4 to 2.9 ms | 3.3 to 3.6 ms |
+| All that reflections add, medium | 6.9 to 9.8 ms | 3.9 to 6.4 ms | not measured |
+| All that reflections add, low | 4.4 to 4.8 ms | 3.1 to 5.7 ms | not measured |
+
+High quality, which traces every pixel, takes 14.3 ms for the whole of the rain against 9.5 ms at medium. Side by side the step from medium to high was 6.7 ms (5.0 to 7.6).
+
+Four threads that share a ray draw the same picture and are slower, so that version was dropped. With no ray at all, reflections still add about 1.4 ms at medium and 2 ms at low. The likely cause is that every wet surface is drawn once more for them. That was not proven. It is [parked](roadmap.md#parked-issues).
+
+**In motion.** Six frames in a row at 1280 × 720, before and after. Each pair is the mean change from frame to frame on the ground and that of the liveliest 1 percent, in steps of 255.
+
+| | Before | After |
+|---|---:|---:|
+| Still street | 0.66 / 3.6 | 0.77 / 6.2 |
+| A car with lights drives up, at night | 0.88 / 6.6 | 0.99 / 9.0 |
+| Walking at 1.5 m/s | 4.18 / 27.6 | 4.05 / 25.8 |
+| Turning at 20 degrees a second | 7.32 / 57.4 | 7.11 / 56.2 |
+
+**In dry weather** the pictures of a street and of a polished floor are the same files as with the shader of `main`, at all three qualities, over eight frames.
+
+Nothing trails. In a still view the edges of what the asphalt mirrors flicker more, in clumps of three to four pixels where there was fine grain. A chosen pixel that stays the same (5.8) and smoothing the chosen pixels too (7.0) did not cure it. High quality keeps every ray for this reason.
+
+**Seen in motion.** The project owner compared medium with high on a phone without knowing which was which, a still wet street after rain and a car with lights at night, and called both pairs the same. Each side had 1280 × 720 pixels at 60 pictures a second. The copies ran for 5 of the 8 seconds at 44 Mbit/s, which keeps 80 to 90% of the fine flicker. A large screen was not tried.
+
+## Rain, snow and wet ground around the player
+
+26 December 2026 · [Rain and snow on the player](rain-and-snow.md) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** A game gives the weather in units, such as millimetres of rain an hour and degrees, and gets drops, flakes, splashes, wet ground, puddles, snow that stays, haze and dry places below roofs. All of it follows from the state, the time and a seed, so a moment looks the same whether it was played or sought.
+
+**Checks.** `examples/kit-check/weather.mjs --check` compares pictures in a browser. All 17 points pass: drops fall in the open and none below a roof, puddles stand on level ground and none on a slope of 10 degrees, snow lies on a road and not on a wall, and dry weather changes no pixel of a street or a polished floor. Rain shows more than 80 times less against the sky than against something dark. Light on level ground at noon has to stay within a third of a stop of what real days have:
+
+| Rain | Wanted | Found |
+|---|---:|---:|
+| 0.5 mm/h | 13,000 lx | 13,050 lx |
+| 2 mm/h | 9,000 lx | 9,430 lx |
+| 10 mm/h | 3,700 lx | 4,010 lx |
+| 40 mm/h | 1,300 lx | 1,460 lx |
+
+**In front of the clouds.** Three flaws showed in a downpour seen from open land. All three came from how a ray through rain ends, not from the clouds.
+
+| Flaw at 40 mm/h | Cause | Repair | Before | After |
+|---|---|---|---:|---:|
+| Pale shapes with hard edges low in the sky | The open sky above the deck, 16 times as bright as the rain, came through the last hundredth of a ray | Such a ray is closed | 13% too bright | None seen |
+| A level line through near trees at the horizon | One mean place stood for the rain before a tree and the clouds behind it | The ray ends at the tree, and the rain at the eye gives its veil | 0.5% of veil above the line, 3.6% below | No line seen |
+| A strip beside trees while the player walks past, under a high deck | The next frames took over rays that had ended at the tree | No frame takes them over | 1,209 pixels | 27 |
+
+The last row counts pixels of 640 × 360 without the temporal resolve that are more than 20 codes away from the same place at rest, after 67 frames at 3 m/s. A low deck had 67 and has 3. Level ground shows no ring at 250 metres, where rays begin to end at the land of their own pixel, with 10 and with 40 mm/h.
+
+**Bright clouds in a closed deck.** With `look.cloudContrast` far below 1, single clouds under a thick deck glowed almost as if the sun reached them. The contrast compared them with a cloud in full light, so it also lifted the shadow that other clouds cast. Now it compares with a cloud in the same shadow. A contrast of 1 takes neither way.
+
+**Dry lines at the foot of boxes.** In rain every box, crate and bin stood in a pale line, as if it floated. The map of shelter has a soft edge, and its middle lay on the outline of the box, so the ground at the foot was half dry. A first cure moved the edge below everything that shelters. It also narrowed the dry strip in the lee of houses and was dropped. Now only what is lower than about two metres has an edge 9 cm further in. At low, medium and high the line is gone in the starter and in the street of the weather check. The strips below an awning, beside a car and in the lee of houses look as before, without wind and with 5 m/s. The mask reads 48 heights a texel instead of 16. It is only drawn when the scene near the camera or the lean of the rain changes. One new map took 2.5 ms with the finer mask and 2.9 ms before, half of the times between 2.2 and 3.5 ms in both, with other work on the machine. So no difference shows. Who walks needs a new one every 8 metres.
+
+**Straight lines on wet ground.** Thin half wet lines crossed level ground along the squares of a metre in the map of shelter, for example on a raised floor below a roof. Each square holds the mask for one height of ground. A pixel at the border also read the next square, which may hold it for lower ground or for the roof itself. Now it reads across the border only where the next square was made for the same ground. The lines are gone on such a floor and on the pavement of the street. Where a soft edge crosses a border, a small step stays that only shows with much raised contrast.
+
+**What these repairs take together.** From the ends of rays in rain to the lines on wet ground, at 1920 × 1080 in a street with 10 mm/h, on a laptop in a browser, both builds in turns, eleven times:
+
+| Sky and weather | Before | Now | Longer by | Middle half of the pairs |
+|---|---:|---:|---:|---:|
+| Low, without reflections | 21.9 ms | 21.9 ms | 0.0 ms | -0.1 to 0.1 ms |
+| Medium | 30.2 ms | 30.4 ms | 0.2 ms | -0.2 to 0.3 ms |
+| High | 59.3 ms | 59.8 ms | 2.0 ms | -0.5 to 2.3 ms |
+
+At high the pairs differ too much to tell. The computer was busy before and after, so only the differences count, not the times.
+
+**Time on the graphics card** at 1920 × 1080 with the open sky at medium, on a street that fills the view. Each number is the middle of 7 turns with the same view on a dry day, with the middle half of them in brackets. Other programs were running, with a load of 4 to 16.
+
+| More than on a dry day | Damp | Rain, 10 mm/h | Downpour, 50 mm/h | Snow, 3 mm/h |
+|---|---:|---:|---:|---:|
+| Medium | 2.3 (−0.1 to 2.4) | 3.5 (2.6 to 3.9) | 4.6 (4.1 to 5.4) | 3.5 (3.1 to 3.7) |
+| Medium, a later run | 1.4 (−6.2 to 1.8) | 5.0 (3.9 to 5.1) | 3.8 (3.6 to 3.9) | 3.3 (2.6 to 3.3) |
+| Medium with screen reflections | 4.5 (3.5 to 5.2) | 9.5 (4.6 to 10.5) | 10.0 (8.8 to 10.0) | 4.1 (3.5 to 4.2) |
+| The same before [fewer rays](#fewer-rays-on-wet-ground) | 6.9 (5.3 to 7.0) | 12.6 (12.0 to 12.8) | 11.8 (11.4 to 12.0) | 4.6 (3.9 to 4.7) |
+| Low | 1.7 (1.1 to 2.2) | 2.5 (2.1 to 2.7) | 1.8 (0.2 to 2.5) | 2.7 (1.9 to 2.9) |
+
+**By part**, for rain of 10 mm/h without reflections. Each pair of frames differs in one part. The load was 4 to 9, and the first two rows at high were taken while something else held the graphics card.
+
+| | Medium | High |
+|---|---:|---:|
+| All of it | 4.6 (4.3 to 5.2) | 5.5 (2.9 to 5.9), later 5.3 (4.3 to 5.8) |
+| Air and the map of roofs | 2.1 (1.5 to 2.1), later 3.1 (2.2 to 3.7) | 3.9 (0.9 to 4.4), later 1.5 (−1.7 to 2.6) |
+| of which the haze of any fog as thin | 1.4 (0.2 to 2.9) | 0.6 (−2.6 to 0.8) |
+| of which the weather beside such a fog | 1.5 (0.5 to 1.9) | 1.8 (1.2 to 2.0) |
+| Drops | 1.2 (0.5 to 1.4) | 1.3 (−4.0 to 1.5) |
+| Splashes | 0.5 (−0.4 to 0.5) | 0.7 (0.0 to 0.8) |
+| Wet ground | 1.5 (1.0 to 1.7) | 1.0 (−0.5 to 2.0) |
+
+No part is clearly above 2 ms. The map of roofs costs nothing that can be measured. With reflections at medium quality, rain at high takes 10.0 and 9.5 ms, and without them 5.7 and 6.1 ms. Times of single passes do not answer this on this chip, since a pass also counts the time it waits for others.
+
+The drops of 10 mm/h took 0.35, 0.63, 0.90 and 1.43 ms in four runs, and those of 50 mm/h 0.77 and 1.10 ms. The aim of 0.6 ms at 10 mm/h is not proven. A dry day against a pipeline without weather gave 38.2 and 38.0 ms with a spread of 10 ms and more, which decides nothing. That a dry day is free rests on the code: such a frame has no pass for drops or shelter and uses the same camera programs. On a quiet machine the map of what is sheltered took 1.2 ms in the frame that draws it, at `medium` as at `high`. A walk draws it every 8 metres.
+
+**What the pictures found.** Snow that hung over the edge of a roof gave blocks and spikes in four versions and was left out. Puddles stood on hills and lawns. Slopes and ground with the colour of leaves or straw now carry none. A meadow of straw looked like snow from a hill until then, since water on it mirrored the bright clouds.
+
+Below an open sky the same rain was drawn twice, by the air and by the clouds. The air now leaves out what the clouds carry. Rain before dark houses hardly showed, since a drop took its light from a narrow cone. It now gathers light over the angles that its lens does. When the light below closed clouds was corrected, days of rain came out up to 2.4 times too bright, so the layers became thicker: 1.1 km at half a millimetre an hour, 2.7 km at ten and 6.4 km at forty.
+
+Pictures from the first two seconds after a start were too bright in a browser. The programs of the clouds were there after 24 frames and the light was at rest after 120. From then on it stood still for 180 frames, through a cut too.
+
+**Snow in the light.** Red against blue is 0.90 in the open sun and 0.34 to 0.37 in the shade of a street under a blue sky. Under a closed deck it is 0.76, which comes from the deck.
+
+**On Direct3D 12** a Windows runner drew a wet street in rain and a misty one on its processor, without a message of the debug layer. Against the browser 99.3% of the pixels of the wet street and 99.99% of the misty one agree within one step of 255. The largest differences are 22 and 26 steps, in single pixels at edges. Rain and snow below the open sky lost the device in the clouds, before anything of the weather ran. No graphics card has drawn it on Windows.
+
+## Trace half of the rays through clouds
+
+26 December 2026 · [Open sky](open-sky.md#cost) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** At `medium`, groups of 8 × 8 rays through the clouds take turns, so that each works in every second frame. A group with a place that is new in the picture works at once, and all of them do behind a cut, in a flash and while clouds appear. `high` keeps every ray.
+
+**What the owner saw.** Four films, 6 seconds each at 60 pictures a second, all rays and half of them side by side at 960 × 540 each, with the sides mixed: a turn of 20 degrees a second on a fair day, a turn of 12 degrees a second before a storm with rain, a gale of 38 metres a second, and a flight through clouds at 100 metres a second. The answer to all four was "same". They were seen on a phone. A large screen shows more, so a review at full size is still to come.
+
+**Time of the march** at 1920 × 1080, both ways in turns. Many other programs were running, so read the share and not the milliseconds.
+
+| Sky | All rays | Half | Saved |
+|---|---:|---:|---:|
+| Fair | 5.15 | 3.18 | 38 % |
+| Closed deck | 8.11 | 4.75 | 41 % |
+| Storm | 10.04 | 5.44 | 46 % |
+
+**Checks.** `kit-check-open-sky` drew the same 14 sequences with both in Chromium at 960 × 540. The first frame and those behind a cut are the same. At rest the mean difference stays below 0.13 of 255, in a turn below 0.82, at worst 0.97 in a scaled picture. Changes of size, a second view, a flight and a storm keep to that too.
+
+**What the player found.** After a change of tier the boxes around the camera took over within half a second, and near edges showed a raster of dots for that long. It was there with all rays, and stronger with half. The boxes now take two seconds, and all rays work meanwhile.
+
+**Not drawn.** Direct3D 12. The programs compile to HLSL.
 
 ## Keep glass and cloth under your own shader
 

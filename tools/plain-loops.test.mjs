@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { plainLoops, withoutIndents } from '../engine/device/plain-loops.mjs';
@@ -220,4 +220,54 @@ test('the build step rewrites a file in place', () => {
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
+});
+
+// Windows compiles for shader model 6.5. Slang writes these for it all the same, and only the last compiler there refuses them.
+test('no shader calls what needs a later shader model of Direct3D 12', () => {
+  const root = fileURLToPath(new URL('..', import.meta.url)), later = new RegExp(String.raw`\b(` + [
+    '(un)?pack(Unorm|Snorm|Uint|Int|UintClamp|IntClamp)4x8\\w*', '(un)?pack_(clamp_)?[us]8\\w*', '(Resource|Sampler)DescriptorHeap', 'IsHelperLane', 'SampleCmp(Level|Grad|Bias)', 'GatherRaw',
+    'Quad(Any|All)', 'Interlocked\\w+(64|FloatBitwise)'].join('|') + String.raw`)\s*[(<\[]`);
+  for (const folder of ['engine', 'examples']) for (const file of readdirSync(join(root, folder), { recursive: true }).filter((name) => name.endsWith('.slang')))
+    readFileSync(join(root, folder, file), 'utf8').split('\n').forEach((line, at) => assert.doesNotMatch(line.replace(/\/\/.*/, ''), later, `${folder}/${file}:${at + 1}`));
+});
+
+// Windows defines these words as nothing, or as a type, before the headers that the Direct3D 12 side includes.
+test('no header that Direct3D 12 includes has a name that Windows takes away', () => {
+  const root = fileURLToPath(new URL('..', import.meta.url)), seen = new Set(), found = [];
+  const visit = (file) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const text = readFileSync(file, 'utf8');
+    for (const [, name] of text.matchAll(/^#include "([^"]+)"/gm))
+      for (const path of [join(dirname(file), name), join(root, name), join(root, 'engine', name)]) if (existsSync(path)) { visit(path); break; }
+    text.split('\n').forEach((line, at) => {
+      if (/\b(near|far|small|interface)\b/.test(line.replace(/\/\/.*|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, ''))) found.push(`${relative(root, file)}:${at + 1} ${line.trim()}`);
+    });
+  };
+  visit(join(root, 'engine/device/d3d12/transport.cpp'));
+  assert.ok([...seen].some((file) => file.endsWith('lightning.hpp')), 'It follows includes');
+  assert.deepEqual(found, []);
+});
+
+// Direct3D 12 gets such a block by its address alone and does not know where it ends. A read outside takes the device away.
+test('the sky and the weather stay inside their blocks of constants', () => {
+  const shaders = fileURLToPath(new URL('../engine/device/shaders', import.meta.url)), files = readdirSync(shaders).filter((name) => /^(open-sky|weather).*\.slang$/.test(name));
+  const text = new Map(files.map((name) => [name, readFileSync(join(shaders, name), 'utf8').replace(/\/\/.*/g, '')]));
+  const all = [...text.values()].join('\n'), arrays = new Set(), kept = new Set();
+  for (const [, block] of all.matchAll(/ConstantBuffer<(\w+)>/g)) {
+    const body = all.match(new RegExp(String.raw`struct ${block}\s*\{([^}]*)\}`))?.[1] ?? '';
+    for (const [, name] of body.matchAll(/\bu?(?:float|int)[1-4]? (\w+)\[/g)) arrays.add(name);
+    for (const [, name] of body.matchAll(/\bRows<[^>]+> (\w+)/g)) kept.add(name);
+  }
+  assert.ok(arrays.size > 3 && kept.size > 5, 'It finds the arrays');
+  const found = [];
+  for (const [file, code] of text) code.split('\n').forEach((line, at) => {
+    for (const [, name, index] of line.matchAll(/\w\.(\w+)\[([^\]]*)\]/g)) if (arrays.has(name) && !kept.has(name) && !/^\d+u?$/.test(index)) found.push(`${file}:${at + 1} ${name}[${index}]`);
+  });
+  assert.deepEqual(found, [], 'Declare the array as Rows<N>, see rows.slang');
+
+  const device = fileURLToPath(new URL('../engine/device/d3d12', import.meta.url)); let buffers = 0;
+  for (const file of ['open-sky.hpp', 'sky-graph.hpp', 'weather.hpp']) for (const [made] of readFileSync(join(device, file), 'utf8').matchAll(/context\.buffer\([^;]*[Cc]onstants[^;]*;/g))
+    assert.match(made, /CONSTANT_REACH/, file), ++buffers;
+  assert.equal(buffers, 5);
 });

@@ -125,6 +125,8 @@ Headers: `engine/device/pipeline.hpp`, `engine/device/pictures.hpp`, `engine/dev
 - `bool occlusionCulling = true` — Skip objects that something else hides. Needs photometric raster and shadow pages.
 - `const materials::Environment* environment = nullptr` — Borrowed only during construction.
 - `const materials::SkyPicture* sky = nullptr` — A panorama drawn behind the scene, borrowed only during construction. Requires environment, photometric raster and engine_stage_sky.
+- `bool openSky = false` — Reserve a sky that is worked out from sun and air while the game runs, for Effects::openSky. Requires photometric raster and engine_stage_open_sky.
+- `bool weather = false` — Reserve rain, snow and wet ground for Effects::weather and Effects::groundWater. Requires photometric raster, outputPass and engine_stage_weather.
 - `const render::atmosphere::Atlas* atmosphere = nullptr` — Immutable upload, also borrowed only at setup.
 - `bool sampleCutouts = false` — Four explicit alpha tests per pixel in the 4x photometric scene pass.
 - `bool directionalRefinement = false` — Reserve the centroid-capable program at creation. setShadowPages can then toggle Options::refineDirectional without rebuilding a pipeline.
@@ -225,6 +227,10 @@ Headers: `engine/device/pipeline.hpp`, `engine/device/pictures.hpp`, `engine/dev
 - `ContactShadows contactShadows{}` — Fine shadows of the sun and of lamps where things touch. Off by default. Needs Quality::contactShadows.
 - `RayShadows rayShadows{}` — Shadows from rays where the card can trace. Off by default. Needs Quality::rayShadows.
 - `Fog fog{}` — Volumetric fog. Empty by default. Needs Quality::fogTile.
+- `render::OpenSky openSky{}` — The sky with its sun and moon, and the air in front of everything. Off by default. Needs Quality::openSky.
+- `render::Weather weather{}` — Rain, snow, dust, fog and wind around the camera, and what they left on the ground. Clear and dry by default. Both need Quality::weather.
+- `render::GroundWater groundWater{}`
+- `WeatherLook weatherLook{}`
 - `ScreenReflections screenReflections{}` — Shape of the screen-space reflections. Needs Quality::screenReflections to change from the defaults.
 - `std::array<Outline, maxOutlines> outlines{}` — Lines around chosen draws, also through what hides them. Needs Quality::outlineSamples.
 - `float outlineMargin = .05f` — Metres in front of a draw from which something counts as hiding it.
@@ -300,6 +306,7 @@ Headers: `engine/device/pipeline.hpp`, `engine/device/pictures.hpp`, `engine/dev
 - `DeviceLimits limits() const noexcept` — The largest buffers of this device, so a game can load less on a small one. A browser grants what its page asked for, or 256 MiB and 128 MiB. A larger scene throws std::length_error naming both sizes. See docs/stage.md#limits.
 - `std::optional<std::uint64_t> localMemoryHeadroom() const noexcept` — Local budget minus current usage, in bytes, on the selected adapter.
 - `unsigned compiling() const noexcept` — Render pipelines the browser is still compiling in the background. Zero on Windows, where they are ready when the constructor returns. Drawing while this is not zero is correct, and compiles what the frame needs at that moment, which can hold the page for a second. To avoid that, skip drawing until it is zero. A material that needs one sooner holds the page, so give the scene one draw of each kind that will come: your shader, blended or not, one-sided or not.
+- `ProgramState programState() const` — Whether the graphics driver refused a program that a browser compiled in the background. Always empty on Windows, where the constructor throws instead.
 - `GeometryState virtualGeometry(unsigned target = UINT32_MAX) const` — Whether Quality::virtualGeometry draws, and what the last view of the window or a target used.
 - `CullingState occlusionCulling(unsigned target = UINT32_MAX) const` — Whether Quality::occlusionCulling runs, and what it left out of the last view of the window or a target.
 - `bool tracing() const` — True when hardware ray tracing (DXR) is active on this pipeline.
@@ -309,6 +316,8 @@ Headers: `engine/device/pipeline.hpp`, `engine/device/pictures.hpp`, `engine/dev
 - `FocusTechnique focusBlur() const noexcept` — Which filter drew Finish::defocus in the last submitted view.
 - `LightPointState lightPoints() const noexcept` — What the last submitted view worked out at light points and not at every pixel.
 - `const RayShadowState& rayShadows() const noexcept` — Whether rays drew the shadows of the last submitted view with Effects::rayShadows, and why not.
+- `const OpenSkyState& openSkyState() const noexcept` — What Effects::openSky did in the last submitted view: its tier, and the light it gave the scene.
+- `const WeatherState& weatherState() const noexcept` — What Effects::weather did in the last submitted view: its numbers, the drops and what is missing.
 - `bool contactShadows() const noexcept` — True when the last submitted view drew Effects::contactShadows.
 - `unsigned contactLamps() const noexcept` — How many lamps had them in that view, at most ContactShadows::lamps.
 - `bool occlusionTraced() const noexcept` — True when the last submitted view ran OcclusionQuality::traced and not its fallback.

@@ -31,7 +31,11 @@ Behind behindNothing(float3 from,float3 way) {
 static float3 behindPlace, behindFacing; // This surface in the world, and the way it faces.
 static float2 behindPixel;
 static float behindAway;   // Its distance along the view, or 0 in a pass without the copy.
+#ifdef OPEN_AIR
+static float3 behindAir, behindLeft; // Light of the air in front of it, exposed, and what the air lets through.
+#else
 static float4 behindFog;   // Light of the fog in front of it and what the fog lets through, exposed.
+#endif
 
 float3 behindRow(int k) { return float3(frame.vp.x[k],frame.vp.y[k],frame.vp.z[k]); }
 float3 behindForward() { return normalize(cameraZ()/rowScale(cameraZ())); }
@@ -152,7 +156,11 @@ float3 behindLight(float2 at,float blur) {
             light+=.25*sceneColour.SampleLevel(wrap,(centre+apart*float2((j&1)*2-1,(j&2)-1))/extent,lod).rgb;
     } else light=sceneColour.SampleLevel(wrap,centre/extent,0.).rgb;
     // The copy has the fog up to that place in it. Take out what lies before this surface, which gets it later.
+#ifdef OPEN_AIR
+    return clamp((light/max(frame.reserved[1].w,1e-8)-behindAir)/max(behindLeft,1e-3),0.,65000.);
+#else
     return clamp((light/max(frame.reserved[1].w,1e-8)-behindFog.rgb)/max(behindFog.a,1e-3),0.,65000.);
+#endif
 }
 Behind behindAt(float2 shift,float blur,bool clear=false) {
     bool parallel=parallelProjection();

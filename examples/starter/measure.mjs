@@ -122,7 +122,9 @@ export async function runMeasure(project, context, options = {}) {
   const runs = options.runs ?? DEFAULT_RUNS, tolerance = options.tolerance ?? DEFAULT_TOLERANCE;
   const locale = options.locale || process.env.RAYSYNAPSE_LOCALE || 'en-US';
   const outDir = options.out ? resolve(process.cwd(), options.out) : resolve(projectDir, 'out/measure', `${target}-${Date.now()}-${process.pid}`);
-  const limit = options.timeout ?? TIME_LIMIT, deadline = Date.now() + limit * 1000, remaining = () => Math.max(1000, deadline - Date.now());
+  const limit = options.timeout ?? TIME_LIMIT, playLimit = options.timeout ?? 600;
+  let deadline = Date.now() + limit * 1000;
+  const remaining = () => Math.max(1000, deadline - Date.now());
   const base = { command: 'measure', project: projectDir, target, outDir, timeoutSeconds: limit };
   const stop = (stage, problems, more = {}) => fitJsonBudget({ ok: false, ...base, stage, adapter: '', dropped: 0, ...more, problems });
 
@@ -159,6 +161,7 @@ export async function runMeasure(project, context, options = {}) {
       clean: Boolean(options.clean), capture: true, timeoutMs: remaining(), limitSeconds: limit, log, cachedVsEnv: doctor._vsEnv, cachedStudio: doctor._studio, logFile: logPath,
     });
     if (!built.ok) return stop(built.stage, built.problems, { dropped: built.dropped, ...(built.log ? { log: built.log } : {}) });
+    if (options.timeout === undefined) deadline = Date.now() + playLimit * 1000; // A long first build leaves the runs their time.
 
     mkdirSync(outDir, { recursive: true });
     const file = join(outDir, '.schedule.txt'), reportPath = join(outDir, '.report.json');
@@ -170,7 +173,7 @@ export async function runMeasure(project, context, options = {}) {
       if (target === 'web') {
         result = await runWebMeasure({
           player, frames: schedule ? schedule.frames.map(({ held, edges, look }) => [held, edges, ...look]) : total, seconds: 1 / (schedule?.fps ?? 60),
-          warm: WARM_FRAMES, width, height, quality, locale, timeoutMs: remaining(), limitSeconds: limit, browserInfo: doctor._browser,
+          warm: WARM_FRAMES, width, height, quality, locale, timeoutMs: remaining(), limitSeconds: playLimit, browserInfo: doctor._browser,
         });
         if (result.ok) {
           mkdirSync(folder, { recursive: true });
@@ -180,7 +183,7 @@ export async function runMeasure(project, context, options = {}) {
         }
       } else {
         result = await runWindowsPlayer({
-          project: projectDir, player, reportPath, logPath, timeoutMs: remaining(), limitSeconds: limit, log: () => {}, locale,
+          project: projectDir, player, reportPath, logPath, timeoutMs: remaining(), limitSeconds: playLimit, log: () => {}, locale,
           args: [...(schedule ? ['--script', file, '--out', outDir] : ['--smoke', String(total)]), '--size', `${width}x${height}`, '--quality', quality,
             '--report', reportPath, '--locale', locale, '--record', folder, '--warm', String(WARM_FRAMES)],
         });

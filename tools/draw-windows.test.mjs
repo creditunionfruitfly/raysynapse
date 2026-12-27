@@ -20,3 +20,9 @@ test('a black picture, a message of the debug layer and an early end are found',
   assert.match(problemsOf({ ...good, state: {} }).join(), /nothing was drawn/);
   assert.deepEqual(problemsOf({ ...good, lines: 'shapes on; memory' }), ['the debug shapes are missing']);
 });
+
+test('what the last frame has to report is compared', () => {
+  const state = { ...good.state, rendering: { openSky: 'low', openSkyReason: '' } }, how = { size: [640, 360], wants: [['rendering.openSky', 'low'], ['rendering.openSkyReason', '']] };
+  assert.deepEqual(problemsOf({ ...good, state }, how), []);
+  assert.deepEqual(problemsOf(good, how), ['rendering.openSky is undefined, not low', 'rendering.openSkyReason is undefined, not ']);
+});

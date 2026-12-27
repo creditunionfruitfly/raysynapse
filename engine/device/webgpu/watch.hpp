@@ -2,6 +2,7 @@
 
 #include "../../render/memory.hpp"
 #include "../lost-device.hpp"
+#include "brief.hpp"
 #include "timing.hpp"
 #include <algorithm>
 #include <cstdint>
@@ -90,7 +91,10 @@ namespace engine::webgpu {
 // Hears what the browser says about the graphics device, from any call before it.
 class Watch {
   public:
-    Watch() { engine_gpu_watch(); }
+    Watch() {
+        engine_gpu_brief();
+        engine_gpu_watch();
+    }
 
     // Once a frame. Errors go to the log. The first one of a kind is told, and a repeated one counted.
     void errors() {

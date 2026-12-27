@@ -314,6 +314,18 @@ inline std::string serializeStateJson(Game& game, unsigned frame, double elapsed
     appendJsonString(out, culling.reason);
     out += ",\"fog\":";
     out += snap.fog ? "true" : "false";
+    const auto& sky = game.renderer().openSkyState();
+    constexpr const char* tiers[]{"off", "low", "medium", "high"};
+    out += ",\"openSky\":"; // The tier that drew the sky, and why it is not the one the game asked for.
+    appendJsonString(out, tiers[std::size_t(sky.tier)]);
+    out += ",\"openSkyReason\":";
+    appendJsonString(out, sky.reason);
+    out += ",\"cloudsComing\":";
+    out += sky.cloudsComing ? "true" : "false";
+    const auto& weather = game.renderer().weatherState();
+    out += ",\"weather\":{\"drops\":" + std::to_string(weather.drops) + ",\"sheltered\":" + (weather.sheltered ? "true" : "false") + ",\"reason\":";
+    appendJsonString(out, weather.reason);
+    out += '}';
     out += ",\"textureFormats\":";
     appendJsonString(out, uploadedFormats);
     out += ",\"images\":{\"streaming\":" + std::to_string(snap.images.images) + ",\"waiting\":" + std::to_string(snap.images.waiting) +
@@ -394,9 +406,10 @@ inline std::string serializeStateJson(Game& game, unsigned frame, double elapsed
     out += "},\"lights\":{\"sky\":";
     appendJsonVec3(out, glm::vec3(snap.lighting.clear));
     out += ",\"sun\":{\"direction\":";
-    appendJsonVec3(out, snap.lighting.direction);
+    const bool shines = sky.tier != engine::render::SkyTier::off; // Then the sun comes from the open sky.
+    appendJsonVec3(out, shines ? sky.light.direction : snap.lighting.direction);
     out += ",\"radiance\":";
-    appendJsonVec3(out, snap.lighting.radiance);
+    appendJsonVec3(out, shines ? sky.light.radiance : snap.lighting.radiance);
     out += "},\"localCount\":";
     out += std::to_string(snap.localLights);
     out += "},\"objects\":[";

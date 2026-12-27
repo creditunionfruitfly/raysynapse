@@ -52,6 +52,11 @@ class Prepared {
     explicit operator bool() const { return bool(state); }
     // The browser has finished it. Reading it now does not hold the page.
     [[nodiscard]] bool ready() const { return state && state->pipeline && (!collects || collects->pipeline || collects->sleeps()); }
+    // The driver does not take it, and nothing stands in for it. What it shades cannot draw.
+    [[nodiscard]] bool refused(bool collecting = false) const {
+        const auto& of = collecting ? collects : state;
+        return of && !of->pipeline && !of->refused.empty();
+    }
     // Starts the compiler for a program that was made to wait for its first use.
     void want() const {
         for (const auto& each : {state, collects})
@@ -72,6 +77,7 @@ class Prepared {
 
   private:
     friend class ScenePass;
+    friend struct Refusals;
     struct State;
     // Programs of Quality::virtualGeometry sleep until a scene has clusters.
     struct Doze {
@@ -84,6 +90,7 @@ class Prepared {
         std::function<void()> start; // Set until want() for a program that nothing has asked for.
         std::vector<std::function<void()>> then; // Programs that wait for this one: its twin, or the next version.
         bool done = false;                       // The browser answered.
+        std::string refused;                     // Why the driver takes no such program, once it said so.
         std::shared_ptr<const Recipe> recipe;    // How it was made, for ScenePass::layered.
         std::map<unsigned, std::shared_ptr<Prepared>> layers; // By their parts.
         std::weak_ptr<Doze> doze; // That holds this, and the ScenePass holds that.
@@ -94,6 +101,8 @@ class Prepared {
         }
     };
     static const wgpu::RenderPipeline& get(const std::shared_ptr<State>& of) {
+        if (!of->pipeline && !of->refused.empty()) // To ask again on the spot would take the graphics card away.
+            throw std::runtime_error(of->refused);
         if (!of->pipeline)
             of->pipeline = of->now();
         return of->pipeline;
@@ -103,6 +112,23 @@ class Prepared {
     bool blank = false;              // That one has nothing in group 2.
 };
 using Sides = std::array<Prepared, 2>;
+
+// Programs that the driver refused, by the text of their shader and their parts. Nobody asks for a short version twice,
+// whatever camera or side needs it: the compiler of the driver may have stopped over it. A shader that changed is asked anew.
+struct Refusals {
+    using Key = std::pair<std::size_t, unsigned>;
+    struct Shader {
+        std::string name; // As its file is called.
+        std::size_t text;
+    };
+    struct Said {
+        std::string why;
+        bool replaced; // A fuller program draws instead.
+    };
+    std::map<Key, Said> programs;
+    std::map<Key, std::weak_ptr<Prepared::State>> going; // On their way. Another one with the same key waits for the answer.
+    std::map<WGPUShaderModule, Shader> shaders;
+};
 
 // One camera program in versions that leave out what a frame does not use. The whole program is
 // prepared at once. The browser compiles another version in the background when a frame first
@@ -120,13 +146,15 @@ class Versions {
             made[ALL] = {make(ALL, {true, true}), {true, true}};
     }
     const Sides& whole() const { return made.at(ALL).sides; }
-    // `drawn` holds the sides of the surfaces that this program is about to draw.
-    const Sides& pick(unsigned parts, Drawn drawn) {
-        const auto* version = ready(parts, drawn);
+    // `drawn` holds the sides of the surfaces that this program is about to draw. `soon`: parts that a later frame may need
+    // at once, so the browser compiles them ahead.
+    const Sides& pick(unsigned parts, Drawn drawn, unsigned soon = 0) {
+        const auto* version = ready(parts, drawn, soon);
         return version ? *version : whole();
     }
-    // The version, or null while the browser compiles it. It holds the drawn sides alone.
-    const Sides* ready(unsigned parts, Drawn drawn) {
+    // The version, or null while the browser compiles it. It holds the drawn sides alone. The light of a bolt is over
+    // before anybody misses it, so without that version the one for the frames around it draws.
+    const Sides* ready(unsigned parts, Drawn drawn, unsigned soon = 0) {
         auto& version = made[parts];
         const Drawn missing{drawn[0] && !version.made[0], drawn[1] && !version.made[1]};
         if (missing[0] || missing[1]) {
@@ -138,7 +166,12 @@ class Versions {
                 }
         }
         const auto done = [&](unsigned side) { return !drawn[side] || version.sides[side].ready(); };
-        return wait || (done(0) && done(1)) ? &version.sides : nullptr;
+        const bool here = wait || (done(0) && done(1));
+        if (here && (soon & ~parts))
+            (void)ready(parts | soon, drawn);
+        if (!here && (parts & gpu::detail::PART_FLASH))
+            return ready(parts & ~gpu::detail::PART_FLASH, drawn);
+        return here ? &version.sides : nullptr;
     }
 
   private:
@@ -203,6 +236,8 @@ class ScenePass {
     };
     // Render pipelines the browser has not finished compiling.
     unsigned compiling() const { return *pending; }
+    // What the driver did not take.
+    gpu::ProgramState programs() const;
     gpu::TextureStats textureStats() const noexcept {
         gpu::TextureStats out;
         out.count = static_cast<std::uint32_t>(textureInfo.size());
@@ -246,6 +281,7 @@ class ScenePass {
     ScenePass& operator=(const ScenePass&) = delete;
 
     Device gpu;
+    unsigned wholeAir = 0; // See detail::wholeAir. Set before the first camera program is made.
     wgpu::Queue queue;
     wgpu::Instance instance;
     wgpu::Surface surface;
@@ -289,6 +325,9 @@ class ScenePass {
 
     // With `invariant` a vertex program puts the same vertex in the same place in every pipeline.
     wgpu::ShaderModule shader(const std::filesystem::path& directory, const char* name, bool invariant = false) const;
+    // Whether the staged text of a program has this name in it. The open sky and weather put texts with more bindings in
+    // the place of the plain ones.
+    static bool names(const std::filesystem::path& directory, const char* name, std::string_view word);
     // `after` starts the compiler only when that program is ready. The browser then finds the shared
     // shader in its cache. Without `counted` it starts when nothing that counts is on its way, one at a time.
     // Without `begin` it starts at Prepared::want().
@@ -383,6 +422,7 @@ class ScenePass {
     const Prepared& layered(const Prepared& program) const;
     Prepared single(const Program& program, bool blend, bool bothSides, bool lines, bool counted, const Prepared* after, bool begin) const;
     std::shared_ptr<unsigned> pending = std::make_shared<unsigned>(0);
+    std::shared_ptr<Refusals> refusals = std::make_shared<Refusals>();
     // Programs that wait until nothing counted is on its way. One of them compiles at a time.
     struct Idle {
         std::deque<std::function<void()>> waiting;
