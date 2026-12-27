@@ -33,7 +33,7 @@ export function modelsOf(project) {
 export function settingsOf(project) {
   const file = join(project, 'CMakeLists.txt'), text = existsSync(file) ? readFileSync(file, 'utf8') : '';
   const on = (name, usual) => ({ ON: true, OFF: false })[new RegExp(`^set\\(${name} (ON|OFF)\\)`, 'm').exec(text)?.[1]] ?? usual;
-  return { stream: on('GAME_STREAM_MODELS', false), ...(on('GAME_VIRTUAL_GEOMETRY', true) ? {} : { virtualGeometry: false }) };
+  return { stream: on('GAME_STREAM_MODELS', false), ...(on('GAME_VIRTUAL_GEOMETRY', true) ? {} : { virtualGeometry: false }), ...(on('GAME_KEEP_SKELETONS', false) && { animated: true }) };
 }
 
 // levels.txt names each imported level. Projects made before levels have none.

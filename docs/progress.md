@@ -254,6 +254,39 @@ The second row gives the mean step between rows, in codes, at even and at odd ro
 
 **So that they stay away.** The shot `turning` of `kit-check-open-sky` turns slowly under automatic exposure, behind the output pass of a new game. It fails above 9 dots or below half of the pattern, in the browser and on Windows.
 
+## Characters that look, speak and swing
+
+27 December 2026 · [Faces](faces.md), [speech](speech.md), [swinging parts](swinging-parts.md), [First Words](../examples/first-words/README.md) · Chromium and WebKit on a MacBook Air M5. Not yet played on a Windows graphics card.
+
+**Outcome.** A C++ or a TypeScript game can give a model with shape keys expressions, blinks and a gaze, move its lips from a recorded voice, and let hair and straps swing on top of any clip. First Words shows all three in one scene.
+
+**Cost.** First Words at 1280 × 720 in Chromium, median, while other programs used the same computer:
+
+| | Frame | Graphics card | Processor |
+|---|---:|---:|---:|
+| High | 22.7 ms | 21 ms | 3.7 ms |
+| Medium | 17.1 ms | 14 ms | 3.0 ms |
+
+Face, hair and clips of one person take 0.7 ms of the processor time when the graphics card poses the model (`Skin::gpu`), against 3.0 ms when the processor does. She has 58,900 triangles and 52 shape keys.
+
+**Lips.** Measured on speakers who were not in the training, in steps of 20 ms. "Right" means that the strongest of 7 groups a player can tell apart is the right one. The truth is the time of each sound from automatic alignments, not filmed lips.
+
+| Speech | Right | Lips close on p, b, m | Closed in pauses |
+|---|---:|---:|---:|
+| English, 40 speakers | 77.6% | 81% | 98.8% |
+| The same in street noise | 76.2% | 78% | 98.6% |
+| The same with music under it | 70.2% | 73% | 96.3% |
+| Dutch, never trained | 75.8% | 71% | 98.4% |
+| Swedish, never trained | 74.8% | 78% | 97.6% |
+| Japanese, never trained | 71.5% | 62% | 92.5% |
+| A mouth that follows only the loudness, English | 23.4% | 0% | 99.7% |
+
+Of the closures it finds in English, 89% start within 40 ms of the alignment. It also closes the lips 12.5 times a minute where nothing asks for it, beside 31 right ones. F and V are found in 64% of the cases in English and in 11 to 53% elsewhere. Aneja and Li (2019) report 64 to 67% of frames right with 12 shapes, measured in another way. No recogniser that ships was measured on the same recordings. 100 seconds of speech take 0.2 to 0.4 seconds, and x86-64, arm64 and WebAssembly agree to 0.000001. [Make the table again](../tools/mouth/README.md).
+
+**Pictures.** Skinning now sends only the stretches of vertices that shape keys move. In `kit-check`, `--vectors`, `--baked`, `--shade`, `--indirect` and the crowds pass. Fog and reflection pictures are the same as those of alpha 11 to the last bit, and the material lobes differ by at most one code value where light probes are on. The known misses of `--receiver`, `--fog` and `--reflections` are unchanged.
+
+**Limits seen.** Hair is cut out and not blended, so its edge is a little stepped at Medium in front of a blurred background. The scene downloads 42 MB, 20 MB of it pictures and 12 MB shape keys.
+
 ## Preserve material overrides and packed textures
 
 26 December 2026 · Adoption P0.2 · Rendering P2.5 and P4.2 · Compared with `31b4b93e` on Windows.

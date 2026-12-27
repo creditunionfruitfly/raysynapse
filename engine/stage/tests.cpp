@@ -854,6 +854,82 @@ void animated(const std::vector<std::byte>& rig) {
     check(view.frame().size() == 80, "Only the planks are left");
 }
 
+// Faces, swinging parts and touches of the game's own, on both ways to pose.
+void living(const std::vector<std::byte>& rig, stage::Skin mode) {
+    stage::Stage stage({}, mode);
+    View view(stage);
+    view.device.skinning = stage.skinning();
+    const auto ribbon = stage.load(rig, "ribbon");
+    const auto plank = stage.spawn(stage.load(strip(4, 2, 4, 1), "plank"));
+    const auto a = stage.spawn(ribbon), b = stage.spawn(ribbon, at(5));
+    check(!stage.face(plank) && !stage.swing(plank) && !stage.finish(plank, nullptr) && !stage.face({}), "Only copies with joints have them");
+    auto* face = stage.face(a);
+    check(face && stage.face(a) == face && stage.face(b) != face && face->has("stretch"), "Each copy has its own face");
+    const auto weight = [&](stage::Object object) { return stage.player(object)->weights()[0]; };
+    face->set("stretch", 1, .2f);
+    for (int i = 0; i < 10; ++i)
+        (void)stage.update(.05f);
+    check(weight(a) == 1 && weight(b) == .5f, "One smiles over its clip and the other does not");
+    if (mode == stage::Skin::gpu) {
+        const auto& rest = stage.skinning()->rest();
+        const auto first = stage.skinning()->firstVertex(0) - stage.skinning()->firstVertex();
+        const auto& modelled = stage.rig(ribbon)->vertices;
+        check(glm::distance(rest[first + 4].position, modelled[4].position + stage.rig(ribbon)->morphs[0].deltas[0].position) < 1e-6f &&
+                  rest[first].position == modelled[0].position,
+              "The shape reaches the device");
+    }
+
+    // The tip swings when the copy moves, and a teleport is no motion.
+    const auto tip = [&](stage::Object object) { return glm::mat3(stage.player(object)->joints()[1]); };
+    const auto far = [&] { return glm::length(tip(a)[1] - tip(b)[1]); };
+    check(stage.swing(a, {{.joint = "tip"}})->chains() == 1 && stage.swing(b)->chains() == 0, "One part, and none in the file");
+    (void)stage.update(0);
+    check(far() < 1e-3f, "It starts in its pose");
+    check(stage.move(a, at(30), stage::Motion::teleport), "Teleport");
+    (void)stage.update(.02f);
+    check(far() < .02f, "A teleport does not swing it");
+    for (int i = 1; i <= 10; ++i) {
+        check(stage.move(a, at(30 + .1f * float(i))), "Move");
+        (void)stage.update(.02f);
+    }
+    check(far() > .05f, "It trails behind");
+    check(stage.show(a, false), "Hide");
+    (void)stage.update(1);
+    check(stage.show(a, true), "Show");
+    (void)stage.update(0);
+    check(far() < .02f, "Shown again it is in its pose");
+    check(stage.swing(a, {})->chains() == 0, "An empty list takes the parts off");
+    std::string refused;
+    try {
+        (void)stage.swing(a, {{.joint = "tail"}});
+    } catch (const std::invalid_argument& e) {
+        refused = e.what();
+    }
+    check(refused.find("tip") != std::string::npos, "A wrong joint names the right ones");
+
+    // A touch of the game's own comes first and learns how large the copy is on screen.
+    struct Count : animation::Finish {
+        int calls = 0;
+        float pixels = 0, seconds = 0;
+        void apply(animation::Player& player, const Frame& frame) override {
+            ++calls, pixels = frame.pixels, seconds = frame.seconds;
+            (void)player.amend([](auto, std::span<float> weights) { weights[0] = .25f; });
+        }
+    };
+    const auto count = std::make_shared<Count>();
+    check(stage.finish(b, count), "A touch of its own");
+    (void)view.frame();
+    (void)stage.update(.03f);
+    check(count->calls == 1 && count->seconds == .03f && std::isfinite(count->pixels) && count->pixels > 0 && weight(b) == .25f, "It is called once");
+    const auto near = count->pixels;
+    check(stage.move(b, glm::translate(glm::mat4(1), glm::vec3(5, 0, -400))), "Move away");
+    (void)stage.update(.03f);
+    check(count->pixels < near, "It gets smaller");
+    check(stage.finish(b, nullptr) && count.use_count() == 1, "And taken off");
+    (void)stage.update(.03f);
+    check(count->calls == 2 && stage.remove(a) && !stage.face(a), "Gone with its copy");
+}
+
 // The same play on two stages: one poses on the CPU, the other hands skeletons to the device.
 void skinnedOnDevice(const std::vector<std::byte>& rig) {
     stage::Stage cpu, gpu({}, stage::Skin::gpu);
@@ -1768,6 +1844,8 @@ int main(int argc, char** argv) {
         lateFailure(rig, stage::Skin::cpu);
         lateFailure(rig, stage::Skin::gpu);
         animated(rig);
+        living(rig, stage::Skin::cpu);
+        living(rig, stage::Skin::gpu);
         skinnedOnDevice(rig);
         costumes(rig);
         sharedImages();

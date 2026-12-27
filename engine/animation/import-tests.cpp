@@ -1,7 +1,12 @@
 #include "skin-cache.hpp"
 
+#include <fstream>
 #include <iostream>
+#include <iterator>
+#include <span>
 #include <stdexcept>
+#include <string>
+#include <tuple>
 #include <utility>
 
 namespace {
@@ -154,8 +159,50 @@ void exercise(const std::filesystem::path& path) {
 }
 } // namespace
 
+// The notes on a face and on loose parts, and files that say something impossible.
+void livingNotes(const std::filesystem::path& path) {
+    Scene scene;
+    const auto actor = appendActor(scene, path);
+    const auto& [face, swing] = std::tie(actor.rig.face, actor.rig.swing);
+    check(face.expressions.size() == 1 && face.expressions[0].name == "happy" && face.expressions[0].shapes[0].shape == "stretch" &&
+              face.expressions[0].shapes[0].weight == .5f && face.expressions[0].blink == 0 && face.expressions[0].speech == .25f,
+          "expression");
+    check(face.joints.size() == 1 && face.joints[0].first == "head" && face.joints[0].second == 1 && face.ranged && face.gaze[1].most == 1.5f &&
+              face.gaze[3].turn == .125f,
+          "joints and gaze");
+    const SwingJoint joint{.bone = 1, .stiffness = 2, .drag = .5f, .gravity = .25f, .radius = .125f, .limit = 1.5f, .down = {0, 0, -1}};
+    check(swing.bodies == std::vector{SwingBody{0, glm::vec3(0), {0, .5f, 0}, .25f}} &&
+              swing.chains == std::vector{SwingChain{"tip", {joint}, {0}, {0, .5f, 0}, false, true}},
+          "swinging part");
+    std::string error;
+    const auto broken = [&](auto&& edit) {
+        auto rig = actor.rig;
+        edit(rig);
+        return !rig.validate(error) && !error.empty();
+    };
+    check(actor.rig.validate(error) && broken([](Rig& r) { r.face.expressions[0].shapes[0].shape = "smile"; }) &&
+              broken([](Rig& r) { r.face.joints[0].second = 9; }) && broken([](Rig& r) { r.swing.chains[0].bodies[0] = 1; }) &&
+              broken([](Rig& r) { r.swing.chains[0].joints[0].drag = 2; }) && broken([](Rig& r) { r.swing.bodies[0].radius = -1; }),
+          "impossible notes");
+    // A chunk of another length than its notes.
+    std::ifstream input(path, std::ios::binary);
+    std::string bytes((std::istreambuf_iterator<char>(input)), {});
+    const auto at = bytes.find("LIFE");
+    check(at != std::string::npos, "the chunk is there");
+    bytes[at + 12] = char(bytes[at + 12] - 4);
+    bool refused = false;
+    try {
+        (void)appendActor(scene, std::as_bytes(std::span(bytes)));
+    } catch (const std::runtime_error&) {
+        refused = true;
+    }
+    check(refused, "a chunk of the wrong length");
+}
+
 int main(int argc, char** argv) try {
-    check(argc == 2, "expected a rig pack");
+    check(argc == 2 || argc == 3, "expected a rig pack");
+    if (argc == 3)
+        livingNotes(argv[2]);
     exercise(argv[1]);
     heldPose(argv[1]);
     drivenHold(argv[1]);

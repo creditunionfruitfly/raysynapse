@@ -8,6 +8,7 @@
 
 const pipeline = 'engine/device/pipeline.hpp', stage = 'engine/stage/stage.hpp', lights = 'engine/render/lights.hpp';
 const openSky = 'engine/render/open-sky.hpp', highClouds = 'engine/render/sky-high-clouds.hpp', weather = 'engine/render/weather-state.hpp';
+const player = 'engine/animation/animation.hpp', faces = 'engine/animation/face.hpp', swings = 'engine/animation/swing.hpp';
 const rig = 'engine/render/camera-rig.hpp', shapesOver = 'engine/render/debug-draw.hpp', director = 'engine/render/camera-director.hpp', volume = 'engine/device/volume.hpp', terrain = 'engine/render/terrain.hpp', land = 'engine/stage/terrain.hpp', levels = 'engine/stage/level.hpp', shots = 'engine/render/camera-shots.hpp';
 
 // Structs in the order of the generated table. `state` structs are read-only results.
@@ -109,6 +110,14 @@ export const structs = [
   },
   { name: 'Offer', cpp: 'engine::camera::Offer', file: director, skip: { name: 'the first argument of cameras.offer' } },
   { name: 'Comfort', cpp: 'engine::camera::Comfort', file: director },
+  { name: 'Blinking', cpp: 'engine::animation::Blinking', file: faces },
+  { name: 'Gaze', cpp: 'engine::animation::Gaze', file: faces },
+  { name: 'GazeRange', cpp: 'engine::animation::GazeRange', file: player },
+  {
+    name: 'FaceSetup', cpp: 'engine::animation::FaceSetup', file: faces, lists: { range: true },
+    skip: Object.fromEntries(['expressions', 'head', 'neck', 'leftEye', 'rightEye', 'jaw', 'blinkLeft', 'blinkRight', 'lookLeft', 'lookRight', 'mouth'].map((name) => [name, 'by name in FaceOptions in src/living.ts'])),
+  },
+  { name: 'SwingPart', cpp: 'engine::animation::SwingPart', file: swings },
   { name: 'CameraKey', cpp: 'engine::camera::Key', file: shots },
   { name: 'FilmShot', cpp: 'engine::camera::Shot', file: shots, skip: { keys: 'a list beside the other fields of a shot' } },
   {
@@ -201,6 +210,7 @@ export const classes = [
       opacity: 'SceneObject.opacity', parameters: 'SceneObject.parameters', show: { to: 'SceneObject.visible, SceneObject.showPart', overloads: 2 }, reshape: 'Model.reshape',
       materials: 'Model.materials', material: 'Model.material', retexture: 'Model.setTexture', bakeThickness: 'Model.bakeThickness', fitCornea: 'Model.fitCornea', clip: 'SceneObject.play', clips: 'Model.clips',
       shareClips: 'Model.shareClips', fitBodyShade: 'Model.fitBodyShade', bodyShade: skipped('inside the frame loop'), duration: 'Model.duration',
+      face: { to: 'SceneObject.face and SceneObject.setFace', overloads: 2 }, swing: { to: 'SceneObject.swing', overloads: 4 }, finish: skipped('raysynapse/animation and SceneObject.pose do it'),
       play: { to: 'SceneObject.play', overloads: 2 }, player: skipped('its calls are on SceneObject'), rig: 'Model.skeleton and Model.joints',
       animated: 'Model.animated', bounds: { to: 'Model.bounds', overloads: 2 }, pick: { to: 'Renderer.pick, Renderer.raycast', overloads: 2 }, update: skipped('inside the frame loop'),
       faces: 'Model.triangles', limbs: 'Model.skeleton', pendingEditBytes: skipped('the frame loop sends edits at once'), sync: skipped('inside the frame loop'), stats: 'Renderer.stats',
@@ -278,9 +288,21 @@ export const classes = [
       layer: skipped('raysynapse/animation does it, and SceneObject.pose shows it'), rotate: skipped('raysynapse/animation does it, and SceneObject.pose shows it'),
       morph: skipped('raysynapse/animation does it, and SceneObject.pose shows it'), retimeMorph: skipped('raysynapse/animation does it, and SceneObject.pose shows it'),
       aim: skipped('raysynapse/animation does it, and SceneObject.pose shows it'), reach: skipped('raysynapse/animation does it, and SceneObject.pose shows it'),
+      amend: skipped('raysynapse/animation does it, and SceneObject.pose shows it'),
       locals: skipped('SceneObject.joint has the places, and raysynapse/animation the rest'), joints: 'SceneObject.joint', weights: skipped('SceneObject.joint has the places, and raysynapse/animation the rest'),
       writePalette: skipped('inside the frame loop'), skin: skipped('inside the frame loop'), minimum: skipped('use Model.bounds'), maximum: skipped('use Model.bounds'),
     },
+  },
+  {
+    cpp: 'engine::animation::Face', file: faces,
+    methods: {
+      Face: { to: 'SceneObject.face', overloads: 2 }, set: 'Face.set, by name', clear: 'Face.clear', amount: 'Face.amount', has: 'Face.has, by name', names: 'Face.names', look: 'Face.look', lookAhead: 'Face.lookAhead', looking: 'Face.looking',
+      blink: 'Face.blink', mouth: 'Face.mouth', blinking: 'Face.blinking', gaze: 'Face.gaze', speech: { to: 'Face.speech', overloads: 2 }, apply: skipped('inside the frame loop'),
+    },
+  },
+  {
+    cpp: 'engine::animation::Swing', file: swings,
+    methods: { Swing: { to: 'SceneObject.swing', overloads: 2 }, wind: { to: 'Swing.wind', overloads: 2 }, rest: 'Swing.rest', chains: 'Swing.chains', apply: skipped('inside the frame loop') },
   },
 ];
 
@@ -327,7 +349,7 @@ const sounds = {
         info: 'Sounds.info', ready: 'Sounds.ready', play: { to: 'Sounds.play', overloads: 2 }, vary: 'Sounds.vary', drive: { to: 'Sounds.drive', overloads: 2 },
         stop: { to: 'Sounds.stop', overloads: 2 }, pause: { to: 'Sounds.pause', overloads: 2 }, resume: { to: 'Sounds.resume', overloads: 2 },
         volume: { to: 'Sounds.volume', overloads: 3 }, pitch: 'Sounds.pitch', treble: { to: 'Sounds.treble', overloads: 2 },
-        music: { to: 'Sounds.music', overloads: 2 }, stopMusic: 'Sounds.stopMusic', layer: 'Sounds.layer', beat: 'Sounds.beat', move: { to: 'Sounds.move', overloads: 2 }, playing: 'Sounds.playing',
+        music: { to: 'Sounds.music', overloads: 2 }, stopMusic: 'Sounds.stopMusic', layer: 'Sounds.layer', beat: 'Sounds.beat', mouth: 'Sounds.mouth', move: { to: 'Sounds.move', overloads: 2 }, playing: 'Sounds.playing',
         group: 'Sounds.group', duck: 'Sounds.duck', hold: 'Sounds.hold', save: { to: 'Sounds.save', overloads: 2 }, blend: 'Sounds.blend', level: 'Sounds.level', measure: 'Sounds.measure',
         limit: { to: 'Sounds.limit', overloads: 3 }, priority: 'Sounds.priority', listen: { to: 'Sounds.listen', overloads: 2 }, headphones: 'Sounds.headphones',
         rooms: { to: 'Sounds.rooms', overloads: 2 }, walls: 'Sounds.walls', restart: 'Sounds.restart', update: 'Sounds.update',

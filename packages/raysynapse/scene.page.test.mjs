@@ -3,8 +3,11 @@
 //   make npm
 //   RAYSYNAPSE_GPU=1 PLAYWRIGHT_PATH=<folder of playwright-core> RAYSYNAPSE_PACKAGE=out/npm/package node --test packages/raysynapse/scene.page.test.mjs
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, test } from 'node:test';
+import { after, describe, test } from 'node:test';
+import { Document, NodeIO } from '@gltf-transform/core';
 import { near, pages, skip } from './page.mjs';
 
 const without = skip || (process.env.RAYSYNAPSE_GPU ? false : 'Set RAYSYNAPSE_GPU=1 on a computer with a graphics card');
@@ -29,8 +32,30 @@ const light = async (x, y, width, height) => {
 Object.assign(window, { createRenderer, open, wait, light });
 `;
 
+// A white card on a head with two eyes and three joints of hair, and no clip. Its shape keys make it wider and flat.
+async function puppet() {
+  const doc = new Document(), buffer = doc.createBuffer(), scene = doc.createScene(), joints = [];
+  const add = (name, parent, at) => { const node = doc.createNode(name).setTranslation(at); parent.addChild(node), joints.push(node); return node; };
+  const accessor = (type, array) => doc.createAccessor().setType(type).setArray(array).setBuffer(buffer);
+  const head = add('head', add('neck', scene, [0, 1, 0]), [0, 0.3, 0]);
+  add('eye.L', head, [0.2, 0.2, 0.1]), add('eye.R', head, [-0.2, 0.2, 0.1]); // Far enough apart to count at this distance.
+  add('hair.3', add('hair.2', add('hair.1', head, [0, 0.3, -0.3]), [0, -0.3, 0]), [0, -0.3, 0]);
+  const at = [[-0.5, 0], [0.5, 0], [0.5, 1], [-0.5, 1]].map(([x, y]) => [x, y, 0]); // In the space of the head, as the skin has no matrices.
+  const key = (name, move) => doc.createPrimitiveTarget(name).setAttribute('POSITION', accessor('VEC3', new Float32Array(at.flatMap(move))));
+  const card = doc.createPrimitive().setAttribute('POSITION', accessor('VEC3', new Float32Array(at.flat()))).setAttribute('NORMAL', accessor('VEC3', new Float32Array(at.flatMap(() => [0, 0, 1]))))
+    .setAttribute('JOINTS_0', accessor('VEC4', new Uint8Array(at.flatMap(() => [1, 0, 0, 0])))).setAttribute('WEIGHTS_0', accessor('VEC4', new Float32Array(at.flatMap(() => [1, 0, 0, 0]))))
+    .setIndices(accessor('SCALAR', new Uint16Array([0, 1, 2, 0, 2, 3]))).setMaterial(doc.createMaterial('White').setDoubleSided(true).setMetallicFactor(0).setEmissiveFactor([1, 1, 1]));
+  card.addTarget(key('mouthSmileLeft', ([x]) => [x > 0 ? 1 : 0, 0, 0])).addTarget(key('mouthSmileRight', ([x]) => [x < 0 ? -1 : 0, 0, 0])).addTarget(key('viseme_aa', ([, y]) => [0, y > 0 ? 0.5 : 0, 0]));
+  scene.addChild(doc.createNode('Card').setMesh(doc.createMesh('Card').addPrimitive(card)).setSkin(joints.reduce((skin, joint) => skin.addJoint(joint), doc.createSkin())));
+  const folder = mkdtempSync(join(tmpdir(), 'raysynapse-')), file = join(folder, 'puppet.glb');
+  after(() => rmSync(folder, { recursive: true, force: true }));
+  writeFileSync(file, await new NodeIO().writeBinary(doc));
+  return file;
+}
+const drawn = without ? '' : await puppet();
+
 for (const name of without ? ['no graphics card'] : ['chromium']) describe(name, { skip: without }, () => {
-  const { logs, run } = without ? {} : pages(name, game, { timeout: 75000, args: ['--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])], files: { 'yard.glb': join(starter, 'levels/yard.glb'), 'robot.glb': join(starter, 'models/robot.glb') } });
+  const { logs, run } = without ? {} : pages(name, game, { timeout: 75000, args: ['--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])], files: { 'yard.glb': join(starter, 'levels/yard.glb'), 'robot.glb': join(starter, 'models/robot.glb'), 'puppet.glb': drawn } });
   test('a level has its nodes, lamps, cameras and sun, is solid, and leaves', async () => {
     const got = await run(async () => {
       const { renderer, errors, floor } = await open(), { createWorld, LevelBodies } = await import('./lib/physics.js');
@@ -157,6 +182,37 @@ for (const name of without ? ['no graphics card'] : ['chromium']) describe(name,
     assert.ok(clouds.cover > half.cover && clouds.precipitation < half.precipitation, 'the clouds can go ahead of the rain');
     for (const { kept } of [first, half, clouds, last]) assert.deepEqual(kept, ['low', 7, 7]);
     assert.ok(got.drops > 1000 && !got.follows), assert.deepEqual([got.said, got.errors], [[], []]), assert.match(got.wrong, /^option: blendSky/);
+  });
+  test('a face smiles, speaks and looks, and hair follows the head', async () => {
+    const got = await run(async () => {
+      const { renderer, errors } = await open({ lighting: { radiance: [0, 0, 0], clear: [0, 0, 0, 1] }, effects: { environmentScale: 0, exposure: { mode: 'manual' } } });
+      const model = await renderer.load('./puppet.glb'), hero = renderer.spawn(model), other = renderer.spawn(model, { position: [40, 0, 0] }), side = () => light(370, 100, 50, 50), top = () => light(300, 52, 40, 26);
+      let words = null, turning = 0;
+      renderer.start((seconds) => { if (words) hero.face.mouth(words); hero.rotation = [0, Math.sin(turning / 2), 0, Math.cos(turning / 2)]; });
+      await renderer.ready;
+      hero.face.blinking.every = 0, hero.face.gaze.restless = 0;
+      const facing = (name) => { const [x, y, z, w] = hero.joint(name).rotation; return 2 * (x * z + w * y); };
+      const out = { names: hero.face.names, joints: model.joints.length }; await wait(400);
+      out.side = [await side()], out.top = [await top()];
+      hero.face.set('mouthSmile', 1, 0.1), await wait(500), out.side.push(await side()), out.smile = [hero.face.amount('mouthSmileLeft'), other.face.amount('mouthSmileLeft')];
+      hero.face.clear(0.1), words = new Float32Array(15), words[10] = 1, await wait(500), out.side.push(await side()), out.top.push(await top());
+      words = null, await wait(500), out.top.push(await top());
+      hero.face.look([10, 1.6, 10]), await wait(1500), out.head = facing('head'), out.eye = facing('eye.L'), out.looking = hero.face.looking;
+      hero.face.lookAhead(), await wait(1200), out.ahead = facing('head');
+      const swing = hero.swing([{ joint: 'hair.1', collides: false }]), hangs = hero.joint('hair.3').position; await wait(300);
+      out.chains = swing.chains, out.rest = Math.hypot(...hero.joint('hair.3').position.map((x, i) => x - hangs[i]));
+      swing.wind = [6, 0, 0], await wait(900), out.blown = hero.joint('hair.3').position[0] - hangs[0], out.wind = swing.wind;
+      out.typo = [await refusal(() => hero.face.set('mouthSmyle', 1)), await refusal(() => hero.swing([{ joint: 'hair1' }])), await refusal(() => hero.face.mouth([1, 2])), await refusal(() => renderer.spawn(renderer.createShape('box')).face)];
+      hero.setFace({ expressions: { proud: { mouthSmileLeft: 0.5 } }, neck: null }), hero.face.set('proud', 1, 0), await wait(200), out.proud = hero.face.amount('proud');
+      hero.remove(), out.gone = await refusal(() => hero.face.blink()), out.errors = errors;
+      await renderer.dispose();
+      return out;
+    });
+    assert.deepEqual([got.names.includes('mouthSmileLeft'), got.joints, got.smile, got.looking, got.chains, got.wind, got.proud, got.errors], [true, 8, [1, 0], true, 1, [6, 0, 0], 1, []], JSON.stringify(got));
+    assert.ok(got.side[1] > got.side[0] + 40 && got.side[2] < got.side[0] + 10, `The smile shows and goes: ${got.side}`), assert.ok(got.top[1] > got.top[0] + 40 && got.top[2] < got.top[0] + 10, `The mouth opens and shuts: ${got.top}`);
+    assert.ok(got.head > 0.1 && got.eye > got.head + 0.1 && Math.abs(got.ahead) < 0.03, `The eyes go further than the head: ${got.head}, ${got.eye}, ${got.ahead}`);
+    assert.ok(got.rest < 0.02 && got.blown > 0.05, `The hair hangs and blows: ${got.rest}, ${got.blown}`);
+    assert.match(got.typo[0], /mouthSmile/), assert.match(got.typo[1], /hair\.1/), assert.match(got.typo[2], /15 numbers/), assert.match(got.typo[3], /joints|animated|skeleton/i), assert.match(got.gone, /^removed/), assert.deepEqual(logs, []);
   });
   test('particles, debug shapes and picture layers draw, and a ray passes what is not pickable', async () => {
     const got = await run(async () => {

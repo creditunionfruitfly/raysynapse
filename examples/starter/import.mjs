@@ -189,7 +189,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href &
   await levelMain(process.argv.slice(3));
 } else if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
-  let project = null, textures = 'fast', virtualGeometry = 'auto', stream = false;
+  let project = null, textures = 'fast', virtualGeometry = 'auto', stream = false, animated = false;
   const positional = [];
   for (let i = 0; i < args.length; ++i) {
     if (args[i] === '--project') project = args[++i] ?? null;
@@ -198,6 +198,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href &
     else if (args[i] === '--virtual-geometry') virtualGeometry = true;
     else if (args[i] === '--no-virtual-geometry') virtualGeometry = false;
     else if (args[i] === '--stream') stream = true;
+    else if (args[i] === '--animated') animated = true;
     else positional.push(args[i]);
   }
   const [input, output] = positional;
@@ -217,7 +218,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href &
     process.exit(1);
   }
   try {
-    const settings = { textures, virtualGeometry, stream };
+    const settings = { textures, virtualGeometry, stream, animated };
     const result = project ? await importForGame(input, output, project, settings) : await importModel(input, output, settings);
     for (const line of report(name, result)) console.log(line);
   } catch (error) {

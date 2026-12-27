@@ -160,6 +160,13 @@ Headers: `engine/stage/stage.hpp`, `engine/stage/level.hpp`
 - `bool play(Object object, int clip, bool loop = true, float fadeSeconds = .2f)`
 - `bool play(Object object, std::string_view name, bool loop = true, float fadeSeconds = .2f)`
 - `animation::Player* player(Object object)` — The player of an animated copy, for layers, aiming and reaching. Null for others.
+- `animation::Face* face(Object object)` — The face of an animated copy: expressions, blinks, gaze and speech over whatever its clips do. Null for a copy without joints. The address stays valid until the copy is removed or another setup replaces it.
+- `animation::Face* face(Object object, animation::FaceSetup setup)`
+- `animation::Swing* swing(Object object, std::span<const animation::SwingPart> parts)` — The parts of an animated copy that swing behind it, such as hair, ears or a strap. Null for a copy without joints. Throws std::invalid_argument for a joint that does not exist.
+- `animation::Swing* swing(Object object, std::initializer_list<animation::SwingPart> parts)`
+- `animation::Swing* swing(Object object, const animation::SwingSetup& setup)` — The same with chains and bodies of your own.
+- `animation::Swing* swing(Object object)`
+- `bool finish(Object object, std::shared_ptr<animation::Finish> touch)` — Your own last touch to every pose of an animated copy, after its clips and before its face, what swings and the picture. Null takes it off. False for a copy without joints.
 - `const animation::Rig* rig(Model model) const` — Skeleton and clips of an animated model, for building an animation::Graph. Null for other models. The address stays valid until the model is unloaded or replaced by a reload.
 - `bool animated(Model model) const`
 - `bool bounds(Model model, int clip, double seconds, glm::vec3& minimum, glm::vec3& maximum) const` — Bounds of an animated model at one moment of a clip, in its own space. False for other models and clips.

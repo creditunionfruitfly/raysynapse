@@ -68,6 +68,7 @@ class Sounds {
     void stopMusic() { mixer.stopMusic(given<Change>()); }
     bool layer(unsigned index, float volume, float seconds) { return mixer.layer(index, volume, seconds); }
     float beat() const { return mixer.beat(); }
+    Address mouth(Voice voice) { return keep(mixer.mouth(voice)); }
 
     void listen() { mixer.listen(given<Listener>()); }
     void headphones(unsigned choice) { mixer.headphones(Headphones(choice)); }
@@ -107,7 +108,7 @@ EMSCRIPTEN_BINDINGS(raysynapse_sound) {
         METHOD(play) METHOD(drive) METHOD(follow) METHOD(vary) METHOD(stop) METHOD(pause) METHOD(resume) METHOD(volume) METHOD(pitch) METHOD(treble) METHOD(move) METHOD(turn) METHOD(playing)
         METHOD(group) METHOD(stopGroup) METHOD(pauseGroup) METHOD(resumeGroup) METHOD(setVolume) METHOD(volumeOf) METHOD(trebleGroup) METHOD(duck) METHOD(hold) METHOD(save) METHOD(blend) METHOD(level) METHOD(measure)
         METHOD(limit) METHOD(limitGroup) METHOD(priority)
-        METHOD(music) METHOD(stopMusic) METHOD(layer) METHOD(beat)
+        METHOD(music) METHOD(stopMusic) METHOD(layer) METHOD(beat) METHOD(mouth)
         METHOD(listen) METHOD(headphones) METHOD(rooms) METHOD(walls) METHOD(restart)
         METHOD(state) METHOD(problems) METHOD(problem) METHOD(voices) METHOD(heard) METHOD(why) METHOD(json);
 }

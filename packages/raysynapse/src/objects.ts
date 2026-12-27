@@ -1,11 +1,12 @@
 import { fail } from './errors.js';
 import { components, Quaternion, Vector3 } from './math.js';
 import { among, nearest, makeView, readBox, round } from './options.js';
-import type { LightSettings, Material } from './options.gen.js';
+import { Face, Swing, useFace, type FaceOptions } from './living.js';
+import type { LightSettings, Material, SwingPart } from './options.gen.js';
 import type { Renderer } from './renderer.js';
 import { readImage, type ImageSource } from './images.js';
 import { poseOf, rotationOf, times, within, type Pose } from './pose.js';
-import type { Box, Quat, Vec3, Vec4, Vector3Tuple, Vector4Tuple } from './types.js';
+import type { Box, Input, Quat, Vec3, Vec4, Vector3Tuple, Vector4Tuple } from './types.js';
 
 /** One animation of a model. */
 export interface Clip { readonly name: string; readonly seconds: number }
@@ -171,6 +172,8 @@ export class SceneObject {
   #parameters: Vector4Tuple | null = null;
   #visible = true;
   #pickable = true;
+  #face: Face | null = null;
+  #swing: Swing | null = null;
   #jump = true;
   #waiting = false;
   /** @internal */
@@ -319,6 +322,31 @@ export class SceneObject {
     const place = { position: this.#position.toArray(), rotation: this.#rotation.toArray() };
     return within(place, { position: [point[0] * sx, point[1] * sy, point[2] * sz], rotation: times(rotationOf(m), own.rotation) });
   }
+
+  /**
+   * Its face: `hero.face.set('happy', 0.7)`, `hero.face.look(camera.position)`. The first use sets it up from the names in
+   * the model, and from then on it blinks. A model without shape keys can still turn its eyes and head.
+   */
+  get face(): Face {
+    if (!this.#face) this.#jointed('a face'), this.#face = new Face(this.#owner._inside.native, () => this._id);
+    return this.#face;
+  }
+  /** Say what the face is made of, where the names in the model do not. Call it once, before you use {@link face}. */
+  setFace(options: FaceOptions): Face {
+    this.#jointed('a face');
+    useFace(this.#owner._inside.native, this._id, this.model.name, this.model.joints, options);
+    return this.face;
+  }
+  /**
+   * Let hair, ears, a tail or a strap swing behind the body and stay out of it: `hero.swing([{ joint: 'hair.1' }])`. Name the
+   * joint where each part starts. Without a list it is what the model file says, as VRM avatars do. An empty list stops it.
+   */
+  swing(parts?: readonly Input<SwingPart>[]): Swing {
+    this.#jointed('parts that swing');
+    if (parts || !this.#swing) this.#swing = new Swing(this.#owner._inside.native, () => this._id, parts);
+    return this.#swing;
+  }
+  #jointed(what: string): void { if (!this.model.animated) fail('option', `${this.model.name} has no joints, so it cannot have ${what}`); }
 
   /** Take it out of the scene. Using it afterwards throws an error with the code `removed`. */
   remove(): void { this.#owner._inside.remove(this._id); }

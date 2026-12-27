@@ -166,6 +166,11 @@ export interface LoadOptions {
    * address finds the file next to it by itself.
    */
   readonly pages?: string | URL;
+  /**
+   * Keep the skeleton of a model without clips, for `face`, `swing` and poses of your own. VRM avatars
+   * and models with shape keys on a skeleton keep it anyway.
+   */
+  readonly animated?: boolean;
   readonly signal?: AbortSignal;
 }
 /** Settings of the sun shadows that follow the camera. The quality level decides the rest. */
@@ -443,7 +448,7 @@ export class Renderer {
    * or a pack made by the command line tools. Load it once and {@link spawn} it many times.
    */
   load(source: string | URL | ArrayBuffer | Uint8Array | Blob, options: LoadOptions = {}): Promise<Model> { return this.#during(() => this.#load(source, options)); }
-  async #load(source: string | URL | ArrayBuffer | Uint8Array | Blob, { name, files = [], pages, signal }: LoadOptions): Promise<Model> {
+  async #load(source: string | URL | ArrayBuffer | Uint8Array | Blob, { name, files = [], pages, animated, signal }: LoadOptions): Promise<Model> {
     this.#alive();
     signal?.throwIfAborted();
     const { address, title, magic, ...read } = await fetchFile(source, name, 'model', signal);
@@ -451,7 +456,7 @@ export class Renderer {
     if (magic === 'LEVE') fail('asset', `${title} is a level. Load it with renderer.loadLevel`);
     if (magic !== 'SKIN' && magic !== 'SCEN') {
       const { importModel } = await import('./importer.js');
-      ({ bytes, notes } = await importModel(bytes, title, address, this.#base, [...files], signal));
+      ({ bytes, notes } = await importModel(bytes, title, address, this.#base, [...files], signal, { animated }));
     }
     signal?.throwIfAborted();
     this.#alive();
@@ -599,7 +604,7 @@ export class Renderer {
     let { bytes } = read, notes: readonly string[] = [];
     if (magic !== 'LEVE') {
       const { importModel } = await import('./importer.js');
-      ({ bytes, notes } = await importModel(bytes, title, address, this.#base, [], signal, true));
+      ({ bytes, notes } = await importModel(bytes, title, address, this.#base, [], signal, { level: true }));
     }
     signal?.throwIfAborted();
     this.#alive();

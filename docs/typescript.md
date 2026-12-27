@@ -311,6 +311,25 @@ renderer.start((seconds) => {
 
 The names are those of [the animation graph](animation-graph.md). `hero.joint('Hand.L')` says where a joint is, for a lamp or a sword in the hand, and `hero.pose(joints)` shows a pose of yours.
 
+### Make characters look, speak and swing
+
+The face, the voice and the hair go over whatever clip the body plays.
+
+```ts
+const guide = renderer.spawn(await renderer.load('/guide.vrm'));
+guide.play('Idle');
+const mind = guide.face, hair = guide.swing(); // A .vrm brings its own settings for hair and clothes.
+const voice = sounds.play('hello', { at: guide.position, group: groups.speech });
+mind.set('happy', 0.7);                        // Takes a quarter of a second. It blinks by itself.
+renderer.start((seconds) => {
+  mind.look(renderer.camera.position).mouth(sounds.mouth(voice)); // Eyes first, then the head. The lips follow the sound.
+  hair.wind = [1, 0, 0.3];
+  sounds.update(seconds);
+});
+```
+
+A `.glb` with the ARKit shape keys works at once too. For its ponytail give the first joint: `guide.swing([{ joint: 'hair.1', radius: 0.02 }])`. More in [faces](faces.md), [speech](speech.md) and [swinging parts](swinging-parts.md).
+
 ### Add fire, rain and sparks
 
 ```ts

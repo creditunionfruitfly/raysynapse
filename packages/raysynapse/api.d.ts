@@ -408,6 +408,7 @@ export type ImageSource = string | URL | Blob | ImageData | ImageBitmap | HTMLIm
 export { createRenderer, Renderer, type Hit, type LoadOptions, type MeshInput, type Projected, type RendererOptions, type RendererStats, type Shapes, type SunShadows } from './renderer.js';
 export { checkSupport, type Support } from './support.js';
 export { Model, SceneObject, type Clip, type Light, type PlayOptions, type SpawnOptions, type TextureSlot } from './objects.js';
+export { Face, mouthShapes, Swing, type ExpressionKeys, type EyeKeys, type FaceOptions, type MouthShape, type ShapeKeys } from './living.js';
 export { Level as SceneLevel, Terrain, type Fire, type FireOptions, type FireParts, type FirePattern, type LevelNode, type LevelOptions, type LevelValue, type LevelView, type TerrainHit, type TerrainLayer, type TerrainOptions } from './scenery.js';
 export { Camera } from './camera.js';
 export { Debug, type DebugChannel, type DebugOptions, type DebugPlace } from './debug.js';
@@ -671,6 +672,87 @@ export declare class Actions<List extends ActionList = any> extends State<List> 
     disown(device: Device): void;
     /** For a player who leaves. */
     dispose(): void;
+}
+
+// living.d.ts
+import type { Blinking, FaceSetup, Gaze } from './options.gen.js';
+import type { Input, Vec3, Vector3Tuple } from './types.js';
+/** The mouth shapes that speech is made of, in the order of `sounds.mouth(voice)`. */
+export declare const mouthShapes: readonly ["sil", "PP", "FF", "TH", "DD", "kk", "CH", "SS", "nn", "RR", "aa", "E", "ih", "oh", "ou"];
+export type MouthShape = (typeof mouthShapes)[number];
+/** Shape keys of the model and how much of each: `{ mouthSmileLeft: 1, mouthSmileRight: 0.8 }`. */
+export type ShapeKeys = Readonly<Record<string, number>>;
+/** Shape keys that turn an eye, or only move its lids. */
+export interface EyeKeys {
+    readonly inward?: ShapeKeys;
+    readonly outward?: ShapeKeys;
+    readonly up?: ShapeKeys;
+    readonly down?: ShapeKeys;
+}
+/** An expression of your own, with what is left of blinks, gaze and speech while it shows. */
+export interface ExpressionKeys {
+    readonly keys: ShapeKeys;
+    readonly blink?: number;
+    readonly gaze?: number;
+    readonly speech?: number;
+}
+/** What {@link SceneObject.setFace} takes. What you leave out comes from the names in the model. Left is the character's own left. */
+export interface FaceOptions extends Input<FaceSetup> {
+    /** Expressions to add or replace, for {@link Face.set}. */
+    readonly expressions?: Readonly<Record<string, ShapeKeys | ExpressionKeys>>;
+    /** Names of joints. Null is none. */
+    readonly head?: string | null;
+    readonly neck?: string | null;
+    readonly leftEye?: string | null;
+    readonly rightEye?: string | null;
+    readonly jaw?: string | null;
+    /** Shape keys that close the lids of an eye. */
+    readonly blinkLeft?: ShapeKeys;
+    readonly blinkRight?: ShapeKeys;
+    readonly lookLeft?: EyeKeys;
+    readonly lookRight?: EyeKeys;
+    /** Shape keys for the sounds of speech. */
+    readonly mouth?: Readonly<Partial<Record<MouthShape, ShapeKeys>>>;
+}
+/** The face of one copy: expressions, blinks, gaze and speech over whatever its clips do. Read it from {@link SceneObject.face}. */
+export declare class Face {
+    #private;
+    /** How often it blinks, and how fast. Change it at any time. */
+    readonly blinking: Blinking;
+    /** How eyes and head share a look, and how restless the eyes are. Change it at any time. */
+    readonly gaze: Gaze;
+    /** What {@link set} knows: the expressions of the file, then its shape keys. */
+    get names(): readonly string[];
+    has(name: string): boolean;
+    /** Show an expression or a shape key this much, from 0 to 1. It takes `seconds` to get there and stays. A name without its side, such as `mouthSmile`, moves left and right. */
+    set(name: string, amount: number, seconds?: number): this;
+    /** All of them back to 0. */
+    clear(seconds?: number): this;
+    /** How much of it shows now. */
+    amount(name: string): number;
+    /** Look at a place in the scene. Call it every frame for something that moves. The eyes go first and the head follows. */
+    look(at: Vec3): this;
+    /** Look at nothing. The eyes wander a little. */
+    lookAhead(): this;
+    get looking(): boolean;
+    /** Blink now, besides the blinks that come by themselves. */
+    blink(): this;
+    /** Speak: how much of each of {@link mouthShapes}. Call it every frame with `sounds.mouth(voice)`. The mouth closes when the calls end. */
+    mouth(shapes: ArrayLike<number>): this;
+    /** How far the mouth moves for the same words. 0.7 mumbles, 1.3 is clear from far away. */
+    get speech(): number;
+    set speech(value: number);
+}
+/** What swings behind one copy. Get it from {@link SceneObject.swing}. */
+export declare class Swing {
+    #private;
+    /** How many parts swing. */
+    readonly chains: number;
+    /** Moving air, in metres a second along the axes of the scene. Vary it a little for gusts. */
+    get wind(): Vector3Tuple;
+    set wind(value: Vec3);
+    /** Forget all motion. The parts go on from their own pose. */
+    rest(): void;
 }
 
 // math.d.ts
@@ -1064,10 +1146,11 @@ export declare class Crowd {
 
 // objects.d.ts
 import { Quaternion, Vector3 } from './math.js';
-import type { LightSettings, Material } from './options.gen.js';
+import { Face, Swing, type FaceOptions } from './living.js';
+import type { LightSettings, Material, SwingPart } from './options.gen.js';
 import { type ImageSource } from './images.js';
 import { type Pose } from './pose.js';
-import type { Box, Quat, Vec3, Vec4, Vector3Tuple, Vector4Tuple } from './types.js';
+import type { Box, Input, Quat, Vec3, Vec4, Vector3Tuple, Vector4Tuple } from './types.js';
 /** One animation of a model. */
 export interface Clip {
     readonly name: string;
@@ -1226,6 +1309,18 @@ export declare class SceneObject {
         readonly position?: Vec3;
         readonly rotation?: Quat;
     }): Pose;
+    /**
+     * Its face: `hero.face.set('happy', 0.7)`, `hero.face.look(camera.position)`. The first use sets it up from the names in
+     * the model, and from then on it blinks. A model without shape keys can still turn its eyes and head.
+     */
+    get face(): Face;
+    /** Say what the face is made of, where the names in the model do not. Call it once, before you use {@link face}. */
+    setFace(options: FaceOptions): Face;
+    /**
+     * Let hair, ears, a tail or a strap swing behind the body and stay out of it: `hero.swing([{ joint: 'hair.1' }])`. Name the
+     * joint where each part starts. Without a list it is what the model file says, as VRM avatars do. An empty list stops it.
+     */
+    swing(parts?: readonly Input<SwingPart>[]): Swing;
     /** Take it out of the scene. Using it afterwards throws an error with the code `removed`. */
     remove(): void;
 }
@@ -2626,6 +2721,11 @@ export interface LoadOptions {
      * address finds the file next to it by itself.
      */
     readonly pages?: string | URL;
+    /**
+     * Keep the skeleton of a model without clips, for `face`, `swing` and poses of your own. VRM avatars
+     * and models with shape keys on a skeleton keep it anyway.
+     */
+    readonly animated?: boolean;
     readonly signal?: AbortSignal;
 }
 /** Settings of the sun shadows that follow the camera. The quality level decides the rest. */
@@ -3314,6 +3414,12 @@ export declare class Sounds {
     treble(target: Voice | Group | null, hertz: number, seconds?: number): boolean;
     /** Give a voice a place, or a new one. Call it every frame for something that moves. */
     move(voice: Voice | null, at: Vec3, facing?: Vec3): boolean;
+    /**
+     * The mouth of whoever says this, as it is heard now: how much of each of 15 shapes, for `hero.face.mouth(...)` every frame.
+     * It comes from the sound alone, so any language will do. Play speech in `groups.speech`, and it is listened to in time.
+     * While nothing is said the first number is 1. 16 voices can speak at once.
+     */
+    mouth(voice: Voice | null): Float32Array;
     /** Also true while it is paused, delayed or loading. */
     playing(voice: Voice | null): boolean;
     /** Play this music, and fade over from what plays now. Call it as often as you like: the same piece goes on. */

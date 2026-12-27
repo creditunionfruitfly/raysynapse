@@ -918,7 +918,10 @@ EMSCRIPTEN_BINDINGS(raysynapse) {
         METHOD(makeRail) METHOD(railLength) METHOD(railAt) METHOD(railNearest) METHOD(lookAt) METHOD(withinPlace)
         METHOD(nameCamera) METHOD(offerCamera) METHOD(ignoreWalls) METHOD(setWalls) METHOD(stepCameras) METHOD(shakeCamera) METHOD(cutCameras)
         METHOD(shownCamera) METHOD(cameraLives) METHOD(cameraProgress) METHOD(cameraChange) METHOD(cameraPulled) METHOD(cameraDistance) METHOD(whyCamera);
-    class_<package::Scenery, base<package::Cameras>>("Scenery")
+    class_<package::Living, base<package::Cameras>>("Living")
+        METHOD(faceNames) METHOD(faceSet) METHOD(faceClear) METHOD(faceAmount) METHOD(faceHas) METHOD(faceLook) METHOD(faceAhead) METHOD(faceLooks) METHOD(faceBlink) METHOD(faceMouth) METHOD(faceSpeak) METHOD(faceBlinking) METHOD(faceGaze) METHOD(faceSpeech) METHOD(setFaceSpeech)
+        METHOD(draftFace) METHOD(faceExpression) METHOD(faceKeys) METHOD(faceKey) METHOD(faceJoint) METHOD(useFace) METHOD(swingAt) METHOD(swing) METHOD(swingWind) METHOD(setSwingWind) METHOD(swingRest);
+    class_<package::Scenery, base<package::Living>>("Scenery")
         METHOD(makeFire) METHOD(fireAt) METHOD(firePart) METHOD(firePattern) METHOD(fireLamps) METHOD(removeFire) METHOD(checkFire)
         METHOD(addShader) METHOD(clearLayers) METHOD(addLayer) METHOD(layerMap) METHOD(wantLayers) METHOD(layersReady) METHOD(makeGround) METHOD(groundModel) METHOD(groundObject) METHOD(editGround) METHOD(paintGround)
         METHOD(groundHeight) METHOD(groundRay) METHOD(groundCost) METHOD(groundHeights) METHOD(removeGround)

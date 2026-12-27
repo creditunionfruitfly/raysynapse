@@ -71,7 +71,63 @@ std::string prefixSource(std::string_view sourceName, const char* message) {
     return prefix + text;
 }
 
-uint32_t readRigExtensions(Reader& file, std::string_view sourceName, uint32_t version) {
+// The optional chunk with animation::FaceNotes and SwingSetup, as livingChunk() in pack.mjs writes it.
+constexpr std::string_view kLivingTag = "LIFE";
+void readLiving(Reader& file, Rig& rig) {
+    rig.face.expressions.resize(file.count(4096, 0));
+    for (auto& one : rig.face.expressions) {
+        one.name = file.name();
+        one.shapes.resize(file.count(4096, 0));
+        for (auto& part : one.shapes) {
+            part.shape = file.name();
+            part.weight = file.scalar<float>();
+        }
+        one.blink = file.scalar<float>();
+        one.gaze = file.scalar<float>();
+        one.speech = file.scalar<float>();
+    }
+    rig.face.joints.resize(file.count(4096, 0));
+    for (auto& [name, bone] : rig.face.joints) {
+        name = file.name();
+        bone = file.scalar<uint32_t>();
+    }
+    rig.face.ranged = file.count(1, 0) != 0;
+    if (rig.face.ranged)
+        for (auto& range : rig.face.gaze) {
+            range.most = file.scalar<float>();
+            range.turn = file.scalar<float>();
+        }
+    rig.swing.bodies.resize(file.count(65536, 0));
+    for (auto& body : rig.swing.bodies) {
+        body.bone = file.scalar<uint32_t>();
+        body.a = file.scalar<glm::vec3>();
+        body.b = file.scalar<glm::vec3>();
+        body.radius = file.scalar<float>();
+    }
+    rig.swing.chains.resize(file.count(16384, 0));
+    for (auto& chain : rig.swing.chains) {
+        chain.name = file.string(4096, 0);
+        chain.joints.resize(file.count(16384));
+        for (auto& joint : chain.joints) {
+            joint.bone = file.scalar<uint32_t>();
+            joint.stiffness = file.scalar<float>();
+            joint.drag = file.scalar<float>();
+            joint.gravity = file.scalar<float>();
+            joint.radius = file.scalar<float>();
+            joint.limit = file.scalar<float>();
+            joint.down = file.scalar<glm::vec3>();
+        }
+        chain.bodies.resize(file.count(65536, 0));
+        for (auto& body : chain.bodies)
+            body = file.scalar<uint32_t>();
+        chain.tip = file.scalar<glm::vec3>();
+        const auto flags = file.count(3, 0);
+        chain.shaped = flags & 1;
+        chain.anchored = flags & 2;
+    }
+}
+
+uint32_t readRigExtensions(Reader& file, std::string_view sourceName, uint32_t version, Rig& rig) {
     const uint32_t extCount = file.count(64, 0);
     file.requireBytes(static_cast<uint64_t>(extCount) * 16ULL);
     uint32_t skippedOptional = 0;
@@ -105,6 +161,12 @@ uint32_t readRigExtensions(Reader& file, std::string_view sourceName, uint32_t v
                                      std::to_string(chunkVersion) + " (reader supports v" +
                                      std::to_string(kMinRigVersion) + "..v" + std::to_string(kMaxRigVersion) +
                                      "). " + std::string(kRebuildHint));
+        }
+        if (tagStr == kLivingTag && chunkVersion == 1) {
+            const auto after = file.bytesRemaining() - byteLength;
+            readLiving(file, rig);
+            require(file.bytesRemaining() == after, "Invalid notes on the face and loose parts in rig pack");
+            continue;
         }
         file.skip(byteLength);
         ++skippedOptional;
@@ -244,7 +306,7 @@ Rig readRig(Reader& file, const ReadOptions& options, PackInfo& info) {
         }
     }
     if (version >= 2)
-        info.skippedOptionalExtensions = readRigExtensions(file, options.sourceName, version);
+        info.skippedOptionalExtensions = readRigExtensions(file, options.sourceName, version, rig);
     return rig;
 }
 

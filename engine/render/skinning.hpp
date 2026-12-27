@@ -186,28 +186,55 @@ class Skinning {
     // Throws std::invalid_argument and changes nothing for another count or a value that
     // is not finite. False for no actor.
     bool reshape(std::size_t actor, std::span<const Vertex> rest) {
+        const SkinRun all{0, static_cast<std::uint32_t>(rest.size())};
+        return reshape(actor, rest, std::span(&all, rest.empty() ? 0 : 1));
+    }
+    // The same where only these vertices differ from the last shape, for example those of a face. `runs` counts from
+    // the first vertex of the actor, in order and without overlap. Only they are read and sent to the device, and
+    // `rest` still has a place for every vertex. Keep to the same runs: the first call with others reads the actor whole.
+    bool reshape(std::size_t actor, std::span<const Vertex> rest, std::span<const SkinRun> runs) {
         if (!alive(actor))
             return false;
-        const auto& a = cast[actor];
+        auto& a = cast[actor];
         if (rest.size() != a.count)
             throw std::invalid_argument("A reshaped actor keeps its vertex count");
-        for (const auto& v : rest)
-            if (!finite(v.position) || !finite(v.normal) || !finite(v.uv) || !finite(v.tangent) || !finite(v.color))
-                throw std::invalid_argument("Non-finite skinning rest vertex");
-        const Box none{glm::vec3(std::numeric_limits<float>::max()), glm::vec3(-std::numeric_limits<float>::max())};
-        std::fill_n(boxes.begin() + a.base, a.joints, none);
-        for (std::size_t i = 0; i < rest.size(); ++i) {
-            rest_[a.first + i] = rest[i];
-            const auto& f = influences_[a.first + i];
-            for (std::size_t j = 0; j < 8; ++j)
-                if (f.weights[j] > 0) {
-                    auto& box = boxes[f.joints[j]];
-                    box.minimum = glm::min(box.minimum, rest[i].position);
-                    box.maximum = glm::max(box.maximum, rest[i].position);
-                }
+        std::uint32_t end = 0;
+        for (const auto& run : runs) {
+            if (run.first < end || run.first > a.count || run.count > a.count - run.first)
+                throw std::invalid_argument("The runs of a reshaped actor must be in order and inside it");
+            end = run.first + run.count;
+            for (const auto& v : rest.subspan(run.first, run.count))
+                if (!finite(v.position) || !finite(v.normal) || !finite(v.uv) || !finite(v.tangent) || !finite(v.color))
+                    throw std::invalid_argument("Non-finite skinning rest vertex");
         }
-        cast[actor].reshaped = ++layout_;
-        record(a.first, a.count);
+        const auto grow = [&](std::span<Box> to, std::uint32_t base, std::uint32_t from, std::uint32_t until) {
+            for (auto i = a.first + from; i < a.first + until; ++i) {
+                const auto& f = influences_[i];
+                for (std::size_t j = 0; j < 8; ++j)
+                    if (f.weights[j] > 0) {
+                        auto& box = to[f.joints[j] - base];
+                        box.minimum = glm::min(box.minimum, rest_[i].position);
+                        box.maximum = glm::max(box.maximum, rest_[i].position);
+                    }
+            }
+        };
+        if (a.others.empty() || !std::ranges::equal(a.part, runs)) { // The bounds of what these runs leave alone.
+            a.part.assign(runs.begin(), runs.end());
+            a.others.assign(a.joints, {glm::vec3(std::numeric_limits<float>::max()), glm::vec3(-std::numeric_limits<float>::max())});
+            std::uint32_t from = 0;
+            for (const auto& run : runs) {
+                grow(a.others, a.base, from, run.first);
+                from = run.first + run.count;
+            }
+            grow(a.others, a.base, from, a.count);
+        }
+        std::ranges::copy(a.others, boxes.begin() + a.base);
+        a.reshaped = ++layout_;
+        for (const auto& run : runs) {
+            std::ranges::copy(rest.subspan(run.first, run.count), rest_.begin() + a.first + run.first);
+            grow(std::span(boxes).subspan(a.base, a.joints), a.base, run.first, run.first + run.count);
+            record(a.first + run.first, run.count);
+        }
         return true;
     }
     // Forget the actor's earlier pose, for example after it jumped to another place or was
@@ -489,6 +516,8 @@ class Skinning {
         std::uint64_t born{};
         bool alive{}, shown{true};
         std::uint64_t reshaped{}; // The layout() value of its last new shape. Zero for none.
+        std::vector<SkinRun> part{}; // What the last reshape() could change,
+        std::vector<Box> others{};   // and the bounds of its other vertices by joint.
     };
     struct Rows {
         std::uint32_t base, count;
