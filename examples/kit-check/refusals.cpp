@@ -11,8 +11,9 @@
 #include <engine/render/lightning.hpp>
 #include <engine/stage/stage.hpp>
 #include <algorithm>
-#include <array>
+#include <atomic>
 #include <chrono>
+#include <climits>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -40,6 +41,35 @@ struct Card {
     static inline bool open = false; // A frame is being drawn that may be refused something.
     static inline int refuse = NEVER, asked = 0;
     static inline std::vector<ComPtr<ID3D12Resource>> given;
+    // Programs that another thread has made: those of the clouds.
+    static inline const auto player = std::this_thread::get_id();
+    static inline std::atomic<int> programs{0};
+    using Compute = HRESULT(STDMETHODCALLTYPE*)(ID3D12Device*, const D3D12_COMPUTE_PIPELINE_STATE_DESC*, REFIID, void**);
+    using Graphics = HRESULT(STDMETHODCALLTYPE*)(ID3D12Device*, const D3D12_GRAPHICS_PIPELINE_STATE_DESC*, REFIID, void**);
+    static inline Compute compute = nullptr;
+    static inline Graphics graphics = nullptr;
+
+    static HRESULT STDMETHODCALLTYPE makeCompute(ID3D12Device* self, const D3D12_COMPUTE_PIPELINE_STATE_DESC* desc, REFIID id, void** out) {
+        const auto result = compute(self, desc, id, out);
+        programs += std::this_thread::get_id() != player;
+        return result;
+    }
+    static HRESULT STDMETHODCALLTYPE makeGraphics(ID3D12Device* self, const D3D12_GRAPHICS_PIPELINE_STATE_DESC* desc, REFIID id, void** out) {
+        const auto result = graphics(self, desc, id, out);
+        programs += std::this_thread::get_id() != player;
+        return result;
+    }
+    // Until another thread has made `count` programs, or nothing comes. Returns how many came.
+    static int wait(int count) {
+        using namespace std::chrono_literals;
+        for (int seen = 0, still = 0; seen < count && still < (count < INT_MAX && !seen ? 50 : 400); ++still) {
+            std::this_thread::sleep_for(5ms);
+            if (const int now = programs; now > seen)
+                seen = now, still = 0;
+        }
+        std::this_thread::sleep_for(50ms); // That thread ends.
+        return programs;
+    }
 
     static HRESULT STDMETHODCALLTYPE create(ID3D12Device* self, const D3D12_HEAP_PROPERTIES* heap, D3D12_HEAP_FLAGS flags, const D3D12_RESOURCE_DESC* desc,
                                             D3D12_RESOURCE_STATES state, const D3D12_CLEAR_VALUE* clear, REFIID id, void** out) {
@@ -65,13 +95,18 @@ struct Card {
             FAILED(factory->EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&adapter))) ||
             FAILED(D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&device))))
             throw std::runtime_error("No device to watch");
-        constexpr int place = 27; // CreateCommittedResource in ID3D12Device.
-        auto* const at = &(*reinterpret_cast<void***>(device.Get()))[place];
-        DWORD before = 0;
-        if (!VirtualProtect(at, sizeof(void*), PAGE_READWRITE, &before))
-            throw std::runtime_error("The calls of the device cannot be watched");
-        real = reinterpret_cast<Create>(std::exchange(*at, reinterpret_cast<void*>(&create)));
-        (void)VirtualProtect(at, sizeof(void*), before, &before);
+        const auto stand = [&]<class Call>(int place, Call& was, Call mine) {
+            auto* const at = &(*reinterpret_cast<void***>(device.Get()))[place];
+            DWORD before = 0;
+            if (!VirtualProtect(at, sizeof(void*), PAGE_READWRITE, &before))
+                throw std::runtime_error("The calls of the device cannot be watched");
+            was = reinterpret_cast<Call>(*at);
+            *at = reinterpret_cast<void*>(mine);
+            (void)VirtualProtect(at, sizeof(void*), before, &before);
+        };
+        stand(10, graphics, &makeGraphics); // The place of each in ID3D12Device.
+        stand(11, compute, &makeCompute);
+        stand(27, real, &create);
     }
     static std::vector<std::string> names() {
         std::vector<std::string> out;
@@ -121,11 +156,10 @@ struct Run {
     std::vector<std::string> names;
     std::vector<char> before, held, next, last; // What the window shows before that frame and after it, in the next one and in the last.
     std::string state;
-    int asked = 0;
-    // The programs of the clouds are made in the background. The first two frames wait this long for them, so that every
-    // run shows the clouds in the same frame.
-    static inline std::chrono::milliseconds pause{0};
-    bool clouds = false; // They were there in time.
+    int asked = 0, came = 0; // Pieces of memory, and programs of the clouds.
+    // The programs of the clouds are made in the background. The frame that asks for them waits for all of them, so that
+    // clouds come at the same moment in every run.
+    static inline int programs = INT_MAX;
 
     Run(const fs::path& root, const fs::path& out, const Scene& scene, int moment, Way way, int refuse, bool debug, bool shaders) {
         auto light = materials::bakeEnvironment(64, 32, std::vector<glm::vec3>(64 * 32, {.42f, .48f, .58f}), 32, 64);
@@ -179,6 +213,7 @@ struct Run {
         const auto letters = std::make_shared<render::GlyphSheet>(render::GlyphSheet{.size = 256, .coverage = std::vector<std::uint8_t>(256 * 256)});
         Panel panel;
         Card::watch();
+        Card::programs = 0;
         std::vector<std::uint8_t> texels(std::size_t(SIDE) * SIDE * 4), vents(64 * 64);
         for (std::size_t i = 0; i < vents.size(); ++i)
             vents[i] = i / 8 % 2 ? 255 : 0;
@@ -270,7 +305,7 @@ struct Run {
             render::ViewInput view{.camera = {eye, glm::normalize(aim - eye), 1.f, float(WIDE) / HIGH, .05f, 200}, .width = WIDE, .height = HIGH,
                                    .time = float(frame) / 60, .sampling = render::Sampling::temporal};
             // The last picture shows what is there and not how it came.
-            view.cut = frame == 0 || frame == moment + AFTER || (scene.haze && way == Way::given && frame == moment + 1);
+            view.cut = frame == 0 || frame == moment + AFTER || ((scene.haze || scene.sky()) && way == Way::given && frame == moment + 1);
             // A wireframe is refused before the renderer records anything.
             place.scene().materials[0].wireframe = now && way == Way::given;
             e.lastPass = now && way == Way::panel ? &panel : nullptr;
@@ -283,10 +318,8 @@ struct Run {
                 text = "No rays draw here";
             if (scene.target)
                 attempt([&] { pipeline.present(gpu::Hud().target(0, {0, 0, WIDE, HIGH})); });
-            if (scene.sky() && frame < 2)
-                std::this_thread::sleep_for(pause);
-            if (frame == 2)
-                clouds = !pipeline.openSkyState().cloudsComing;
+            if (scene.sky() && (frame == 0 || (frame == 1 && moment == 0 && Card::programs == 0)))
+                came = Card::wait(programs);
             place.scene().materials[0].wireframe = false;
             if (now)
                 asked = Card::asked, names = Card::names();
@@ -329,22 +362,19 @@ int main(int argc, char** argv) try {
     for (const auto& scene : scenes) {
         if (!only.empty() && only != scene.name)
             continue;
-        if (scene.sky() && Run::pause.count() == 0) {
-            // How long this computer takes, and then some: a run is slower while another program draws.
-            for (Run::pause = std::chrono::milliseconds(10); !Run(root, out, scene, Run::GROWS, Run::Way::plain, Card::NEVER, debug, shaders).clouds;)
-                if ((Run::pause *= 2) > std::chrono::seconds(20))
-                    throw std::runtime_error("No clouds come");
-            Run::pause = 4 * Run::pause + std::chrono::milliseconds(50);
-            std::cout << "waits " << Run::pause.count() << " ms for clouds\n";
+        if (scene.sky() && Run::programs == INT_MAX) {
+            Run::programs = Run(root, out, scene, Run::GROWS, Run::Way::plain, Card::NEVER, debug, shaders).came;
+            if (!Run::programs)
+                throw std::runtime_error("No clouds come");
         }
         for (const int moment : {0, 1, 2, Run::GROWS}) { // A history gets its memory in the second frame, and clouds come in the third.
             if (moment == 2 && !scene.sky())
                 continue;
-            const std::string where = scene.name + std::array{" at the start", " in the second frame", " with the first clouds", " while it grows"}[std::size_t(std::min(moment, 3))];
+            const std::string where = std::string(scene.name) + (moment > 2 ? " while it grows" : moment > 1 ? " with the first clouds" : moment ? " in the second frame" : " at the start");
             const Run plain(root, out, scene, moment, Run::Way::plain, Card::NEVER, debug, shaders);
             const Run given(root, out, scene, moment, Run::Way::given, Card::NEVER, debug, shaders);
-            // A first frame may ask for the clouds before it is lost. Then they come sooner than behind one that never began.
-            const Run late = scene.sky() && !moment ? Run(root, out, scene, moment, Run::Way::panel, Card::NEVER, debug, shaders) : given;
+            // Under a sky a lost frame may have asked for the clouds first, and it has seen where the rain falls.
+            const Run late = !scene.sky() ? given : Run(root, out, scene, moment, moment ? Run::Way::refused : Run::Way::panel, moment ? 0 : Card::NEVER, debug, shaders);
             adapter = plain.adapter;
             for (const auto& text : plain.said)
                 if (!text.empty())

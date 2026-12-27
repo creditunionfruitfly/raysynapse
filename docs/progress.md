@@ -4,11 +4,11 @@
 
 ## Go on after a frame without memory
 
-27 December 2026 · [Go on after a frame without memory](graphics-failures.md#go-on-after-a-frame-without-memory), [how it works](engineering/how-it-works.md#the-report-of-a-stopped-graphics-card) · Direct3D 12 on an RTX 4090 · 480 × 270 · Compared with `c9057350`
+27 December 2026 · [Go on after a frame without memory](graphics-failures.md#go-on-after-a-frame-without-memory), [how it works](engineering/how-it-works.md#the-report-of-a-stopped-graphics-card) · Direct3D 12 on an RTX 4090 · 480 × 270 · Compared with `5fad949f`
 
 **Outcome.** When the graphics card refuses memory while a frame is recorded, that frame is lost and the next one draws. Before, no later frame could draw at all, so a game had to end or make a new `Pipeline`.
 
-**How it was checked.** `kit-check-refusals` refuses every piece of memory that a frame asks for, one at a time and then all of them. It does so in the first two frames and in one where four bodies, a fire and larger painted pictures arrive. The next ten frames follow, the last one after a cut.
+**How it was checked.** `kit-check-refusals` refuses every piece of memory that a frame asks for, one at a time and then all of them. It does so in the first two frames and in one where four bodies, a fire and larger painted pictures arrive. Under an open sky it also does so in the frame with the first clouds, and in one that brings night, another quality, or a storm with rain, lightning and wet ground. The next ten frames follow, the last one after a cut.
 
 | Scene | Refusals | Main: no later frame draws | Main: only the name is missing | Now |
 |---|---:|---:|---:|---:|
@@ -35,6 +35,8 @@ The names of what ended a game: the poses of bodies, painted pictures, flames, s
 | Answers about hidden objects and clusters | None is expected from the lost frame |
 | Farthest depth | Not used in the next frame, as after a cut |
 | Gas | Starts again, and its pattern is sent again |
+| Light of the sky, clouds and stars | Go on from the plan of the frame before. Images that the lost frame replaced come back |
+| Shelter from rain, wet ground and cloud shadow in the air | Drawn and copied again |
 | Letters of a font | Sent again |
 
 TRIALS

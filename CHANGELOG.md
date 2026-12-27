@@ -29,7 +29,7 @@ Notable changes to the RaySynapse developer preview are recorded here.
 
 ### Fixed
 
-- On Windows a game goes on when the [graphics card has no memory](docs/graphics-failures.md#go-on-after-a-frame-without-memory) for one frame. That frame still throws, and the error now names what was missing. Before, a refusal for a new body, a painted picture, a fire or fog meant that no later frame could draw.
+- On Windows a game goes on when the [graphics card has no memory](docs/graphics-failures.md#go-on-after-a-frame-without-memory) for one frame. That frame still throws, and the error now names what was missing. Before, a refusal for a new body, a painted picture, a fire, fog, clouds or rain meant that no later frame could draw.
 - A game in the browser could stop with a memory error when the browser refused one of its shaders. It now goes on. This goes for C++ games and for the TypeScript package.
 - When the graphics driver refuses a shader in a browser, the game now [says which one](docs/graphics-failures.md#when-it-fails) and goes on, with a fuller shader or without its surfaces. `Pipeline::programState()` and `renderer.stats.programs` tell your game.
 - In a browser the shadows of dense models from [virtual geometry](docs/virtual-geometry.md) were too coarse in the first frame that drew them. They now begin with the detail of every other frame.
