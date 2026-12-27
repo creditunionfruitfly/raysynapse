@@ -43,6 +43,7 @@ static const uint PART_CONTACT_LAMPS=32768u; // And those of lamps. See lampCont
 static const uint PART_SURFACE=4096u; // The reflection pass alone: only the surface it records. No other frame has it.
 static const uint PART_WEATHER=65536u; // Wet, snowy and dusty surfaces. See weather-ground.slang. Never on without a frame that needs it.
 static const uint PART_AIR=131072u; // The clear air, clouds and weather in front of surfaces. Never on without Quality::openSky or Quality::weather.
+static const uint PART_FLASH=262144u; // A bolt of lightning that shines on surfaces. Browsers only. See open-sky-flash-surface.slang.
 static const uint PART_LAYERS=32768u; // A layer of the picture. With PART_SURFACE nothing else. See layerParts.
 #ifdef WEB
 [[vk::constant_id(14)]] const uint cameraParts = 61407u;

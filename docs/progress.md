@@ -2,6 +2,33 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Lightning lights land, walls and wet streets
+
+27 December 2026 · [Open sky](open-sky.md) · [How it works](engineering/how-it-works.md) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** A strike lights what stands around it, brighter near it, with the shade of houses within 40 metres of the camera. Without a flash a browser takes the same time as before. With one it takes about 1.4 ms more, which misses the limits of 1.0 ms on `medium` and 0.7 ms on `low`. Storms flash at most 30 times a minute, for up to a second each.
+
+Whole frames at 1920 × 1080, a wet street with the strike behind the houses, in turns with the build before. The control is a copy of that build. Medians of 23 or 24 turns. Other work ran on the laptop.
+
+| Level | Frame before | More with this light | Control |
+|---|---:|---:|---:|
+| `medium`, no flash | 26.9 ms | -0.34 ms | -0.08 ms |
+| `medium`, flash | 29.7 ms | 1.41 ms | -0.04 ms |
+| `low`, no flash | 25.7 ms | -0.11 ms | -0.13 ms |
+| `low`, flash | 27.0 ms | 1.40 ms | 0.02 ms |
+
+The laptop was warm. Cool, the same frame with a flash took 18.8 ms before, and an earlier build of this light added 1.23 ms. Of the 1.56 ms of a build before the last savings, reading the shade took about 0.5 ms, the light of the channel on surfaces 0.3 ms and the rest 0.75 ms. Only 8 of 24 turns were steady enough for that.
+
+Direct3D 12 draws with one program for all frames, so the light costs a little without a flash too. Builds on this Mac with the code always in say 0.15 to 0.2 ms.
+
+**One flash, frame by frame,** at 960 × 540 and 60 frames a second. No program, buffer or texture is made during it. After its end the kerb is as bright as before its last tenth of a second, and stays so. Dark specks in the wet road stood for about five frames, because its mirror mixes with the frames before. Now the picture keeps less of them while a flash rises, and two frames have some.
+
+**Spots in calm water.** Below a strike 15 km away, the light in mirrors rose and fell by 70 % from texel to texel. The lit strip under the cloud is thinner than a texel. With its mean over three degrees of height 20 % is left, with 93 % of the light.
+
+**Crawlers.** Storms got a thicker anvil, and channels along it ran inside of it. They follow its underside again.
+
+**Not checked.** A Direct3D 12 device. The C++ passes a type check for Windows and the shaders translate to HLSL.
+
 ## No black moment between night and day
 
 27 December 2026 · [Open sky](open-sky.md) · Chromium WebGPU · MacBook Air M5

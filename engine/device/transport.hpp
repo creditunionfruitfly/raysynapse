@@ -759,6 +759,9 @@ enum CameraPart : unsigned {
     // The clear air, clouds and weather in front of surfaces and in the sun. Outside PART_ALL, for games with an open sky
     // or with weather only.
     PART_AIR = 131072,
+    // The light of a bolt of lightning on surfaces, for the frames in which one shines. Until a browser has compiled this
+    // version, the one without it draws. Outside PART_ALL.
+    PART_FLASH = 262144,
     PART_ALL = 4095 | PART_CUTAWAYS | PART_CONTACT | PART_CONTACT_LAMPS,
     // The reflection pass alone: the program ends with the surface that it records. No camera has it.
     PART_SURFACE = 4096,
@@ -773,7 +776,7 @@ inline unsigned layerParts(unsigned camera, int debug) {
         return 0;
     if (debug < int(PictureLayer::light))
         return (camera & (PART_COATS | PART_DETAIL | PART_CUTAWAYS | PART_WEATHER | PART_AIR)) | PART_RARE | PART_SURFACE | PART_LAYERS;
-    return camera | PART_RARE | PART_LAYERS;
+    return (camera & ~PART_FLASH) | PART_RARE | PART_LAYERS;
 }
 // The parts that lead to the surface of a pixel, of those a frame needs.
 inline unsigned surfaceParts(unsigned camera) {
@@ -784,9 +787,9 @@ inline unsigned surfaceParts(unsigned camera) {
 // `lamps` is lights::detail::general of the list it reads. `coats` says that a surface of the scene
 // has a clear coat or grain, `fog` that the frame may have volumetric fog. `probes` says that the
 // frame has probe light. Drop PART_PROBES for surfaces that the light points stand for. `weather` says that the air
-// buffer holds the state of the ground, `air` that the pipeline has an open sky or weather.
+// buffer holds the state of the ground, `air` that the pipeline has an open sky or weather, `flash` that a bolt shines.
 inline unsigned cameraParts(const Constants& frame, const std::span<const uint32_t>* pages, bool bodies, bool lamps,
-                            bool coats, bool fog, bool probes, bool weather = false, bool air = false) {
+                            bool coats, bool fog, bool probes, bool weather = false, bool air = false, bool flash = false) {
     const bool parallel = frame.vp[0].w == 0 && frame.vp[1].w == 0 && frame.vp[2].w == 0;
     const bool point = glm::any(glm::greaterThan(glm::vec3(frame.pointIntensity), glm::vec3(0)));
     const bool sun = pages && pages->size() > 4 && (*pages)[4] != 0;
@@ -803,7 +806,7 @@ inline unsigned cameraParts(const Constants& frame, const std::span<const uint32
            (lists ? PART_LAMP_LISTS : 0u) | (coats ? PART_COATS : 0u) | (effects ? PART_EFFECTS : 0u) |
            (frame.finishBloom.w >= 4 || frame.reserved[3].w != 0 ? PART_DETAIL : 0u) | (probes ? PART_PROBES : 0u) |
            (frame.cutaways[0].place.w > 0 ? PART_CUTAWAYS : 0u) | (frame.contact.z > 0 ? PART_CONTACT : 0u) |
-           (frame.contact.w > 0 ? PART_CONTACT_LAMPS : 0u) | (weather ? PART_WEATHER : 0u) | (weather || air ? PART_AIR : 0u);
+           (frame.contact.w > 0 ? PART_CONTACT_LAMPS : 0u) | (weather ? PART_WEATHER : 0u) | (weather || air ? PART_AIR : 0u) | (flash ? PART_FLASH : 0u);
 }
 // What the whole program of a browser holds beside PART_ALL, for a pipeline with an open sky or with weather. It draws
 // while the browser compiles a shorter one, and always where there is none: surfaces that blend, cut-outs with samples.

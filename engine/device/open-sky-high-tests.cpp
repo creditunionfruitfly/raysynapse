@@ -215,6 +215,103 @@ void bolts() {
     expect(gpu::flashSeen({}, gpu::skyFrame({}), {}) == glm::vec3(0), "nothing without a flash");
 }
 
+// What surfaces and drops get of a flash.
+void flashOnSurfaces() {
+    OpenSky sky;
+    sky.air.seaLevel = -40;
+    sky.clouds.storms[1] = {.x = 3000, .z = -2000, .radius = 4000, .flashes = 30};
+    sky.lightning.bolts = 1;
+    const auto storm = skyStorm(sky, 1);
+    const double when = flashes(storm, 0, 600).at(0).start + .05;
+    const auto lit = flashLights(storm, when);
+    const auto light = [&](const OpenSky& s, double seconds) {
+        return gpu::flashLight(gpu::flashPlaces(skyStorm(s, 1), seconds, s.air.seaLevel, gpu::flashUnit(s)), gpu::skyFrame(s), s.air);
+    };
+    const auto l = light(sky, when);
+    expect(std::abs(l.shares.x - lit.below) < 1e-6f && std::abs(l.shares.y - lit.within - gpu::flashBack * lit.below) < 1e-6f,
+           "the light from below the cloud, and that from in it and from its lit underside");
+    expect(glm::distance(glm::vec3(l.places[4]), lit.foot) < .01f && glm::distance(glm::vec3(l.places[3]), lit.base) < .01f, "metres of the scene");
+    // Its lux beside those of the sun, whose light above the air is OpenSky::sunlight.
+    const glm::vec3 color(l.shares.z, l.shares.w, l.more.x);
+    const double lux = lit.intensity, grey = glm::dot(glm::dvec3(color), detail::skyLuma);
+    expect(std::abs(grey / (lux * sky.sunlight / detail::sunLux) - 1) < .05, "in the unit of the sun: " + std::to_string(grey / (lux * sky.sunlight / detail::sunLux)));
+    // Around a camera it falls with the distance, faster than by its square where the air is thick.
+    const auto around = [&](const gpu::FlashLight& f, float away) { return gpu::flashAround(f, lit.foot + glm::vec3(away, 1, 0)); };
+    expect(around(l, 100) > 5 * around(l, 1000) && around(l, 1000) > 3 * around(l, 4000) && around(l, 4000) > 0, "less far away");
+    auto other = sky;
+    other.air.visibility = 2000;
+    expect(around(light(other, when), 4000) < .5f * around(l, 4000), "and in haze");
+    other = sky, other.sunlight = 8;
+    expect(std::abs(light(other, when).shares.w / l.shares.w - 2) < 1e-3f, "a brighter unit of light");
+    other = sky, other.lightning.ground = .5f;
+    expect(std::abs(light(other, when).shares.x / l.shares.x - .5f) < 1e-3f, "what the game chooses");
+    // Rain and haze around a camera shine as well: brighter the thicker they are, never brighter than their light allows. `w`
+    // is what they send on, and 1/2pi all of it.
+    const auto shine = [&](const OpenSky& s, float falls) {
+        const auto places = gpu::flashPlaces(skyStorm(s, 1), when, s.air.seaLevel, gpu::flashUnit(s));
+        return gpu::flashLight(places, gpu::skyFrame(s), s.air, falls).more;
+    };
+    const auto dry = shine(sky, 0), wet = shine(sky, .002f), dense = shine(sky, 1);
+    constexpr float whole = 1 / 6.2831853f;
+    expect(dry.w > 0 && wet.w > 1.5f * dry.w && dry.w < .25f * whole, "rain shines more than clear air");
+    expect(dense.w <= 1.0001f * whole && wet.y > dry.y && wet.z < dry.z, "and takes that light from the beam");
+    const auto falls = [&](glm::dvec3 p) { return gpu::fallsAround(sky.clouds, sky.air, p); };
+    expect(std::abs(falls({3000, 0, -2000}) - weather::rainLoss(40)) < 1e-6 && falls({9000, 0, -2000}) == 0 && falls({3000, 5000, -2000}) == 0,
+           "below the storm, not beside it and not above");
+    // As a part of the light of the sky.
+    {
+        const auto wetter = [&](float fall) {
+            return gpu::flashLight(gpu::flashPlaces(skyStorm(sky, 1), when, sky.air.seaLevel, gpu::flashUnit(sky)), gpu::skyFrame(sky), sky.air, fall);
+        };
+        const auto rain = wetter(.002f);
+        const glm::vec3 eye = lit.foot + glm::vec3(900, 2, 0), to(-1, 0, 0);
+        const auto s = gpu::flashSky(rain, eye, 3);
+        expect(std::abs(s.color.y / rain.shares.w - 3) < 1e-4f && glm::distance(glm::vec3(s.places[4]) + eye, lit.foot) < .01f, "exposed, and from the camera");
+        // The mean along a way, beside a sum of many steps.
+        const glm::vec3 a = s.places[3], b = s.places[4], d = glm::normalize(glm::vec3(-1, .3f, .2f));
+        double sum = 0;
+        for (int i = 0; i < 400; ++i)
+            for (int k = 0; k < 200; ++k) {
+                const glm::vec3 off = d * float((i + .5) * 900 / 400) - glm::mix(a, b, float((k + .5) / 200));
+                sum += 1 / (glm::dot(off, off) + 1e4) / 80000;
+            }
+        float away = 0;
+        expect(std::abs(gpu::flashAlong(d, 900, a, b, 1e4f, away) / sum - 1) < .5, "light along a way through rain, near enough for a soft glow");
+        const auto dome = [&](const gpu::FlashSky& f, glm::vec3 way) { return gpu::flashDome(f, glm::normalize(way)); };
+        expect(dome(s, {-1, .2f, 0}) > 2 * dome(s, {1, .2f, 0}) && dome(s, {1, .2f, 0}) > 0 && dome(s, {0, -1, 0}) == 0, "brighter toward the strike, dark below");
+        // The lit underside 15 km away is a stripe as high as a texel. Between texels it must not break into spots.
+        gpu::FlashSky distant;
+        distant.color = {1, 1, 1, 3e-5f};
+        for (int k = 0; k < 5; ++k)
+            distant.places[k] = {-12000, std::array{5000.f, 3500.f, 2200.f, 1200.f, -60.f}[k], 9000, k == 0 ? 1.f : 0.f};
+        const auto texel = [&](glm::ivec2 i) {
+            const glm::vec2 p = (glm::vec2(i) + .5f) * (2 / 127.f) - 1.f;
+            return dome(distant, {p.x, 1 - std::abs(p.x) - std::abs(p.y), p.y});
+        };
+        float least = 1e9f, most = 0;
+        for (int k = -20; k <= 20; ++k) {
+            const float turn = std::atan2(9000.f, -12000.f) + .0025f * float(k);
+            glm::vec3 p(std::cos(turn), .08f, std::sin(turn));
+            p /= std::abs(p.x) + std::abs(p.y) + std::abs(p.z);
+            const glm::vec2 at = (glm::vec2(p.x, p.z) + 1.f) * 63.5f - .5f, part = glm::fract(at);
+            const glm::ivec2 i(glm::floor(at));
+            const float shown = glm::mix(glm::mix(texel(i), texel(i + glm::ivec2(1, 0)), part.x), glm::mix(texel(i + glm::ivec2(0, 1)), texel(i + 1), part.x), part.y);
+            least = std::min(least, shown), most = std::max(most, shown);
+        }
+        expect(least > .75f * most, "no spots in a mirror below a distant flash");
+        const auto matte = [&](const gpu::FlashSky& f, glm::vec3 n) { return f.matte.x + glm::dot(glm::vec3(f.matte.y, f.matte.z, f.matte.w), n); };
+        expect(matte(s, to) > 1.2f * matte(s, -to) && matte(s, {0, 1, 0}) > matte(s, {0, -1, 0}), "so a wall that faces it gets more");
+        expect(matte(s, {0, 1, 0}) > 1.3f * matte(gpu::flashSky(wetter(0), eye, 3), {0, 1, 0}), "and more in rain");
+        expect(gpu::flashSky({}, eye, 3).color == glm::vec4(0) && gpu::flashSky({}, eye, 3).matte == glm::vec4(0), "nothing without a flash");
+        const auto head = gpu::flashHead(rain);
+        expect(head.base.w == 1 && std::abs(head.color.y - rain.shares.x * rain.shares.w) < 1e-6f * head.color.y && gpu::flashHead({}).base.w == 0, "the channel");
+    }
+    // Zero in all words says that there is none.
+    const auto none = [&](const gpu::FlashLight& f) { return f.shares == glm::vec4(0) && f.more == glm::vec4(0) && gpu::flashAround(f, {}) == 0; };
+    other.lightning.ground = 0;
+    expect(none(light(other, when)) && none(light(sky, when - 1)) && none(gpu::FlashLight{}), "none");
+}
+
 void rain() {
     gpu::RainFall r;
     r.windAloft = {13, 0}, r.base = 1500, r.speed = 6.5f;
@@ -293,6 +390,7 @@ int main(int count, char** words) {
     optics();
     rain();
     bolts();
+    flashOnSurfaces();
     packing();
     maps();
     if (!failures)

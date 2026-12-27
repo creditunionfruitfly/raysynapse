@@ -198,6 +198,16 @@ void shelter() {
     expect(lean.x > .3f && lean.x <= .5f && lean.y == 0, "rain leans with the wind");
     expect(glm::length(detail::fallLean({.temperature = -5, .precipitation = 1, .wind = {20, 0}}, weather::derive({.temperature = -5, .precipitation = 1, .wind = {20, 0}}))) <= .301f, "snow leans less");
     const auto view = detail::shelterView(nullptr, {101, 5, -33}, lean);
+    // The shade of a bolt: which way it is, and how steep a line from the ground here to its ends is.
+    static_assert(detail::shadeAt == 8 * 225800, "FLASH_SHADE in weather-shelter.slang and weather-rain.slang");
+    const auto shade = detail::shadeHead(view, {10, 2, 5}, {10, 1200, -495}, {10, 0, -495});
+    const auto number = [&](std::size_t i) { return std::bit_cast<float>(shade[i]); };
+    expect(std::abs(number(0)) < 1e-6f && number(1) == -1 && std::abs(number(8) - 1198 / 500.f) < 1e-3f && number(10) == 0 && number(9) == .25f * number(8), "shade of a bolt");
+    expect(shade == detail::shadeHead(view, {10.4f, 2.3f, 4.6f}, {10, 1200, -495}, {10, 0, -495}) &&
+               shade != detail::shadeHead(view, {12, 2, 5}, {10, 1200, -495}, {10, 0, -495}),
+           "a camera that moves less than a metre keeps the shade of a flash");
+    const auto close = detail::shadeHead(view, {10, 2, 5}, {10, 1200, 5}, {10, 0, 5});
+    expect(std::bit_cast<float>(close[0]) == 1 && std::bit_cast<float>(close[8]) == 8, "and of one straight above");
     const auto m = detail::shelterMatrix(view);
     // A drop that falls stays at its place in the map.
     const glm::vec3 a{95, 12, -30}, b = a + 7.f * glm::vec3(view.lean.x, -1, view.lean.y);

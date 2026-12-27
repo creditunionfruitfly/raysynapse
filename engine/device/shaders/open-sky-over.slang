@@ -62,11 +62,12 @@ CloudResult psCloudsWhole(SkyVarying i) {
 // falls: extinction per kilometre of the rain around the eye.
 float4 cloudsOver(Texture2D<uint2> clouds,Texture2D<float4> places,float2 uv,float far,float falls) {
     float ends; float4 c=cloudMix(clouds,uv,over.rays.xy,over.rays.zw,far>RAY_LAND && far<1e5 ? 1. : 0.,ends), p=places.SampleLevel(smooth,uv+over.spot.xy,0);
-    if(far>=1e5 || c.a>=1.) return float4(c.rgb+p.z*over.flash.rgb,c.a);
+    // A flash shines in all that lies before the surface: p.w is its light in a kilometre from the first cloud or rain on.
+    float3 flash=(far>=1e5 ? p.z : min(p.z,max(0.,far-p.y)*p.w))*over.flash.rgb;
+    if(far>=1e5 || c.a>=1.) return float4(c.rgb+flash,c.a);
     // Thinned evenly from the first cloud on, so that the mean place is right.
     // A ray that ended at the land knows it already.
     float thin=saturate(1.02-1.02*exp(-max(0.,far-p.y)/max(.01,p.x-p.y))), share=lerp(thin,1.,ends);
-    float3 flash=p.z*over.flash.rgb*share;
     // Before what stands near, rays go on into the clouds or end a little behind it, half of what they found on each side of
     // their mean place. Neither tells what the rain in between hides. That is even so close to the eye, so it is known.
     if(far<RAY_LAND && falls>0.) {

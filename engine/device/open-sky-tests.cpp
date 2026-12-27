@@ -1234,12 +1234,58 @@ void clouds() {
                 }
             return CloudLamp{};
         };
+        const auto surfaces = [&] { // What the head of the map of cloud shadow says about it.
+            for (const auto& p : work.clouds.list.before)
+                if (p.program == CLOUD_SHADOW_HEAD) {
+                    CloudHead h;
+                    std::memcpy(&h, work.clouds.list.constants.data() + p.uses[0].id, sizeof(h));
+                    return h.flash;
+                }
+            return FlashHead{.color = glm::vec4(-1), .base = glm::vec4(-1)};
+        };
+        const auto given = [&] { return work.light.back().flash[0]; };
         expect(!work.clouds.bolts.empty() && work.clouds.bolts.size() <= boltMost, "a bolt has lines");
+        expect(surfaces().color.y > 0 && surfaces().base.w == 1 && work.lightning().y > 0, "and lights surfaces and drops");
+        expect(given().y > 0 && work.now.shine.blend, "and the light of the sky, at once");
         expect(lamp().flash[0].w > 0 && lamp().flash[4].w > 0 && work.clouds.over.flash.g > 0, "and lights clouds");
+        // Views beside the window get the same flash, also one that starts with it, one drawn before the window and a small one.
+        {
+            const auto light = work.clouds.lightning;
+            const auto head = surfaces();
+            const auto drops = work.lightning();
+            const auto clouds = lamp().flash;
+            const auto tier = sky.tier;
+            const auto same = [&](unsigned slot, glm::uvec2 size, const char* what) {
+                sky.time = first.start + .05 - 1 / 60.;
+                step(slot, size);
+                expect(work.clouds.on && work.clouds.lightning.shares == light.shares && work.clouds.lightning.more == light.more && work.clouds.lightning.places == light.places &&
+                           work.lightning() == drops, std::string("the same shares in ") + what);
+                const auto strike = flashHead(work.clouds.lightning);
+                expect(strike.color == head.color && strike.base == head.base && strike.foot == head.foot && surfaces().base.w == -1,
+                       std::string("the same bolt on surfaces, from the map that the window has written, in ") + what);
+                expect(size.x < 256 || lamp().flash == clouds, std::string("the same light in the clouds of ") + what);
+                expect(!work.now.shine.blend, std::string("and the light of the sky, which has the flash already, is left alone by ") + what);
+            };
+            same(1, {512, 512}, "a second view");
+            work.clouds.release(2), shown.erase(2);
+            same(2, {512, 512}, "a view that starts in a flash");
+            same(2, {128, 128}, "a small view");
+            sky.tier = render::SkyTier::high;
+            same(1, {512, 512}, "a view that is drawn before the window in a new tier");
+            sky.tier = tier;
+            int alone = 0; // Frames until another view writes that map, once the window no longer draws.
+            for (; alone < 40 && surfaces().base.w != 1; ++alone)
+                sky.time = first.start + .05 - 1 / 60., step(1, {512, 512});
+            expect(alone > 1 && alone <= 14, "without the window the next view takes over: " + std::to_string(alone));
+            step(1, {512, 512});
+            sky.time = first.start + .05 - 1 / 60.;
+            step(0, {1920, 1080}, true);
+        }
         sky.time = first.start + 1.2;
         step(0, {1920, 1080});
         if (render::flashLights(storm, sky.time).intensity <= 0)
-            expect(work.clouds.bolts.empty() && lamp().flash[0].w == 0 && work.clouds.over.flash == glm::vec4(0), "nothing is left of it");
+            expect(work.clouds.bolts.empty() && lamp().flash[0].w == 0 && work.clouds.over.flash == glm::vec4(0) && surfaces().base.w == 0 && work.lightning() == glm::vec3(0) &&
+                       given() == glm::vec4(0) && work.now.shine.blend, "nothing is left of it, and the light of the sky is mixed without it");
         sky = calm;
         step(0, {1920, 1080});
         expect(work.clouds.bolts.empty() && work.clouds.over.flash == glm::vec4(0), "no storm, no lightning");

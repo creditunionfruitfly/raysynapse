@@ -17,8 +17,9 @@ float flashStretch(float3 p,float3 a,float3 b,float wide,out float3 near) {
 // channel is wide. away: how close the ray comes to it there.
 float flashAlong(float3 p,float3 d,float s0,float s1,float3 a,float3 b,float wide,out float away) {
     float3 v=b-a, to=a-p; float size=max(1e-3,length(v)); v/=size;
-    float c=dot(d,v), slant=max(.02,1.-c*c), x=dot(to,d), y=dot(to,v), closest=(x-c*y)/slant;
-    float beside=sqrt(max(0.,dot(to,to)-(x*x-2.*c*x*y+y*y)/slant)+wide); slant=sqrt(slant);
+    // Written so that a ray along the channel is right too: a coarse limit there is a dark disc in the sky.
+    float c=dot(d,v), slant=1.-c*c+1e-6, y=dot(to,v), off=dot(to,d)-c*y, closest=off/slant;
+    float beside=sqrt(max(0.,dot(to,to)-y*y-off*off/slant)+wide); slant=sqrt(slant);
     float s=clamp(closest,s0,s1), along=dot(p+d*s-a,v), l=slant*(s0-closest)/beside, r=slant*(s1-closest)/beside;
     away=beside*sqrt(1.+slant*slant*(s-closest)*(s-closest)/(beside*beside));
     float sum=sign(r)*log(abs(r)+sqrt(r*r+1.))-sign(l)*log(abs(l)+sqrt(l*l+1.));
@@ -37,20 +38,5 @@ FlashFall flashFall(float3 p,Rows<6> places,float wide) {
     }
     o.away=max(1e-4,length(o.to)); o.to/=o.away;
     return o;
-}
-// Thousands of lux on a face with the normal n, for each unit of FlashPlaces::color. cloud: what the cloud lets through
-// of the part that shines in it. That part arrives from the whole underside, so it knows no direction.
-float flashOnGround(float3 p,float3 n,float4 places[6],float cloud) {
-    float light=0.; float3 near;
-    if(places[4].w>0.) {
-        // The upper part of the channel lights level ground most.
-        [unroll] for(int k=0;k<3;++k) {
-            float3 a=lerp(places[4].xyz,places[5].xyz,k/3.), b=lerp(places[4].xyz,places[5].xyz,(k+1)/3.);
-            float mean=flashStretch(p,a,b,1e-4,near); float3 to=.5*(a+b)-p;
-            light+=places[4].w/3.*mean*max(0.,dot(n,normalize(to)));
-        }
-    }
-    [unroll] for(int k=0;k<3;++k) if(places[0].w>0.) light+=places[0].w*flashStretch(p,places[k].xyz,places[k+1].xyz,1.,near)*cloud*(.6+.4*n.y);
-    return light*places[2].w;
 }
 #endif

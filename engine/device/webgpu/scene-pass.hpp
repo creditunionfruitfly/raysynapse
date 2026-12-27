@@ -120,13 +120,15 @@ class Versions {
             made[ALL] = {make(ALL, {true, true}), {true, true}};
     }
     const Sides& whole() const { return made.at(ALL).sides; }
-    // `drawn` holds the sides of the surfaces that this program is about to draw.
-    const Sides& pick(unsigned parts, Drawn drawn) {
-        const auto* version = ready(parts, drawn);
+    // `drawn` holds the sides of the surfaces that this program is about to draw. `soon`: parts that a later frame may need
+    // at once, so the browser compiles them ahead.
+    const Sides& pick(unsigned parts, Drawn drawn, unsigned soon = 0) {
+        const auto* version = ready(parts, drawn, soon);
         return version ? *version : whole();
     }
-    // The version, or null while the browser compiles it. It holds the drawn sides alone.
-    const Sides* ready(unsigned parts, Drawn drawn) {
+    // The version, or null while the browser compiles it. It holds the drawn sides alone. The light of a bolt is over
+    // before anybody misses it, so without that version the one for the frames around it draws.
+    const Sides* ready(unsigned parts, Drawn drawn, unsigned soon = 0) {
         auto& version = made[parts];
         const Drawn missing{drawn[0] && !version.made[0], drawn[1] && !version.made[1]};
         if (missing[0] || missing[1]) {
@@ -138,7 +140,12 @@ class Versions {
                 }
         }
         const auto done = [&](unsigned side) { return !drawn[side] || version.sides[side].ready(); };
-        return wait || (done(0) && done(1)) ? &version.sides : nullptr;
+        const bool here = wait || (done(0) && done(1));
+        if (here && (soon & ~parts))
+            (void)ready(parts | soon, drawn);
+        if (!here && (parts & gpu::detail::PART_FLASH))
+            return ready(parts & ~gpu::detail::PART_FLASH, drawn);
+        return here ? &version.sides : nullptr;
     }
 
   private:

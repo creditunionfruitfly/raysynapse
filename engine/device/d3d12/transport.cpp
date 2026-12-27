@@ -2949,6 +2949,7 @@ struct Pipeline::Impl {
         if (fog.ready() && !fogged)
             fog.disable(outputSlot);
         const bool clear = opened && effects.measurement != Measurement::illuminance && effects.finish.debug != Finish::layers;
+        const auto lightning = opened ? openSky.lightning() : glm::vec3(0);
         bool reflectReady = false; // The reflections of this view are there to read.
         bool measured = false;     // The surfaces that draw now find the distance of the solid scene in the second table.
         const auto secondTable = [&](bool reflections) {
@@ -2991,7 +2992,10 @@ struct Pipeline::Impl {
                     drawWith(active, ids, shader < 0 ? states.caster : states.hosts[size_t(shader)].caster, nullptr, above->ranges);
                 });
             });
-            if (drawn)
+            const auto strike = opened ? openSky.strike() : detail::FlashHead{};
+            if (strike.base.w > 0)
+                falling.shade(context, list, outputSlot, detail::shadeHead(above->place, packet.camera.eye, strike.base, strike.foot), drawn, &slot);
+            if (drawn || strike.base.w > 0)
                 rebind();
         }
         if (states.fogVolume) {
@@ -3595,7 +3599,7 @@ struct Pipeline::Impl {
         if (raining) {
             auto rain = packet.weather.drops;
             const float gain = frame.reserved[1].x;
-            rain.frame.ambient = {exposed.ambient * gain, gain * (opened ? frame.reserved[0].w : effects.environmentScale)};
+            rain.frame.ambient = {(exposed.ambient + lightning) * gain, gain * (opened ? frame.reserved[0].w : effects.environmentScale)};
             for (unsigned i = 0; hasEnvironment && i < 4; ++i)
                 rain.frame.around[i] = {skyAround[i], 0};
             WeatherPass::Lights in{.frame = base, .pageTable = localData->GetGPUVirtualAddress() + render::lights::MAX_BYTES, .air = air.address(),

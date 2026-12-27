@@ -285,6 +285,7 @@ float3 occlusionScale(float4 previous,bool parallel,float slope,float3 albedo,fl
 #endif
 #ifdef OPEN_AIR
 #include "weather-surface.slang"
+#include "open-sky-flash-surface.slang"
 // Whether something in the air lies in front of surfaces.
 bool airOn() {
 #ifndef VOLUME_FOG
@@ -1035,6 +1036,18 @@ Result psScene(Varying i,bool front:SV_IsFrontFace
     if(useGrid) diffuse=0;
 #endif
     float3 glossy=0;
+#ifdef OPEN_AIR
+    [branch] if(a.detail.w==0. && airFlashes()) {
+        float inside=s.ao; // Rooms stay dark, as far as something knows where they are.
+#ifdef BAKED_LIGHT
+        inside*=saturate(3.*baked.sky);
+#endif
+#ifdef DIFFUSE_GRID
+        inside*=saturate(3.*field.sky);
+#endif
+        diffuse+=airFlash(i.position,matteNormal(s),unit(i.normal)*(front?1.:-1.))*inside;
+    }
+#endif
 #ifdef PHOTOMETRIC
     bool meter=holds(PART_RARE) && frame.reserved[0].y==1;
     bool nearBody=false;

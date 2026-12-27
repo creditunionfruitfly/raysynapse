@@ -66,9 +66,10 @@ uint2 airPack(float3 light,float3 left) {
 //   4 share of the light outside of the map, and what is left of the light of the sky below the clouds
 //   5 metres to add to x and z before looking it up              6 and 7 even light that comes through them instead
 //   8 lowest and highest place of the low clouds in kilometres above the sea   7.y and 9 even light above them
+//   10 to 15 a bolt of lightning at this moment, gpu::detail::FlashHead. See open-sky-flash-surface.slang.
 // It repeats, so its texels rest in the moving air while the camera goes on. See cloudPack for a texel. The count of
 // texels along a side is a power of two.
-static const uint CLOUD_HEADER=10u;
+static const uint CLOUD_HEADER=16u, FLASH_AT=10u;
 
 #ifndef FOG_PASS
 // The scene passes read the volume of the view being drawn. A pipeline without fog binds a

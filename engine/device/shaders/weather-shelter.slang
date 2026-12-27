@@ -8,6 +8,7 @@
 // A texel is a height in 16 bits, four to an element. 0 stands for nothing at all. After them come 96 x 96 squares of a
 // metre, two to an element: the lowest height on them and those around them, and the highest in the upper bits. Last comes
 // for each texel the share that rain reaches on a level SHELTER_LEVEL above that lowest height, eight to an element.
+// Behind all that lies FLASH_SHADE, the shade of a bolt of lightning, which holds only while one shines. See flashOpen.
 static const uint SHELTER_HEADER=8u, SHELTER_SQUARE=8u;
 static const float SHELTER_LEVEL=.4;
 
@@ -111,5 +112,30 @@ float shelterOpen(Shelter s,float3 p,float lift,float3 face) {
     float all=smoothstep(0.,1.,sum);
     if(face.y>=.5) all=lerp(shelterFoot(sum,reach/(s.scale*n)),all,shelterTall(above));
     return lerp(1.,all,border);
+}
+
+// How much of the channel of a bolt a place sees, from its upper end down. csShade fills the map in the frames of a flash.
+// Its header, 6 elements:
+//   0 the way toward the channel   1 middle of the map in metres   2 lowest height and metres between it and the highest
+//   3 the height of the eye        4 how steep a line from here rises to the upper end of the channel, and to a quarter of
+//                                    the way up   5 the same for the lower end
+// Then 192 x 192 texels of half a metre, whose rows point toward the channel. An element has a texel and the one behind it
+// on that way: in 16 bits the height below which nothing of the channel is seen, and how much higher three quarters and all
+// of it are, as the root of a share of 64 metres in 8 bits each.
+static const uint FLASH_SHADE=225800u, SHADE_ACROSS=192u, SHADE_HEADER=6u; // detail::shadeAt.
+float3 shadeEdges(uint v,float range) {
+    float2 more=float2(uint2(v>>16u,v>>24u)&255u);
+    return float3(float(v&65535u)*(range/65535.),more*more*(64./65025.));
+}
+float flashOpen(uint at,float3 p) {
+    float2 way=asfloat(SHELTER_MAP[at]), q=p.xz-asfloat(SHELTER_MAP[at+1u]), low=asfloat(SHELTER_MAP[at+2u]);
+    q=2.*float2(dot(q,way),dot(q,float2(-way.y,way.x)))+(.5*float(SHADE_ACROSS)-.5);
+    float border=saturate(.25*min(min(q.x,q.y),float(SHADE_ACROSS-1u)-max(q.x,q.y)));
+    if(border<=0.) return 1.;
+    uint2 c=uint2(q); float2 f=q-float2(c);
+    uint i=at+SHADE_HEADER+SHADE_ACROSS*c.x+c.y; uint2 u=SHELTER_MAP[i], w=SHELTER_MAP[i+1u];
+    float3 e=lerp(lerp(shadeEdges(u.x,low.y),shadeEdges(u.y,low.y),f.x),lerp(shadeEdges(w.x,low.y),shadeEdges(w.y,low.y),f.x),f.y);
+    float y=p.y-low.x-e.x;
+    return lerp(1.,.75*saturate(y/max(.1,e.y))+.25*saturate((y-e.y)/max(.1,e.z-e.y)),border);
 }
 #endif

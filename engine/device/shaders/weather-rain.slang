@@ -2,6 +2,7 @@
 //   csShelter  packs the map of what keeps rain away, drawn as depth from above
 //   csSquares  finds the highest and the lowest around each of its squares
 //   csMask     works out how open the lowest ground of each square is
+//   csShade    finds what a bolt of lightning lights, in the frames in which one shines
 //   csBehind, csDrops, vsDrop, psDrop  are those of weather-drops.slang, lit like the fog of the view
 #if defined(SHELTER_PACK)
 [[vk::binding(3,0)]] Texture2D<float> above : register(t3); // 1 at the top of the map, 0 where nothing is.
@@ -68,6 +69,41 @@ void csMask(uint3 id:SV_DispatchThreadID) {
         }
     }
     packed[squares+n*n/2u+id.x+SHELTER_ACROSS/8u*id.y]=mask;
+}
+static const uint FLASH_SHADE=225800u, SHADE_ACROSS=192u, SHADE_HEADER=6u; // As in weather-shelter.slang.
+// Height of what stands at a place. The map looks along falling drops, so a guess of that height says where to look.
+struct Heights { float2 middle, level, lean, low; };
+float stands(Heights h,float2 xz,float guess) {
+    [unroll] for(int k=0;k<2;++k) {
+        int2 q=int2(floor(((xz+h.lean*(guess-h.level.x)-h.middle)*h.level.y+.5)*float(SHELTER_ACROSS)));
+        if(any(q<0) || any(q>=int(SHELTER_ACROSS))) return -1e5;
+        uint i=uint(q.x)+SHELTER_ACROSS*uint(q.y); uint2 pair=packed[SHELTER_HEADER+(i>>2u)];
+        uint v=((i&2u)!=0u?pair.y:pair.x)>>(16u*(i&1u))&65535u;
+        if(v==0u) return -1e5;
+        guess=h.low.x+h.low.y*float(v-1u)/65534.;
+    }
+    return guess;
+}
+// One line of the map of shade, from the side of the channel on. It takes along what stands highest over the line of sight,
+// for each of the three places of the channel, so all that stands in the way counts and no texel has to search. A kerb
+// counts for nothing.
+[numthreads(64,1,1)]
+void csShade(uint3 id:SV_DispatchThreadID) {
+    if(id.x>=SHADE_ACROSS) return;
+    Heights h={ asfloat(packed[0]),asfloat(packed[1]),asfloat(packed[2]),float2(asfloat(packed[3].y),asfloat(packed[4].x)) };
+    float2 way=asfloat(packed[FLASH_SHADE]), low=asfloat(packed[FLASH_SHADE+2u]);
+    float2 from=asfloat(packed[FLASH_SHADE+1u])+float2(-way.y,way.x)*(.5*(float(id.x)+.5)-.25*float(SHADE_ACROSS));
+    float eye=asfloat(packed[FLASH_SHADE+3u].x); float3 rise=.25*float3(asfloat(packed[FLASH_SHADE+4u]),asfloat(packed[FLASH_SHADE+5u].x));
+    float3 edge=-1e5; uint last=0u;
+    [loop] for(uint i=0u;i<SHADE_ACROSS;++i) {
+        float along=.25*float(SHADE_ACROSS)-.5*(float(i)+.5);
+        edge=max(edge-rise,stands(h,from+way*(along+.25),eye)-.2)-rise;
+        float2 more=round(255.*sqrt(saturate((edge.yz-edge.x)/64.)));
+        uint now=uint(saturate((edge.x-low.x)/low.y)*65535.+.5)|(uint(more.x)<<16u)|(uint(more.y)<<24u);
+        packed[FLASH_SHADE+SHADE_HEADER+SHADE_ACROSS*(SHADE_ACROSS-1u-i)+id.x]=uint2(now,i==0u ? now : last);
+        last=now;
+        edge=max(edge,stands(h,from+way*along,eye)-.2);
+    }
 }
 #else
 #ifdef DROPS_COMPUTE

@@ -6,10 +6,11 @@
 //   TILE     one tile of the atlas: ten widths of a highlight, then what falls on a matte surface
 //   TABLE    the last tile, which does not depend on the sky
 //   LOBES    the mean light and its slope along each axis, for light probes and fog
-//   BLEND    the atlas that surfaces read, between the last two that are complete
+//   BLEND    the atlas that surfaces read, between the last two that are complete, with the light of lightning
 //   SHINE    the same for the lobes, and the light from everywhere for fog and smoke
 #include "open-sky.slang"
 #include "types.slang"
+#include "open-sky-flash-light.slang"
 
 static const float WHOLE_LEVELS=6.; // 128 texels along an edge down to 4.
 struct SkyLightStep {
@@ -19,6 +20,7 @@ struct SkyLightStep {
                    // of the newer picture with clouds.
     float4 turns;  // Which one is in work, which is the older and which the newer one, tile.w for the older picture.
     float4 around; // Other light from everywhere, scale of all that for fog.
+    FlashSky flash;
 };
 #if defined(TILE) || defined(TABLE) || defined(LOBES) || defined(BLEND) || defined(SHINE)
 [[vk::binding(1,0)]] ConstantBuffer<SkyLightStep> work : register(b1);
@@ -100,6 +102,20 @@ void csSmaller(uint3 id:SV_DispatchThreadID) {
 [[vk::binding(8,0)]] [format("rgba16f")] WTexture2D<float4> atlasOut : register(u0);
 #endif
 
+#if defined(TILE) || defined(BLEND)
+// Where a texel of a tile looks, not of length 1.
+float3 tileRay(uint2 id,uint s) {
+    // A texel of the border holds what lies across the edge of the octahedron.
+    uint end=s-1u, i=clamp(id.x,1u,end-1u), j=clamp(id.y,1u,end-1u);
+    if(id.x==0u || id.x==end) j=end-j;
+    if(id.y==0u || id.y==end) i=end-i;
+    float2 p=2./float(s-2u)*(float2(i,j)-.5)-1.;
+    float3 n=float3(p.x,1.-abs(p.x)-abs(p.y),p.y);
+    if(n.y<0.) n.xz=(1.-abs(p.yx))*float2(p.x<0. ? -1. : 1.,p.y<0. ? -1. : 1.);
+    return n;
+}
+#endif
+
 #ifdef TILE
 [[vk::binding(2,0)]] SamplerState smooth : register(s0);
 [[vk::binding(3,0)]] TextureCube<float4> whole : register(t0);
@@ -108,14 +124,8 @@ float smithMasking(float c,float a2) { return 2.*c/(c+sqrt(c*c*(1.-a2)+a2)); }
 void csTile(uint3 id:SV_DispatchThreadID) {
     uint tile=uint(work.tile.x), s=uint(work.tile.y);
     if(any(id.xy>=s)) return;
-    // A texel of the border holds what lies across the edge of the octahedron.
-    uint end=s-1u, i=clamp(id.x,1u,end-1u), j=clamp(id.y,1u,end-1u);
-    if(id.x==0u || id.x==end) j=end-j;
-    if(id.y==0u || id.y==end) i=end-i;
+    float3 n=tileRay(id.xy,s);
     float pixel=2./float(s-2u);
-    float2 p=pixel*(float2(i,j)-.5)-1.;
-    float3 n=float3(p.x,1.-abs(p.x)-abs(p.y),p.y);
-    if(n.y<0.) n.xz=(1.-abs(p.yx))*float2(p.x<0. ? -1. : 1.,p.y<0. ? -1. : 1.);
     float shorter=1./length(n);
     float footprint=pixel*pixel*shorter*shorter*shorter;
     n*=shorter;
@@ -224,7 +234,12 @@ void csBlend(uint3 id:SV_DispatchThreadID) {
     if(id.x>=4u*s || id.y>=3u*s) return;
     float4 a=older.Load(int3(int2(id.xy),0)), b=newer.Load(int3(int2(id.xy),0));
     bool table=id.x>=3u*s && id.y>=2u*s;
-    atlasOut.Store(id.xy,table ? b : float4(min(a.rgb*work.blend.x+b.rgb*work.blend.y,65000.),1));
+    float3 light=a.rgb*work.blend.x+b.rgb*work.blend.y;
+    [branch] if(!table && any(work.flash.color.rgb>0.)) {
+        uint2 at=id.xy/s; uint tile=at.x+4u*at.y;
+        light+=flashSky(work.flash,normalize(tileRay(id.xy-s*at,s)),tile==10u ? 2. : float(tile)/9.);
+    }
+    atlasOut.Store(id.xy,table ? b : float4(min(light,65000.),1));
 }
 #endif
 
@@ -235,7 +250,7 @@ void csBlend(uint3 id:SV_DispatchThreadID) {
 [numthreads(1,1,1)]
 void csShine() {
     uint older=4u*uint(work.turns.y), newer=4u*uint(work.turns.z);
-    [unroll] for(uint k=0u;k<4u;++k) distantOut[k]=float4(lobes[older+k].rgb*work.blend.x+lobes[newer+k].rgb*work.blend.y,0);
+    [unroll] for(uint k=0u;k<4u;++k) distantOut[k]=float4(lobes[older+k].rgb*work.blend.x+lobes[newer+k].rgb*work.blend.y+work.flash.color.rgb*work.flash.matte[k],0);
     float3 around=work.around.rgb+max(0.,lobes[older].rgb*work.blend.x+lobes[newer].rgb*work.blend.y)*work.blend.z;
     distantOut[4]=float4(around,0);
     distantOut[5]=float4(around*work.around.w,0);

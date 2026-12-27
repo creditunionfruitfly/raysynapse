@@ -157,8 +157,9 @@ static_assert(skyTile % 2 == 1);
 // Constants of open-sky-light.slang.
 struct SkyLightStep {
     glm::vec4 tile, blend, turns, around;
+    std::array<glm::vec4, 7> flash{}; // FlashSky in open-sky-bolt.hpp, 0 without a flash.
 };
-static_assert(sizeof(SkyLightStep) == 64);
+static_assert(sizeof(SkyLightStep) == 176);
 
 // How bright the sky straight above is, only to compare two moments: light scattered once on the way down.
 inline double skyGlow(const render::OpenSky& s, double h) {
@@ -236,7 +237,7 @@ inline std::array<SkyLightStep, skyTiles + 1> skyLightSteps(const SkyShine& s, u
         steps[i] = {{float(i), float(side), float(skyCube), 0},
                     {s.olderShare * unit, s.newerShare * unit, dim / stored, 0},
                     {float(s.next), float(s.older), float(s.newer), 0},
-                    {ambient, fog}};
+                    {ambient, fog}, {}};
     return steps;
 }
 class SkyPace {
