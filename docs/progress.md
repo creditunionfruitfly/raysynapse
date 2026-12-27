@@ -33,11 +33,23 @@ The renderer before this change fails the check in every one of three runs on ea
 
 All of them are at `stage.detail(0.02)`. The one on Direct3D 12 comes from 1,000 crowns with about 23 million triangles in one page, while the lists still had their first length of 1.6 million. Three tries reached 64 times the error and it needed 129 times. Six frames later the page was drawn again, whole. It rests there, because lists only grow for shadows that change in frame after frame. That is an error of 2.6 texels, where `stage.detail(1)` allows one. Before, the settled picture of 1,000 crowns was up to 30.6 codes from every triangle. Now it is 8.8.
 
+**At the usual detail.** `stage.detail(1)` keeps its two tries. With the lists held at their first length of 1,555,200 triangles no page had a hole there, not even with 16,000 crowns that appear at once. So the trials on Direct3D 12 also held them shorter, with 4,000 crowns:
+
+| Room in triangles | Pages with a hole | Whole again |
+|---|---:|---|
+| 524,288 | 3 | with the next draw of each, 5 to 7 frames later |
+| 262,144 | 2 | with the next draw of each, 5 and 6 frames later |
+| 131,072 | 2 | never |
+
+Until then `full` is true. The last list has a place for 2,048 pieces, and each crown needs at least one. So no error helps. The page rests at the largest error, asks once in 300 frames, and `full` stays true. With 524,288 triangles 4.2% of the blocks differed from the same frame with all the room while the holes were there, by up to 30 codes. Some of that is the coarser shadow and not the hole. After 60 frames it was 0.7% and 16 codes.
+
+**Which frame it is.** A page that is drawn again within four frames leaves out the casters that nobody sees. So how soon the counts of a frame come back decides whether a scene takes the second way. On the RTX 4090 the shot `reveal` draws its page again in the sixth frame, with every caster, and always passed.
+
 **The first form, dropped.** At first the second try took the square, with no third. That closed the holes too. But at `stage.detail(1)`, with 1,000 crowns that appear at once, one shadow page came to rest at 3.5 times the error in place of 1.9 to 3.0, and the picture was up to 17.5 codes from every triangle in place of 11.0. So the usual detail keeps its two tries.
 
 **A better guess, dropped.** The first draw of a page guesses what it needs from what its models have. A guess that also knew how many pieces the casters had left changed no picture in these trials.
 
-**Pictures.** The 72 pictures of `clusters` and the 257 of `bodies` (254 in a browser) were drawn beside three runs of the older renderer. Nearly all are the same byte for byte as one of those runs, or as near to one as these are to each other. Besides `stir` and `joined-2`, three more on Direct3D 12 are not, with 1 to 30 pixels and at most 2 codes. In a browser there are three, with up to 7 pixels and 2 codes, and the edge of a cutaway with 76 pixels up to 14 codes, where the older runs differ by 90 pixels and 11. The 128 pictures of `culling` are the same byte for byte. All this leaves out the pictures with four samples, which another change on the same day altered. On the state before that change they matched as well as the others.
+**Pictures.** The 72 pictures of `clusters` and the 257 of `bodies` (254 in a browser) were drawn beside three runs of the older renderer. Nearly all are the same byte for byte as one of those runs, or as near to one as these are to each other. Besides `stir` and `joined-2`, two more on Direct3D 12 are not, with 26 pixels up to 2 codes and with one pixel. In a browser there are three, with up to 7 pixels and 2 codes. The edge of a cutaway in `lit-cutaway` jumps between a few states. Ten more runs of each renderer on Direct3D 12 differ by up to 112 pixels and 23 codes before, and 124 pixels and 14 codes now. The 128 pictures of `culling` are the same byte for byte. All this leaves out the pictures with four samples, which another change on the same day altered. On the state before that change they matched as well as the others. The runs in a browser were made before the last corrections to how a page comes back to its detail.
 
 **Cost.** The passes for shadow pages in ms on Direct3D 12 at 1920 × 1080, each scene from three places, two alternating runs with occlusion culling and two without:
 
@@ -48,7 +60,7 @@ All of them are at `stage.detail(0.02)`. The one on Direct3D 12 comes from 1,000
 | Scan, `stage.detail(1)` | 0.53 · 0.46 · 0.35 | 0.53 · 0.46 · 0.35 |
 | Scan, `stage.detail(0.5)` | 0.80 · 0.76 · 0.63 | 0.82 · 0.78 · 0.64 |
 
-The limit was 3% at 0.5, and the scan comes to 2.8%, 2.0% and 1.6%. The third try is prepared whenever something finer than usual may not fit, also when two tries were enough, and it then finds nothing to do.
+The limit was 3% at 0.5, and the scan comes to 2.8%, 2.0% and 1.6%. **One of its rows misses it:** the first place without occlusion culling goes from 0.80 to 0.825 ms, 3.1%. That was accepted, at 0.025 ms and finer detail than usual. The third try is prepared whenever something finer than usual may not fit, also when two tries were enough, and it then finds nothing to do.
 
 ## What the open sky costs on an RTX 4090
 
