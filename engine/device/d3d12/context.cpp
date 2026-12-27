@@ -293,7 +293,8 @@ Context::Context(const Choice& choice) {
     desc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     // The processor translates a program where it is drawn first, which takes minutes for the largest ones. Windows would
     // take the device away meanwhile. A graphics card keeps the limit: it guards the desktop.
-    if (choice.software)
+    software = choice.software;
+    if (software)
         desc.Flags = D3D12_COMMAND_QUEUE_FLAG_DISABLE_GPU_TIMEOUT;
     check(gpu->CreateCommandQueue(&desc, IID_PPV_ARGS(&queue)), "Create graphics queue");
     check(queue->GetTimestampFrequency(&frequency), "Query GPU timestamp frequency");
@@ -597,12 +598,12 @@ D3D12_RESOURCE_DESC bufferDesc(UINT64 bytes, D3D12_RESOURCE_FLAGS flags) {
 
 Resource Context::buffer(UINT64 bytes, D3D12_RESOURCE_STATES state, D3D12_HEAP_TYPE heap,
                          std::wstring_view label, D3D12_RESOURCE_FLAGS flags) const {
-    return create(bufferDesc(bytes, flags), state, heap, label);
+    return create(bufferDesc(bytes + reach(heap), flags), state, heap, label);
 }
 
 Resource Context::tryBuffer(UINT64 bytes, D3D12_RESOURCE_STATES state, D3D12_HEAP_TYPE heap,
                             std::wstring_view label, D3D12_RESOURCE_FLAGS flags) const {
-    return tryCreate(bufferDesc(bytes, flags), state, heap, label);
+    return tryCreate(bufferDesc(bytes + reach(heap), flags), state, heap, label);
 }
 
 ComPtr<ID3D12CommandAllocator> Context::allocator() const {

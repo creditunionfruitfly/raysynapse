@@ -332,6 +332,7 @@ Headers: `engine/device/pipeline.hpp`, `engine/device/pictures.hpp`, `engine/dev
 - `bool hasLobes() const noexcept`
 - `bool hasScatterBlur() const noexcept` — True when this pipeline reserved Quality::scatterBlur.
 - `bool coatMapsLimited() const noexcept` — True when this scene has a clear coat whose maps are not bound, so Quality::lobes draws it evenly with its own roughness.
+- `bool plainLobes() const noexcept` — True when every view draws its materials without their extra lobes, as with Effects::disableLobes.
 - `ScatterMode scatterMode() const noexcept` — How the last submitted view drew its surfaces with MaterialLobes::scatter.
 - `RasterProfile rasterProfile() const noexcept`
 - `bool selectRaster(RasterProfile profile)` — Select between frames.

@@ -49,7 +49,7 @@ When the graphics card has too little free memory for one frame, many effects ma
 
 ### Test without a graphics card
 
-`config.softwareAdapter = true`, or `--software`, lets the processor draw on Windows. The first frame can take a minute and later ones about a second, but the picture is complete, so a build server can check that your game draws.
+`config.softwareAdapter = true`, or `--software`, lets the processor draw on Windows. The first frame can take a minute and later ones about a second, but the picture is complete, so a build server can check that your game draws. Only [skin, glass, cloth, hair and lacquer](surfaces.md#limits) look plainer there.
 
 ## Cost
 
@@ -74,4 +74,4 @@ When the graphics card has too little free memory for one frame, many effects ma
 - **`The graphics driver refused a short version of ...`.** In a browser, mostly on a Mac. There is nothing to do. A fuller program draws the same picture, but slower. `pipeline->programState()` counts these, and `renderer.stats.programs` does in TypeScript.
 - **`The graphics driver refused ... Its surfaces may be missing`.** The rest of the game goes on. Make the named shader shorter, or turn off a setting that its material uses. Wait with the first frame until `pipeline->compiling()` is 0, as the starter does. A program that is needed sooner and refused stops the graphics card.
 - **`The software adapter of this Windows has no Shader Model 6.5`.** Use a newer Windows.
-- **With `--software` nothing draws for minutes, or skin, hair and cloth look broken.** The processor can fail on [material lobes](surfaces.md) together with shadow pages. Leave out `Quality::sunCascades` and `Quality::sunDistance` when `config.softwareAdapter` is true. One sun map then draws the shadows. Graphics cards do not need this.
+- **`The software adapter cannot draw material lobes together with shadow pages`.** This is a warning, and the game goes on with [plainer surfaces](surfaces.md#limits). To see the full look with `--software`, leave out `Quality::sunCascades` and `Quality::sunDistance`. One sun map then draws the shadows.

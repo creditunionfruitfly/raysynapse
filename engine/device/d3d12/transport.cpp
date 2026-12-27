@@ -3798,6 +3798,11 @@ Pipeline::Pipeline(render::Scene& scene, const Config& config, Quality quality)
     bloomPyramid = quality.bloomPyramid;
     focusReserved = quality.focusBlur;
     initShadows(scene, quality);
+    simpleLobes = config.softwareAdapter && quality.lobes && pageCount != 0;
+    if (simpleLobes)
+        render::writeLog(render::LogLevel::warning, "gpu",
+                         "The software adapter cannot draw material lobes together with shadow pages. Skin, glass, cloth, hair and lacquer draw as plain surfaces. "
+                         "See Pipeline::plainLobes.");
     geometryAsked = quality.virtualGeometry != 0;
     geometryReason = impl_->clusterReason;
     cullingAsked = impl_->hiding.ready();
