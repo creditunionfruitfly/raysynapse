@@ -8,7 +8,7 @@
 
 **Outcome.** When the graphics card refuses memory while a frame is recorded, that frame is lost and the next one draws. Before, no later frame could draw at all, so a game had to end or make a new `Pipeline`.
 
-**How it was checked.** `kit-check-refusals` refuses every piece of memory that a frame asks for, one at a time and then all of them. It does so in the first two frames and in one where four bodies, a fire and larger painted pictures arrive. Under an open sky it also does so in the frame with the first clouds, and in one that brings night, another quality, or a storm with rain, lightning and wet ground. The next ten frames follow, the last one after a cut. The debug layer was on and had nothing to say about the repaired renderer.
+**How it was checked.** `kit-check-refusals` refuses every piece of memory that a frame asks for, one at a time and then all of them. It does so in the first two frames and in one where four bodies, a fire and larger painted pictures arrive. Under an open sky it also does so in the frame with the first clouds, and in one that brings night, another quality, or a storm with rain, lightning and wet ground. The next ten frames follow, the last one after a cut. The debug layer was on and had nothing to say about the repaired renderer. The scenes without a sky ran on `5fad949f`, five with a sky on `a0f367a9`, and the last ones in the table on the merged state. The modes `rays`, `views`, `edits` and `clusters` of kit-check pass.
 
 | Scene | Refusals | Main: no later frame draws | Main: only the name is missing | Now |
 |---|---:|---:|---:|---:|
@@ -27,20 +27,20 @@
 | Sky: a storm for one frame | 120 | 91 | 5 | 120 right |
 | Sky: another quality | 95 | | | 95 right |
 | Sky: two frames in a row | 72 | | | 72 right |
-| Sky: the window grows | WIDER | | | WIDER right |
-| Sky: it grows for one frame | PEEK | | | PEEK right |
-| Sky: it grows, two frames in a row | RESIZED | | | RESIZED right |
+| Sky: the window grows | 13 | | | 13 right |
+| Sky: it grows for one frame | 13 | | | 13 right |
+| Sky: it grows, two frames in a row | 13 | | | 13 right |
 | Fog and shade, the window shrinks | 5 | | | 5 right |
 | Fog and shade, it shrinks and grows back | 4 | | | 4 right |
-| Contact from rays, light from probes | CONTACT | | | CONTACT right |
+| Contact from rays, light from probes | 21 | | | 21 right |
 
-Empty places were not measured. Main got 516 of the 654 refusals wrong that it was given: 412 ended the game, 84 only lacked the name, and 20 gave another picture.
+All 890 refusals are right now. Empty places were not measured. Main got 516 of the 654 refusals wrong that it was given: 412 ended the game, 84 only lacked the name, and 20 gave another picture.
 
-The names of what ended a game: the poses of bodies, painted pictures, flames, sparks, solids and smoke, all three pieces of the fog, and a font. A panel of the game that throws did the same. Main always failed in the same call, `Reset frame allocator`, because the list of the lost frame was still open.
+The names of what ended a game: the poses of bodies, painted pictures, flames, sparks, solids and smoke, all three pieces of the fog, a font, and nearly every piece of an open sky with clouds and rain. A panel of the game that throws did the same. Main always failed in the same call, `Reset frame allocator`, because the list of the lost frame was still open.
 
 **Where nothing was wrong.** The targets of a planar reflection come at the start and with a new size, so no frame asks for them. What a frame can do without, such as clusters, culling, trees for rays and finer gas, already asked before the list opened, and its state says what is missing.
 
-**The picture.** After a frame that threw, the window keeps the last picture byte for byte. After ten frames the picture is the one of a run without a refusal, byte for byte. A fire starts again after a lost frame. So scenes with one are compared with a run in which the same frame was given up before the renderer began it.
+**The picture.** After a frame that threw, the window keeps the last picture byte for byte. After ten frames the picture is the one of a run without a refusal, byte for byte. A fire starts again after a lost frame, and the light of a sky is one frame behind. So scenes with a fire or a sky are compared with a run in which the same frame was given up before the renderer began it.
 
 **What a lost frame had noted.** Each of these is written down while the frame records. None may count on commands that never ran.
 
@@ -81,13 +81,15 @@ The names of what ended a game: the poses of bodies, painted pictures, flames, s
 
 New buffers of the shade after another size were not left out, so that line is only shown to do no harm. No run noticed the wait for frames on their way, the history of the shade, the trees for bounced light and traced frames, the reading of the exposure, or the answers about hidden objects and clusters. These steps rest on reading the code. The parts of the sky's plan were not left out one by one.
 
-**Cost.** Nothing that can be measured, and a frame asks for the same memory as before. 24 bodies stood at 3 m. Each number is the median of twelve runs that took turns with `c9057350`, in milliseconds:
+**Cost.** The graphics card takes the same time, and a frame asks for the same memory. 24 bodies stood at 3 m. Each number is the median of twelve runs that took turns with `985d2c16`, in milliseconds:
 
 | | Graphics card before | Now | Processor before | Now |
 |---|---:|---:|---:|---:|
-| Detail levels | 1.15 | 1.15 | 0.44 | 0.43 |
-| Virtual geometry | 0.70 | 0.70 | 0.48 | 0.45 |
-| Virtual geometry with ray-traced shadows | 2.07 | 2.07 | 0.65 | 0.63 |
+| Detail levels | 1.15 | 1.15 | 0.48 | 0.50 |
+| Virtual geometry | 0.70 | 0.71 | 0.57 | 0.61 |
+| Virtual geometry with ray-traced shadows | 2.08 | 2.08 | 0.79 | 0.80 |
+
+The processor times say little. One program took between 0.53 and 0.72 ms for the same picture. An earlier round against `c9057350` pointed the other way: 0.44, 0.48 and 0.65 ms before, 0.43, 0.45 and 0.63 ms with the repair. A cost below 0.05 ms could hide in this. Under an open sky a copy of its plan comes on top, 12 KB and about 6 µs.
 
 **What stays.** `presentTargets`, which draws the window when it only shows render targets, still needs a new `Pipeline` after a refusal. A refusal in `resize` is not covered either. In a browser nothing throws, see [the limits](graphics-failures.md#limits). There a frame can also find no surface to draw on. When the light of the probes was due in it, the next frame does it now. That branch is read and not tested, because no test can stand in for the browser's surface.
 
