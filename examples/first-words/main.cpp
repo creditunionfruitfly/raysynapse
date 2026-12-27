@@ -152,8 +152,8 @@ class FirstWords final : public host::Game {
                 {.at = lines[2].at - lines[1].at, .eye = e + vec3(-.93f, .03f, .62f), .target = e + vec3(0, -.05f, -.03f), .focal = 62, .stop = 4, .focus = e}};
         last = {{.at = 0, .eye = e + vec3(.10f, .0f, .98f), .target = e + vec3(.004f, -.035f, 0), .focal = 85, .stop = 5.6f, .focus = e},
                 {.at = ends - lines[2].at + .1f, .eye = e + vec3(.07f, -.005f, .84f), .target = e + vec3(.003f, -.032f, 0), .focal = 85, .stop = 5.6f, .focus = e}};
-        const std::array all{camera::Shot{.keys = meet, .frame = 1, .handheld = .2f}, camera::Shot{.keys = arrive, .frame = .8f, .handheld = .3f}, camera::Shot{.keys = close, .frame = .8f, .handheld = .12f},
-                             camera::Shot{.keys = side, .frame = .9f, .handheld = .12f}, camera::Shot{.keys = last, .frame = .8f, .handheld = .1f}};
+        const std::array all{camera::Shot{.keys = meet, .handheld = .2f, .frame = 1}, camera::Shot{.keys = arrive, .handheld = .3f, .frame = .8f}, camera::Shot{.keys = close, .handheld = .12f, .frame = .8f},
+                             camera::Shot{.keys = side, .handheld = .12f, .frame = .9f}, camera::Shot{.keys = last, .handheld = .1f, .frame = .8f}};
         film = camera::Film(all);
     }
     camera::State shot() const {
@@ -326,7 +326,7 @@ class FirstWords final : public host::Game {
             show(host::Key::digit1, {{"mouthSmile", .75f}, {"cheekSquint", .6f}, {"eyeSquint", .3f}, {"mouthDimple", .3f}});
             show(host::Key::digit2, {{"browInnerUp", .8f}, {"browOuterUp", .8f}, {"eyeWide", .7f}, {"jawOpen", .22f}});
             show(host::Key::digit3, {{"browDownLeft", .7f}, {"browOuterUpRight", .7f}, {"mouthPress", .35f}, {"mouthLeft", .35f}});
-            show(host::Key::digit4, {{"eyeBlinkLeft", 1}, {"mouthSmileLeft", .7f}, {"mouthSmileRight", .35f}, {"cheekSquintLeft", .8f}});
+            show(host::Key::digit4, {{"eyeBlinkLeft", 1.f}, {"mouthSmileLeft", .7f}, {"mouthSmileRight", .35f}, {"cheekSquintLeft", .8f}});
             if (input.pressed(host::Key::digit4))
                 wink = .45f;
         }
