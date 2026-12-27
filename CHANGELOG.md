@@ -35,6 +35,7 @@ Notable changes to the RaySynapse developer preview are recorded here.
 - When the graphics driver refuses a shader in a browser, the game now [says which one](docs/graphics-failures.md#when-it-fails) and goes on, with a fuller shader or without its surfaces. `Pipeline::programState()` and `renderer.stats.programs` tell your game.
 - With four samples, sun shadows left dark specks at the edges of triangles on hills and other curved ground. Nearly all of them are gone.
 - A build on Windows failed with "The system cannot execute the specified program" when a game had several hundred shader programs, as one with many materials under a sky has. They are now copied a hundred at a time.
+- With very fine detail, `stage.detail(0.02)` in our tests and not 0.25, a part of a shadow from [virtual geometry](docs/virtual-geometry.md) could be missing for a few frames. The shadow is now coarser for that time. If a part is missing all the same, `virtualGeometry().full` stays true until that shadow is whole or gone.
 - In a browser the shadows of dense models from [virtual geometry](docs/virtual-geometry.md) were too coarse in the first frame that drew them. They now begin with the detail of every other frame.
 - Shape keys now count as motion for [bodies posed on the graphics card](docs/stage.md#pose-crowds-on-the-gpu). The renderer used to see only the joints move. In our test scene the picture that is smoothed over frames comes a little closer to the one without smoothing.
 

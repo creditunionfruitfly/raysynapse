@@ -399,8 +399,9 @@ void clusterRetry() {
         over=max(over,float(counters[DRAWN_TAIL].load())/float(max(frame.sizes.z-min(from,frame.sizes.z),1)));
     }
     // Twice the error leaves about half of the triangles, but fewer go where even the finest ones show little of it.
-    // The last try of a picture takes more, because a picture that is coarser for a frame is better than one with holes.
-    bool last=frame.screen.w>=0 && (second || counters[TRIES].load()!=0);
+    // The last try takes more, because a picture or a shadow that is coarser for a frame is better than one with holes. A
+    // shadow has that try only where it asks for finer detail than usual. See Lists::tries().
+    bool last=frame.screen.w<0 ? counters[TRIES].load()>1 : second || counters[TRIES].load()!=0;
     float most=max(over,float(wanted)/max(aim,1.)),least=max(over,float(wanted)/max(room,1.));
     float slim=more*1.25*(last ? most*max(most,1.) : most);
     if(slim>SPARED) slim=max(SPARED,more*1.25*(last ? least*max(least,1.) : least));

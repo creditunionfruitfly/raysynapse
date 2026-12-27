@@ -724,9 +724,9 @@ struct GeometryState {
     unsigned draws = 0;             // Draws of the last view that it stood for, the camera's alone.
     // From a frame the graphics card has finished, a few back: the camera and the shadow pages together.
     unsigned clusters = 0, triangles = 0;
-    // Over 1: the picture and the shadows took this much more error than asked, to make them fit.
+    // Over 1: the picture and the shadows in it took this much more error than asked, to make them fit.
     float coarser = 1, coarserShadows = 1;
-    bool full = false; // Even so something was left out. Lower the detail.
+    bool full = false; // Even so something was left out of the picture or of a shadow. Lower the detail.
 };
 
 // How the camera leaves out objects.

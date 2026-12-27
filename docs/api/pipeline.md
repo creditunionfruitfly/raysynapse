@@ -282,9 +282,9 @@ Headers: `engine/device/pipeline.hpp`, `engine/device/pictures.hpp`, `engine/dev
 - `unsigned draws = 0` — Draws of the last view that it stood for, the camera's alone.
 - `unsigned clusters = 0` — From a frame the graphics card has finished, a few back: the camera and the shadow pages together.
 - `unsigned triangles = 0`
-- `float coarser = 1` — Over 1: the picture and the shadows took this much more error than asked, to make them fit.
+- `float coarser = 1` — Over 1: the picture and the shadows in it took this much more error than asked, to make them fit.
 - `float coarserShadows = 1`
-- `bool full = false` — Even so something was left out. Lower the detail.
+- `bool full = false` — Even so something was left out of the picture or of a shadow. Lower the detail.
 
 ### `engine::gpu::CullingState` — What Quality::occlusionCulling does.
 - `CullingTechnique technique = CullingTechnique::view`

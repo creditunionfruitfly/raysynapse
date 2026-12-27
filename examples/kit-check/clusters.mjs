@@ -43,9 +43,9 @@ export function checkClusters(dir, web) {
     if (ours.share > 1 || ours.most > 16) failures.push(`${name} strays from every triangle: ${line(ours)}`);
     if (ours.share > theirs.share + .05) failures.push(`${name} strays more than detail levels: ${line(ours)}, not ${line(theirs)}`);
   };
-  for (const name of ['still', 'far', 'wind', 'moving', 'cutaway', 'smoke', 'skin', 'air', 'cuts', 'reveal', 'doors', 'turn']) {
+  for (const name of ['still', 'far', 'wind', 'moving', 'cutaway', 'smoke', 'skin', 'air', 'cuts', 'reveal', 'stir', 'doors', 'turn']) {
     const { technique, reason, draws, used, missing, full } = states[name];
-    if (technique !== 'clusters' || reason || draws !== (name === 'reveal' ? 96 : 24) || !used || missing || full) failures.push(`${name}: ${JSON.stringify(states[name])}`);
+    if (technique !== 'clusters' || reason || draws !== (['reveal', 'stir'].includes(name) ? 96 : 24) || !used || missing || full) failures.push(`${name}: ${JSON.stringify(states[name])}`);
     if (states[`${name}-full`].technique !== 'off') failures.push(`${name}-full: ${JSON.stringify(states[`${name}-full`])}`);
     near(name, `${name}-full`, `${name}-levels`);
   }
@@ -68,6 +68,10 @@ export function checkClusters(dir, web) {
   else expect('late-1', 'clusters', '');
   expect('late-2', 'clusters', '');
   near('late-2', 'still-full', 'still-levels');
+  // The same for models that join behind a wall. When it goes away, a shadow page that had left out what nobody saw needs
+  // more triangles than its list has room for. It must get coarser then and not lose a part. So must that of `stir`.
+  expect('joined-2', 'clusters', '');
+  near('joined-2', 'reveal-full', 'reveal-levels');
   // Models that leave and come back take each other's room. A render target has its own depth to test against, also
   // in a frame that draws the window too.
   for (const name of ['target', 'beside', 'shown', 'reload']) {
