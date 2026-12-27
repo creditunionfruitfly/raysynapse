@@ -64,6 +64,7 @@ The Windows build compiles a second version of each camera program with shadow p
 - **A scene comes in over some frames.** The card builds half a million triangles a frame, and the maps draw until all of it is there. A new object below that size has its shadow in its first frame.
 - **Some objects keep their maps.** Rays see neither how a host shader bends grass or cuts holes, nor the finest pieces of a [model that streams](virtual-geometry.md#read-the-detail-while-you-play). While such an object casts, the maps count as well, so no shadow is missing.
 - **Glass, thin lines, mirrors and shaders that [look behind their surface](shaders.md#look-behind-the-surface)** show the shadow maps, because rays only look from what wrote the depth. One that lies on a solid surface, like a puddle, takes the shade that rays found on that surface. [How close that is](engineering/how-it-works.md#ray-traced-shadows).
+- **Far from the origin large areas of ground can turn dark.** In [our test](progress.md#ground-that-turns-dark-with-ray-traced-shadows) this began 4 km out on wide land in one model, and 12 km out on land cut into models of up to 6 km. Keep the player near the origin and move the world.
 - **No contact shadows beside rays.** Lamps past `lamps` and objects that keep their maps go without them.
 - **Memory.** The trees take at most half of the graphics memory that is free. A scene that needs more keeps its maps. They stay while `enabled` is off, so that rays return at once.
 - **Holes come from the colour texture** and `Material::cutoff`.

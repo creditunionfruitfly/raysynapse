@@ -2,6 +2,29 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Ground that turns dark with ray-traced shadows
+
+27 December 2026 · [Ray-traced shadows](ray-traced-shadows.md) · Direct3D 12 on an RTX 4090 · Rendering
+
+**Outcome.** Not repaired. Far from the origin large areas of ground can lie in shadow with rays, up to a sharp straight line. A player would see it at once. The nearest known case is 4 km out, on land in one model with triangles of 6.25 km. It was found while the [range of the sun maps](#sun-shadows-on-very-wide-land) was repaired, and that change does not touch it.
+
+Bare level land of 400 km with a post and a room, the sun at 35°, 3840 × 2160, compared with the same picture at the origin. The table counts the pictures with dark ground and says how much of the picture it covers. Each place lies in one of five directions from the origin, at 6, 12 and 32 km in one of four, and at 1 km in one.
+
+| Distance | One model, triangles of 6.25 km | Models of 5.97 km |
+|---|---|---|
+| 1 km | 0 of 1 | 0 of 1 |
+| 2 km | 0 of 5 | 0 of 5 |
+| 4 km | 1 of 5, 84% | 0 of 5 |
+| 6 km | 2 of 4, 36 and 41% | 0 of 4 |
+| 8 km | 1 of 5, 37% | 0 of 5 |
+| 12 km | 3 of 4, 5 to 94% | 3 of 4, 46 to 94% |
+| 16 km | 2 of 5, 94% | 2 of 5, 31 and 39% |
+| 32 km | 4 of 4, 37 to 94% | 2 of 4, 94% |
+
+Land of 400 m with triangles of 6 m, which lies at that place itself, was dark on 93% of the picture at 32 km and on 89% at 100 km, with one picture each.
+
+**The cause is open.** A ray starts 1 mm plus the width of a pixel above the ground, 2 to 3 mm in these pictures. This does not grow with the distance from the origin. But the rounding of a position alone does not explain the fault: a coordinate has steps of 0.24 mm at 4 km, and 1 mm at 12 km. Cutting the land moves the start further out and does not remove it.
+
 ## Sun shadows on very wide land
 
 27 December 2026 · [Sun shadows](sun-shadows.md) · Direct3D 12 and Chromium on an RTX 4090 · Rendering
@@ -41,7 +64,7 @@
 - **Land in separate models was right at every distance before this change.** At 100 km contact gets worse there: 4.6 cm for a post of 1 cm. In the closed room 1,860 of 921,600 pixels are lit at 100 km, and 741 were before. Nearer than that none are.
 - In return the stripes are gone but for 0.06% of a picture at most. On small bare land with the sun at 35° they covered 0.4, 5.5 and 8.4% of the picture at 32, 64 and 100 km, on a slope of 30° up to 27%, and under a lamp up to 44%.
 
-**Seen on the way.** With [ray-traced shadows](ray-traced-shadows.md) the whole ground is dark 32 km from the origin, before and after this change. It is [parked](roadmap.md#parked-issues).
+**Seen on the way.** With [ray-traced shadows](ray-traced-shadows.md) large areas of ground can turn dark kilometres from the origin, before and after this change. It has [a record of its own](#ground-that-turns-dark-with-ray-traced-shadows).
 
 **The misses.** In `culling` and `clusters` every picture that differs has a map with another depth range, and none differs without one. In `culling` 112 of the 118 changed pixels are nearer to the picture from rays. In `clusters` all changes are one code. The 30 pictures of `receiver` differ in 1 to 25 pixels by at most 7 codes. All of them use maps fitted to the view, and none of those with nested pages or a single map differs. Nobody has compared them with rays yet.
 
