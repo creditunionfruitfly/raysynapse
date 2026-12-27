@@ -992,10 +992,14 @@ void needs() {
     }
     // The last try of the picture takes an error that is sure to fit, and hardly more than it has to. Here only the last group
     // has nothing simpler.
+    const auto simpler = [](Tree of) {
+        for (auto& record : of.data.records)
+            if (record.group() && record.error > 1e20f && &record != &of.data.records.back())
+                record.error = .05f;
+        return of.data;
+    };
     Tree lean = tree;
-    for (auto& record : lean.data.records)
-        if (record.group() && record.error > 1e20f && &record != &lean.data.records.back())
-            record.error = .05f;
+    lean.data = simpler(tree);
     f.scene.clusters.meshes[0] = std::make_shared<Data>(lean.data);
     f.store.follow(f.scene.clusters);
     const auto sure = [&](float away, unsigned triangles) {
@@ -1023,15 +1027,16 @@ void needs() {
     expect(warm.error == 1.5f && warm.tries == RETRIES + 1, "or goes on with the error of the last frame");
     expect(full.error == most.first && !full.tries && !full.sure.first, "with an error that is sure to fit it needs no other try, and never takes more");
     expect(roomy.error == 1 && !roomy.tries, "nor where all of it fits");
-    // A quarter of these lists does not hold the simplest of both. The first round then takes what is sure to fit, and around an
-    // eye, where nothing is, the lists have to be longer.
+    // A quarter of these lists does not hold the simplest of both, so nothing is sure to fit the second round. The picture still
+    // begins with all detail, and the lists get longer at once.
     const auto simplest = 2 * Needs(lean.data).simplest().triangles;
     const auto tight = unsigned(4 * simplest - 4);
     const auto far = plan(8, tight), eye = plan(2, tight);
-    expect(far.sure.second == 0 && far.error > 1 && far.error < LAST && !far.tries && far.triangles > tight, "a first round that takes what is sure to fit leaves the second one nothing to give up");
-    expect(eye.error == 1 && eye.tries == RETRIES + 1 && eye.triangles > tight && 4 * simplest <= eye.triangles, "or the lists get longer at once");
+    for (const auto& one : {far, eye})
+        expect(one.error == 1 && one.tries == RETRIES + 1 && one.sure.second == LAST && one.triangles > tight && 4 * simplest <= one.triangles, "longer lists hold the simplest of everything once more");
+    expect(far.sure.first < LAST && eye.sure.first == LAST, "the first round has an error that is sure to fit, but not around an eye");
     expect(4 * Needs(tree.data).places >= float(Needs(tree.data).simplest().triangles) / 24 && Needs(lean.data).places < 4, "the places of a mesh stand for its simplest version");
-    // A body, by the places to which its joints take it.
+    // Joints may stretch a body to any size, so nothing but its simplest version is sure to fit.
     Tree own = lean;
     own.data.body = 2;
     own.data.joints.assign(own.data.records.size(), unsigned(own.data.records.size()) | 1u << 24);
@@ -1039,21 +1044,95 @@ void needs() {
     Frame g(100);
     g.scene.clusters.meshes[1] = std::make_shared<Data>(own.data);
     g.store.follow(g.scene.clusters);
-    for (unsigned id = 4; id < 6; ++id)
+    g.lists.begin(8, 2, 100);
+    for (unsigned id = 4; id < 6; ++id) {
         g.choices[id].joints = true, g.instances[id].world = glm::translate(glm::mat4(1), glm::vec3(0, 0, -8));
-    const auto body = [&](const glm::mat4& joint) {
-        const std::vector<glm::mat4> palette{glm::mat4(1), joint};
-        g.lists.begin(8, 2, 100);
-        for (unsigned id = 4; id < 6; ++id)
-            expect(!g.lists.pose(g.store, id, g.choices[id], palette, false), "it takes its matrices");
-        (void)g.add({4, 5});
-        expect(g.lists.parts[PICTURE].seeds.size() == 2, "both draw from clusters");
-        return g.lists.sure(g.store, Room(all / 4), views);
+        expect(!g.lists.pose(g.store, id, g.choices[id], std::vector<glm::mat4>(2, glm::mat4(1)), false), "it takes its matrices");
+    }
+    (void)g.add({4, 5});
+    expect(g.lists.parts[PICTURE].seeds.size() == 2, "both draw from clusters");
+    expect(g.lists.sure(g.store, Room(all / 4), views).first == LAST && g.lists.sure(g.store, Room(8 * all), views).second == 1, "a body may need all it has");
+    // Many objects count together, and that says the same as each one for itself.
+    std::mt19937 dice(7);
+    const auto any = [&](float from, float to) { return std::uniform_real_distribution<float>(from, to)(dice); };
+    unsigned known = 0, unknown = 0;
+    for (unsigned round = 0; round < 60; ++round) {
+        constexpr unsigned MANY = 300;
+        Store store(1ull << 30, MANY);
+        render::Scene scene;
+        scene.materials.resize(1);
+        for (unsigned m = 0; m < 3; ++m)
+            scene.clusters.meshes.push_back(std::make_shared<Data>(simpler(Tree(dice, 40 + 90 * m))));
+        store.follow(scene.clusters);
+        std::vector<render::Instance> many(MANY);
+        std::vector<Choice> choices(MANY);
+        std::vector<unsigned> ids(MANY);
+        std::vector<std::pair<const Needs*, float>> each;
+        std::uint64_t whole = 0;
+        for (unsigned id = 0; id < MANY; ++id) {
+            const auto mesh = choices[id].mesh = dice() % 3;
+            choices[id].pixels = std::exp2(any(-5, 1)), choices[id].texels = SHADOW;
+            scene.draws.push_back({.node = id, .material = 0});
+            many[id].world = many[id].previous = glm::translate(glm::mat4(1), {any(-9, 9), any(-9, 9), -std::exp2(any(round % 4 ? 5.f : 2.f, 9))});
+            const auto& needs = store.needs(mesh);
+            each.push_back({&needs, .99f * allowed(views[0], {glm::vec3(many[id].world * glm::vec4(glm::vec3(needs.sphere), 1)), needs.sphere.w + choices[id].reach}, 1 / choices[id].pixels)});
+            whole += needs.most(0).triangles;
+            ids[id] = id;
+        }
+        const Room lists(unsigned(std::exp2(any(-7, 1)) * float(whole)));
+        Lists crowd;
+        crowd.begin(MANY, 1, 0);
+        crowd.add(store, 1u << 20, scene, many, choices, ids, [](unsigned) { return 0u; });
+        expect(crowd.parts[PICTURE].seeds.size() == MANY, "all of them draw from clusters");
+        const auto fits = [&](float error, unsigned quarters) {
+            Need sum;
+            for (const auto& [needs, limit] : each)
+                sum += needs->most(limit * error);
+            return holds(lists, sum, MANY, quarters, lists.triangles);
+        };
+        const auto find = [&](float from, unsigned quarters) {
+            for (float error = from; error < 1 << 20; error *= 2)
+                if (fits(error, quarters)) {
+                    for (const float step : {.70710678f, .84089642f})
+                        if (error > from && fits(step * error, quarters))
+                            error *= step;
+                    return error;
+                }
+            return LAST;
+        };
+        const auto fast = crowd.sure(store, lists, views);
+        const float first = find(1, 3), second = first < LAST ? find(first, 1) : LAST;
+        const auto same = [](float a, float b) { return std::abs(a - b) < 1e-5f * b; };
+        expect(same(fast.first, first) && same(fast.second, second), "a group of objects needs what they need one by one");
+        known += first > 1 && second < LAST, unknown += second == LAST;
+    }
+    expect(known > 5 && unknown > 5, "both kinds of sets are there");
+    // With more groups than MOST_ALIKE the search would take too long, and the last try is the simplest of everything.
+    const auto kinds = [&](unsigned many, unsigned triangles) { // So many objects at one distance, each of a mesh of its own.
+        Store store(1ull << 30, many);
+        render::Scene scene;
+        scene.materials.resize(1);
+        scene.clusters.meshes.assign(many, std::make_shared<Data>(lean.data));
+        store.follow(scene.clusters);
+        std::vector<render::Instance> each(many);
+        std::vector<Choice> choices(many);
+        std::vector<unsigned> ids(many);
+        for (unsigned id = 0; id < many; ++id) {
+            scene.draws.push_back({.node = id, .material = 0});
+            each[id].world = each[id].previous = glm::translate(glm::mat4(1), {0, 0, -8});
+            choices[id].mesh = ids[id] = id;
+        }
+        Lists crowd;
+        crowd.begin(many, 1, 0);
+        crowd.add(store, 1u << 20, scene, each, choices, ids, [](unsigned) { return 0u; });
+        expect(crowd.parts[PICTURE].seeds.size() == many, "all of them draw from clusters");
+        return crowd.plan(PICTURE, store, Room(triangles), views, std::vector<unsigned>(BINS));
     };
-    const auto rest = body(glm::mat4(1)), near = body(glm::translate(glm::mat4(1), glm::vec3(0, 0, 1.5f))), wide = body(glm::scale(glm::mat4(1), glm::vec3(1.2f)));
-    expect(rest.first == sure(8, all / 4).first && rest.second == sure(8, all / 4).second, "a body at rest needs what a still model needs");
-    expect(near.first > rest.first && wide.first > rest.first && near.first < LAST && wide.first < LAST, "and more where a joint brings it nearer or makes it larger");
-    expect(body(glm::translate(glm::mat4(1), glm::vec3(0, 0, 6))).first == LAST, "up to all of it around the eye");
+    const auto many = unsigned(MOST_ALIKE), room = many * unsigned(simplest); // The simplest of everything twice, so a quarter is too little.
+    const auto few = kinds(many, 8 * room), above = kinds(many + 1, 8 * room), tightly = kinds(many + 1, room);
+    expect(few.sure.first < LAST && few.tries == RETRIES + 1, "so many groups can be searched");
+    expect(above.sure.first == LAST && above.sure.second == LAST && above.tries == RETRIES + 1 && above.error == few.error && !above.triangles, "with one more only the last try changes");
+    expect(tightly.triangles > room && 2 * std::uint64_t(many + 1) * simplest <= tightly.triangles, "and a quarter of the lists still has to hold the simplest of everything");
     // Nobody knows how many triangles a page has that is still in a file.
     const auto here = Needs(tree.data).most(0);
     tree.data.words.clear();

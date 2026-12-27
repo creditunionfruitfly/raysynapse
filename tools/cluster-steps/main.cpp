@@ -34,6 +34,7 @@ struct Picture {
         static_assert(sizeof(frame) == sizeof(all));
         std::memcpy(&frame, &all, sizeof(all));
         counters[COARSER].n_0 = std::bit_cast<unsigned>(error);
+        counters[QUEUE_BASE].n_0 = counters[QUEUE_TAIL].n_0 = 90; // Its objects. A round that begins again starts from them.
     }
     void run(Step step) {
         GlobalParams_0 buffers{&frame, {counters.data(), counters.size()}, {args.data(), args.size()}};
@@ -77,6 +78,23 @@ void apart() {
     expect(calm.error() == before && calm.counters[TRIANGLES].n_0 < calm.room.triangles, "and the second round goes on with its error");
 }
 
+// Something hid everything and is gone. The first round drew next to nothing, so the second one has nearly all of the lists.
+void uncovered() {
+    const auto crowd = [](float) { return 20'000'000u; };
+    // What the first round took of the lists that both share.
+    const auto after = [&](unsigned triangles, unsigned clusters) {
+        Picture picture(1, {9, 21});
+        picture.counters[DRAWN_TAIL].n_0 = clusters;
+        picture.round(false, 0, [&](float) { return triangles; });
+        picture.round(true, RETRIES + 1, crowd);
+        return picture.error();
+    };
+    const Room all{3 * 1920 * 1080};
+    const unsigned triangles = all.triangles / 4, clusters = all.drawn / 4;
+    expect(after(1000, 10) == 9 && after(triangles, clusters) == 9, "then it takes the error that fits three quarters of them");
+    expect(after(triangles + 1, 10) == 21 && after(1000, clusters + 1) == 21, "but not where either of them has less room");
+}
+
 // Where nothing is sure to fit the last try takes the simplest of everything, and says what the one before it took.
 void last() {
     Picture picture(2, {LAST, LAST});
@@ -113,6 +131,7 @@ void full() {
 
 int main() {
     apart();
+    uncovered();
     last();
     full();
     if (!failures)

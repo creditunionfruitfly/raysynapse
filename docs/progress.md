@@ -14,7 +14,7 @@
 - *The second round misread the first.* It counted what the first round had drawn as something that it had to draw again, against the room that was left. When the first round had filled its lists, next to nothing was left. The guess came out as 1.6e28 times the error, and the next frames began with it.
 - *The state forgot.* The second round cleared `full` of the first.
 
-**What changed.** The processor adds up the most that each model can need at its distance, as it did before, and now also finds the error with which all of it is sure to fit. The last try takes that error and no try takes more. See [how it works](engineering/how-it-works.md#virtual-geometry).
+**What changed.** The processor adds up the most that each model can need at its distance, as it did before, and now also finds the error with which all of it is sure to fit. The last try takes that error and no try takes more. All tries before it stay as they were. See [how it works](engineering/how-it-works.md#virtual-geometry).
 
 **Counted.** Models from above, half rings of 61,440 triangles and half crowns of 18,000, that all come into view in one frame. A wall goes away, the camera cuts to them, or they are added to an empty scene. A model counts as missing when fewer than half of its pixels in the frame with every triangle are there. Frames 1 to 6, 8 and 12 were looked at, each in a run of its own. Missing models on Direct3D 12, the most in one frame:
 
@@ -41,14 +41,30 @@ They were missing in frames 1 to 3 or 4. In frames 5 to 12 up to 94 of 192 model
 
 In frames 2, 3 and 5 both draw about 450,000 triangles with the same error. The smoothing over time keeps what the first frame drew.
 
+**Tried and dropped.** The first version passed the counts above and failed the older pictures. When a wall in front of 96 models went away (`reveal`, `stir` and `joined-2` of `kit-check --clusters`), 1.42% of the blocks were up to 16.6 codes away from every triangle. The limits are 1% and 16. The first round had drawn nothing behind the wall, but the last try of the second one counted on a quarter of the lists only and took 181 times the error. Now it takes the error for three quarters where the first round left them, 45 there. That version also went over all joints of a body to find its error, which took the processor up to 3 ms in a frame with 4,000 of them. Now a body may need all it has.
+
 **Lists.** They grow with what a frame asked for, so in some rows they have another length than before. In frame 12 they took 107 MB in place of 54 at detail 0.1 and 0.02 with 768 models in the small window, and 154 in place of 184 MB at the default in the large one.
 
-**Time.** to come
+**Time on the graphics card.** to come
+
+**Time on the processor.** The search runs in every frame whose lists might be too short, and that is most frames of a dense scene. Measured in a loop beside the unit test: medians of three runs in four views, from the smallest to the largest, in milliseconds. Before the repair it took less than 0.01 in every row.
+
+| Objects | First version | Now |
+|---|---:|---:|
+| 10,000 still models, 15 different ones | 0.49 to 0.65 | 0.12 to 0.15 |
+| 10,000 still models, 150 different ones at 5 distances, just below the 768 groups | 0.57 to 0.94 | 0.13 to 0.19 |
+| 10,000 still models, 20 different ones, above 768 groups | 0.53 to 0.86 | 0.06 to 0.10, no search |
+| 10,000 still models, 200 different ones, above 768 groups | 0.49 to 1.05 | 0.03 to 0.04, no search |
+| 1,000 bodies with 60 joints | 0.60 to 0.74 | 0.01 |
+| 4,000 bodies with 60 joints | 1.97 to 3.04 | 0.01 to 0.02 |
+
+The two rows above 768 groups show what it costs to give up the search. The search itself costs what the first two rows show. After other work has emptied the caches the second row takes up to 0.26.
 
 **What stays.**
 
 - *Thin crowns in the first frames.* They were counted at 640 × 360 only, with 768 models of 17 pixels at the default detail. On Direct3D 12 383 of them covered less than 90% of their pixels in frame 1, 261 in frame 6, 44 in frame 8 and none in frame 12, the same before and after the change. In a browser it is 383, 29, 4 and none now. The lists begin short and grow only when the counts of a frame are back, so the first frames are coarse.
-- *One rare case.* The eye is inside a large model, there are more objects than a quarter of the lists holds, and there is no memory for longer ones. Something that was hidden the frame before can then be missing for a frame. `full` says so three frames later.
+- *The simplest version of everything for one frame.* That is the last try with animated bodies whose whole detail does not fit, and with many different models: more than 768 groups of objects of one model at about one distance. It draws only where the usual tries would have left something out.
+- *One rare case.* There are more objects than a quarter of the lists holds, and the lists cannot get longer, for lack of memory or because they are at their longest. Something that was hidden the frame before can then be missing for a frame. `full` says so three frames later.
 - *No picture shows that the new check fails on the old state.* `kit-check --clusters` has twelve new shots of such a crowd, which did not run there. What does fail there are the counts above, the unit test and `cluster-steps`, a test that runs the program on numbers alone.
 
 ## Go on after a frame without memory

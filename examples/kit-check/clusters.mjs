@@ -11,7 +11,8 @@
 //  - a board whose images stream looks as it does with the images in its pack: at most .1% of the pixels differ by more
 //    than 2 codes. Without its file it is there and blurred. Blocks do not show that, for their average stays.
 //  - of a crowd that comes into view at once each model covers at least 90% of its pixels, 2 and 12 frames later. The
-//    graphics card counts what a frame needs, and the first counts come back three frames later.
+//    graphics card counts what a frame needs, and the first counts come back three frames later. `full` does not count
+//    here: it also stands for a shadow, and at this detail one can lack a caster for some frames.
 //  - what stands in the way is named, and what the browser still compiles draws from detail levels meanwhile.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -68,7 +69,7 @@ export function checkClusters(dir, web) {
     }
     const low = shares.filter((share) => share < .9).length, state = states[name];
     console.log(`${name.padEnd(14)} ${low} of 50 models cover less than 90%, the least ${(100 * Math.min(...shares)).toFixed(1)}%, ${state.coarser.toFixed(1)} times the error`);
-    if (low || state.full) failures.push(`${name}: ${low} models lack something: ${JSON.stringify(state)}`);
+    if (low) failures.push(`${name}: ${low} models lack something: ${JSON.stringify(state)}`);
   }
   const expect = (name, technique, reason) => {
     const state = states[name];

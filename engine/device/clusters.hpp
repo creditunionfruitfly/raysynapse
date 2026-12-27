@@ -35,6 +35,7 @@ constexpr unsigned VIEWS = 512, MOST_BINS = 4096;
 using pyramid::MIPS;
 constexpr unsigned RETRIES = 2; // How often a round that does not fit begins again with more error. See Lists::tries().
 constexpr float LAST = 1e12f;   // This much error leaves the simplest version of everything. See Lists::sure().
+constexpr std::size_t MOST_ALIKE = 768; // Groups of objects among which Lists::sure() searches. It takes less than 0.2 ms with them.
 constexpr float SPARED = 3;       // The most error that shadows take to stay below their aim.
 constexpr unsigned AIM = 6u << 20; // Triangles for the shadow pages of one turn. More would show little and cost much.
 // The passes take turns with the same lists: first the shadow pages that change, a few in each turn, and then the
@@ -169,6 +170,7 @@ struct Need {
         triangles += other.triangles, clusters += other.clusters, groups += other.groups, nodes += other.nodes;
         return *this;
     }
+    friend Need operator*(const Need& one, std::uint64_t count) { return {one.triangles * count, one.clusters * count, one.groups * count, one.nodes * count}; }
 };
 // Whether so many quarters of the lists hold that and a first queue of `seeds`. A turn may aim for fewer `triangles` than fit.
 inline bool holds(const Room& room, const Need& all, std::size_t seeds, unsigned quarters, unsigned triangles) {
@@ -239,6 +241,16 @@ class Needs {
     }
     // Its simplest version, which nothing replaces.
     [[nodiscard]] const Need& simplest() const { return of.back(); }
+    // Errors a quarter of a doubling apart, from 1 on.
+    static float quarters(unsigned k) { return std::array{1.f, 1.18920712f, 1.41421356f, 1.68179283f}[k % 4] * float(1ull << (k / 4)); }
+    // Two errors with the same number need the same of every mesh, also when both are multiplied with one of quarters().
+    static unsigned alike(float error) {
+        const auto at = step(error);
+        unsigned out = at;
+        for (unsigned k = 1; k < 4; ++k)
+            out = out << 3 | (step(error * quarters(k)) - at);
+        return out;
+    }
     glm::vec4 sphere{0};
     // A view whose objects have so many places together, and at most a quarter of its first queue, holds the simplest version
     // of all of them in three quarters of its lists.
@@ -1125,7 +1137,6 @@ class Lists {
     void begin(std::size_t draws, std::size_t materials, std::size_t joints = 0) {
         entries.clear();
         spheres.clear();
-        worlds.clear();
         bodies.begin(draws, joints);
         crowded = 0;
         casts = false;
@@ -1238,19 +1249,14 @@ class Lists {
         if (!out.tries)
             return out;
         out.sure = sure(store, room, views);
-        if (out.sure.second == LAST) {
+        if (out.sure.second == LAST) { // The second round may end with the simplest of everything, so a quarter has to hold that.
             Need simplest;
-            for (const auto& seed : part.seeds)
-                simplest += store.needs(entries[seed.x].place.y).simplest();
-            const auto quarter = [&](unsigned triangles) { return holds(Room(triangles), simplest, part.seeds.size(), 1, triangles); };
-            // Where a quarter does not even hold the simplest of everything the first round takes what is sure to fit, until
-            // the lists are longer. The second one then adds only what was hidden.
-            if (!quarter(room.triangles)) {
-                if (out.sure.first < LAST)
-                    out.error = out.sure.first;
-                for (auto longer = room.triangles; longer < Room::MOST && !quarter(longer); out.triangles = longer)
-                    longer = (std::min)(2 * longer, Room::MOST);
-            }
+            for (const auto& one : groups)
+                simplest += one.needs->simplest() * one.count;
+            for (std::size_t i = groups.empty() ? 0 : part.seeds.size(); i < part.seeds.size(); ++i)
+                simplest += store.needs(entries[part.seeds[i].x].place.y).simplest();
+            for (auto longer = room.triangles; longer < Room::MOST && !holds(Room(longer), simplest, part.seeds.size(), 1, longer); out.triangles = longer)
+                longer = (std::min)(2 * longer, Room::MOST);
         }
         if (out.error >= out.sure.first) // Then nothing can overflow.
             out.error = out.sure.first, out.tries = 0, out.sure = {};
@@ -1258,32 +1264,46 @@ class Lists {
     }
     [[nodiscard]] Sure sure(const Store& store, const Room& room, std::span<const View> views) const {
         const auto& seeds = parts[PICTURE].seeds;
-        limits.clear();
+        // Objects of one mesh that need the same with every error below count as one, so that a crowd takes one pass.
+        groups.clear();
+        slots.assign(std::bit_ceil(2 * seeds.size()), 0);
         for (const auto& seed : seeds) {
             const auto& one = entries[seed.x];
             const auto mesh = one.place.y;
-            const auto joints = store.data(mesh).body;
-            limits.push_back({&store.needs(mesh), .99f * (joints ? reached(views[CAMERA], seed.x, store.needs(mesh).sphere, joints) : allowed(views[CAMERA], spheres[seed.x], one.scale.x))});
+            // Joints may stretch a body, so it may need all it has.
+            const float error = store.data(mesh).body ? 0 : .99f * allowed(views[CAMERA], spheres[seed.x], one.scale.x);
+            const auto key = std::uint64_t(mesh) << 32 | Needs::alike(error);
+            for (auto at = key * 0x9e3779b97f4a7c15 >> 32;; ++at) {
+                auto& place = slots[at & (slots.size() - 1)];
+                if (!place) {
+                    if (groups.size() == MOST_ALIKE) { // To search among more would cost every frame too much.
+                        groups.clear();
+                        return {LAST, LAST};
+                    }
+                    groups.push_back({key, &store.needs(mesh), error, 0}), place = unsigned(groups.size());
+                }
+                if (groups[place - 1].key == key) {
+                    ++groups[place - 1].count;
+                    break;
+                }
+            }
         }
-        const auto fits = [&](float error, unsigned quarters) {
+        const auto fits = [&](unsigned k, unsigned quarters) {
             Need all;
-            return std::ranges::all_of(limits, [&](const auto& one) { return holds(room, all += one.first->most(one.second * error), seeds.size(), quarters, room.triangles); });
+            return std::ranges::all_of(groups, [&](const Alike& one) { return holds(room, all += one.needs->most(one.error * Needs::quarters(k)) * one.count, seeds.size(), quarters, room.triangles); });
         };
-        const auto find = [&](float from, unsigned quarters) {
-            float error = from;
-            while (!fits(error, quarters))
-                if ((error *= 2) > 1e6f)
-                    return LAST;
-            // Back in steps as fine as those of Needs.
-            for (const float step : {.70710678f, .84089642f})
-                if (error > from && fits(step * error, quarters))
-                    error *= step;
-            return error;
+        constexpr unsigned NEVER = 80;
+        const auto find = [&](unsigned from, unsigned quarters) {
+            auto k = from;
+            while (k < NEVER && !fits(k, quarters))
+                k += 4;
+            for (const unsigned back : {2u, 1u})
+                if (k > from && k < NEVER && fits(k - back, quarters))
+                    k -= back;
+            return k;
         };
-        Sure out;
-        out.first = find(1, 3);
-        out.second = out.first < LAST ? find(out.first, 1) : LAST;
-        return out;
+        const auto first = find(0, 3), second = find(first, 1);
+        return {first < NEVER ? Needs::quarters(first) : LAST, second < NEVER ? Needs::quarters(second) : LAST};
     }
     // Fill in what the shader reads apart from the views and the depth. `screen` is that of the picture, and so is `sure`.
     void describe(Constants& out, unsigned turn, const Store& store, const Room& room, glm::vec4 screen, unsigned samples, Sure sure = {}) const {
@@ -1335,31 +1355,19 @@ class Lists {
                            {now / choice.pixels, now / choice.texels, now, before}});
         const auto& local = store.needs(choice.mesh).sphere;
         spheres.emplace_back(glm::vec3(instance.world * glm::vec4(glm::vec3(local), 1)), (local.w + choice.reach) * now);
-        if (posed(id))
-            worlds.push_back({entryOf[id], instance.world});
         return entryOf[id];
     }
     std::vector<unsigned> entryOf, jointOf, binOf, keys;
-    // As allowed(), for a body. Each joint takes every sphere of the mesh to a place inside of the one around all of
-    // them, moved alike. So nothing is nearer to the eye than the nearest of those. See `reaches` in shaders/clusters.slang.
-    [[nodiscard]] float reached(const View& view, unsigned entry, const glm::vec4& local, unsigned joints) const {
-        const auto& world = std::ranges::lower_bound(worlds, entry, {}, &std::pair<unsigned, glm::mat4>::first)->second;
-        const auto& one = entries[entry];
-        const auto w = glm::vec4(view.vp[0][3], view.vp[1][3], view.vp[2][3], view.vp[3][3]) * world;
-        float closest = 3e38f, furthest = -3e38f, longest = 0;
-        for (const auto* m = &bodies.rows[std::size_t(one.place.z / JOINT) * Bodies::ROWS]; joints--; m += Bodies::ROWS) {
-            const glm::vec3 x(m[0]), y(m[1]), z(m[2]);
-            const float xy = std::abs(glm::dot(x, y)), xz = std::abs(glm::dot(x, z)), yz = std::abs(glm::dot(y, z));
-            const float longer = std::sqrt((std::max)({glm::dot(x, x) + xy + xz, xy + glm::dot(y, y) + yz, xz + yz + glm::dot(z, z)}));
-            const float at = glm::dot(w, glm::vec4(x * local.x + y * local.y + z * local.z + glm::vec3(m[0].w, m[1].w, m[2].w), 1));
-            const float spread = view.depths.w * local.w * longer * one.scale.z;
-            closest = (std::min)(closest, at - spread), furthest = (std::max)(furthest, at + spread), longest = (std::max)(longest, longer);
-        }
-        return (closest > 0 ? closest : furthest < 0 ? -furthest : 0) / (view.depths.z * one.scale.x * (std::max)(longest, 1e-20f));
-    }
     std::vector<glm::vec4> spheres; // Around each entry, in the world.
-    std::vector<std::pair<unsigned, glm::mat4>> worlds; // Of the bodies, by entry.
-    mutable std::vector<std::pair<const Needs*, float>> limits; // Only sure() uses it, and keeps its memory: what each object may need, and the error that the camera allows there.
+    // Only sure() fills these, and keeps their memory: objects that need the same, with the error that the camera allows them.
+    struct Alike {
+        std::uint64_t key;
+        const Needs* needs;
+        float error;
+        unsigned count;
+    };
+    mutable std::vector<Alike> groups;
+    mutable std::vector<unsigned> slots; // By their keys, one more than where they are.
     struct Place { // Of the bins of a view.
         unsigned turn = 0, first = 0, count = 0;
     };

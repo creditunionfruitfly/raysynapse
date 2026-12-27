@@ -412,7 +412,10 @@ void clusterRetry() {
     // shadow has a third try only where it asks for finer detail than usual. See Lists::tries(). That of the picture takes
     // what is sure to fit, and no try takes more than that.
     uint tries=counters[TRIES].load();
-    float sure=asfloat(second ? frame.asks.w : frame.asks.z);
+    // The second round is sure of a quarter of the lists. Where the first one left three quarters, its error is sure to fit too.
+    // Only the triangles and the drawn clusters of both rounds share a list. The others begin again.
+    bool left=4*uint(taken)<=frame.sizes.y && 4*counters[DRAWN_FROM].load()<=frame.sizes.z;
+    float sure=asfloat(second && !left ? frame.asks.w : frame.asks.z);
     bool last=frame.screen.w<0 ? tries>1 : second || tries!=0;
     float most=max(over,float(wanted)/max(aim,1.)),least=max(over,float(wanted)/max(room,1.));
     float slim=more*1.25*(last ? most*max(most,1.) : most);
