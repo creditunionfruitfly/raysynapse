@@ -110,7 +110,9 @@ class ClusterPass {
     // left, which is idle, and make room for what this frame uploads. Where a longer pool finds no memory the pages stay
     // away. Without memory for longer lists the clusters get coarser. Both ask again after `pause` frames. What is left to
     // throw for lack of memory is the upload and the readback. Those are ordinary memory, and the frame has not begun.
-    void prepare(Context& context, UINT slot, UINT flight, clusters::Store& store, const clusters::Lists& lists, glm::uvec2 pixels, unsigned pause) {
+    // `views` are those of the frame. With the lists as long as they are now they say which steps a turn may need.
+    void prepare(Context& context, UINT slot, UINT flight, clusters::Store& store, const clusters::Lists& lists, std::span<const clusters::View> views,
+                 glm::uvec2 pixels, unsigned pause) {
         auto& eye = eyes[slot];
         auto& now = eye.flights[flight];
         if (now.asked) { // It drew clusters.
@@ -158,6 +160,11 @@ class ClusterPass {
                 throw std::logic_error("A view has more objects with clusters than holds() said");
             guessed = true;
         }
+        for (unsigned turn = 0; turn < clusters::TURNS; ++turn) {
+            auto& from = now.turns[turn];
+            from.tries = lists.tries(turn, store, room, views);
+            from.last = turn != clusters::PICTURE || (!lists.parts[turn].hides && !from.tries);
+        }
         if (!now.upload || now.upload->GetDesc().Width < bytes)
             now.upload = context.buffer((std::max)(bytes, UINT64(1) << 20), D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_HEAP_TYPE_UPLOAD,
                                         L"Cluster lists");
@@ -169,7 +176,6 @@ class ClusterPass {
     // nothing from clusters brings pages in all the same.
     void begin(List& list, UINT slot, UINT flight, const clusters::Store& store, const clusters::Lists& lists,
                clusters::Constants& constants, glm::uvec2 pixels, unsigned samples, bool reversed, const pyramid::Seen& seen, GpuAddress farthest) {
-        const bool cut = !seen.fresh;
         auto& eye = eyes[slot];
         auto& now = eye.flights[flight];
         eye.farthest = farthest;
@@ -178,7 +184,7 @@ class ClusterPass {
         const auto entryBytes = lists.entries.size() * sizeof(clusters::Entry), bodyBytes = lists.bodies.rows.size() * sizeof(glm::vec4);
         for (unsigned turn = 0; turn < lists.turns(); ++turn) {
             const auto& part = lists.parts[turn];
-            lists.start(start[turn], turn, turn == clusters::PICTURE ? clusters::coarser(eye.last[turn], room, part.seeds.size()) : part.error, cut);
+            lists.start(start[turn], turn, turn == clusters::PICTURE ? clusters::coarser(eye.last[turn], room, part.seeds.size()) : part.error, seen.cut);
         }
         bool pooled = former != nullptr, treed = entryBytes || bodyBytes;
         if (former) {
@@ -200,7 +206,7 @@ class ClusterPass {
             };
             for (unsigned turn = 0; turn < lists.turns(); ++turn) {
                 const auto& part = lists.parts[turn];
-                lists.describe(constants, turn, store, room, {glm::vec2(pixels), reversed ? 1.f : 0.f, cut ? 0.f : 1.f}, samples);
+                lists.describe(constants, turn, store, room, {glm::vec2(pixels), reversed ? 1.f : 0.f, seen.fresh ? 1.f : 0.f}, samples);
                 auto& from = now.turns[turn];
                 from.constants = put(&constants, offsetof(clusters::Constants, views) + part.views * sizeof(clusters::View), sizeof(constants));
                 from.seedBytes = part.seeds.size() * sizeof(glm::uvec4);
@@ -255,7 +261,7 @@ class ClusterPass {
         opened = true;
 
         bind(list, eye, now, turn, instances);
-        for (unsigned t = 0; t <= clusters::RETRIES; ++t) {
+        for (unsigned t = 0; t <= from.tries; ++t) {
             if (t)
                 run(list, retry);
             for (unsigned i = 0; i < from.steps; ++i)
@@ -263,8 +269,12 @@ class ClusterPass {
             run(list, plan);
             indirect(list, groups, clusters::GROUP_ARGS);
         }
-        finish(list, now, turn, turn != clusters::PICTURE);
+        finish(list, now, turn, from.last);
+        now.asked = turn == clusters::PICTURE && from.last;
     }
+    // Whether the picture has a second round. Without anything that may be hidden the first one picks all of it, and
+    // nothing looks at the depth in between.
+    [[nodiscard]] bool again(UINT slot, UINT flight) const { return !eyes[slot].flights[flight].turns[clusters::PICTURE].last; }
 
     // Between the depth of what the first round picked and the colour, with the pyramid of that depth: pick what
     // the last frame hid and this one does not.
@@ -276,7 +286,7 @@ class ClusterPass {
         transition(list, *drawn.Get(), READABLE, WRITTEN);
         transition(list, *indices.Get(), D3D12_RESOURCE_STATE_INDEX_BUFFER, WRITTEN);
         transition(list, *args.Get(), D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, WRITTEN);
-        for (unsigned t = 0; t <= clusters::RETRIES; ++t) {
+        for (unsigned t = 0; t <= now.turns[clusters::PICTURE].tries; ++t) {
             run(list, t ? retry : next);
             indirect(list, later, clusters::LATER_ARGS);
             indirect(list, records, clusters::RECORD_ARGS);
@@ -312,7 +322,8 @@ class ClusterPass {
     static constexpr auto WRITTEN = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
     struct Source { // Of one turn, in the upload buffer.
         UINT64 constants = 0, seeds = 0, seedBytes = 0, counters = 0, counterBytes = 0;
-        unsigned steps = 0;
+        unsigned steps = 0, tries = 0; // How often it may begin again.
+        bool last = false;             // It has no second round.
     };
     struct Flight {
         Resource upload, results;
