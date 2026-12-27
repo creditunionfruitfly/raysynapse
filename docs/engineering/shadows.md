@@ -166,6 +166,11 @@ Frozen on 25 December 2026, before the first picture and the first time with the
 
 ## Tried and left out
 
+- **One straight line through the steps of a shadow map.** Where a low edge touches its surface, the shadow shows the texels of the map: stripes on the upper edges of bricks in low sun, and teeth where a kerb meets the lawn in Toy Town. [Contact shadows](../contact-shadows.md) do not hide them, and [rays](../ray-traced-shadows.md) draw the place right. The 36 samples know how an edge runs through them, so the filter can put a line there instead of the steps.
+  - A line through the samples as the filter sees them did nothing: a low step strayed by 0.23 texels from a straight edge, and by 0.24 before.
+  - Compared with the plane of the surface it strayed by 0.05, with a limit of 0.1. But dark specks came up on scanned bricks at night.
+  - Narrowed, so that a pixel stays lit where its four nearest texels are, it brought specks back on curved ground: 9 for 6 with cascades, 278 for 154 with four samples, 21,973 for 19,232 with nested pages. The scanned town at night got darker.
+  - On the wall both of these forms make the stripes weaker, and the stripes stay. Pixels darker than the picture from rays by more than 12 of 255 rise from 0.85% to 1.06 and 0.94%.
 - **A plane for each block of a lamp's page**, so that pixels in full light or full shade skip the 36 samples. The six frames of Night Shift that we compared were equal to the byte on both players. On Direct3D 12 the whole frame took 4.33 ms without it and 4.37 with it. In the browser one round showed 0.1 ms less, as much as two runs of one build differ, and it was not repeated. Without any soft filter the lamps of that game would take about 0.3 ms less, so there is little to win. That trial is not in the code.
 - **A shorter browser program for a sun without shadow pages.** In Night Shift the whole frame went from 6.15 to 6.10 ms with lamp shadows and from 5.84 to 5.77 without. Every browser game would download and compile one more program for that.
 
