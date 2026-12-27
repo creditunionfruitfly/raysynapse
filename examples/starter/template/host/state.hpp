@@ -289,6 +289,8 @@ inline std::string serializeStateJson(Game& game, unsigned frame, double elapsed
     out += reflection.movingMirror ? "true" : "false";
     out += ",\"glassFallback\":";
     out += reflection.glassFallback ? "true" : "false";
+    out += ",\"plainLobes\":"; // Skin, glass, cloth, hair and lacquer without what makes them special.
+    out += game.renderer().plainLobes() ? "true" : "false";
     using Scatter = engine::gpu::ScatterMode;
     const auto scatter = game.renderer().scatterMode();
     out += ",\"scatterMode\":"; // How the last view drew skin, wax and marble.

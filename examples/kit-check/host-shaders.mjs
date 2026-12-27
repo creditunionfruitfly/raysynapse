@@ -14,10 +14,10 @@ const pairs = {
   // How far it is, a bent way, a blur, and water that must vanish with four samples and reversed depth.
   behind: [['stock-metres', 'stock-metres-worked'], ['stock-bent', 'stock-bent-worked'], ['stock-soft', 'stock-soft-worked'], ['reversed-four-solid', 'reversed-four-open']],
   // Glass, cloth, coat and the rest in a row, also under a shader that looks behind itself. Glass that blends. Lobes
-  // that arrive with Pipeline::edit. None of these has shadow pages: with them this WARP takes minutes for lobes and then
-  // loses the device or draws them black or white (26 December 2026). A real card draws them right. So the pair with
-  // shadow pages has its lobes off.
-  kept: [['one-kept', 'one-stock'], ['one-behind', 'one-stock'], ['blended-kept', 'blended-stock'], ['arrived-target-kept', 'new-target-kept'], ['off-paged-kept', 'off-paged-stock']],
+  // that arrive with Pipeline::edit. With shadow pages this WARP takes minutes for lobes and then loses the device or
+  // draws them black or white (26 December 2026). A real card draws them right. So the renderer leaves the lobes out
+  // there by itself, and the last pair asks for them: see Pipeline::plainLobes.
+  kept: [['one-kept', 'one-stock'], ['one-behind', 'one-stock'], ['blended-kept', 'blended-stock'], ['arrived-target-kept', 'new-target-kept'], ['paged-kept', 'paged-stock']],
 };
 const pictures = (kind) => [...new Set(pairs[kind].flat())].map((name) => `${kind}:${name}`);
 
