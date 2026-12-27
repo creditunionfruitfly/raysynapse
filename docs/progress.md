@@ -62,6 +62,58 @@ Until then `full` is true. The last list has a place for 2,048 pieces, and each 
 
 The limit was 3% at 0.5, and the scan comes to 2.8%, 2.0% and 1.6%. **One of its rows misses it:** the first place without occlusion culling goes from 0.80 to 0.825 ms, 3.1%. That was accepted, at 0.025 ms and finer detail than usual. The third try is prepared whenever something finer than usual may not fit, also when two tries were enough, and it then finds nothing to do.
 
+## Sun shadows on very wide land
+
+27 December 2026 · [Sun shadows](sun-shadows.md) · Direct3D 12 and Chromium on an RTX 4090 · Rendering
+
+**Outcome.** On one model of land 400 km wide the shadow of a post began up to 75 cm behind its foot, and sun came through the roof of a closed room. Now the shadow begins at the foot and the room stays dark, as long as no triangle is longer than 6.25 km and the model has no virtual geometry and no detail levels. Land in separate models of up to 6 km was right before and still is. Tens of kilometres from the origin the ground no longer gets stripes, and contact gets worse there.
+
+**Cause.** The depth of a sun map spanned the whole box of every object that touches it. On land out to the horizon that is hundreds of kilometres, and the lookup lets light through for 2 millionths of the depth. A map now takes only the piece of a large box in its column.
+
+**What came up on the way.** With so short a range two older faults show far from the origin. Positions keep 24 bits, and the plane of a surface comes from differences between neighbouring pixels, so it tilts. Small bare land and lamps had stripes from this before. So the least offset grows with the camera's distance from the origin, by 2^-20: 3 cm at 32 km, 10 cm at 100 km.
+
+| Point | Limit | Measured | |
+|---|---|---|---|
+| One quad of 400 km, 360 shots, sun at 3 to 60°, 0.5 to 100 km from the origin | No pixel darker than before by more than 6 codes | All 360 the same picture | Held |
+| Pieces of 12.5 km, 48 shots | Looks as before | All the same picture | Held |
+| Pieces of 6.25 km, 360 shots | At most 0.1% of a picture darker by more than 6 codes | At most 0.06%, sun at 10°, 32 km. Drawn with the offset as a setting, and 90 of them again with the final code: 89 the same | Held |
+| Posts, thin posts and the room under the single quad | As before | The same pictures | Held |
+| Bare land 400 m wide, level and on slopes of 10 and 30°, up to 100 km | Never more stripes than before | At most 0.06% of a picture, before up to 27% | Held |
+| The same under a lamp, 0.5 to 100 km | Never more stripes than before, nothing to see up to 4 km | The same up to 1 km, 10 pixels by at most 4 codes at 2 km. Before up to 44% at 100 km, now 0.02% | Held |
+| Foot of a post under a lamp, 1 to 4 km | Nothing to see | 4 pixels by at most 5 codes at 1 km, 999 of 8.3 million at 4 km, 19 of those by more than 6 | Held |
+| Start of the shadow on 400 km in one model, in pieces of 6.25 km | At most 2 cm near the origin | At most 0.5 cm, and 0.9 cm at 32 km | Held |
+| Browser, 34 shots of all these | As on Windows | The same results | Held |
+| Same bytes near the origin, `kit-check` | No picture differs | 52 of 128 differ in `culling`, 27 of 66 in `clusters`, 30 of 3,182 in `receiver` | Missed |
+
+**Contact.** Where the shadow begins behind the foot, before and after, in cm. The sun stands at 35°. 0.2 is the smallest value that this measure gives.
+
+| Land | Post | At the origin | 32 km | 100 km |
+|---|---:|---:|---:|---:|
+| One model of 400 km, pieces of 6.25 km | 1 cm | 67.7 / 0.5 | 66.4 / 0.9 | over 80 / 5.0 |
+| | 2 cm | 67.0 / 0.2 | 65.6 / 0.2 | over 80 / 4.2 |
+| | 20 cm | 47 to 69 / 0.2 | 47 to 75 / 0.2 | 72 / 0.2 |
+| One quad of 400 km | 1 cm | 66.9 / 66.9 | 66.3 / 66.3 | over 80 / over 80 |
+| Separate models of 5.97 km | 1 cm | 0.5 / 0.5 | 0.6 / 0.9 | 0.2 / 4.6 |
+| | 2 cm | 0.2 / 0.2 | 0.2 / 0.2 | 0.2 / 3.6 |
+| 400 m of land under a lamp | 1 cm | 0.2 / 0.2 | 0.2 / 0.4 | 0.8 / 7.9 |
+| | 2 cm | 0.2 / 0.2 | 0.2 / 0.2 | 0.3 / 7.4 |
+
+- **Land in separate models was right at every distance before this change.** At 100 km contact gets worse there: 4.6 cm for a post of 1 cm. In the closed room 1,860 of 921,600 pixels are lit at 100 km, and 741 were before. Nearer than that none are.
+- In return the stripes are gone but for 0.06% of a picture at most. On small bare land with the sun at 35° they covered 0.4, 5.5 and 8.4% of the picture at 32, 64 and 100 km, on a slope of 30° up to 27%, and under a lamp up to 44%.
+
+**Seen on the way.** With [ray-traced shadows](ray-traced-shadows.md) the whole ground is dark 32 km from the origin, before and after this change. It is [parked](roadmap.md#parked-issues).
+
+**The misses.** In `culling` and `clusters` every picture that differs has a map with another depth range, and none differs without one. In `culling` 112 of the 118 changed pixels are nearer to the picture from rays. In `clusters` all changes are one code. The 30 pictures of `receiver` differ in 1 to 25 pixels by at most 7 codes. All of them use maps fitted to the view, and none of those with nested pages or a single map differs. Nobody has compared them with rays yet.
+
+**First use.** A draw with a box wider than 6.25 km has its triangles read once, when a map first asks. The window and the render targets each pay it once. Moving land does not pay again, another mesh does.
+
+**Tried and left out**
+
+- **An offset of 2^-22.** Up to 6.6% of the picture still had stripes, and the single quad 22%.
+- **The normal of the mesh in place of the plane from neighbouring pixels.** Level ground was nearly clean up to 64 km and had stripes on 5.4% of the picture at 100 km. On a slope of 30° with the sun at 10° it was 0.7, 10 and 8.9% at 32, 64 and 100 km, because the positions themselves are rounded. Lamps gained nothing up to 32 km. The normals that light a surface also differ from the plane of its triangle.
+- **The offset for one quad as well.** Such a triangle draws stripes in a short range: 34 of 360 pictures of the quad were darker by more than 6 codes in over 0.1% of their pixels, up to 16.6%, all with the sun at 3 or 10°. They sit in the same places where land in pieces is clean, so the size of the triangle makes the difference. Where exactly the rounding happens is not proven.
+- **An offset that grows with the triangle.** The quad was clean with it. But it reaches 38 cm there, shadows started 5 to 12 cm late, and light came into the room.
+
 ## What the open sky costs on an RTX 4090
 
 27 December 2026 · [Open sky](open-sky.md), [rain and snow](rain-and-snow.md) · Direct3D 12 on an RTX 4090 · Rendering
