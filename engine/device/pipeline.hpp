@@ -325,8 +325,9 @@ struct Quality {
     // or 69 with four sceneSamples. Without it they draw with a softer edge of the shadow. See docs/skin.md.
     bool scatterBlur = false;
     // Reserve ambient occlusion for Effects::ambientOcclusion: readable camera depth, its compute
-    // programs and 6 bytes a pixel of the largest view, or 12 for each view that works at every
-    // pixel (Pipeline::lightPoints). Requires photometric raster and engine_stage_ambient_occlusion.
+    // programs and light points. Traced contact adds a history and scratch per view, about 9.5 bytes
+    // per pixel from points or 12 after tracing at every pixel. A change to a larger scratch buffer
+    // can wait for the GPU. Requires photometric raster and engine_stage_ambient_occlusion.
     // See docs/ambient-occlusion.md.
     bool ambientOcclusion = false;
     // Reserve contact shadows for Effects::contactShadows: readable camera depth, two compute programs and
@@ -724,9 +725,9 @@ struct GeometryState {
     unsigned draws = 0;             // Draws of the last view that it stood for, the camera's alone.
     // From a frame the graphics card has finished, a few back: the camera and the shadow pages together.
     unsigned clusters = 0, triangles = 0;
-    // Over 1: the picture and the shadows took this much more error than asked, to make them fit.
+    // Over 1: the picture and the shadows in it took this much more error than asked, to make them fit.
     float coarser = 1, coarserShadows = 1;
-    bool full = false; // Even so something was left out. Lower the detail.
+    bool full = false; // Even so something was left out of the picture or of a shadow. Lower the detail.
 };
 
 // How the camera leaves out objects.
@@ -1216,7 +1217,7 @@ class Pipeline final {
                 outlined.push_back({id, style.outline, style.padding});
             if (!casters.empty())
                 casters[id] = {visible, style.castsShadow, style.padding, id >= firstDynamic, 0, style.firstIndex, style.indexCount, style.moves,
-                               style.levels, style.levelShift, style.levelError};
+                               style.levels, style.levelShift, style.levelError, style.clusters != render::clusters::NONE};
             if (!choices.empty()) {
                 // A shader may move clusters when its material says how far.
                 const bool moves = motion.moves(material.shader), told = !moves || (motion.movesClusters(material.shader) && material.displacement > 0);
@@ -1617,7 +1618,8 @@ class Pipeline final {
         output.temporal.radialCoverage = radialWidths && scale != TemporalScale::off && activeRaster.sceneSamples == 1;
         output.temporal.splitCoverage = stripWidths && !output.temporal.radialCoverage && scale != TemporalScale::off &&
                                         activeRaster.sceneSamples == 1 && !effects.continuousLighting;
-        output.diffuseOffset = output.diffuseCells = output.distantWord = 0;
+        // No probe passes until this draw supplies a field. Preparation can be skipped or find no receivers.
+        output.diffuseOffset = output.diffuseCells = output.diffuseField = output.distantWord = 0;
         output.diffuseReuse = output.diffuseLimited = false;
         output.diffuseUpload = {};
         if (diffuse) {

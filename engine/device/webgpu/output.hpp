@@ -89,7 +89,8 @@ class OutputPass {
         const wgpu::TextureDescriptor black{.label = "No bloom", .usage = wgpu::TextureUsage::TextureBinding,
                                             .dimension = wgpu::TextureDimension::e2D, .size = {1, 1, 1},
                                             .format = HDR};
-        noGlow = gpu.CreateTexture(&black).CreateView();
+        noGlowImage = gpu.CreateTexture(&black); // Kept, so that closing the pipeline destroys it and not the browser at some time.
+        noGlow = noGlowImage.CreateView();
         edges = BloomPyramid::mirrored(gpu);
     }
     // Quality::bloomPyramid: the pyramid's two programs from engine_stage_bloom.
@@ -279,6 +280,7 @@ class OutputPass {
     wgpu::Buffer bins, states;
     std::vector<View> views;
     BloomPyramid bloom;
+    wgpu::Texture noGlowImage;
     wgpu::TextureView noGlow;
     wgpu::Sampler edges;
     std::vector<Groups> adaptGroups;

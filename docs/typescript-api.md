@@ -1577,8 +1577,9 @@ export interface Quality {
     scatterBlur: boolean;
     /**
      * Reserve ambient occlusion for `Effects.ambientOcclusion`: readable camera depth, its compute
-     * programs and 6 bytes a pixel of the largest view, or 12 for each view that works at every pixel
-     * (`Pipeline.lightPoints`). Requires photometric raster and engine_stage_ambient_occlusion.
+     * programs and light points. Traced contact adds a history and scratch per view, about 9.5 bytes
+     * per pixel from points or 12 after tracing at every pixel. A change to a larger scratch buffer
+     * can wait for the GPU. Requires photometric raster and engine_stage_ambient_occlusion.
      * @defaultValue false
      */
     ambientOcclusion: boolean;
@@ -4571,14 +4572,15 @@ export interface GeometryState {
     /** @defaultValue 0 */
     readonly triangles: number;
     /**
-     * Over 1: the picture and the shadows took this much more error than asked, to make them fit.
+     * Over 1: the picture and the shadows in it took this much more error than asked, to make them
+     * fit.
      * @defaultValue 1
      */
     readonly coarser: number;
     /** @defaultValue 1 */
     readonly coarserShadows: number;
     /**
-     * Even so something was left out. Lower the detail.
+     * Even so something was left out of the picture or of a shadow. Lower the detail.
      * @defaultValue false
      */
     readonly full: boolean;

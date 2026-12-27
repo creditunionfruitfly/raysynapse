@@ -4,7 +4,7 @@
 #include "indirect-room.hpp"
 
 namespace roomcheck {
-enum class View { front, doorway, removed, pan, block, light, window, sealed, inside, yard, merged, house };
+enum class View { front, doorway, removed, pan, block, light, window, sealed, inside, yard, merged, house, slide };
 struct Shot {
     std::string file;
     Mode mode;
@@ -12,11 +12,13 @@ struct Shot {
     int channel = -1;
     unsigned tick = 0;
     unsigned warm = 0;
-    bool traced = false; // Probes with OcclusionQuality::traced.
+    bool traced = false; // Reserve occlusion and ask for OcclusionQuality::traced, even during fallback.
     unsigned samples = 1;
     gpu::LightPoints points = gpu::LightPoints::automatic;
     unsigned scale = 1; // Of width and height.
     bool pages = false; // Shadow pages. Direct3D 12 reads probes at light points only with them.
+    float indirect = 1.f; // Vary strength independently of the technique during the slide.
+    bool bounces = true;
 };
 
 inline render::Scene yardScene() {
@@ -172,6 +174,23 @@ struct Images {
         shots.push_back({"room-traced-house", Mode::probes, View::house, -1, 0, 60, true});
         for (auto [read, points] : {std::pair{"every", gpu::LightPoints::everyPixel}, {"points", gpu::LightPoints::automatic}})
             shots.push_back({std::string("room-traced-large-") + read, Mode::probes, View::front, -1, 0, 150, true, 1, points, 4, true});
+        // A slow block slide under a fixed lamp. Start from 60 still frames at 1920 x 1080.
+        for (unsigned tick = 0; tick <= 17; ++tick)
+            shots.push_back({"room-traced-slide-" + std::to_string(tick), Mode::probes, View::slide, -1, tick,
+                             tick ? 0u : 60u, true, 1, gpu::LightPoints::automatic, 6, true});
+        // Grow scratch without changing the view. Exercise both history slots in each direction.
+        for (unsigned i = 0; i < 4; ++i)
+            shots.push_back({"room-traced-path-" + std::to_string(i), Mode::probes, View::slide, -1, 17, 0,
+                             true, 1, i < 2 ? gpu::LightPoints::everyPixel : gpu::LightPoints::automatic, 6, true});
+        // Reuse the pipeline. High contact should survive a skipped or empty probe solve.
+        for (std::string_view method : {"mode", "strength", "geometry"}) {
+            const bool mode = method == "mode";
+            shots.push_back({"room-off-" + std::string(method), mode ? Mode::off : Mode::probes, View::slide,
+                             -1, 17, 0, true, 1, gpu::LightPoints::automatic, 6, true,
+                             method == "strength" ? 0.f : 1.f, method != "geometry"});
+            shots.push_back({"room-traced-restart-" + std::string(method), Mode::probes, View::slide,
+                             -1, 17, 0, true, 1, gpu::LightPoints::automatic, 6, true});
+        }
     }
 
     const char* draw(std::size_t index) {
@@ -197,12 +216,14 @@ struct Images {
             light.radiance = vec3(5);
             if (v == View::house)
                 light.ambient = vec3(1);
+        } else if (v == View::slide) {
+            room.move(glm::clamp((float(shot.tick) - 5.f) / 30.f, 0.f, 1.f), 0.f);
         } else if (v != View::merged) {
             room.move(v == View::block && shot.tick ? 1.f : 0.f, v == View::light && shot.tick ? 1.f : 0.f,
                       v == View::removed);
         }
         if (current != &next || traced != shot.traced || samples != shot.samples || scale != shot.scale ||
-            pages != shot.pages) {
+            pages != shot.pages || (v == View::slide && !shot.tick)) {
             pipeline.reset();
             gpu::Quality q{.photometric = true};
             q.diffuseGrid = true;
@@ -222,8 +243,9 @@ struct Images {
         gpu::Effects fx;
         fx.diffuseLight = shot.mode;
         fx.lightPoints = shot.points;
-        fx.indirect = shot.mode == Mode::off ? 0.f : 1.f;
+        fx.indirect = v == View::slide ? shot.indirect : shot.mode == Mode::off ? 0.f : 1.f;
         fx.reflections = 0;
+        fx.continuousLighting = v == View::slide;
         fx.ambientOcclusion = {.enabled = shot.traced, .quality = gpu::OcclusionQuality::traced};
         if (shot.channel >= 0) {
             fx.measurement = gpu::Measurement::exposed;
@@ -242,11 +264,26 @@ struct Images {
                     throw;
             }
         }
-        for (unsigned i = 0; i <= shot.warm; ++i)
-            pipeline->draw(view, light, fx);
-        if (pipeline->occlusionTraced() != shot.traced)
+        for (unsigned i = 0; i <= shot.warm; ++i) {
+            if (v == View::slide)
+                view.time = float(60u + shot.tick - shot.warm + i) / 30;
+            if (shot.bounces) {
+                pipeline->draw(view, light, fx);
+            } else {
+                struct NoBounce : render::ScenePolicy {
+                    void configure(unsigned, const render::Material&, render::DrawStyle& style) const {
+                        style.bounces = false;
+                    }
+                } excluded;
+                pipeline->draw(view, light, fx, excluded);
+            }
+        }
+        if (v == View::slide && pipeline->diffuseLimited())
+            throw std::runtime_error("Incomplete probe coverage in " + shot.file);
+        const bool off = shot.mode == Mode::off || fx.indirect == 0 || !shot.bounces;
+        if (pipeline->occlusionTraced() != (shot.traced && !off))
             throw std::runtime_error("Unexpected occlusion in " + shot.file);
-        const bool points = shot.mode == Mode::probes && shot.points == gpu::LightPoints::automatic;
+        const bool points = !off && shot.mode == Mode::probes && shot.points == gpu::LightPoints::automatic;
 #ifdef __EMSCRIPTEN__
         const bool possible = true;
 #else
@@ -255,10 +292,11 @@ struct Images {
         if (pipeline->lightPoints().probes != (points && possible))
             throw std::runtime_error("Unexpected light points in " + shot.file);
         // Rays start at light points in a large view and at every pixel in a small one.
-        if (pipeline->lightPoints().occlusion != (shot.traced && points && pipeline->lightPoints().probes && shot.scale > 1))
+        const bool contact = shot.traced && possible && shot.points == gpu::LightPoints::automatic && (off || shot.scale > 1);
+        if (pipeline->lightPoints().occlusion != contact)
             throw std::runtime_error("Unexpected points for rays in " + shot.file);
         const auto technique = pipeline->diffuseLight();
-        const auto expected = shot.mode == Mode::off ? gpu::DiffuseTechnique::off
+        const auto expected = off ? gpu::DiffuseTechnique::off
                               : shot.mode == Mode::probes ? gpu::DiffuseTechnique::probes : gpu::DiffuseTechnique::surface;
         if (technique != expected && !(shot.mode == Mode::enhanced && technique == gpu::DiffuseTechnique::rayTraced))
             throw std::runtime_error("Unexpected technique in " + shot.file);

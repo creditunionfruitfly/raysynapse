@@ -43,13 +43,14 @@ export function check(dir) {
 
   const setups = [...new Set(log.shots.filter((name) => name.includes('-alone-')).map((name) => name.split('-')[0]))];
   assert.equal(setups.length, 7);
-  // The probe field differs by one code in up to 500 pixels between two runs of the same window.
+  // The probe field differs by one code between two runs of the same window: in up to 2,826 pixels of five runs on an M5, in
+  // alpha 11 as well as after it.
   const probes = ['bounce', 'starter'];
   for (const setup of setups) {
     // The window's own picture does not know that a target exists, is drawn, is held or goes away.
     for (const frame of [9, 10, 19, 24, 26, 33, 39])
       same(`${setup} frame ${frame}, the window with and without a target`, `${setup}-alone-${frame}`, `${setup}-beside-${frame}`,
-        frame < 10 || frame > 33 ? undefined : outside, ...(probes.includes(setup) ? [1, 1000] : []));
+        frame < 10 || frame > 33 ? undefined : outside, ...(probes.includes(setup) ? [1, 4000] : []));
     same(`${setup}, a target left out keeps its picture`, `${setup}-beside-19`, `${setup}-beside-24`, inBox);
     moved(`${setup}, the target moves while it is drawn`, `${setup}-beside-10`, `${setup}-beside-19`);
     moved(`${setup}, the target moves on after it was held`, `${setup}-beside-24`, `${setup}-beside-33`);

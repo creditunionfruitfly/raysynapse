@@ -13,7 +13,7 @@ set_target_properties(first-draw PROPERTIES
 if(EMSCRIPTEN)
     set_target_properties(first-draw PROPERTIES SUFFIX ".js")
     target_link_options(first-draw PRIVATE --no-entry -sMODULARIZE=1 -sEXPORT_ES6=1
-        -sALLOW_MEMORY_GROWTH=1 -sENVIRONMENT=web -sNO_EXIT_RUNTIME=1 -sEXPORTED_RUNTIME_METHODS=UTF8ToString)
+        -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 -sENVIRONMENT=web -sNO_EXIT_RUNTIME=1 -sEXPORTED_RUNTIME_METHODS=UTF8ToString)
     configure_file(web/index.html "${player}/index.html" COPYONLY)
     configure_file(web/start.mjs "${player}/start.mjs" COPYONLY)
 elseif(WIN32)

@@ -46,7 +46,7 @@ foreach(name IN ITEMS tidal plume probe exchange histogram prism)
         set_target_properties(${name} PROPERTIES SUFFIX ".js")
         target_compile_options(${name} PRIVATE -Wall -Wextra)
         target_link_options(${name} PRIVATE --no-entry -sMODULARIZE=1 -sEXPORT_ES6=1
-            -sALLOW_MEMORY_GROWTH=1 -sENVIRONMENT=web -sEXPORTED_RUNTIME_METHODS=UTF8ToString)
+            -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 -sENVIRONMENT=web -sEXPORTED_RUNTIME_METHODS=UTF8ToString)
         foreach(asset index.html player.mjs)
             configure_file("${asset}" "${player}/${asset}" COPYONLY)
         endforeach()

@@ -59,11 +59,11 @@ Use `fx.diffuseSamples` of 4, 8 or 16. Start with 8. Low and probes use fixed co
 
 ### Light a level with probes
 
-Keep the reservation and staging above. Set `fx.diffuseLight = engine::gpu::DiffuseLight::probes;` and leave `fx.indirect` at 1. In the [light room](../examples/light-room/README.md) press **6**. In [District](../examples/district/README.md) set `DISTRICT=probes`. A street in shadow picks up warm light from the sunlit side.
+Keep the reservation and staging above. Set `fx.diffuseLight = engine::gpu::DiffuseLight::probes;` and `fx.indirect = 1;`. In [District](../examples/district/README.md) set `DISTRICT=probes` for warm light across the street.
 
-For soft contact under small objects add [traced contact shadows](ambient-occlusion.md#contact-shadows-for-probes).
+In the [light room](../examples/light-room/README.md) press **6** twice for probes and **Space** to slide the block. Watch the wall. A covered probe can move outside the box and retrace its rays. Press **6** again for [traced contact](ambient-occlusion.md#contact-shadows-for-probes).
 
-Probes also shade `Lighting::ambient` and the environment, so an alley or a room darkens without a bake. One field serves every view and follows the largest one. After 400 frames without a change nearby the updates stop.
+Probes shade `Lighting::ambient` and the environment without a bake. One field follows the largest view and serves all views. Updates stop after 400 unchanged frames nearby.
 
 The renderer reads the probes at a few **light points** of the picture and spreads the result. Textures, normals and shadows keep every pixel. `pipeline.lightPoints()` tells whether the last view did so. Set `fx.lightPoints = engine::gpu::LightPoints::everyPixel;` to compare.
 

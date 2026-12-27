@@ -101,7 +101,7 @@ White snow under a grey sky looks grey to a camera, as in real life. Add `render
 
 ## Cost
 
-On a dry day a browser draws nothing extra, and with Direct3D 12 ground that fills the view takes about 0.2 ms more, since its programs hold the weather all the time. A street in rain of 10 millimetres an hour that fills the view at 1080p takes about 10 ms more than a dry one on a laptop. You can leave out each part:
+On a dry day a browser draws nothing extra, and with Direct3D 12 solid surfaces take about 3% longer, since their programs hold the weather all the time. A street in rain of 10 millimetres an hour that fills the view at 1080p takes about 10 ms more than a dry one on a laptop. You can leave out each part:
 
 | Part | Medium | High | Leave it out with |
 |---|---:|---:|---|

@@ -13,7 +13,7 @@ engine_stage_pipeline(layer-check)
 engine_stage_photometric(layer-check)
 engine_stage_photometric_cutouts(layer-check)
 if(EMSCRIPTEN)
-    target_link_options(layer-check PRIVATE -sALLOW_MEMORY_GROWTH=1 -sENVIRONMENT=web
+    target_link_options(layer-check PRIVATE -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 -sENVIRONMENT=web
         -sNO_EXIT_RUNTIME=1 -sMODULARIZE=1 -sEXPORT_ES6=1 --no-entry)
     configure_file(index.html "${folder}/index.html" COPYONLY)
 endif()

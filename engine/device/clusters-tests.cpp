@@ -981,6 +981,11 @@ void needs() {
     for (const unsigned turn : {PICTURE, SHADOWS}) {
         const unsigned room = turn == PICTURE ? all / 3 * 4 + 200 : all + 200; // The lists of clusters have a place for 64 triangles.
         expect(tries(3, turn, 4 * room) == 0 && tries(3, turn, all / 2) == RETRIES && tries(900, turn, all / 2) == 0, "a turn begins again only where its lists may be too short");
+        for (auto& choice : f.choices)
+            choice.texels = .5f * SHADOW;
+        expect(tries(3, turn, 4 * room) == 0 && tries(3, turn, all / 2) == RETRIES + (turn == SHADOWS), "shadows of finer detail have one more try");
+        for (auto& choice : f.choices)
+            choice.texels = SHADOW;
     }
     // Nobody knows how many triangles a page has that is still in a file.
     const auto here = Needs(tree.data).most(0);
@@ -1087,13 +1092,15 @@ void watch() {
     struct Test {
         PageWatch watch;
         Lists lists;
+        std::uint64_t key = 1; // Of the pages that the next frame draws.
+        unsigned aimed = AIMED;
         // The next frame draws these pages, as the pipeline groups them.
         unsigned drew(std::initializer_list<unsigned> slots, float guess = 10) {
             lists.begin(0, 0);
             lists.changes.assign(slots.size(), {});
-            std::ranges::transform(slots, lists.changes.begin(), [](unsigned slot) { return render::shadows::Update{.slot = slot}; });
+            std::ranges::transform(slots, lists.changes.begin(), [this](unsigned slot) { return render::shadows::Update{.slot = slot, .key = key}; });
             for (std::size_t i = 0; i < slots.size(); ++i)
-                lists.page(i, watch.expects(lists.changes[i].slot, guess), AIMED);
+                lists.page(i, watch.expects(lists.changes[i].slot, guess), aimed, begins(lists.changes[i].slot));
             return watch.drew(lists);
         }
         static Counts answer(unsigned serial, std::initializer_list<Took> turns = {}) {
@@ -1107,8 +1114,9 @@ void watch() {
             }
             return counts;
         }
+        [[nodiscard]] float begins(unsigned slot) const { return watch.begins(slot, key); }
         std::vector<unsigned> done(std::initializer_list<Counts> answers) {
-            const auto again = watch.again({answers.begin(), answers.size()}, AIMED);
+            const auto again = watch.again({answers.begin(), answers.size()}, aimed);
             return {again.begin(), again.end()};
         }
         std::vector<unsigned> done(unsigned serial, std::initializer_list<Took> turns = {}) {
@@ -1158,6 +1166,71 @@ void watch() {
     Test lost;
     expect(lost.done(lost.drew({9}), {{40, 100, true}}) == Slots{9}, "a page with holes draws again");
     expect(share.watch.again({}, AIMED).empty() && share.done(0).empty(), "no answer, no work");
+    // It goes on where it ended until all of it fits, also when that takes more tries than a page has to get finer.
+    const auto asks = [](Test& test, Took took) { // After that frame, or after the calm one behind it.
+        const auto now = test.done(test.drew({4}), {took});
+        return !now.empty() || !test.done(test.drew({})).empty();
+    };
+    Test torn;
+    int holes = 0;
+    for (float error = 3; error < 100'000 && holes < 20; ++holes) { // One frame ends with 2.5 times the error that it began with.
+        expect(asks(torn, {error, 1000, true}) && torn.watch.torn(4) && torn.begins(4) == (std::min)(2 * error, PageWatch::LIMIT), "a page with holes begins with more error");
+        error = 2.5f * torn.begins(4);
+    }
+    expect(!asks(torn, {80'000, 400}) && holes == 7 && !torn.watch.torn(4) && torn.watch.error(4) == 80'000, "until it has none");
+    // The pages of a turn share its error, so one that begins with much gets a turn for itself, however little it takes.
+    Test among;
+    (void)asks(among, {40, 10, true});
+    (void)among.drew({5, 4, 6, 7});
+    const auto& parts = among.lists.parts;
+    expect(among.watch.expects(4, 0) == 80 && among.lists.turns() == SHADOWS + 3 && among.lists.changed(SHADOWS + 1).size() == 1 &&
+               among.lists.changed(SHADOWS + 2).size() == 2 && parts[SHADOWS].error == 1 && parts[SHADOWS + 1].error == 80 && parts[SHADOWS + 2].error == 1,
+           "which costs no other page its detail");
+    // A page of another light, cascade or place in the same slot has nothing to do with it, also when the answer comes later.
+    Test other;
+    (void)asks(other, {40, 1000, true});
+    const auto before = other.drew({4});
+    other.key = 2;
+    expect(other.begins(4) == 1, "another page in its slot begins with all its detail");
+    const auto behind = other.drew({4});
+    expect(!other.watch.torn(4) && other.done(before, {{200, 1000, true}}).empty() && !other.watch.torn(4) && other.begins(4) == 1, "and learns nothing from the one before");
+    expect(other.done(behind, {{1, 400}}).empty() && other.watch.error(4) == 1, "but from its own answer");
+    Test roomy;
+    (void)asks(roomy, {40, 1000, true});
+    (void)asks(roomy, {80, 125});
+    expect(roomy.begins(4) == 20, "a page that takes little comes back to its detail");
+    int finer = 0;
+    while (finer < 40 && asks(roomy, {2 * roomy.begins(4), 400}))
+        ++finer;
+    expect(finer <= 8 && !roomy.watch.torn(4), "it does not ask for ever, and does not end with a hole");
+    // Where not even the coarsest shape fits it stops at LIMIT, and looks again now and then.
+    Test hollow;
+    int hopeless = 0;
+    for (float error = 3; hopeless < 100 && asks(hollow, {error, 1000, true}); ++hopeless)
+        error = 1e4f * hollow.begins(4);
+    int still = 0;
+    while (still < 1000 && hollow.done(hollow.drew({})).empty())
+        ++still;
+    expect(hopeless < 3 && still > 200 && still < 400 && hollow.watch.torn(4) && hollow.begins(4) == PageWatch::LIMIT, "one that fits with no error rests, and says that a part is missing");
+    for (int i = 0; i < 20; ++i)
+        (void)asks(hollow, {1e30f, 1000, true});
+    // Then most of it goes away. Twice the error takes half of the triangles.
+    const auto draws = [&](Test& test, float triangles) {
+        int count = 0;
+        for (bool more = true; more && count < 40; ++count)
+            more = asks(test, {test.begins(4), unsigned(triangles / test.begins(4))});
+        return count;
+    };
+    (void)asks(hollow, {hollow.begins(4), 1});
+    const int back = 1 + draws(hollow, 600);
+    expect(back <= 6 && hollow.begins(4) == 1 && hollow.watch.error(4) == 1, "and one that fits again has all its detail after a few draws");
+    // Longer lists give back what they have room for.
+    Test grows;
+    (void)asks(grows, {32, 1000, true});
+    expect(draws(grows, 32'000) == 1 && grows.watch.error(4) == 64, "a page rests with the error that fits");
+    grows.aimed = 8 * AIMED;
+    expect(grows.done(grows.drew({})) == Slots{4} && grows.begins(4) == 8, "and draws again when there is more room");
+    expect(draws(grows, 32'000) < 4 && grows.watch.error(4) <= 8, "with that much less error");
     // After a hitch a browser tells of several frames at once.
     Test several;
     const auto slow = several.drew({3}), after = several.drew({6});

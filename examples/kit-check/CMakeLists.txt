@@ -171,7 +171,7 @@ add_dependencies(kit-check kit-check-clusters)
 set_property(TARGET kit-check APPEND PROPERTY LINK_DEPENDS "${clusters}/ring.pack")
 if(EMSCRIPTEN)
     target_link_options(kit-check PRIVATE "SHELL:--preload-file \"${clusters}@/clusters\"")
-    target_link_options(kit-check PRIVATE -sALLOW_MEMORY_GROWTH=1 -sENVIRONMENT=web
+    target_link_options(kit-check PRIVATE -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 -sENVIRONMENT=web
         -sNO_EXIT_RUNTIME=1 -sMODULARIZE=1 -sEXPORT_ES6=1 --no-entry -sEXPORTED_RUNTIME_METHODS=UTF8ToString
         "SHELL:--preload-file \"${starter}/fonts@/fonts\"" "SHELL:--preload-file \"${robot}@/robot.rig\"")
     configure_file(index.html "${folder}/index.html" COPYONLY)
@@ -248,7 +248,7 @@ if(NOT KIT_CHECK_RECORD_INPUTS AND NOT KIT_CHECK_TEMPORAL_CEILING AND NOT KIT_CH
     add_dependencies(kit-check-bodies kit-check-body-models)
     set_property(TARGET kit-check-bodies APPEND PROPERTY LINK_DEPENDS "${bodyModels}/trunk.rig")
     if(EMSCRIPTEN)
-        target_link_options(kit-check-bodies PRIVATE "SHELL:--preload-file \"${bodyModels}@/bodies\"" -sALLOW_MEMORY_GROWTH=1 -sENVIRONMENT=web
+        target_link_options(kit-check-bodies PRIVATE "SHELL:--preload-file \"${bodyModels}@/bodies\"" -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 -sENVIRONMENT=web
             -sNO_EXIT_RUNTIME=1 -sMODULARIZE=1 -sEXPORT_ES6=1 --no-entry -sFORCE_FILESYSTEM=1 "-sEXPORTED_RUNTIME_METHODS=UTF8ToString,FS_createDataFile")
         configure_file(bodies.html "${bodyFolder}/index.html" COPYONLY)
     else()
@@ -329,7 +329,7 @@ if(NOT KIT_CHECK_RECORD_INPUTS AND NOT KIT_CHECK_TEMPORAL_CEILING AND NOT KIT_CH
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${clusters}/knob.pack" "${skyFolder}/models/knob.pack" VERBATIM)
     else()
         target_link_options(kit-check-open-sky PRIVATE "SHELL:--preload-file \"${clusters}/knob.pack@/models/knob.pack\"")
-        target_link_options(kit-check-open-sky PRIVATE -sALLOW_MEMORY_GROWTH=1 -sENVIRONMENT=web -sNO_EXIT_RUNTIME=1 -sMODULARIZE=1
+        target_link_options(kit-check-open-sky PRIVATE -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 -sENVIRONMENT=web -sNO_EXIT_RUNTIME=1 -sMODULARIZE=1
             -sEXPORT_ES6=1 --no-entry "-sEXPORTED_RUNTIME_METHODS=UTF8ToString,ccall")
         configure_file(open-sky.html "${skyFolder}/index.html" COPYONLY)
     endif()
@@ -357,7 +357,7 @@ if(COMMAND engine_stage_weather AND NOT KIT_CHECK_RECORD_INPUTS AND NOT KIT_CHEC
         target_compile_options(kit-check-weather PRIVATE /W4 /utf-8)
     endif()
     if(EMSCRIPTEN)
-        target_link_options(kit-check-weather PRIVATE -sALLOW_MEMORY_GROWTH=1 -sENVIRONMENT=web -sNO_EXIT_RUNTIME=1 -sMODULARIZE=1
+        target_link_options(kit-check-weather PRIVATE -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 -sENVIRONMENT=web -sNO_EXIT_RUNTIME=1 -sMODULARIZE=1
             -sEXPORT_ES6=1 --no-entry "-sEXPORTED_RUNTIME_METHODS=UTF8ToString,ccall")
         configure_file(weather.html "${weatherFolder}/index.html" COPYONLY)
     endif()

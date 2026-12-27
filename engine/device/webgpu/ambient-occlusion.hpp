@@ -71,21 +71,30 @@ class OcclusionPass {
     [[nodiscard]] bool ready() const { return bool(horizon); }
     [[nodiscard]] const wgpu::Buffer& unused() const { return empty; }
 
-    // Before the camera pass of a view. Allocates the view's buffers on first use or a new size.
-    // Returns the camera pass constant.
+    // Only scratch can grow at the same size, preserving both fields and their shading groups.
     glm::vec4 prepare(unsigned slot, unsigned width, unsigned height, const gpu::AmbientOcclusion& settings, bool cut,
-                      bool reset, const gpu::detail::OcclusionCamera& camera, bool accumulate) {
+                      bool reset, const gpu::detail::OcclusionCamera& camera, bool accumulate, bool raysAtPoints) {
         auto& view = views.at(slot);
         step = gpu::detail::occlusionStep(view.track, settings, width, height, cut, reset, camera, accumulate);
         if (!step.run) {
             view.track.valid = false; // The motion of a later frame does not lead back to this field.
             return glm::vec4(0);
         }
-        if (view.width != width || view.height != height) {
+        const bool resize = view.width != width || view.height != height;
+        if (resize)
             release(slot);
+        const auto words = gpu::detail::occlusionRaw(width, height, raysAtPoints, view.rawWords);
+        if (words > view.rawWords) {
+            if (view.raw) {
+                view.passes = {}; // Both ping-pong bind groups name the old scratch buffer.
+                view.raw.Destroy();
+            }
             const wgpu::BufferDescriptor desc{.label = "Ambient occlusion", .usage = wgpu::BufferUsage::Storage,
-                                              .size = gpu::detail::occlusionRaw(width, height) * 4};
+                                              .size = words * 4};
             view.raw = gpu.CreateBuffer(&desc);
+            view.rawWords = words;
+        }
+        if (resize) {
             const wgpu::BufferDescriptor fieldDesc{.label = "Ambient occlusion", .usage = wgpu::BufferUsage::Storage,
                                                    .size = (uint64_t(width) * height + gpu::detail::occlusionHeader) * 4};
             for (auto& field : view.fields)
@@ -169,8 +178,7 @@ class OcclusionPass {
     }
     [[nodiscard]] uint64_t bytes(unsigned slot) const {
         const auto& view = views.at(slot);
-        return view.raw ? (gpu::detail::occlusionRaw(view.width, view.height) +
-                           2 * (uint64_t(view.width) * view.height + gpu::detail::occlusionHeader)) * 4 : 0;
+        return view.raw ? (view.rawWords + 2 * (uint64_t(view.width) * view.height + gpu::detail::occlusionHeader)) * 4 : 0;
     }
 
   private:
@@ -185,6 +193,7 @@ class OcclusionPass {
     };
     struct View {
         wgpu::Buffer raw;
+        uint64_t rawWords = 0;
         std::array<wgpu::Buffer, 2> fields;
         std::array<Shading, 2> shading;
         std::array<Images, 2> passes;

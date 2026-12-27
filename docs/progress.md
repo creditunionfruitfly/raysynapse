@@ -51,6 +51,223 @@ TRIALS
 
 **What stays.** `presentTargets`, which draws the window when it only shows render targets, still needs a new `Pipeline` after a refusal. A refusal in `resize` is not covered either. In a browser nothing throws, see [the limits](graphics-failures.md#limits).
 
+## Ground that turned dark with ray-traced shadows
+
+27 December 2026 · [Ray-traced shadows](ray-traced-shadows.md) · Direct3D 12 on an RTX 4090 · Rendering
+
+**Outcome.** Repaired. Far from the origin large areas of ground could lie in shadow with rays, up to a sharp straight line, and flicker from frame to frame. Now the ground is right in every test, up to 32 km at eye height and up to 8 km for high and level views and for lamps. Nothing was drawn beyond that. One limit was missed, for how much edges of shadows change between frames.
+
+**Before.** Bare level land with a post and a room, the sun at 35°, 1.2 m above the ground, 3840 × 2160, compared with the same picture at the origin. The table counts the pictures with dark ground and says how much of the picture it covers. The places lie in five directions from the origin, at 6, 12 and 32 km in four, and at 1 km in one. The last two lands are single models that lie at the place itself.
+
+| Distance | 400 km in one model, triangles of 6.25 km | 400 km in models of 5.97 km, two triangles each | 6.4 km, triangles of 100 m | 400 m, triangles of 6 m |
+|---|---|---|---|---|
+| 1 km | 0 of 1 | 0 of 1 | | |
+| 2 km | 0 of 5 | 0 of 5 | | 0 of 5 |
+| 4 km | 1 of 5, 84% | 0 of 5 | 1 of 5, 92% | 0 of 5 |
+| 6 km | 2 of 4, 36 and 41% | 0 of 4 | | |
+| 8 km | 1 of 5, 37% | 0 of 5 | 0 of 5 | 1 of 5, 40% |
+| 12 km | 3 of 4, 5 to 94% | 3 of 4, 46 to 94% | | |
+| 16 km | 2 of 5, 94% | 2 of 5, 31 and 39% | | 3 of 5, 10 to 79% |
+| 32 km | 4 of 4, 37 to 94% | 2 of 4, 94% | | 1 of 1, 93% |
+| 100 km | | | | 1 of 1, 89% |
+
+From high up it began nearer: at 2 km from 100 m above the ground 4 of 6 pictures were dark, up to 72%. Within 1 km none of 36 views from 10 and 100 m was, over eight frames each.
+
+**The cause.** The matrix of the camera has 24 bits. So far from the origin the lines through the pixels no longer meet in the eye but up to a millimetre beside it. The renderer took the direction of each line from a point 0.2 m from the eye and divided by its distance, and the distance of the ground from two points at 1 and 2 m. Both carry that millimetre to the ground many times over. By calculation the rays then started up to 7 cm below the ground at 32 km. The error changes with the jitter, so a still camera flickered: one place at 32 km went 0, 92, 92, 65, 82, 23, 38 and 0% dark in eight frames.
+
+**Two trials.** The limit was dark ground on at most 0.1% of a picture, away from the edges of shadows.
+
+| | Before | Trial 1: rays start higher | Trial 2: direction and distance as well | Trial 2 with half the height |
+|---|---:|---:|---:|---:|
+| 96 views at 1.2 m, 1 to 32 km | 25 dark | 5 dark, up to 28% | 0, at most 0.005% | 0, at most 0.010% |
+| 48 views from 10 and 100 m, 0.3 to 2 km | 4 dark | | 0, at most 0.07%, as before | |
+| 8 high and level views, 0.6 to 8 km | 1 dark | | 0 | |
+| 10 views under a lamp, 4 and 8 km | 2 dark | | 0 | |
+
+Trial 2 is in the renderer. The start of a ray rises by 2^-20 of the camera's distance from the origin, never less than the 1 mm it had. The direction of a line comes from two of its points, and the distance counts from where the lines meet. Direction and distance change only where the start rises, more than 1,048 m out. The last column shows that the height has a reserve of at least two.
+
+- **The shadow still starts at the foot.** Behind a post 2 cm thick it starts within 2 mm in all 96 views, the smallest step that was measured. The limits were 2 cm up to 8 km and 5 cm at 32 km.
+- **Near the origin nothing changes.** All 79 shots of `kit-check --rays` and the thin post and the foot of an animated character at 0, 50 and 100 m are the same byte for byte.
+- **Eight frames with a still camera,** at the ten places that the calculation called worst. No frame has dark ground, at most 0.03%. Before, each of the ten had at least one.
+- **A character far out.** At 4 and 8 km, two places each, dark patches lay on its body before. They are gone. The shadow at its feet stays. At 8 km the narrow shade below a rim is thinner than at the origin, because a ray starts 8 mm above the surface there. Small slanted marks stay on the rim where the light grazes it, as before.
+- **Cost.** None that shows. Twelve characters with rays 4 km out at 1920 × 1080, four alternating runs of each renderer with two medians each: a frame takes 1.11 ms before and 1.10 ms now. The part with depth, rays and colour takes 0.72 ms both times, and 0.17 ms without rays. The rays were not timed on their own.
+
+**Missed: the edges of shadows.** The limit was that on lit ground no pixel changes between frames by more than on the same place at the origin. Between 0.004 and 0.09% of a picture did, by up to 32 codes. In the four places with the most of them, all these pixels lie within 24 pixels of the edge of a shadow. The edges themselves move there, because positions round to millimetres.
+
+A second rule, set before its pictures were drawn, was to excuse this: if the edges of the shadow maps changed in as many pixels and by as many codes in most of the ten places. They do not. No size of a change had been set, so 6 codes were taken, and 2 as a check, both chosen after the pictures:
+
+| Places of ten where the maps change at least as much as the rays | Over 6 codes | Over 2 codes |
+|---|---:|---:|
+| Pixels, mean over the frames | 1 | 4 |
+| Pixels, worst pair of frames | 2 | 5 |
+| Largest change in codes | 10 | 10 |
+
+Over 6 codes the edges with rays change in 1.02 to 1.9 times as many pixels as with maps in eight places, in 3.5 times as many in one and in half as many in one. The worst mean is 0.2% of the picture. More than 24 pixels from an edge the rays change nothing by more than 2 codes, and the maps up to 2,767 pixels.
+
+Against the rays before the repair only pairs of frames count in which no ground was dark. That leaves 14 pairs in six of the ten places. In all six the repair changes fewer pixels, 13 to 76% of what it was.
+
+**What the calculation does not explain.** It follows a pixel from the corners of its triangle to the start of its ray, and names the same verdict for 82 of the 96 views before the repair. Ten dark ones it calls right, and four right ones dark. It also calls some views from 100 m at 0.6 and 2 km dark whose pictures were right. The reason is unknown. The unit test `engine-ray-shadows-tests` therefore holds only views beyond 1,048 m where calculation and picture agree. It fails for seven of its nine views without the repair.
+
+**The same step elsewhere,** read and not drawn, is [parked](roadmap.md#parked-issues).
+
+## No missing part in a shadow of very fine detail
+
+27 December 2026 · [Virtual geometry](virtual-geometry.md), [how it works](engineering/how-it-works.md#virtual-geometry) · Direct3D 12 and Chromium WebGPU on an RTX 4090 · Rendering P6
+
+**Outcome.** With `stage.detail(0.02)` a part of a shadow could be missing for a few frames, on both backends. In the two scenes that showed it every part is there now. At `stage.detail(1)` nothing changes.
+
+**What was wrong.** The list for a shadow page has a length. When a page needs more, the round starts again with more error, up to twice, and the second time too it took only about twice what seemed to be missing. At very fine detail that was not enough, since most pieces are the finest ones and stay so while the error grows. The page then lost a part. Two ways lead there:
+
+- **Models that join late.** Behind a wall their shadow is drawn without what nobody sees. When the wall goes away, all of it has to fit at once.
+- **Something that casts a shadow moves early and goes away later.** Its page was drawn again without the casters that nobody needs, and what the page then took was too small a guess for the whole.
+
+The new shots `stir` and `joined-2` of `kit-check --clusters` show both. Blocks of 8 × 8 pixels that differ from every triangle, and the largest difference in codes of 255:
+
+| | Before | Now |
+|---|---:|---:|
+| Direct3D 12, both shots | 0.24%, 23.7 | 0.00%, 1.1 |
+| WebGPU, both shots | 0.24%, 23.3 | 0.00%, 1.1 |
+
+The renderer before this change fails the check in every one of three runs on each backend.
+
+**What changed.** Shadows with finer detail than `stage.detail(1)` have a third try, which takes the square of what seems to be missing. A page with a hole asks for its next draw itself, has a turn of its own there and begins with twice the error that it ended with, until nothing is missing. It comes back to its detail when most of it has gone or the lists have grown. `virtualGeometry().full` stays true for as long as such a page is there. Before, it was true for one frame.
+
+**Harder trials.** 143 shots with 96 to 16,000 crowns of leaves, many of them joining in one frame, at details 0.02 to 1. Shadow pages that were drawn with a hole:
+
+| | Before | Now |
+|---|---:|---:|
+| Direct3D 12 | 59 | 1 |
+| WebGPU | 65 | 3 |
+
+All of them are at `stage.detail(0.02)`. The one on Direct3D 12 comes from 1,000 crowns with about 23 million triangles in one page, while the lists still had their first length of 1.6 million. Three tries reached 64 times the error and it needed 129 times. Six frames later the page was drawn again, whole. It rests there, because lists only grow for shadows that change in frame after frame. That is an error of 2.6 texels, where `stage.detail(1)` allows one. Before, the settled picture of 1,000 crowns was up to 30.6 codes from every triangle. Now it is 8.8.
+
+**At the usual detail.** `stage.detail(1)` keeps its two tries. With the lists held at their first length of 1,555,200 triangles no page had a hole there, not even with 16,000 crowns that appear at once. So the trials on Direct3D 12 also held them shorter, with 4,000 crowns:
+
+| Room in triangles | Pages with a hole | Whole again |
+|---|---:|---|
+| 524,288 | 3 | with the next draw of each, 5 to 7 frames later |
+| 262,144 | 2 | with the next draw of each, 5 and 6 frames later |
+| 131,072 | 2 | never |
+
+Until then `full` is true. The last list has a place for 2,048 pieces, and each crown needs at least one. So no error helps. The page rests at the largest error, asks once in 300 frames, and `full` stays true. With 524,288 triangles 4.2% of the blocks differed from the same frame with all the room while the holes were there, by up to 30 codes. Some of that is the coarser shadow and not the hole. After 60 frames it was 0.7% and 16 codes.
+
+**Which frame it is.** A page that is drawn again within four frames leaves out the casters that nobody sees. So how soon the counts of a frame come back decides whether a scene takes the second way. On the RTX 4090 the shot `reveal` draws its page again in the sixth frame, with every caster, and always passed. In Chromium on an M5 it failed in three of three runs of the renderer before this change, with 0.24% up to 23.3 and pixels that lie in the shadow. Nothing had to force it there. That fits a card whose counts come back sooner, but the frame was not looked at. With this change `reveal`, `stir` and `joined-2` give 0.00% up to 1.1 on the M5 too.
+
+**The first form, dropped.** At first the second try took the square, with no third. That closed the holes too. But at `stage.detail(1)`, with 1,000 crowns that appear at once, one shadow page came to rest at 3.5 times the error in place of 1.9 to 3.0, and the picture was up to 17.5 codes from every triangle in place of 11.0. So the usual detail keeps its two tries.
+
+**A better guess, dropped.** The first draw of a page guesses what it needs from what its models have. A guess that also knew how many pieces the casters had left changed no picture in these trials.
+
+**Pictures.** The 72 pictures of `clusters` and the 257 of `bodies` (254 in a browser) were drawn beside three runs of the older renderer. Nearly all are the same byte for byte as one of those runs, or as near to one as these are to each other. Besides `stir` and `joined-2`, two more on Direct3D 12 are not, with 26 pixels up to 2 codes and with one pixel. In a browser there are five, with 2 to 61 pixels, all by one code but for 5 pixels up to 2. The edge of a cutaway in `lit-cutaway` jumps between a few states. Ten more runs of each renderer on Direct3D 12 differ by up to 112 pixels and 23 codes before, and 124 pixels and 14 codes now. The 128 pictures of `culling` are the same byte for byte. All this leaves out the pictures with four samples, which another change on the same day altered. On the state before that change they matched as well as the others. In a browser `bodies` and `culling` were drawn before the last corrections to how a page comes back to its detail, and `clusters` after them.
+
+**Cost.** The passes for shadow pages in ms on Direct3D 12 at 1920 × 1080, each scene from three places, two alternating runs with occlusion culling and two without:
+
+| | Before | Now |
+|---|---:|---:|
+| Town, `stage.detail(1)` | 0.35 · 0.33 · 0.22 | 0.35 · 0.33 · 0.22 |
+| Town, `stage.detail(0.5)` | 0.50 · 0.47 · 0.29 | 0.50 · 0.46 · 0.29 |
+| Scan, `stage.detail(1)` | 0.53 · 0.46 · 0.35 | 0.53 · 0.46 · 0.35 |
+| Scan, `stage.detail(0.5)` | 0.80 · 0.76 · 0.63 | 0.82 · 0.78 · 0.64 |
+
+The limit was 3% at 0.5, and the scan comes to 2.8%, 2.0% and 1.6%. **One of its rows misses it:** the first place without occlusion culling goes from 0.80 to 0.825 ms, 3.1%. That was accepted, at 0.025 ms and finer detail than usual. The third try is prepared whenever something finer than usual may not fit, also when two tries were enough, and it then finds nothing to do.
+
+In Chromium the town at `stage.detail(1)` was drawn in two sets, both renderers in turns. The players also printed what each page took, both alike. Only rows count in which the card ran at 2,700 MHz or more, and the number of those stands in brackets:
+
+| Place in the town | Before | Now | | Before, first set to second |
+|---|---:|---:|---:|---:|
+| Street | 0.501 (7) | 0.501 (8) | -0.0% | +1.0% |
+| Roofs | 0.378 (7) | 0.370 (9) | -2.2% | +3.1% |
+| Close | 0.355 (8) | 0.343 (8) | -3.3% | -5.1% |
+
+The two do the same work there, so these differences are noise. The first set alone had the street at +3.6%, and the second at -3.5%.
+
+## Sun shadows on very wide land
+
+27 December 2026 · [Sun shadows](sun-shadows.md) · Direct3D 12 and Chromium on an RTX 4090 · Rendering
+
+**Outcome.** On one model of land 400 km wide the shadow of a post began up to 75 cm behind its foot, and sun came through the roof of a closed room. Now the shadow begins at the foot and the room stays dark, as long as no triangle is longer than 6.25 km and the model has no virtual geometry and no detail levels. Land in separate models of up to 6 km was right before and still is. Tens of kilometres from the origin the ground no longer gets stripes, and contact gets worse there.
+
+**Cause.** The depth of a sun map spanned the whole box of every object that touches it. On land out to the horizon that is hundreds of kilometres, and the lookup lets light through for 2 millionths of the depth. A map now takes only the piece of a large box in its column.
+
+**What came up on the way.** With so short a range two older faults show far from the origin. Positions keep 24 bits, and the plane of a surface comes from differences between neighbouring pixels, so it tilts. Small bare land and lamps had stripes from this before. So the least offset grows with the camera's distance from the origin, by 2^-20: 3 cm at 32 km, 10 cm at 100 km.
+
+| Point | Limit | Measured | |
+|---|---|---|---|
+| One quad of 400 km, 360 shots, sun at 3 to 60°, 0.5 to 100 km from the origin | No pixel darker than before by more than 6 codes | All 360 the same picture | Held |
+| Pieces of 12.5 km, 48 shots | Looks as before | All the same picture | Held |
+| Pieces of 6.25 km, 360 shots | At most 0.1% of a picture darker by more than 6 codes | At most 0.06%, sun at 10°, 32 km. Drawn with the offset as a setting, and 90 of them again with the final code: 89 the same | Held |
+| Posts, thin posts and the room under the single quad | As before | The same pictures | Held |
+| Bare land 400 m wide, level and on slopes of 10 and 30°, up to 100 km | Never more stripes than before | At most 0.06% of a picture, before up to 27% | Held |
+| The same under a lamp, 0.5 to 100 km | Never more stripes than before, nothing to see up to 4 km | The same up to 1 km, 10 pixels by at most 4 codes at 2 km. Before up to 44% at 100 km, now 0.02% | Held |
+| Foot of a post under a lamp, 1 to 4 km | Nothing to see | 4 pixels by at most 5 codes at 1 km, 999 of 8.3 million at 4 km, 19 of those by more than 6 | Held |
+| Start of the shadow on 400 km in one model, in pieces of 6.25 km | At most 2 cm near the origin | At most 0.5 cm, and 0.9 cm at 32 km | Held |
+| Browser, 34 shots of all these | As on Windows | The same results | Held |
+| Same bytes near the origin, `kit-check` | No picture differs | 52 of 128 differ in `culling`, 27 of 66 in `clusters`, 30 of 3,182 in `receiver` | Missed |
+
+**Contact.** Where the shadow begins behind the foot, before and after, in cm. The sun stands at 35°. 0.2 is the smallest value that this measure gives.
+
+| Land | Post | At the origin | 32 km | 100 km |
+|---|---:|---:|---:|---:|
+| One model of 400 km, pieces of 6.25 km | 1 cm | 67.7 / 0.5 | 66.4 / 0.9 | over 80 / 5.0 |
+| | 2 cm | 67.0 / 0.2 | 65.6 / 0.2 | over 80 / 4.2 |
+| | 20 cm | 47 to 69 / 0.2 | 47 to 75 / 0.2 | 72 / 0.2 |
+| One quad of 400 km | 1 cm | 66.9 / 66.9 | 66.3 / 66.3 | over 80 / over 80 |
+| Separate models of 5.97 km | 1 cm | 0.5 / 0.5 | 0.6 / 0.9 | 0.2 / 4.6 |
+| | 2 cm | 0.2 / 0.2 | 0.2 / 0.2 | 0.2 / 3.6 |
+| 400 m of land under a lamp | 1 cm | 0.2 / 0.2 | 0.2 / 0.4 | 0.8 / 7.9 |
+| | 2 cm | 0.2 / 0.2 | 0.2 / 0.2 | 0.3 / 7.4 |
+
+- **Land in separate models was right at every distance before this change.** At 100 km contact gets worse there: 4.6 cm for a post of 1 cm. In the closed room 1,860 of 921,600 pixels are lit at 100 km, and 741 were before. Nearer than that none are.
+- In return the stripes are gone but for 0.06% of a picture at most. On small bare land with the sun at 35° they covered 0.4, 5.5 and 8.4% of the picture at 32, 64 and 100 km, on a slope of 30° up to 27%, and under a lamp up to 44%.
+
+**Seen on the way.** With [ray-traced shadows](ray-traced-shadows.md) large areas of ground could turn dark kilometres from the origin, before and after this change. It has [a record and a repair of its own](#ground-that-turned-dark-with-ray-traced-shadows).
+
+**The misses.** In `culling` and `clusters` every picture that differs has a map with another depth range, and none differs without one. In `culling` 112 of the 118 changed pixels are nearer to the picture from rays. In `clusters` all changes are one code. The 30 pictures of `receiver` differ in 1 to 25 pixels by at most 7 codes. All of them use maps fitted to the view, and none of those with nested pages or a single map differs. Nobody has compared them with rays yet.
+
+**First use.** A draw with a box wider than 6.25 km has its triangles read once, when a map first asks. The window and the render targets each pay it once. Moving land does not pay again, another mesh does.
+
+**Tried and left out**
+
+- **An offset of 2^-22.** Up to 6.6% of the picture still had stripes, and the single quad 22%.
+- **The normal of the mesh in place of the plane from neighbouring pixels.** Level ground was nearly clean up to 64 km and had stripes on 5.4% of the picture at 100 km. On a slope of 30° with the sun at 10° it was 0.7, 10 and 8.9% at 32, 64 and 100 km, because the positions themselves are rounded. Lamps gained nothing up to 32 km. The normals that light a surface also differ from the plane of its triangle.
+- **The offset for one quad as well.** Such a triangle draws stripes in a short range: 34 of 360 pictures of the quad were darker by more than 6 codes in over 0.1% of their pixels, up to 16.6%, all with the sun at 3 or 10°. They sit in the same places where land in pieces is clean, so the size of the triangle makes the difference. Where exactly the rounding happens is not proven.
+- **An offset that grows with the triangle.** The quad was clean with it. But it reaches 38 cm there, shadows started 5 to 12 cm late, and light came into the room.
+
+## What the open sky costs on an RTX 4090
+
+27 December 2026 · [Open sky](open-sky.md), [rain and snow](rain-and-snow.md) · Direct3D 12 on an RTX 4090 · Rendering
+
+**Outcome.** The dearest sky at the `medium` tier brings the whole frame to 1.57 ms at 1080p and 2.80 ms at 4K. A game that stages neither sky nor weather pays nothing on the graphics card and 0.02 to 0.03 ms on the processor.
+
+Whole frame on the graphics card in ms, the middle of 300 frames after the first 60, three alternating rounds, six for the street:
+
+| Sky | 1080p `low` | `medium` | `high` | 4K `low` | `medium` | `high` |
+|---|---:|---:|---:|---:|---:|---:|
+| None | | 0.30 | | | 0.85 | |
+| Clear | 0.45 | 0.45 | 0.45 | 1.17 | 1.17 | 1.17 |
+| Fair | 1.11 | 1.32 | 2.00 | 2.08 | 2.50 | 4.66 |
+| Overcast | 1.08 | 1.28 | 1.94 | 1.97 | 2.39 | 4.56 |
+| Storm | 1.30 | 1.57 | 2.33 | 2.20 | 2.80 | 5.30 |
+| Dusk | 1.18 | 1.42 | 2.17 | 2.13 | 2.66 | 5.17 |
+| Night | 1.10 | 1.34 | 2.09 | 2.04 | 2.52 | 4.86 |
+| A street in rain | 2.40 | 2.58 | 3.13 | 5.68 | 5.82 | 7.38 |
+| The street dry, no weather staged | | 2.29 | | | 4.50 | |
+| The street dry, weather staged | | 2.28 | | | 4.54 | |
+
+**Without a sky.** The renderer before the sky (`c9057350`) against the one with it (`5fad949f`), five alternating rounds of a game that stages neither sky nor weather. All 227 shader files are the same.
+
+| | Before | With it |
+|---|---:|---:|
+| Graphics card, 1080p | 1.070 | 1.072 |
+| Graphics card, 4K | 3.117 | 3.133 |
+| Processor, 1080p | 0.250 | 0.273 |
+| Processor, 4K | 0.286 | 0.319 |
+
+**Lightning.** It adds 0.012 ms to the scene pass in every frame at 1080p, and 0.03 ms while a flash burns. That is far below the 0.3 ms from which it would have got programs of its own.
+
+**The first start.** With programs new to the driver the first picture came after 7.6 s and the clouds 4.8 s later. That is one run, since a build has only one first start. From the second start on, the clouds came 0.08 s after the first picture.
+
+**What is left.** The 0.02 to 0.03 ms on the processor are 9 to 12% of what the renderer takes there. Work that is off should cost nothing, so find what a frame still does for a sky that is not staged.
+
 ## Fewer specks with four samples
 
 27 December 2026 · [Sun shadows](sun-shadows.md), [how it works](engineering/how-it-works.md#sun-shadows) · Direct3D 12 and Chromium WebGPU on an RTX 4090 · Rendering S1b
@@ -70,7 +287,7 @@ TRIALS
 
 Nested shadow pages with four samples go from 70,981 specks to 10,685, with every filter. With one sample a pixel all 1,740 pictures are the same as before, byte for byte. The check now fails above 12 specks at four samples, and the renderer before this change does not pass it.
 
-**Under a sky.** The [open sky](open-sky.md) and [wet ground](rain-and-snow.md) have camera programs of their own, and they take the change along. Over the same 88 views with soft cascades and four samples, on both players 3 specks are left under an open sky and none on wet ground. Without the change Direct3D 12 draws 146 and 42 there. A build of the kit check with `-DKIT_CHECK_SKY=ON` keeps the bound of 12 there too. The download of a starter game with an open sky grows from 2,364 to 2,369 KB with gzip.
+**Under a sky.** The [open sky](open-sky.md) and [wet ground](rain-and-snow.md) have camera programs of their own, and they take the change along. Over the same 88 views with soft cascades and four samples, on both players 3 specks are left under an open sky and none on wet ground. Without the change Direct3D 12 draws 146 and 42 there, and the browser 146 and 40. A build of the kit check with `-DKIT_CHECK_SKY=ON` keeps the bound of 12 there too. The download of a starter game with an open sky grows from 2,364 to 2,369 KB with gzip.
 
 **Cost.** The scene pass in ms with four samples at 1920 × 1080, Direct3D 12, the middle of ten alternating rounds:
 
@@ -86,6 +303,52 @@ Nested shadow pages with four samples go from 70,981 specks to 10,685, with ever
 In the browser the whole frame of the yard with lamp shadows takes 1.139 ms in place of 1.131 (+0.8%), and the hills with 115,200 triangles 0.271 in place of 0.263 (+2.9%). That is the middle of six alternating rounds.
 
 **What is left.** Materials with [lobes](surfaces.md) and the shadows of lamps still look at the middle of the pixel. Steep ground under a high sun is [parked](roadmap.md#parked-issues).
+
+## Stop traced contact when probes turn off
+
+27 December 2026 · [Ambient occlusion](ambient-occlusion.md#cost) · Rendering P4.1
+
+On cc779d7f, the same view could report diffuse light off while `occlusionTraced()` and `lightPoints().probes` still returned true. Both switching the mode off and setting indirect strength to zero reproduced it in a separate Direct3D 12 caller on an RTX 4090. The floor went dark correctly. The stale flags still selected work that needed the previous probe field.
+
+The draw now clears its probe pass count before preparing diffuse light, including when that step is skipped or finds no nearby geometry. Run [the indirect checks](../examples/kit-check/README.md#indirect-light). Keep ambient occlusion enabled. Check mode off, zero indirect strength and every visible draw excluded from bounce light. Expect high screen-space contact on each off frame and traced contact on all three restarts. A dark floor alone cannot detect this error.
+
+The fix on cc779d7f passed on an RTX 4090 in Direct3D 12 with the debug layer and in Chromium WebGPU. The two players each wrote 3,349 pictures. In all three cases both stopped reading probes and tracing rays on the first disabled frame. Screen-space contact still used light points. The floor patch was zero green codes when disabled and 131.09 to 131.10 after restarting. Both wall steps stayed under three codes. The first restart checks path selection and the return of indirect light. The next frame reads the new contact field. The [stripes when changing the ray path](#size-contact-buffers-for-the-active-ray-path) are separate and remain open.
+
+## Size contact buffers for the active ray path
+
+27 December 2026 · [Ambient occlusion](ambient-occlusion.md#cost) · Rendering P4.1
+
+Traced contact at light points reserved a word for every pixel even when the passes used only six words per 4 × 4 block. A new 1920 × 1080 view now requests 3,110,400 bytes of scratch instead of 8,294,400. The history fields, light points, probes and ray counts stay the same. This saves 5,184,000 bytes for the view. It leaves the separate diffuse working set above its target.
+
+Run [the indirect checks](../examples/kit-check/README.md#indirect-light). At the end of the block slide, the same view changes to rays at every pixel and back. The two draws in each mode use both history slots. Watch for an invalid buffer, a black frame or the exposed floor darkening. Growth can wait on Direct3D 12, and WebGPU must rebuild both compute bindings. Switching back retains capacity.
+
+On Windows with the Direct3D 12 debug layer and an RTX 4090, the indirect suite passed with both the allocator from e82543d0 and the smaller buffer. Both used the same player test, scene and shaders. At ticks 9 and 17 the wall changed by 1.23 and 2.81 green codes with the old buffer and 1.23 and 2.83 with the new one. The exposed floor stayed lit through all four switches and holds. The floor check catches a dark frame. It cannot establish that the filter blended the previous frame.
+
+Across the 22 slide and switch pictures the mean absolute change was 0.00187 RGB codes per channel and the maximum was 18 at tick 13. Repeating the old build gave 0.00298 and the same maximum at 13. The count of channel changes over four codes grew from 26 on repeat to 57 between builds. The captures vary even with the same executable. Do not treat them as identical.
+
+An independent review found no new visible difference in the block slide at 9, 12, 13 or 17. The last switch picture shows stripes on the left floor and wall and coarse shadows. Both builds show them, within one code of each other in that picture. Keep the path fixed in play where possible. The separate `--occlusion` suite still exits with a failure on Windows. Nine parked checks missed their limits within the previous records. There were no new failures.
+
+On the RTX 4090 in Chromium 160, a separate WebGPU observation of `createBuffer` and the bound compute groups confirmed 3,110,400 bytes at the start of the slide, down from 8,294,400. A single growth to 8,294,400 occurred at the first per-pixel frame. Across 82 draws the same two 8,294,528-byte fields exchanged read and write roles. The filter's history flag went to zero on each path change and returned to one on the next draw. Reusing the buffers does not prevent that reset. Check it next with a continuous pose and a real cut. These sizes describe requests in steady use. Peak residency and the first switch cost remain open.
+
+The WebGPU indirect suite passed with wall steps of 1.23 and 2.80. Each player wrote 3,343 pictures. WebGPU also reported nine parked occlusion misses and no new failures. The largest wall step outside the two slide checks was still about 13.88 codes at tick 13. The smaller buffer makes no claim of faster frames or smoother motion. The CPU light-point and occlusion tests passed, including partial tiles and views only a few pixels wide. Both hardware runs used the change on e82543d0, before the separate distant shadow fix.
+
+## Keep a probe beside a moving box
+
+27 December 2026 · [Indirect light](indirect-light.md#light-a-level-with-probes) · Rendering P4.1
+
+A slow slide under a fixed lamp caused the green wall to flash twice. The short block covered a probe contributing about 81% of the weight. The remaining probes lit the wall more brightly. The old probe returned several frames later. The renderer now looks for a clear exit before replacing the probe's rays. The [probe relocation work](https://jcgt.org/published/0010/02/01/) describes the use of back faces and bounded offsets. Here the swept bounds choose a direction, an analytic box confirms containment and a reverse ray checks the landing.
+
+Run [the indirect checks](../examples/kit-check/README.md#indirect-light). At 1920 × 1080 after 60 still frames, the original 16 × 16 wall patch at (1450, 766) changed by about +40 and −40 green codes on both Direct3D 12 and Chromium WebGPU on a GeForce RTX 4090. The limit is four. The floor must change by more than four as the block moves.
+
+With the change, the wall steps measured 1.23 and 2.80 codes on Windows, 1.23 and 2.79 on WebGPU. The exposed floor brightened by more than 30 codes on each. Both room suites passed. The block settled in four frames and the lamp in 29 with traced contact. The closed house images still had 0.58% to 0.61% of pixels more than four codes above black. The limit is 1%.
+
+The two checks do not cover every jump. On both players the same wall patch dimmed at tick 13 by about 14 codes instead of 11. On a longer run it brightened at tick 21 by 22 codes instead of 17. The room report includes the largest signed step in the first 18 frames so these changes can be tracked separately.
+
+With traced contact, the moving room took 0.921 then 0.919 ms on Direct3D 12 and 1.225 then 1.220 ms on WebGPU. These are whole-frame GPU medians across six runs per version, with 60 warm frames and 360 measured in each. The differences are within the run spread. The Direct3D 12 95th percentile went from 1.245 to 1.320 ms. Only one trial order showed a rise above 0.05 ms. The diffuse working set stayed at 47,786,496 bytes, over the 32 MB limit. Direct3D 12 reported another 65,536 bytes of peak local video memory with traced contact. WebGPU counted the same buffer bytes but exceeded one second to prepare and draw the first traced frame. The cost check still fails.
+
+We also tried using the panel energy at the receiving surface to steady the contact correction. It smoothed the wall but caused large changes on the floor while the shutter was closed. We rejected that change on both players.
+
+The test covers a moving box near a wall. It leaves large displacements and triangle meshes to the existing classification. Probes can still see a panel appear or disappear earlier than a surface does. A blind comparison preferred the new block motion but showed a pale seam at the base, broken contact shadows and visible steps as the lamp came into view. Neither version improved the shutter. Keep [traced contact](ambient-occlusion.md#contact-shadows-for-probes) optional.
 
 ## Time a laptop with one line
 

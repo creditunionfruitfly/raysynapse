@@ -33,7 +33,7 @@ enum Counter : unsigned {
 enum Argument : unsigned { RECORD_ARGS = 0, GROUP_ARGS = 4, LATER_ARGS = 8, INDEX_ARGS = 12, DRAW_ARGS = 24 };
 constexpr unsigned VIEWS = 512, MOST_BINS = 4096;
 using pyramid::MIPS;
-constexpr unsigned RETRIES = 2; // How often a round that does not fit begins again with more error.
+constexpr unsigned RETRIES = 2; // How often a round that does not fit begins again with more error. See Lists::tries().
 constexpr float SPARED = 3;       // The most error that shadows take to stay below their aim.
 constexpr unsigned AIM = 6u << 20; // Triangles for the shadow pages of one turn. More would show little and cost much.
 // The passes take turns with the same lists: first the shadow pages that change, a few in each turn, and then the
@@ -1031,6 +1031,7 @@ class Lists {
         unsigned views = 0;  // Up to the last one it reads.
         float error = 1;     // For shadows: to start with. See coarser() for the picture.
         bool hides = false;  // Something in it may be hidden. Nothing hides a body yet.
+        bool fine = false;   // For shadows: something in it asks for less error than usual.
         [[nodiscard]] bool active() const { return !seeds.empty(); }
     };
     std::array<Part, TURNS> parts;
@@ -1053,14 +1054,19 @@ class Lists {
         const auto from = firsts.at(turn - SHADOWS), to = turn - SHADOWS + 1 < firsts.size() ? firsts[turn - SHADOWS + 1] : changes.size();
         return std::span(changes).subspan(from, to - from);
     }
-    // Say before the views of a changed page how many triangles it may take. The pages of a turn share its aim.
-    void page(std::size_t change, float triangles, unsigned aim) {
-        if (firsts.empty() || (expected > 0 && expected + triangles > FILLED * float(aim) && turns() < TURNS)) {
+    // Say before the views of a changed page how many triangles it may take, and the error to begin with where that is known.
+    // The pages of a turn share its aim and its error. So one that has to begin with much gets a turn for itself, as long
+    // as there is one.
+    void page(std::size_t change, float triangles, unsigned aim, float from = 1) {
+        const bool much = from > SPARED, filled = expected > 0 && expected + triangles > FILLED * float(aim);
+        if (firsts.empty() || ((filled || much || alone) && turns() < TURNS)) {
             firsts.push_back(change);
             expected = 0;
         }
+        alone = much;
         expected += triangles;
-        parts[turns() - 1].error = std::clamp(expected / float(aim), 1.f, SPARED);
+        auto& error = parts[turns() - 1].error;
+        error = (std::max)({error, std::clamp(expected / float(aim), 1.f, SPARED), from});
     }
     // Triangles of the clustered meshes of some draws in a page, about. Without the bodies that cast the shadow of their triangles.
     [[nodiscard]] std::uint64_t weight(const Store& store, std::span<const Choice> choices, std::span<const unsigned> ids) const {
@@ -1093,10 +1099,11 @@ class Lists {
             part.bins.clear();
             part.steps = part.views = 0;
             part.error = 1;
-            part.hides = false;
+            part.hides = part.fine = false;
         }
         detail = 0;
         expected = 0;
+        alone = false;
         places.clear();
         firsts.clear();
         entryOf.assign(draws, NONE);
@@ -1140,6 +1147,7 @@ class Lists {
                 part.steps = (std::max)(part.steps, data.head.depth);
                 part.views = view + 1;
                 part.hides |= !choice.joints;
+                part.fine |= view != CAMERA && choice.texels < (choice.joints ? BODY_SHADOW : SHADOW);
                 if (entryOf[id] == NONE)
                     detail += store.triangles(choice.mesh);
                 seeds.push_back({entry(store, id, choice, instances[id], scene.materials[scene.draws[id].material].doubleSided), view << 16 | binOf[key], store.firstRecord(choice.mesh), data.head.roots});
@@ -1163,7 +1171,8 @@ class Lists {
         counters[SERIAL] = serial;
     }
     // How often a turn may have to begin again with more error: never when its lists are long enough for anything that its
-    // objects can need in these views. The steps for that cost time even when they find nothing to do.
+    // objects can need in these views. The steps for that cost time even when they find nothing to do. Shadows of finer
+    // detail have one more. The finest pieces stay the finest ones while their error grows, so the usual tries can be too few.
     [[nodiscard]] unsigned tries(unsigned turn, const Store& store, const Room& room, std::span<const View> views) const {
         const auto& part = parts[turn];
         // The first round of the picture leaves a quarter for its second.
@@ -1180,7 +1189,7 @@ class Lists {
             const float error = store.data(one.place.y).body ? 0 : .99f * allowed(views[view], spheres[seed.x], view == CAMERA ? one.scale.x : one.scale.y);
             all += store.needs(one.place.y).most(error);
             if (!fits(all))
-                return RETRIES;
+                return RETRIES + part.fine;
         }
         return 0;
     }
@@ -1242,6 +1251,7 @@ class Lists {
     std::vector<Place> places;
     std::vector<std::size_t> firsts; // The first page of each turn.
     float expected = 0;              // Triangles of the open turn.
+    bool alone = false;              // Its page begins with much error and shares it with nobody.
 };
 
 void Current::enter(const Lists& lists, unsigned view, std::size_t draws, Rounds which) {
@@ -1263,6 +1273,12 @@ class PageWatch {
   public:
     // Triangles that a page takes with all its detail, or `guess` for one that never drew.
     [[nodiscard]] float expects(unsigned slot, float guess) const { return slot < pages.size() && pages[slot].seen ? pages[slot].full : guess; }
+    // The error that the page Update::key begins with. One that did not fit goes on where it ended.
+    [[nodiscard]] float begins(unsigned slot, std::uint64_t key) const { return slot < pages.size() && pages[slot].key == key ? pages[slot].from : 1; }
+    // How much more error than asked it shows, and whether a part of its shadow is missing all the same.
+    [[nodiscard]] float error(unsigned slot) const { return slot < pages.size() ? pages[slot].error : 1; }
+    [[nodiscard]] bool torn(unsigned slot) const { return slot < pages.size() && pages[slot].torn; }
+    static constexpr float LIMIT = 1 << 16; // No page begins with more. The coarsest shape of a model stands long before that.
     // The next frame draws these pages, with the clusters of Store::arrivals(). Returns its number, which comes back
     // in SERIAL.
     unsigned drew(const Lists& lists, std::uint64_t arrivals = 0) {
@@ -1271,17 +1287,19 @@ class PageWatch {
             frames.erase(frames.begin());
             for (const auto& slots : old.turns)
                 for (const auto slot : slots)
-                    if (!pending(slot))
-                        pages[slot].error = SPARED, lost = true;
+                    if (!pending(slot.first))
+                        pages[slot.first].error = SPARED, lost = true;
         }
         auto& frame = frames.emplace_back(Frame{++serial, arrivals, {}});
         for (unsigned turn = SHADOWS; turn < lists.turns(); ++turn) {
             auto& slots = frame.turns.emplace_back();
             for (const auto& change : lists.changed(turn)) {
-                slots.push_back(change.slot);
+                slots.emplace_back(change.slot, change.key);
                 if (change.slot >= pages.size())
                     pages.resize(change.slot + 1);
                 auto& page = pages[change.slot];
+                if (page.key != change.key) // The slot has another page now, which has had no hole.
+                    page.key = change.key, page.from = 1, page.torn = false;
                 if (!page.asked)
                     page.tries = 0; // Something in it changed.
                 page.asked = false;
@@ -1297,15 +1315,21 @@ class PageWatch {
         float left = all;
         bool told = std::exchange(lost, false);
         for (const auto& last : finished)
-            told |= learn(last, left = all);
+            told |= learn(last, left = all, .25f * float(aim));
+        if (aimed && aim > aimed) // The lists have grown.
+            for (auto& page : pages)
+                page.from = (std::max)(1.f, page.from * float(aimed) / float(aim));
+        aimed = aim;
         if (!told)
             return out;
         const bool calm = left > .5f * all;
         for (unsigned slot = 0; slot < pages.size() && out.size() < MOST; ++slot) {
             auto& page = pages[slot];
             // Worth it when it gets clearly better.
-            const float need = (std::min)(page.full, float(aim)), next = (std::max)(1.f, page.full / float(aim));
-            const bool better = page.error > (next > 1 ? 1.3f * next : 1) && page.tries < TRIES_EACH;
+            const float need = (std::min)(page.full, float(aim)), next = (std::max)({1.f, page.full / float(aim), page.from});
+            // One with a hole goes on until it has none. If not even LIMIT helps, it looks again now and then.
+            const bool better = page.torn ? (std::min)(page.from, page.error) < LIMIT || serial - page.drawn >= REST
+                                          : page.error > (next > 1 ? 1.3f * next : 1) && page.tries < TRIES_EACH;
             const bool finer = page.lacked && arrivals != page.arrivals && (quiet || serial - page.drawn >= PATIENCE);
             if (!(better || finer) || page.asked || pending(slot))
                 continue;
@@ -1313,7 +1337,7 @@ class PageWatch {
                 continue;
             left -= need;
             page.asked = true;
-            page.tries += better;
+            page.tries += better && !page.torn;
             out.push_back(slot);
         }
         return out;
@@ -1324,29 +1348,45 @@ class PageWatch {
   private:
     static constexpr unsigned MOST = 16, TRIES_EACH = 8, KEPT = 16;
     static constexpr unsigned PATIENCE = 30; // Frames that a page waits while clusters keep coming.
+    static constexpr unsigned REST = 300;    // And one that fits with no error.
     struct Frame {
         unsigned serial;
         std::uint64_t arrivals;
-        std::vector<std::vector<unsigned>> turns;
+        std::vector<std::vector<std::pair<unsigned, std::uint64_t>>> turns; // Slots, and which page each one had.
     };
     struct Page {
         float error = 1, full = 0;
+        float from = 1; // See begins().
+        std::uint64_t key = 0;
         unsigned tries = 0;
-        bool seen = false, asked = false, lacked = false;
+        bool seen = false, asked = false, lacked = false, torn = false;
         unsigned drawn = 0; // The number of that frame.
         std::uint64_t arrivals = 0;
     };
-    bool learn(const Counts& last, float& left) {
+    bool learn(const Counts& last, float& left, float few) {
         const auto frame = std::ranges::find(frames, last[PICTURE][SERIAL], &Frame::serial);
         if (frame == frames.end())
             return false;
         for (std::size_t turn = 0; turn < frame->turns.size(); ++turn) {
             const auto& counts = last[SHADOWS + turn];
             const auto& slots = frame->turns[turn];
-            const float error = counts[FULL] ? 1e6f : (std::max)(1.f, std::bit_cast<float>(counts[COARSER])), drawn = float(counts[TRIANGLES]);
-            for (const auto slot : slots)
-                pages[slot] = {error, drawn * (std::min)(error, 8.f) / float(slots.size()), pages[slot].tries, true, pages[slot].asked,
-                               counts[LACKED] != 0, frame->serial, frame->arrivals};
+            const bool torn = counts[FULL] != 0;
+            const float took = (std::max)(1.f, std::bit_cast<float>(counts[COARSER])), drawn = float(counts[TRIANGLES]);
+            for (const auto& [slot, key] : slots) {
+                auto& page = pages[slot];
+                page.error = took;
+                page.full = drawn * (torn ? 8.f : (std::min)(took, 8.f)) / float(slots.size());
+                page.seen = true, page.lacked = counts[LACKED] != 0;
+                page.drawn = frame->serial, page.arrivals = frame->arrivals;
+                if (page.key != key) // It has another page since.
+                    continue;
+                // Twice the error leaves about half of the triangles. One that takes few comes back in steps, to half of
+                // what fits. From there a last small step to all of its detail fits as well.
+                page.torn = torn;
+                page.from = torn ? (std::min)(2 * took, LIMIT) : page.from * (drawn < few ? (std::max)(.5f * drawn / few, 1.f / 16) : 1);
+                if (page.from < 1.4f)
+                    page.from = 1;
+            }
             left -= drawn;
         }
         frames.erase(frame);
@@ -1355,13 +1395,13 @@ class PageWatch {
     // Drawn again since, and not told yet how that went.
     [[nodiscard]] bool pending(unsigned slot) const {
         return std::ranges::any_of(frames, [&](const Frame& frame) {
-            return std::ranges::any_of(frame.turns, [&](const auto& slots) { return std::ranges::contains(slots, slot); });
+            return std::ranges::any_of(frame.turns, [&](const auto& slots) { return std::ranges::contains(slots, slot, &std::pair<unsigned, std::uint64_t>::first); });
         });
     }
     std::vector<Frame> frames;
     std::vector<Page> pages; // By slot.
     std::vector<unsigned> out;
-    unsigned serial = 0;
+    unsigned serial = 0, aimed = 0; // What a turn aimed for the last time.
     bool lost = false;
 };
 } // namespace engine::gpu::clusters

@@ -80,10 +80,11 @@ static_assert(sizeof(OcclusionFrame) == 192);
 // the clip space its depth was drawn in (16 floats), the eye (3) and forward (3). The camera
 // pass reprojects with it when the renderer reset its motion. ambient-occlusion.slang, FILTER.
 inline constexpr unsigned occlusionHeader = 32;
-// Words of the buffer between the passes: one a pixel, or three for each of the two light points in a
-// block of 4x4 pixels. The second counts more only for a view a few pixels wide.
-constexpr std::uint64_t occlusionRaw(unsigned width, unsigned height) {
-    return std::max(std::uint64_t(width) * height, 6 * std::uint64_t((width + 3) / 4) * ((height + 3) / 4));
+// Scratch words between passes: one per pixel, or three per light point (two points per 4x4 block).
+// Keep the capacity on a path change. A new view or size starts with zero.
+constexpr std::uint64_t occlusionRaw(unsigned width, unsigned height, bool raysAtPoints, std::uint64_t capacity = 0) {
+    const std::uint64_t w = width, h = height;
+    return std::max(capacity, raysAtPoints ? 6 * ((w + 3) / 4) * ((h + 3) / 4) : w * h);
 }
 
 // viewProjection is the jittered matrix the depth was drawn with, reversed or not.

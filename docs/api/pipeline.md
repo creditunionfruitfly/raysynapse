@@ -144,7 +144,7 @@ Headers: `engine/device/pipeline.hpp`, `engine/device/pictures.hpp`, `engine/dev
 - `bool outputPass = false` — Reserve the output pass for Effects::exposure automatic and setOutput HDR. Requires photometric raster and engine_stage_output.
 - `bool lobes = false` — Draw Material::lobes (transmission, volume, sheen, specular, ior, glTF anisotropy) with their own programs. Requires photometric raster and engine_stage_lobes.
 - `bool scatterBlur = false` — Reserve the blur of light under surfaces with MaterialLobes::scatter, for Effects::scatterBlur. Requires lobes and engine_stage_scatter. A view that draws such a surface takes 33 bytes a pixel, or 69 with four sceneSamples.
-- `bool ambientOcclusion = false` — Reserve ambient occlusion for Effects::ambientOcclusion: readable camera depth, its compute programs and 6 bytes a pixel of the largest view, or 12 for each view that works at every pixel (Pipeline::lightPoints). Requires photometric raster and engine_stage_ambient_occlusion.
+- `bool ambientOcclusion = false` — Reserve ambient occlusion for Effects::ambientOcclusion: readable camera depth, its compute programs and light points. Traced contact adds a history and scratch per view, about 9.5 bytes per pixel from points or 12 after tracing at every pixel. A change to a larger scratch buffer can wait for the GPU. Requires photometric raster and engine_stage_ambient_occlusion.
 - `bool contactShadows = false` — Reserve contact shadows for Effects::contactShadows: readable camera depth, two compute programs and 4 bytes a pixel of the largest view, or 8 with lamps. Requires photometric raster and engine_stage_contact_shadows.
 - `bool rayShadows = false` — Reserve ray-traced shadows for Effects::rayShadows.
 - `unsigned fogTile = 0` — Volumetric fog grid for Effects::fog: pixels per froxel across, zero for none, and slices in depth. Requires photometric raster and engine_stage_fog.
@@ -282,9 +282,9 @@ Headers: `engine/device/pipeline.hpp`, `engine/device/pictures.hpp`, `engine/dev
 - `unsigned draws = 0` — Draws of the last view that it stood for, the camera's alone.
 - `unsigned clusters = 0` — From a frame the graphics card has finished, a few back: the camera and the shadow pages together.
 - `unsigned triangles = 0`
-- `float coarser = 1` — Over 1: the picture and the shadows took this much more error than asked, to make them fit.
+- `float coarser = 1` — Over 1: the picture and the shadows in it took this much more error than asked, to make them fit.
 - `float coarserShadows = 1`
-- `bool full = false` — Even so something was left out. Lower the detail.
+- `bool full = false` — Even so something was left out of the picture or of a shadow. Lower the detail.
 
 ### `engine::gpu::CullingState` — What Quality::occlusionCulling does.
 - `CullingTechnique technique = CullingTechnique::view`

@@ -74,7 +74,7 @@ Note: Internal shadow scheduler types (`Set`, `State`, `Update`) remain in `engi
 - `uint32_t cascades = 2`
 - `bool cache = true`
 - `bool allPages = false`
-- `float bias = .0005f` — Minimum receiver offset in metres.
+- `float bias = .0005f` — Least receiver offset in metres.
 - `float pointRadius = .01f` — Legacy point emitter radius for soft shadows only.
 - `std::array<uint32_t, 5> directionalDivisions{}` — Finest to coarsest. Zero inherits divisions.
 - `std::vector<uint32_t> localDivisions{}` — Optional, parallel to lights. Zero inherits divisions.

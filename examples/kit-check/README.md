@@ -160,6 +160,8 @@ node examples/kit-check/check.mjs --indirect --web out/kit-check-web/player out/
 
 ### Automatic diffuse light
 
+The room sequence slides the short block under a stationary panel at 1920 × 1080. The wall beside the moving block should dim gradually. In `room.json`, `motion["traced-slide"]` records the mean green code of two 16 × 16 patches for ticks 0 through 17. The changes from 8 to 9 and from 16 to 17 must each stay within four codes on the wall. The floor exposed between ticks 5 and 8 must brighten by more than four. After the slide, `room-traced-path-0.png` through `room-traced-path-3.png` hold the pose. Rays start twice at every pixel, then twice at light points on the same view. Both history fields must keep the exposed floor lit. Check `observations["traced-slide"]` for the largest wall step across all 18 frames, including its sign and ending tick. For a failure, compare the adjacent `room-traced-slide-*.png` files, check the selected technique in `room.txt` and rebuild both the player and its shaders before repeating in a fresh directory.
+
 Before the first room image, the kit draws a non-shadow-casting emitter with two triangles, then 204,800, then two again. The mesh budget must cause `diffuseLimited()` to switch from false to true and back. The shared technique must stay active throughout.
 
 The [synthetic room](indirect-room.hpp) is built from primitives at the same positions, sizes, colours and emitter radiance as the [Blender room](../light-room/room.json). Its two grading cameras are the front and doorway. The [reference sampler](indirect-reference.mjs) reads linear RGB from [Cycles](../light-room/room.py) before display encoding. To reproduce the frozen [sample file](indirect-room.bin), render the 1920 × 1080 reference set into `out/room` as described in the [example](../light-room/reference/README.md), then run from the project root with Node 24.
@@ -180,6 +182,8 @@ The [sequence](indirect-images.hpp) and [grader](indirect-images.mjs) cover the 
 **Specks.** Ten frames after the short block jumps, at most 0.5% of the pixels may be more than a quarter away from the settled light, for `probes` and `traced`.
 
 **Closed house.** `room-probes-house` and `room-traced-house` look into a corner of a house with walls of 10 cm, closed on every side, in sun and sky. At most 1% of the pixels may be brighter than 4 codes. Most of what is left is the sun along a seam.
+
+**Disabling probes on a live view.** The slide ends with `room-off-mode`, `room-off-strength` and `room-off-geometry`, each followed by a `room-traced-restart-` shot. The first selects off at full strength. The second keeps probes selected at zero strength. The third excludes all draws from bounce lighting while leaving them visible. The exposed floor must go dark, then light again after each restart. The player also checks that high screen-space contact replaces tracing on each off frame and that probe reads stop immediately. Run the entire sequence without changing the order.
 
 **Rays from light points.** The pair `room-traced-large-` draws the front at 1280 × 720 with [traced contact](../../docs/ambient-occlusion.md#contact-shadows-for-probes), once with a ray at every pixel and once from light points. At most 1% of the pixels may differ by more than 4 codes. The small views must trace at every pixel.
 
@@ -384,13 +388,15 @@ A roof hides a floor, and a hole opens in it. Each pixel of the open picture mus
 
 ## Virtual geometry
 
-`kit-check <new folder> --clusters [--debug]` draws 59 shots of [virtual geometry](../../docs/virtual-geometry.md) from [clusters.hpp](clusters.hpp). `node examples/kit-check/check.mjs --clusters <folder>` compares them. In the browser use `--clusters --web <player folder> <new folder>`. [cluster-models.mjs](cluster-models.mjs) makes the models during the build.
+`kit-check <new folder> --clusters [--debug]` draws 65 shots of [virtual geometry](../../docs/virtual-geometry.md) from [clusters.hpp](clusters.hpp). `node examples/kit-check/check.mjs --clusters <folder>` compares them. In the browser use `--clusters --web <player folder> <new folder>`. [cluster-models.mjs](cluster-models.mjs) makes the models during the build.
 
 Bumpy rings and crowns of 1,500 leaves stand between two and forty metres away. Drawn from clusters they must look as they do with every triangle: near, far, in the wind, while the camera moves, through a [cutaway](../../docs/cutaways.md), as glass in front of smoke, with a `DrawStyle::cutoffScale` for each object, in the frame in which a wall before 96 of them goes away, while three doors open one after the other, and as the camera comes round from the side in eight frames. At most 1% of the blocks of 8 × 8 pixels may differ by more than 2 of 255 and none by more than 16, and never more blocks than with detail levels. Without shadow pages the state must name what is missing and detail levels must draw.
 
 The doors and the way round are drawn three times more, and a browser then [looks for hidden pieces](../../docs/engineering/how-it-works.md#virtual-geometry) in only two of three frames. Each time that begins a frame later, so one of the three pictures comes from a frame without a look. At the doors not one pixel may differ. The way round may differ by 1 of 255, as two runs of it with every look do. While pieces stream, every frame has to look. So does every frame after a cut from a view from above, where nothing hides anything, to a wall that hides it all, and after a turn to such a wall in ten frames. Where nothing behind the wall draws from clusters, the frames in which it comes into view have to look.
 
 One scene starts with nothing that has clusters and gets its models later. D3D12 must draw them from clusters at once. A browser must say that it still compiles and draw detail levels, then change over by itself. After that the picture must be the one of a scene that had the models from the start, shadows included.
+
+Two shots make the list of a shadow too short. The 96 models behind the wall ask for fifty times finer detail. In one of them they join later, in the other the wall moves a little soon after the start. The shadow is then drawn without the models that nobody sees, and once more with all of them when the wall goes away. It may get coarser, and no part of it may be missing.
 
 A board with images of 1,024 texels is drawn from its pack, from a file, from a server that only sends whole files and with every read failing. The first three must be the same within 2 codes in all but 0.1% of the pixels. The last must cover as much of the picture, be blurred in at least 1% of it and name the error.
 

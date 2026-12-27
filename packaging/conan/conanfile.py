@@ -12,7 +12,8 @@ MODULES = ("assets", "animation", "materials", "text", "shaping", "sound", "inpu
            "editor", "device")
 
 # The sources that physics and shaping compile in, at the release and hash of engine/physics/jolt.cmake and
-# engine/text/harfbuzz.cmake.
+# engine/text/harfbuzz.cmake. A last entry says which files to unpack. The test fonts of HarfBuzz have names so long that
+# Windows refuses them in a longer folder.
 BUNDLED = {
     "physics": {
         "jolt": ("https://codeload.github.com/jrouwe/JoltPhysics/tar.gz/refs/tags/v5.7.0", "jolt.tar.gz",
@@ -20,7 +21,7 @@ BUNDLED = {
     },
     "shaping": {
         "harfbuzz": ("https://github.com/harfbuzz/harfbuzz/releases/download/15.2.0/harfbuzz-15.2.0.tar.xz", "harfbuzz.tar.xz",
-                     "e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb"),
+                     "e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb", "harfbuzz-15.2.0/[Cs]*"), # COPYING and src.
         "sheenbidi": ("https://codeload.github.com/Tehreer/SheenBidi/tar.gz/refs/tags/v3.1.0", "sheenbidi.tar.gz",
                       "623545ee563622f60e87a8bdb9c4ae708d979416dcaad10d497ac06c5cd5dac1"),
     },
@@ -99,8 +100,8 @@ class RaySynapse(ConanFile):
                 for name, file in files.items()}
 
     def build(self):
-        for name, (url, filename, sha256) in self._bundled().items():
-            get(self, url, filename=filename, sha256=sha256, strip_root=True,
+        for name, (url, filename, sha256, *only) in self._bundled().items():
+            get(self, url, filename=filename, sha256=sha256, strip_root=True, pattern=only[0] if only else None,
                 destination=str(Path(self.build_folder) / "bundled" / name))
         cmake = CMake(self)
         cmake.configure()
