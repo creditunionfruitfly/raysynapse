@@ -316,6 +316,25 @@ void sound() {
 }
 } // namespace
 
+// Numbers of one flash of each kind, so that every compiler draws the same channels.
+void everywhere() {
+    struct Shape {
+        FlashKind kind;
+        float height;
+        std::size_t pieces;
+        glm::vec3 foot, middle, last;
+    };
+    const auto s = storm();
+    for (const auto& want : {Shape{FlashKind::inside, 3000, 400, {1000, 3000, -2000}, {-103.955f, 3381.447f, -2308.206f}, {2502.892f, 2551.416f, -1435.083f}},
+                             Shape{FlashKind::bolt, 3000, 520, {1097.604f, 0, -2064.613f}, {1165.967f, 954.998f, -1980.982f}, {1316.707f, 524.010f, -2201.532f}},
+                             Shape{FlashKind::crawler, 1140, 1056, {1000, 1140, -2000}, {3801.464f, 954.958f, -873.829f}, {-1349.260f, 1073.645f, -1788.185f}}}) {
+        const auto path = boltPath(s, {.place = {1000, -2000}, .height = want.height, .kind = want.kind, .seed = 7});
+        const auto near = [](glm::vec3 a, glm::vec3 b) { return glm::distance(a, b) < .5f; };
+        expect(path.pieces.size() == want.pieces && near(path.foot, want.foot) && near(path.pieces[path.pieces.size() / 2].to, want.middle) && near(path.pieces.back().to, want.last),
+               "the same path on every platform: " + std::to_string(path.pieces.size()) + " pieces");
+    }
+}
+
 int main() {
     settings();
     times();
@@ -325,6 +344,7 @@ int main() {
     kinds();
     light();
     path();
+    everywhere();
     sound();
     if (!failures)
         std::puts("lightning: ok");

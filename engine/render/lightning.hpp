@@ -230,8 +230,17 @@ struct BoltPath {
     const auto& look = s.look;
     // Each channel has numbers of its own, so it stays where it is when a game asks for more branches.
     const auto begin = [&dice, &f](std::uint32_t which) { dice.state = detail::flashMix(f.seed ^ which * 0x9e3779b9u); };
+    // One draw in each expression: C++ does not say which of two comes first, and compilers differ. A bolt then has the
+    // same path on every platform.
     const auto between = [&dice](double a, double b) { return float(a + (b - a) * dice()); };
-    const auto side = [&dice](float up) { return glm::vec3(float(dice() + dice() - 1), float(up * (dice() + dice() - 1)), float(dice() + dice() - 1)); };
+    const auto side = [&dice](float up) {
+        const double x = dice() + dice() - 1, y = dice() + dice() - 1, z = dice() + dice() - 1;
+        return glm::vec3(float(x), float(up * y), float(z));
+    };
+    const auto branches = [&](double few, double many) {
+        const float each = between(few, many);
+        return int(look.branches * each + dice());
+    };
     using Line = std::vector<glm::vec3>;
     // A line that is broken in the middle again and again, by the same share of its length, and by more at first. `up`:
     // how far it may wander in height.
@@ -286,9 +295,14 @@ struct BoltPath {
             if (quick > 0)
                 later += glm::distance(branch[i], branch[i + 1]) / quick;
         }
-        if (order < 3 && length > 60)
-            for (int twigs = int(look.branches * (order == 1 ? .5 + 3.5 * dice() : 1.2 * dice()) + dice() * .9); twigs > 0; --twigs)
-                self(self, branch, .08 + .8 * dice(), length * between(.12, .5), bright * between(.3, .65), spread, flat, after, quick, order + 1);
+        if (order < 3 && length > 60) {
+            const double each = order == 1 ? .5 + 3.5 * dice() : 1.2 * dice();
+            for (int twigs = int(look.branches * each + dice() * .9); twigs > 0; --twigs) {
+                const double place = .08 + .8 * dice();
+                const float shorter = between(.12, .5), fainter = between(.3, .65);
+                self(self, branch, place, length * shorter, bright * fainter, spread, flat, after, quick, order + 1);
+            }
+        }
     };
     const glm::vec2 place(f.place);
     // Toward the middle of the storm more than away from it, or the channel leaves the cloud.
@@ -321,8 +335,11 @@ struct BoltPath {
                 whole.assign(arm.rbegin(), arm.rend());
             else if (i == 1)
                 whole.insert(whole.end(), arm.begin(), arm.end());
-            for (int branches = int(look.branches * between(3, 7) + dice()); branches > 0; --branches)
-                grow(grow, arm, .08 + .85 * std::pow(dice(), 1.2), look.reach * length * between(.1, .45), .3f * float(std::pow(4., dice() - .5)), {.25f, .8f}, .15f, 0, speed, 2);
+            for (int left = branches(3, 7); left > 0; --left) {
+                const double at = .08 + .85 * std::pow(dice(), 1.2);
+                const float share = between(.1, .45), bright = .3f * float(std::pow(4., dice() - .5));
+                grow(grow, arm, at, look.reach * length * share, bright, {.25f, .8f}, .15f, 0, speed, 2);
+            }
         }
         quarters(whole);
         return path;
@@ -334,8 +351,11 @@ struct BoltPath {
         const auto line = broken(middle - half * along, middle + half * along + glm::vec3(0, half * between(-.4, .4), 0), 45, .3f, .5f);
         quarters(line);
         channel(line, 1, 0, 0);
-        for (int branches = int(look.branches * between(3, 7) + dice()); branches > 0; --branches)
-            grow(grow, line, dice(), look.reach * half * between(.2, .7), .25f * float(std::pow(4., dice() - .5)), {.4f, 1.2f}, .8f, 0, 0, 2);
+        for (int left = branches(3, 7); left > 0; --left) {
+            const double at = dice();
+            const float share = between(.2, .7), bright = .25f * float(std::pow(4., dice() - .5));
+            grow(grow, line, at, look.reach * half * share, bright, {.4f, 1.2f}, .8f, 0, 0, 2);
+        }
         return path;
     }
     path.base = {place.x, s.base, place.y};
@@ -347,7 +367,7 @@ struct BoltPath {
     const auto down = broken(path.base, path.foot, 18, .34f, .35f);
     channel(down, 1, 0, 0);
     const auto branched = [&](const Line& from, float bright, double least, double few, double many) {
-        for (int branches = int(look.branches * between(few, many) + dice()); branches > 0; --branches) {
+        for (int left = branches(few, many); left > 0; --left) {
             const double at = least + (.9 - least) * std::pow(dice(), 1.5), share = std::pow(dice(), 1.8);
             grow(grow, from, at, look.reach * fall * float((.06 + .75 * share) * (1.08 - at)), bright * float((.02 + .16 * share) * std::pow(3., dice() - .5)), {.35f, 1.1f}, 1, 0, 0, 1);
         }
