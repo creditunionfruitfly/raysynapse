@@ -2474,7 +2474,7 @@ struct Pipeline::Impl {
             frame.occlusion = occlusion.prepare(
                 context, outputSlot, packet.temporal.width, packet.temporal.height, occlude,
                 packet.effectCut || (offscreen && !views->drawn[packet.target]), packet.view.reset,
-                detail::occlusionCamera(packet.view.inverseVP, glm::vec3(packet.view.eyeTime)), accumulate);
+                detail::occlusionCamera(packet.view.inverseVP, glm::vec3(packet.view.eyeTime)), accumulate, raysAtPoints);
         const bool scatters = colour && !effects.disableLobes && detail::anyScattering(packet.opaque, scene);
         const bool blurs = scatters && scatter.ready() && detail::scatterShown(effects) &&
                            scatterFits(outputSlot, viewWidth, viewHeight);

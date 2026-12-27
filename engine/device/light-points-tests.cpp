@@ -51,7 +51,23 @@ int main() {
     expect(pointLayout(5, 9) == PointLayout{2, 3}, "part blocks");
     // A tiny view traces every pixel. A view of any size has room for its rays.
     expect(!pointsCarryRays(640, 360) && pointsCarryRays(641, 360) && pointsCarryRays(1920, 1080), "large views trace from points");
-    expect(occlusionRaw(1920, 1080) == 1920 * 1080 && occlusionRaw(1, 1) == 6 && occlusionRaw(5, 1) == 12, "words for rays");
+    const auto points = occlusionRaw(1920, 1080, true);
+    expect(points == 777600 && occlusionRaw(3840, 2160, true) == 4 * points, "three words per point at full blocks");
+    expect(occlusionRaw(640, 360, false) == 640 * 360 && occlusionRaw(641, 360, true) == 6 * 161 * 90,
+           "both sides of the ray threshold");
+    expect(occlusionRaw(1, 1, false) == 1 && occlusionRaw(5, 1, false) == 5, "a word per pixel in tiny views");
+    expect(occlusionRaw(1, 1, true) == 6 && occlusionRaw(5, 1, true) == 12, "partial blocks may cost more than pixels");
+    for (unsigned w : {1u, 5u, 641u, 1919u, 1921u})
+        for (unsigned h : {1u, 3u, 361u, 1079u, 1081u}) {
+            const auto layout = pointLayout(w, h);
+            const auto last = (pointLayers * layout.down - 1) * layout.across + layout.across - 1;
+            // smoothPass writes the last point's mean and variance, then its count.
+            expect(occlusionRaw(w, h, true) == (last + 1) + 2 * last + 2, "last smoothed point fits exactly");
+            expect(occlusionRaw(w, h, false) == w * h, "every pixel fits exactly");
+        }
+    const auto grown = occlusionRaw(1920, 1080, false, points);
+    expect(grown == 1920 * 1080 && occlusionRaw(1920, 1080, true, grown) == grown, "switch paths once without repeated allocation");
+    expect(occlusionRaw(1920, 1080, true) == points, "a fresh view starts with its own capacity");
     // The first word and the size of the largest view must survive as floats.
     const unsigned first = (1u << 24) - 1;
     const auto packed = pointOcclusion(.5f, first, 15360, 8640);

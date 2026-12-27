@@ -55,23 +55,27 @@ class OcclusionPass {
     }
     [[nodiscard]] bool ready() const { return root != nullptr; }
 
-    // Before the camera pass of a view. Allocates the view's buffers on first use or a new
-    // size; replacing buffers drains the GPU. Returns the camera pass constant.
+    // Replacing buffers drains the GPU. Only scratch can grow at the same size, preserving both fields.
     glm::vec4 prepare(Context& context, UINT slot, UINT width, UINT height, const AmbientOcclusion& settings,
-                      bool cut, bool reset, const detail::OcclusionCamera& camera, bool accumulate) {
+                      bool cut, bool reset, const detail::OcclusionCamera& camera, bool accumulate, bool raysAtPoints) {
         auto& view = views.at(slot);
         step = detail::occlusionStep(view.track, settings, width, height, cut, reset, camera, accumulate);
         if (!step.run) {
             view.track.valid = false; // The motion of a later frame does not lead back to this field.
             return glm::vec4(0);
         }
-        if (view.width != width || view.height != height) {
+        const bool resize = view.width != width || view.height != height;
+        const auto words = detail::occlusionRaw(width, height, raysAtPoints, resize ? 0 : view.rawWords);
+        const auto uav = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+        if (resize || words > view.rawWords) {
             if (view.raw)
                 context.drain();
-            const UINT64 bytes = (UINT64(width) * height + detail::occlusionHeader) * 4;
-            const auto uav = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-            view.raw = context.buffer(detail::occlusionRaw(width, height) * 4, D3D12_RESOURCE_STATE_COMMON, D3D12_HEAP_TYPE_DEFAULT,
+            view.raw = context.buffer(words * 4, D3D12_RESOURCE_STATE_COMMON, D3D12_HEAP_TYPE_DEFAULT,
                                       L"Ambient occlusion horizons", uav);
+            view.rawWords = words;
+        }
+        if (resize) {
+            const UINT64 bytes = (UINT64(width) * height + detail::occlusionHeader) * 4;
             for (auto& field : view.fields)
                 field = context.buffer(bytes, D3D12_RESOURCE_STATE_COMMON, D3D12_HEAP_TYPE_DEFAULT,
                                        L"Ambient occlusion field", uav);
@@ -159,13 +163,13 @@ class OcclusionPass {
     // Bytes held for a view.
     [[nodiscard]] UINT64 bytes(UINT slot) const {
         const auto& view = views.at(slot);
-        return view.raw ? (detail::occlusionRaw(view.width, view.height) +
-                           2 * (UINT64(view.width) * view.height + detail::occlusionHeader)) * 4 : 0;
+        return view.raw ? (view.rawWords + 2 * (UINT64(view.width) * view.height + detail::occlusionHeader)) * 4 : 0;
     }
 
   private:
     struct View {
         Resource raw;
+        UINT64 rawWords = 0;
         std::array<Resource, 2> fields;
         UINT width = 0, height = 0;
         detail::OcclusionTrack track;

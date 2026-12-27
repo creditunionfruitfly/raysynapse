@@ -128,6 +128,14 @@ function checkSlide(read, check) {
   for (const tick of [9, 17])
     check('room traced slide wall ' + (tick - 1) + ' to ' + tick,
       Math.abs(history[tick].wall - history[tick - 1].wall), 4, control);
+  // The host checks where rays started. Catch a dark frame while each slot is in use.
+  for (let i = 0; i < 4; ++i) {
+    const image = read('traced-path-' + i, scale);
+    let floor = 0;
+    for (let y = 912; y < 928; ++y) for (let x = 1120; x < 1136; ++x)
+      floor += image[4 * (y * width * scale + x) + 1];
+    assert(floor / 256 > history[5].floor + 4, 'Lost the exposed floor after changing the ray path at frame ' + i);
+  }
   return history;
 }
 

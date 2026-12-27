@@ -2409,7 +2409,7 @@ fn gone(p: vec3<f32>) -> f32 {
             uniforms.occlusion = occlusion.prepare(
                 outputSlot, packet.temporal.width, packet.temporal.height, occlude,
                 packet.effectCut || (target && !display.rendered[packet.target]), packet.view.reset,
-                detail::occlusionCamera(packet.view.inverseVP, glm::vec3(packet.view.eyeTime)), accumulate);
+                detail::occlusionCamera(packet.view.inverseVP, glm::vec3(packet.view.eyeTime)), accumulate, raysAtPoints);
         const bool occluding = !shadeAtPoints && occlusion.ready() && occlusion.running();
         const bool reflections = reflect.ready() && profile.screenReflections && effects.reflections > 0 &&
                                  effects.measurement != Measurement::illuminance && !effects.finish.inspectsSurface();

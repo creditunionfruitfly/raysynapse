@@ -255,6 +255,24 @@ In the browser the whole frame of the yard with lamp shadows takes 1.139 ms in p
 
 **What is left.** Materials with [lobes](surfaces.md) and the shadows of lamps still look at the middle of the pixel. Steep ground under a high sun is [parked](roadmap.md#parked-issues).
 
+## Size contact buffers for the active ray path
+
+27 December 2026 · [Ambient occlusion](ambient-occlusion.md#cost) · Rendering P4.1
+
+Traced contact at light points reserved a word for every pixel even when the passes used only six words per 4 × 4 block. A new 1920 × 1080 view now requests 3,110,400 bytes of scratch instead of 8,294,400. The history fields, light points, probes and ray counts stay the same. This saves 5,184,000 bytes for the view. It leaves the separate diffuse working set above its target.
+
+Run [the indirect checks](../examples/kit-check/README.md#indirect-light). At the end of the block slide, the same view changes to rays at every pixel and back. The two draws in each mode use both history slots. Watch for an invalid buffer, a black frame or the exposed floor darkening. Growth can wait on Direct3D 12, and WebGPU must rebuild both compute bindings. Switching back retains capacity.
+
+On Windows with the Direct3D 12 debug layer and an RTX 4090, the indirect suite passed with both the allocator from e82543d0 and the smaller buffer. Both used the same player test, scene and shaders. At ticks 9 and 17 the wall changed by 1.23 and 2.81 green codes with the old buffer and 1.23 and 2.83 with the new one. The exposed floor stayed lit through all four switches and holds. The floor check catches a dark frame. It cannot establish that the filter blended the previous frame.
+
+Across the 22 slide and switch pictures the mean absolute change was 0.00187 RGB codes per channel and the maximum was 18 at tick 13. Repeating the old build gave 0.00298 and the same maximum at 13. The count of channel changes over four codes grew from 26 on repeat to 57 between builds. The captures vary even with the same executable. Do not treat them as identical.
+
+An independent review found no new visible difference in the block slide at 9, 12, 13 or 17. The last switch picture shows stripes on the left floor and wall and coarse shadows. Both builds show them, within one code of each other in that picture. Keep the path fixed in play where possible. The separate `--occlusion` suite still exits with a failure on Windows. Nine parked checks missed their limits within the previous records. There were no new failures.
+
+On the RTX 4090 in Chromium 160, a separate WebGPU observation of `createBuffer` and the bound compute groups confirmed 3,110,400 bytes at the start of the slide, down from 8,294,400. A single growth to 8,294,400 occurred at the first per-pixel frame. Across 82 draws the same two 8,294,528-byte fields exchanged read and write roles. The filter's history flag went to zero on each path change and returned to one on the next draw. Reusing the buffers does not prevent that reset. Check it next with a continuous pose and a real cut. These sizes describe requests in steady use. Peak residency and the first switch cost remain open.
+
+The WebGPU indirect suite passed with wall steps of 1.23 and 2.80. Each player wrote 3,343 pictures. WebGPU also reported nine parked occlusion misses and no new failures. The largest wall step outside the two slide checks was still about 13.88 codes at tick 13. The smaller buffer makes no claim of faster frames or smoother motion. The CPU light-point and occlusion tests passed, including partial tiles and views only a few pixels wide. Both hardware runs used the change on e82543d0, before the separate distant shadow fix.
+
 ## Keep a probe beside a moving box
 
 27 December 2026 · [Indirect light](indirect-light.md#light-a-level-with-probes) · Rendering P4.1

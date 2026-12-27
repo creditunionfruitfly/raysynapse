@@ -176,6 +176,10 @@ struct Images {
         for (unsigned tick = 0; tick <= 17; ++tick)
             shots.push_back({"room-traced-slide-" + std::to_string(tick), Mode::probes, View::slide, -1, tick,
                              tick ? 0u : 60u, true, 1, gpu::LightPoints::automatic, 6, true});
+        // Grow scratch without changing the view. Exercise both history slots in each direction.
+        for (unsigned i = 0; i < 4; ++i)
+            shots.push_back({"room-traced-path-" + std::to_string(i), Mode::probes, View::slide, -1, 17, 0,
+                             true, 1, i < 2 ? gpu::LightPoints::everyPixel : gpu::LightPoints::automatic, 6, true});
     }
 
     const char* draw(std::size_t index) {
