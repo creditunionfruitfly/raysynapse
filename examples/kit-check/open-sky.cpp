@@ -331,7 +331,9 @@ struct Check {
                 if (s.has("try-sun"))
                     state.sky.sun = toward(s("try-sun"), s("try-azimuth"));
                 if (s.has("try-storm"))
-                    c.storms[0] = {.x = s("try-storm-x"), .z = s("try-storm-z", -14000), .radius = s("try-storm"), .age = s("try-storm-age", .5f), .rain = s("try-storm-rain", 60), .flashes = 8};
+                    c.storms[0] = {.x = s("try-storm-x"), .z = s("try-storm-z", -14000), .radius = s("try-storm"), .age = s("try-storm-age", .5f), .anvil = s("try-anvil", 40000), .rain = s("try-storm-rain", 60), .flashes = 8};
+                if (s.has("try-wind-x")) // The clouds take it from the weather, as in the starter.
+                    w.wind = {s("try-wind-x"), s("try-wind-z")}, c.wind = render::SkyClouds{}.wind, state = skies::finished(state);
                 e.exposure = {.mode = gpu::ExposureMode::automatic, .seconds = 1};
                 skies::show(state, e, sky.tier, s("time") + double(k) / 60);
                 e.exposure.compensation += s("more"), e.exposure.minimum += s("darker");

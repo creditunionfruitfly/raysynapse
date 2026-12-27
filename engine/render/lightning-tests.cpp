@@ -286,6 +286,14 @@ void path() {
     for (const auto& f : flashes(s, 0, 600))
         for (const auto& p : boltPath(s, f).pieces)
             expect(p.to.y > s.base - 1000 && p.to.y < s.top + 500, "a flash inside stays inside, but for some of its branches");
+    for (const float radius : {3000.f, 6000.f, 12000.f}) {
+        s.radius = radius;
+        double farthest = 0;
+        for (const auto& f : flashes(s, 0, 1200))
+            for (const auto& p : boltPath(s, f).inside)
+                farthest = std::max(farthest, glm::distance(glm::dvec2(p.x, p.z), s.centre));
+        expect(farthest > .3 * radius && farthest < .8 * radius, "and goes through the towers, not through the clear air beside them");
+    }
 }
 
 void sound() {
