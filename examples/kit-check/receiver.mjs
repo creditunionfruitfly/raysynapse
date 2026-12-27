@@ -48,6 +48,7 @@ const SPECK_CODES = 6, SPECK_EDGE = 4, SPECK_LIMIT = 0;
 const SPECK_BOUND = {
   'cascades-soft-1x': 22, 'cascades-compact-1x': 22, 'cascades-hard-1x': 22, 'cascades-contact-1x': 22,
   'cascades-soft-4x': 12, 'cascades-compact-4x': 12, 'cascades-hard-4x': 12, 'cascades-contact-4x': 12,
+  'cascades-sky-4x': 12, 'cascades-weather-4x': 12, // With -DKIT_CHECK_SKY=ON alone.
 };
 const CONTACT_TEXELS = 1, LEAK_TEXELS = 2, DARK = 0.5, POST_DROP = 0.3;
 const LID_LIGHT = 0.02, PANEL_CLEAR = 0.3;
@@ -501,6 +502,7 @@ function checkSetups(dir, setups) {
     if (views) unmet.push(`${setup}: ${total} specks in ${views} of 88 views`);
     if (setup in SPECK_BOUND && total > SPECK_BOUND[setup])
       failures.push(`${setup}: ${total} specks over all views, above the regression bound of ${SPECK_BOUND[setup]}`);
+    if (meta.air) continue; // It has no other views.
     const lit = (fixture, e) => ['on', 'off', 'ambient'].map((k) => byName[`${fixture}-e${e}-${k}`]);
     const under = panelLight(dir, meta, lit('lid', 60)), clear = panelLight(dir, meta, lit('open', 60));
     results.push(`${setup} panels, texel ${(under[0].texel * 100).toFixed(1)} cm, most sun under the lid: ${under.map((p) => `${p.angle}° ${p.most.toFixed(2)}`).join(', ')}`);
