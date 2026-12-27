@@ -2,6 +2,42 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## What the open sky costs on an RTX 4090
+
+27 December 2026 · [Open sky](open-sky.md), [rain and snow](rain-and-snow.md) · Direct3D 12 on an RTX 4090 · Rendering
+
+**Outcome.** The dearest sky at the `medium` tier brings the whole frame to 1.57 ms at 1080p and 2.80 ms at 4K. A game that stages neither sky nor weather pays nothing on the graphics card and 0.02 to 0.03 ms on the processor.
+
+Whole frame on the graphics card in ms, the middle of 300 frames after the first 60, three alternating rounds, six for the street:
+
+| Sky | 1080p `low` | `medium` | `high` | 4K `low` | `medium` | `high` |
+|---|---:|---:|---:|---:|---:|---:|
+| None | | 0.30 | | | 0.85 | |
+| Clear | 0.45 | 0.45 | 0.45 | 1.17 | 1.17 | 1.17 |
+| Fair | 1.11 | 1.32 | 2.00 | 2.08 | 2.50 | 4.66 |
+| Overcast | 1.08 | 1.28 | 1.94 | 1.97 | 2.39 | 4.56 |
+| Storm | 1.30 | 1.57 | 2.33 | 2.20 | 2.80 | 5.30 |
+| Dusk | 1.18 | 1.42 | 2.17 | 2.13 | 2.66 | 5.17 |
+| Night | 1.10 | 1.34 | 2.09 | 2.04 | 2.52 | 4.86 |
+| A street in rain | 2.40 | 2.58 | 3.13 | 5.68 | 5.82 | 7.38 |
+| The street dry, no weather staged | | 2.29 | | | 4.50 | |
+| The street dry, weather staged | | 2.28 | | | 4.54 | |
+
+**Without a sky.** The renderer before the sky (`c9057350`) against the one with it (`5fad949f`), five alternating rounds of a game that stages neither sky nor weather. All 227 shader files are the same.
+
+| | Before | With it |
+|---|---:|---:|
+| Graphics card, 1080p | 1.070 | 1.072 |
+| Graphics card, 4K | 3.117 | 3.133 |
+| Processor, 1080p | 0.250 | 0.273 |
+| Processor, 4K | 0.286 | 0.319 |
+
+**Lightning.** It adds 0.012 ms to the scene pass in every frame at 1080p, and 0.03 ms while a flash burns. That is far below the 0.3 ms from which it would have got programs of its own.
+
+**The first start.** With programs new to the driver the first picture came after 7.6 s and the clouds 4.8 s later. That is one run, since a build has only one first start. From the second start on, the clouds came 0.08 s after the first picture.
+
+**What is left.** The 0.02 to 0.03 ms on the processor are 9 to 12% of what the renderer takes there. Work that is off should cost nothing, so find what a frame still does for a sky that is not staged.
+
 ## Fewer specks with four samples
 
 27 December 2026 · [Sun shadows](sun-shadows.md), [how it works](engineering/how-it-works.md#sun-shadows) · Direct3D 12 and Chromium WebGPU on an RTX 4090 · Rendering S1b

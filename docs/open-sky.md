@@ -39,7 +39,7 @@ pipeline.draw(view, light, fx);
 
 The sky sets `Lighting::direction` and `Lighting::radiance` for the picture, so yours no longer count. Read them from `pipeline.openSkyState().light`. `sky.sunlight` is the strength of the sun above the air, in the unit of your lamps. Use [automatic exposure](exposure.md) for a day that turns to night.
 
-The first 20 to 40 frames have no clouds, so the sun shines even in rain. Draw them behind your loading screen while `pipeline.openSkyState().cloudsComing` is true, for two seconds at most. Draw a [picture for a menu](display.md#show-a-live-view-in-the-hud) again until then. Its light is there at once.
+The first 20 to 40 frames have no clouds, so the sun shines even in rain. Draw them behind your loading screen while `pipeline.openSkyState().cloudsComing` is true. A new build's first start on Windows can take five seconds. Draw a [picture for a menu](display.md#show-a-live-view-in-the-hud) again until then.
 
 ### Set the hour
 
@@ -166,12 +166,12 @@ sky.lightning = {.color = {1, .5f, 2}, .bolts = .6f, .branches = 2}; // Violet, 
 
 ## Cost
 
-| Tier | Clouds | GPU time at 1080p on a MacBook Air M5 | Memory at 1080p |
-|---|---|---|---|
-| Any | None, a clear sky | 1 ms | 8 MB. At night 10, 13 or 17 by tier |
-| `low` | Worked out for each view, at an eighth of its pixels across and down, with long steps. For phones and small laptops | 2 to 3 ms more | 42 MB, 44 with a storm, up to 68 during a change of weather and for ten seconds after it |
-| `medium` | Worked out for each view, at a quarter of its pixels across and down | 4 to 5 ms more | 99 MB, 103 with a storm, up to 160 during a change of weather and for a minute after it |
-| `high` | More pixels, more steps, every ray in every frame. For a fast graphics card | 17 to 23 ms more | 175 MB, 182 with a storm, up to 298 during a change of weather and for a minute after it |
+| Tier | Clouds | GPU time at 1080p on a MacBook Air M5 | On an RTX 4090 at 1080p and 4K | Memory at 1080p |
+|---|---|---|---|---|
+| Any | None, a clear sky | 1 ms | 0.2 and 0.3 ms | 8 MB. At night 10, 13 or 17 by tier |
+| `low` | Worked out for each view, at an eighth of its pixels across and down, with long steps. For phones and small laptops | 2 to 3 ms more | 0.8 and 1 ms more | 42 MB, 44 with a storm, up to 68 during a change of weather and for ten seconds after it |
+| `medium` | Worked out for each view, at a quarter of its pixels across and down | 4 to 5 ms more | 1 and 1.6 ms more | 99 MB, 103 with a storm, up to 160 during a change of weather and for a minute after it |
+| `high` | More pixels, more steps, every ray in every frame. For a fast graphics card | 17 to 23 ms more | 2 and 4 ms more | 175 MB, 182 with a storm, up to 298 during a change of weather and for a minute after it |
 
 New clouds in a clear sky appear in about a second, or up to two after a jump in time or place. A [camera cut](cameras.md) has them at once, for one longer frame.
 
@@ -181,7 +181,7 @@ On the processor the sky takes 0.2 ms a frame in a browser, 0.6 with clouds, 0.8
 
 On Windows the starter gets 120 more programs, 11 MB on disk, and a full build takes 80 seconds longer on four cores. With weather, a large shader of your own compiles up to a quarter longer.
 
-Lightning costs a browser 1.4 ms on `low` and `medium` while a bolt burns, and nothing with `flashes = 0`. On Windows an estimated 0.2 ms in every frame.
+Lightning costs a browser 1.4 ms on `low` and `medium` while a bolt burns, and nothing with `flashes = 0`. On Windows it takes 0.01 ms in every frame.
 
 A game without `engine_stage_open_sky` pays nothing for it but 26 kB of download in a browser.
 
