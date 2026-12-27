@@ -104,6 +104,8 @@ export interface RendererStats {
   readonly exposure: Structs['ExposureReading'] | null;
   readonly storage: Structs['RasterStorage'] | null;
   readonly textures: Structs['TextureStats'] | null;
+  /** Whether the graphics driver refused a shader, and what draws instead. */
+  readonly programs: Structs['ProgramState'] | null;
   /** The indirect light that draws, which can be a simpler one than you asked for. */
   readonly indirectLight: { readonly technique: string; readonly limited: boolean; readonly bytes: number };
   /** How light under skin, wax and marble draws: `'none'` in view, a softer `'edge'` of the shadow, or a `'blur'`. */
@@ -845,7 +847,7 @@ export class Renderer {
       quality: this.#level, width: this.#width, height: this.#height, memory: native.memory.HEAPU8.byteLength,
       scene: state('StageStats', 'stage')!, lights: state('LightStats', 'lights'), shadows: state('ShadowStats', 'shadows'), bodyShade: state('BodyShadeStats', 'bodyShade'),
       temporal: state('TemporalState', 'temporal'), reflections: state('ReflectionState', 'reflections'), lightPoints: state('LightPointState', 'lightPoints'),
-      outlines: state('OutlineState', 'outlines'), fires: state('VolumeState', 'volumes'), openSky: state('OpenSkyState', 'openSky'), weather: state('WeatherState', 'weather'), geometry: state('GeometryState', 'geometry'), images: state('ImageState', 'images'), culling: state('CullingState', 'culling'), output: state('OutputState', 'output'), exposure: state('ExposureReading', 'exposure'), storage: state('RasterStorage', 'storage'), textures: state('TextureStats', 'textures'),
+      outlines: state('OutlineState', 'outlines'), fires: state('VolumeState', 'volumes'), openSky: state('OpenSkyState', 'openSky'), weather: state('WeatherState', 'weather'), geometry: state('GeometryState', 'geometry'), images: state('ImageState', 'images'), culling: state('CullingState', 'culling'), output: state('OutputState', 'output'), exposure: state('ExposureReading', 'exposure'), storage: state('RasterStorage', 'storage'), textures: state('TextureStats', 'textures'), programs: state('ProgramState', 'programs'),
       indirectLight: Object.freeze({ technique: native.run('diffuseTechnique'), limited: native.run('diffuseLimited'), bytes: native.run('diffuseBytes') }),
       scatter: native.run('scatterMode') as RendererStats['scatter'],
       focus: native.run('focusBlur') as RendererStats['focus'],

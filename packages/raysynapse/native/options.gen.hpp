@@ -1130,6 +1130,13 @@ static_assert(kindOf<decltype(engine::gpu::RasterStorage::sun)>() == Kind::u64);
 static_assert(kindOf<decltype(engine::gpu::RasterStorage::pages)>() == Kind::u64);
 static_assert(kindOf<decltype(engine::gpu::RasterStorage::targets)>() == Kind::u64);
 
+static_assert(complete<engine::gpu::ProgramState>({PACKAGE_FIELD(engine::gpu::ProgramState, compiling), PACKAGE_FIELD(engine::gpu::ProgramState, refused), PACKAGE_FIELD(engine::gpu::ProgramState, missing), PACKAGE_FIELD(engine::gpu::ProgramState, reason)}),
+              "packages/raysynapse/generate.mjs missed a field of engine::gpu::ProgramState");
+static_assert(kindOf<decltype(engine::gpu::ProgramState::compiling)>() == Kind::u32);
+static_assert(kindOf<decltype(engine::gpu::ProgramState::refused)>() == Kind::u32);
+static_assert(kindOf<decltype(engine::gpu::ProgramState::missing)>() == Kind::u32);
+static_assert(kindOf<decltype(engine::gpu::ProgramState::reason)>() == Kind::string);
+
 static_assert(complete<engine::gpu::TextureStats>({PACKAGE_FIELD(engine::gpu::TextureStats, gpuBytes), PACKAGE_FIELD(engine::gpu::TextureStats, sourceBytes), PACKAGE_FIELD(engine::gpu::TextureStats, count), PACKAGE_FIELD(engine::gpu::TextureStats, compressedCount), PACKAGE_FIELD(engine::gpu::TextureStats, transcodedCount), PACKAGE_FIELD(engine::gpu::TextureStats, uploadedMask), PACKAGE_FIELD(engine::gpu::TextureStats, support), PACKAGE_FIELD(engine::gpu::TextureStats, preferredFormat), PACKAGE_FIELD(engine::gpu::TextureStats, fallbackReason)}),
               "packages/raysynapse/generate.mjs missed a field of engine::gpu::TextureStats");
 static_assert(kindOf<decltype(engine::gpu::TextureStats::gpuBytes)>() == Kind::u64);
@@ -1220,6 +1227,7 @@ inline constexpr std::uint32_t layout[]{
     sizeof(engine::gpu::OutputState), std::uint32_t(offsetof(engine::gpu::OutputState, hdr)), std::uint32_t(offsetof(engine::gpu::OutputState, format)), std::uint32_t(offsetof(engine::gpu::OutputState, paperWhite)), std::uint32_t(offsetof(engine::gpu::OutputState, peak)), std::uint32_t(offsetof(engine::gpu::OutputState, displayPeak)), std::uint32_t(offsetof(engine::gpu::OutputState, reason)),
     sizeof(engine::gpu::ExposureReading), std::uint32_t(offsetof(engine::gpu::ExposureReading, ev100)), std::uint32_t(offsetof(engine::gpu::ExposureReading, gain)), std::uint32_t(offsetof(engine::gpu::ExposureReading, metered)), std::uint32_t(offsetof(engine::gpu::ExposureReading, frame)),
     sizeof(engine::gpu::RasterStorage), std::uint32_t(offsetof(engine::gpu::RasterStorage, window)), std::uint32_t(offsetof(engine::gpu::RasterStorage, histories)), std::uint32_t(offsetof(engine::gpu::RasterStorage, sun)), std::uint32_t(offsetof(engine::gpu::RasterStorage, pages)), std::uint32_t(offsetof(engine::gpu::RasterStorage, targets)),
+    sizeof(engine::gpu::ProgramState), std::uint32_t(offsetof(engine::gpu::ProgramState, compiling)), std::uint32_t(offsetof(engine::gpu::ProgramState, refused)), std::uint32_t(offsetof(engine::gpu::ProgramState, missing)), std::uint32_t(offsetof(engine::gpu::ProgramState, reason)),
     sizeof(engine::gpu::TextureStats), std::uint32_t(offsetof(engine::gpu::TextureStats, gpuBytes)), std::uint32_t(offsetof(engine::gpu::TextureStats, sourceBytes)), std::uint32_t(offsetof(engine::gpu::TextureStats, count)), std::uint32_t(offsetof(engine::gpu::TextureStats, compressedCount)), std::uint32_t(offsetof(engine::gpu::TextureStats, transcodedCount)), std::uint32_t(offsetof(engine::gpu::TextureStats, preferredFormat)), std::uint32_t(offsetof(engine::gpu::TextureStats, fallbackReason)),
 };
 
@@ -1539,6 +1547,10 @@ inline const void* defaults(unsigned index) {
         return &value;
     }
     case 78: {
+        static const engine::gpu::ProgramState value{};
+        return &value;
+    }
+    case 79: {
         static const engine::gpu::TextureStats value{};
         return &value;
     }

@@ -155,6 +155,7 @@ export const structs = [
   { name: 'OutputState', cpp: 'engine::gpu::OutputState', file: 'engine/device/output.hpp', state: true },
   { name: 'ExposureReading', cpp: 'engine::gpu::ExposureReading', file: 'engine/device/output.hpp', state: true },
   { name: 'RasterStorage', cpp: 'engine::gpu::RasterStorage', file: pipeline, state: true },
+  { name: 'ProgramState', cpp: 'engine::gpu::ProgramState', file: 'engine/device/device.hpp', state: true },
   {
     name: 'TextureStats', cpp: 'engine::gpu::TextureStats', file: 'engine/device/device.hpp', state: true,
     skip: { uploadedMask: 'a bit mask. count and preferredFormat say the same', support: 'the adapter reports it' },
@@ -231,7 +232,7 @@ export const classes = [
       edit: skipped('inside the frame loop'), setTerrainLayers: 'Renderer.createTerrain', paintTerrainLayers: 'Terrain.paint',
       paint: 'Renderer.paint',
       setIndirectSurfaces: 'Renderer.setIndirectSurfaces', setLights: 'Renderer.addLight', lightStats: 'Renderer.stats', setBodyShade: 'Renderer.bodyShade', bodyShadeStats: 'Renderer.stats',
-      setVolumes: 'Renderer.addFire', volumeState: 'Renderer.stats', openSkyState: 'Renderer.stats', weatherState: 'Renderer.stats',
+      setVolumes: 'Renderer.addFire', volumeState: 'Renderer.stats', openSkyState: 'Renderer.stats', weatherState: 'Renderer.stats', programState: 'Renderer.stats',
       setShadowPages: skipped('the package fits the sun cascades'), setSunCascades: 'Renderer.setSunShadows', shadowStats: 'Renderer.stats',
       setTriangleOrder: skipped('cannot be combined with GPU animation'), triangleOrderStats: skipped('cannot be combined with GPU animation'),
       pollField: slang, drawField: slang, draw: 'Renderer.render', capture: skipped('Windows only. Use canvas.toBlob after renderer.render'),

@@ -15,7 +15,7 @@ export const pages = [
   ['cameras', 'Cameras and film shots', 'raysynapse', ['camera', 'cameras'], ['Lens', 'CameraState', 'Body', 'Orbit', 'Offer', 'Comfort', 'CameraKey', 'FilmShot']],
   ['scenery', 'Fire, terrain and levels', 'raysynapse', ['scenery'], ['Volume', 'VolumeSource', 'VolumeSolid', 'VolumeMover', 'FlameLook', 'SmokeLook', 'VolumeSparks', 'Heights', 'TerrainSettings', 'TerrainCost']],
   ['debug', 'Debug shapes, profiler and memory', 'raysynapse', ['debug', 'sheet', 'profiler'], ['DebugStyle', 'DebugDrawStats']],
-  ['stats', 'What renderer.stats answers', 'raysynapse', [], ['StageStats', 'LightStats', 'ShadowStats', 'BodyShadeStats', 'TemporalState', 'ReflectionState', 'OutlineState', 'GeometryState', 'CullingState', 'ImageState', 'LightPointState', 'OutputState', 'ExposureReading', 'RasterStorage', 'TextureStats', 'VolumeState', 'OpenSkyState', 'SkyLight', 'WeatherState', 'WeatherNumbers', 'WeatherClouds']],
+  ['stats', 'What renderer.stats answers', 'raysynapse', [], ['StageStats', 'LightStats', 'ShadowStats', 'BodyShadeStats', 'ProgramState', 'TemporalState', 'ReflectionState', 'OutlineState', 'GeometryState', 'CullingState', 'ImageState', 'LightPointState', 'OutputState', 'ExposureReading', 'RasterStorage', 'TextureStats', 'VolumeState', 'OpenSkyState', 'SkyLight', 'WeatherState', 'WeatherNumbers', 'WeatherClouds']],
   ['particles', 'Particles, trails and decals', 'raysynapse/particles', ['particles', 'particles.gen'], []],
   ['physics', 'Physics', 'raysynapse/physics', ['physics', 'physics.gen'], []],
   ['animation', 'Animation graph', 'raysynapse/animation', ['animation', 'animation.gen'], []],

@@ -77,7 +77,17 @@ struct Config {
     // Pipeline on the web only, for tools that compare frames bit by bit. Compile each program when
     // a frame first needs it, so that no pixel depends on timing. The page stands still meanwhile.
     // Off, a fuller program draws until the leaner one is ready. It can round a last bit differently.
+    // Leave it off in a game: a shader that the graphics driver refuses on the spot takes the graphics card away.
     bool repeatable = false;
+};
+
+// How the programs that draw the scene came out. See Pipeline::programState.
+struct ProgramState {
+    unsigned compiling = 0; // Pipeline::compiling.
+    // Programs that the graphics driver did not take. For most of them a fuller one draws: the picture is right, and slower.
+    unsigned refused = 0;
+    unsigned missing = 0; // Those without such a stand-in. Their surfaces do not draw.
+    std::string reason;   // Which shader, and what draws instead. Empty when none was refused.
 };
 
 struct TextureStats {

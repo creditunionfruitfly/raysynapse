@@ -3807,6 +3807,7 @@ std::optional<std::uint64_t> Pipeline::localMemoryHeadroom() const noexcept {
 unsigned Pipeline::compiling() const noexcept {
     return 0; // Pipelines are compiled before the constructor returns.
 }
+ProgramState Pipeline::programState() const { return {}; } // The constructor throws where the driver refuses one.
 bool Pipeline::raysReady() const { return impl_->rayShadows.created() && !impl_->rayShadows.scene.resting(); }
 bool Pipeline::tracing() const {
     return bool(impl_->rays);

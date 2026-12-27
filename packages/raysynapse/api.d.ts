@@ -2616,6 +2616,8 @@ export interface RendererStats {
     readonly exposure: Structs['ExposureReading'] | null;
     readonly storage: Structs['RasterStorage'] | null;
     readonly textures: Structs['TextureStats'] | null;
+    /** Whether the graphics driver refused a shader, and what draws instead. */
+    readonly programs: Structs['ProgramState'] | null;
     /** The indirect light that draws, which can be a simpler one than you asked for. */
     readonly indirectLight: {
         readonly technique: string;

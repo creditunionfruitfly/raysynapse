@@ -45,7 +45,13 @@ Note: Low-level uniform packing (`Uniforms`, `HudQuad`) remains in `engine/devic
 - `bool gpuCulling = false` — Forward Device::render only.
 - `bool preferLowPower = false` — Windows adapter preference only.
 - `bool forceUncompressedTextures = false` — Transcode universal UASTC textures to uncompressed RGBA8/sRGB8 even when the device supports block compression. Default false (off means off).
-- `bool repeatable = false` — Pipeline on the web only, for tools that compare frames bit by bit. Compile each program when a frame first needs it, so that no pixel depends on timing.
+- `bool repeatable = false` — Pipeline on the web only, for tools that compare frames bit by bit. Compile each program when a frame first needs it, so that no pixel depends on timing. Leave it off in a game: a shader that the graphics driver refuses on the spot takes the graphics card away.
+
+### `engine::gpu::ProgramState` — How the programs that draw the scene came out.
+- `unsigned compiling = 0` — Pipeline::compiling.
+- `unsigned refused = 0` — Programs that the graphics driver did not take.
+- `unsigned missing = 0` — Those without such a stand-in. Their surfaces do not draw.
+- `std::string reason` — Which shader, and what draws instead. Empty when none was refused.
 
 ### `engine::gpu::TextureStats`
 - `std::uint64_t gpuBytes = 0` — Logical GPU texture bytes resident on this device.

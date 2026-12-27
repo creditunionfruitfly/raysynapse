@@ -91,6 +91,8 @@ export interface RendererStats {
     readonly exposure: Structs['ExposureReading'] | null;
     readonly storage: Structs['RasterStorage'] | null;
     readonly textures: Structs['TextureStats'] | null;
+    /** Whether the graphics driver refused a shader, and what draws instead. */
+    readonly programs: Structs['ProgramState'] | null;
     /** The indirect light that draws, which can be a simpler one than you asked for. */
     readonly indirectLight: {
         readonly technique: string;
@@ -4713,6 +4715,26 @@ export interface RasterStorage {
     /** @defaultValue 0 */
     readonly targets: number;
 }
+/** How the programs that draw the scene came out. */
+export interface ProgramState {
+    /**
+     * `Pipeline.compiling`.
+     * @defaultValue 0
+     */
+    readonly compiling: number;
+    /**
+     * Programs that the graphics driver did not take.
+     * @defaultValue 0
+     */
+    readonly refused: number;
+    /**
+     * Those without such a stand-in. Their surfaces do not draw.
+     * @defaultValue 0
+     */
+    readonly missing: number;
+    /** Which shader, and what draws instead. Empty when none was refused. */
+    readonly reason: string;
+}
 export interface TextureStats {
     /**
      * Logical GPU texture bytes resident on this device.
@@ -4827,6 +4849,7 @@ export interface Structs {
     OutputState: OutputState;
     ExposureReading: ExposureReading;
     RasterStorage: RasterStorage;
+    ProgramState: ProgramState;
     TextureStats: TextureStats;
 }
 export type Kind = 'bool' | 'flag' | 'i32' | 'u32' | 'u64' | 'f32' | 'f64' | 'vec2' | 'vec3' | 'vec4' | 'string' | 'enum' | 'struct' | 'list' | 'point' | 'view' | 'vector' | 'u16' | 'enum8' | 'quat' | 'dvec2' | 'shader';

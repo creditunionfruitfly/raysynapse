@@ -3379,6 +3379,7 @@ std::optional<std::uint64_t> Pipeline::localMemoryHeadroom() const noexcept {
 unsigned Pipeline::compiling() const noexcept {
     return impl_->compiling();
 }
+ProgramState Pipeline::programState() const { return impl_->programs(); }
 bool Pipeline::raysReady() const { return false; }
 bool Pipeline::tracing() const {
     return false;

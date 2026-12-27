@@ -3393,6 +3393,27 @@ export interface RasterStorage {
   readonly targets: number;
 }
 
+/** How the programs that draw the scene came out. */
+export interface ProgramState {
+  /**
+   * `Pipeline.compiling`.
+   * @defaultValue 0
+   */
+  readonly compiling: number;
+  /**
+   * Programs that the graphics driver did not take.
+   * @defaultValue 0
+   */
+  readonly refused: number;
+  /**
+   * Those without such a stand-in. Their surfaces do not draw.
+   * @defaultValue 0
+   */
+  readonly missing: number;
+  /** Which shader, and what draws instead. Empty when none was refused. */
+  readonly reason: string;
+}
+
 export interface TextureStats {
   /**
    * Logical GPU texture bytes resident on this device.
@@ -3508,6 +3529,7 @@ export interface Structs {
   OutputState: OutputState;
   ExposureReading: ExposureReading;
   RasterStorage: RasterStorage;
+  ProgramState: ProgramState;
   TextureStats: TextureStats;
 }
 
@@ -4379,6 +4401,12 @@ export const structs: readonly (readonly [name: keyof Structs, fields: readonly 
     ['sun', 'u64'],
     ['pages', 'u64'],
     ['targets', 'u64'],
+  ]],
+  ['ProgramState', [
+    ['compiling', 'u32'],
+    ['refused', 'u32'],
+    ['missing', 'u32'],
+    ['reason', 'string'],
   ]],
   ['TextureStats', [
     ['gpuBytes', 'u64'],

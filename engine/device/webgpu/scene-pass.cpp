@@ -200,6 +200,7 @@ ShaderModule ScenePass::shader(const std::filesystem::path& directory, const cha
     wgsl.code = std::string_view(source);
     ShaderModuleDescriptor desc{.nextInChain = &wgsl, .label = name};
     auto made = gpu.CreateShaderModule(&desc);
+    refusals->shaders[made.Get()] = {name, std::hash<std::string>{}(source)};
     if (collecting[0]) {
         for (unsigned page = 0; page < 2; ++page)
             if (const std::string_view own = name, pass = page ? "page-vs" : "scene-vs", baked = !page && bakedLight ? "baked-" : "";
@@ -216,9 +217,9 @@ ShaderModule ScenePass::shader(const std::filesystem::path& directory, const cha
 
 namespace {
 // One description serves both ways of creating a pipeline. With `later` the browser compiles
-// it in the background and hands it over, or hands over nothing when it was refused.
+// it in the background and hands it over, or hands over nothing. `refused` says that the driver did not take it.
 RenderPipeline build(const wgpu::Device& gpu, uint32_t maxColorAttachments, const Program& program, bool transparent,
-                     bool bothSides, bool lines, std::function<void(RenderPipeline)> later = {}) {
+                     bool bothSides, bool lines, std::function<void(RenderPipeline, bool refused, std::string_view why)> later = {}) {
     VertexAttribute attributes[] = {
         {.format = VertexFormat::Float32x3, .offset = offsetof(Vertex, position), .shaderLocation = 0},
         {.format = VertexFormat::Float32x3, .offset = offsetof(Vertex, normal), .shaderLocation = 1},
@@ -350,8 +351,9 @@ RenderPipeline build(const wgpu::Device& gpu, uint32_t maxColorAttachments, cons
         return gpu.CreateRenderPipeline(&desc);
     gpu.CreateRenderPipelineAsync(
         &desc, CallbackMode::AllowSpontaneous,
-        [later = std::move(later)](CreatePipelineAsyncStatus status, RenderPipeline made, StringView) {
-            later(status == CreatePipelineAsyncStatus::Success ? std::move(made) : RenderPipeline{});
+        [later = std::move(later)](CreatePipelineAsyncStatus status, RenderPipeline made, StringView why) {
+            later(status == CreatePipelineAsyncStatus::Success ? std::move(made) : RenderPipeline{},
+                  status == CreatePipelineAsyncStatus::InternalError, why);
         });
     return {};
 }
@@ -465,7 +467,7 @@ Prepared ScenePass::single(const Program& program, bool transparent, bool bothSi
         return std::shared_ptr<const Recipe>(std::move(made));
     }();
     result.state->recipe = recipe;
-    const auto make = [gpu = gpu, most = limits.maxColorAttachments, recipe](std::function<void(RenderPipeline)> later) {
+    const auto make = [gpu = gpu, most = limits.maxColorAttachments, recipe](std::function<void(RenderPipeline, bool, std::string_view)> later) {
         return build(gpu, most, recipe->program(recipe->parts), recipe->transparent, recipe->bothSides, recipe->lines, std::move(later));
     };
     result.state->now = [make] { return make({}); };
@@ -484,12 +486,40 @@ Prepared ScenePass::single(const Program& program, bool transparent, bool bothSi
                 queue->next();
         }
     };
-    const auto run = [make, finish](const std::shared_ptr<Prepared::State>& state, bool waits) {
+    // The whole program stands in for a version without some parts. Nothing stands in for the whole one.
+    const bool replaced = recipe->camera() && recipe->parts != ~0u && recipe->parts != (gpu::detail::PART_ALL | wholeAir);
+    const WGPUShaderModule shaded = (program.fragment ? program.fragment : program.vertex).Get();
+    const auto known = refusals->shaders.find(shaded);
+    const auto shader = known == refusals->shaders.end() ? Refusals::Shader{"a shader of the scene", std::hash<const void*>{}(shaded)} : known->second;
+    const Refusals::Key key{shader.text, recipe->parts};
+    const auto run = [make, finish, refusals = refusals, replaced, shader, key](this const auto& self, const std::shared_ptr<Prepared::State>& state,
+                                                                        bool waits) -> void {
         if (state->pipeline) // It was needed sooner and made on the spot.
             return finish(state, waits);
-        make([finish, state, waits](RenderPipeline made) {
+        if (replaced) { // The whole ones differ in more than this key.
+            if (const auto said = refusals->programs.find(key); said != refusals->programs.end()) {
+                state->refused = said->second.why;
+                return finish(state, waits);
+            }
+            auto& going = refusals->going[key];
+            if (const auto first = going.lock(); first && first != state && !first->done) {
+                first->then.push_back([self, state, waits] { self(state, waits); });
+                return;
+            }
+            going = state;
+        }
+        make([finish, refusals, replaced, shader, key, state, waits](RenderPipeline made, bool refused, std::string_view why) {
             if (!state->pipeline)
                 state->pipeline = std::move(made);
+            if (refused && !state->pipeline) {
+                state->refused = replaced ? "The graphics driver refused a short version of " + shader.name +
+                                                ". A fuller one draws instead: the picture is right, and slower"
+                                          : "The graphics driver refused " + shader.name +
+                                                ". Its surfaces do not draw. The rest does, and the graphics card still works";
+                if (refusals->programs.try_emplace(key, state->refused, replaced).second)
+                    render::writeLog(replaced ? render::LogLevel::warning : render::LogLevel::error, "gpu",
+                                     state->refused + ". The driver says: " + std::string(why.substr(0, std::min(why.find('\n'), std::size_t(300)))));
+            }
             finish(state, waits);
         });
     };
@@ -985,6 +1015,16 @@ void ScenePass::updateWires(const std::vector<bool>& selected) {
     gpu.replace(wireIndices, lines.empty() ? Buffer{} : buffer(BufferUsage::Index, lines.size() * sizeof(uint32_t), lines.data(), "Wireframe"));
 }
 
+gpu::ProgramState ScenePass::programs() const {
+    gpu::ProgramState state{.compiling = *pending, .refused = unsigned(refusals->programs.size())};
+    for (const auto& [key, said] : refusals->programs) {
+        state.missing += !said.replaced;
+        if (state.reason.empty() || (!said.replaced && state.missing == 1))
+            state.reason = said.why;
+    }
+    return state;
+}
+
 void ScenePass::draw(const RenderPassEncoder& pass, std::span<const unsigned> ids, const Sides& pipelineSet,
                      const Prepared* wire, gpu::FrameStats::Pass* stats, bool lobed,
                      std::span<const render::Draw> ranges, const Buffer* split) const {
@@ -1005,6 +1045,8 @@ void ScenePass::draw(const RenderPassEncoder& pass, std::span<const unsigned> id
     for (const auto id : stand) {
         const auto& m = materials.at(draws[id].material);
         const auto& program = layered(pipelineSet[m.doubleSided ? 1 : 0]);
+        if (program.refused(true))
+            continue;
         pass.SetPipeline(program.collecting());
         pass.SetBindGroup(1, m.maps);
         if (lobed)
@@ -1026,6 +1068,7 @@ void ScenePass::drawOwn(const RenderPassEncoder& pass, std::span<const unsigned>
         pass.SetVertexBuffer(BAKED, baked);
     pass.SetIndexBuffer(split && *split ? *split : indices, IndexFormat::Uint32);
     unsigned active = UINT32_MAX;
+    bool missing = false; // The driver does not take the program of these.
     auto bound = gpu::hidden::Plan::Way::direct; // What the slot of the numbers holds.
     gpu::FrameStats::encode(
         !ranges.empty() ? ranges : !chosen.empty() ? chosen : std::span<const render::Draw>(draws), ids, instanceRuns, stats,
@@ -1036,7 +1079,10 @@ void ScenePass::drawOwn(const RenderPassEncoder& pass, std::span<const unsigned>
             if (active != side) {
                 if (lines || active == 2)
                     pass.SetIndexBuffer(lines ? wireIndices : indices, IndexFormat::Uint32);
-                pass.SetPipeline(lines ? *wire : layered(pipelineSet[side]));
+                const auto& program = lines ? *wire : layered(pipelineSet[side]);
+                missing = program.refused();
+                if (!missing)
+                    pass.SetPipeline(program);
                 active = side;
             }
             pass.SetBindGroup(1, m.maps);
@@ -1045,6 +1091,8 @@ void ScenePass::drawOwn(const RenderPassEncoder& pass, std::span<const unsigned>
         },
         [&](unsigned id, unsigned firstIndex, unsigned indexCount, unsigned copies) {
             using enum gpu::hidden::Plan::Way;
+            if (missing)
+                return;
             const auto call = showing.plan && active != 2 ? showing.plan->ask(id, copies, firstIndex, indexCount) : gpu::hidden::Plan::Call{direct};
             if (call.way == nothing)
                 return;

@@ -713,6 +713,8 @@ class Renderer : public package::Scenery {
             return put(states.storage, active->rasterStorage());
         if (name == "textures")
             return put(states.textures, active->textureStats());
+        if (name == "programs")
+            return put(states.programs, active->programState());
         if (name == "openSky")
             return put(states.sky, active->openSkyState());
         if (name == "weather")
@@ -892,6 +894,7 @@ class Renderer : public package::Scenery {
         gpu::VolumeState volumes;
         gpu::OpenSkyState sky;
         gpu::WeatherState weather;
+        gpu::ProgramState programs;
     } states;
     gpu::detail::RasterOptions options, nextOptions;
     gpu::Quality nextQuality;

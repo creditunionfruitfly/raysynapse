@@ -787,6 +787,9 @@ class Pipeline final {
     // time. A material that needs one sooner holds the page, so give the scene one draw of
     // each kind that will come: your shader, blended or not, one-sided or not.
     [[nodiscard]] unsigned compiling() const noexcept;
+    // Whether the graphics driver refused a program that a browser compiled in the background. Nobody asks for one again.
+    // Always empty on Windows, where the constructor throws instead.
+    [[nodiscard]] ProgramState programState() const;
     // Whether Quality::virtualGeometry draws, and what the last view of the window or a target used.
     [[nodiscard]] GeometryState virtualGeometry(unsigned target = UINT32_MAX) const;
     // Whether Quality::occlusionCulling runs, and what it left out of the last view of the window or a target.
