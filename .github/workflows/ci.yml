@@ -307,8 +307,6 @@ jobs:
             for (const game of ["physics-yard", "toy-town", "first-words"])
               for (const step of [["-S", `examples/${game}`, "-B", `out/${game}`, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release"], ["--build", `out/${game}`]])
                 if (spawnSync("cmake", step, { env, stdio: "inherit" }).status !== 0) process.exit(1);
-            for (const step of [["-S", "examples/kit-check", "-B", "out/kit-check", "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release"], ["--build", "out/kit-check", "--target", "kit-check-open-sky", "kit-check-weather"]])
-              if (spawnSync("cmake", step, { env, stdio: "inherit" }).status !== 0) process.exit(1);
             for (const step of [["-S", "engine", "-B", "out/failures", "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_TESTING=ON", "-DENGINE_BUILD_DEVICE=ON"], ["--build", "out/failures", "--target", "engine-graphics-failure-tests"]])
               if (spawnSync("cmake", step, { env, stdio: "inherit" }).status !== 0) process.exit(1);
           '
@@ -343,15 +341,6 @@ jobs:
           "$(find out/failures -name engine-graphics-failure-tests.exe | head -n 1)"
           node tools/draw-windows.mjs out/drawn out/physics-yard/player/physics-yard.exe:low:debug 'out/physics-yard/player/physics-yard.exe:low:debug:shapes on; layer triangles; memory 5' out/physics-yard/player/physics-yard.exe:high out/toy-town/player/toy-town.exe:high
 
-      - name: Draw the open sky with Direct3D 12
-        if: matrix.player == 'windows'
-        shell: bash
-        run: |
-          failed=0 # The second says something of its own when the first fails.
-          node examples/kit-check/open-sky.mjs --windows out/kit-check out/drawn/sky || failed=1
-          node examples/kit-check/open-sky.mjs --rays out/kit-check out/drawn/rays --software || failed=1
-          exit $failed
-
       - name: Keep the pictures of Windows
         if: always() && matrix.player == 'windows'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -383,6 +372,67 @@ jobs:
           ./dev build --web
           test -s out/web/player/game.wasm
           test "$(cat .raysynapse/renderer-*/.revision)" = "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)"
+
+  # Beside the job above, since both take half an hour. Windows draws with the processor here too.
+  open-sky-windows:
+    name: Open sky, rain and snow on Windows
+    if: github.event.repository.private == false
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+
+      - name: Set up pnpm for the pictures
+        uses: pnpm/action-setup@a8198c4bff370c8506180b035930dea56dbd5288
+        with:
+          version: 12.29.0
+
+      - name: Keep the pinned Basis Universal files between builds
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: out/tools/basis-1.50.0.2
+          key: basis-${{ runner.os }}-${{ hashFiles('engine/assets/basis.mjs') }}
+
+      - name: Build the kit check of sky and weather
+        shell: bash
+        run: |
+          node engine/assets/basis.mjs --fetch
+          export RAYSYNAPSE_BASIS_DIR="$(node -p 'process.cwd().replaceAll("\\", "/")')/out/tools/basis-1.50.0.2"
+          pnpm install --frozen-lockfile --ignore-scripts
+          node --input-type=module -e '
+            import { spawnSync } from "node:child_process";
+            import { activate, fetchSlang } from "./tools/toolchain.mjs";
+            await fetchSlang(process.env);
+            const env = await activate(process.env);
+            for (const step of [["-S", "examples/kit-check", "-B", "out/kit-check", "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release"], ["--build", "out/kit-check", "--target", "kit-check-open-sky", "kit-check-weather"]])
+              if (spawnSync("cmake", step, { env, stdio: "inherit" }).status !== 0) process.exit(1);
+          '
+
+      - name: Draw the open sky with Direct3D 12
+        shell: bash
+        run: |
+          failed=0 # The second says something of its own when the first fails.
+          node examples/kit-check/open-sky.mjs --windows out/kit-check out/drawn/sky || failed=1
+          node examples/kit-check/open-sky.mjs --rays out/kit-check out/drawn/rays --software || failed=1
+          exit $failed
+
+      - name: Keep the pictures of the sky
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-sky-drawn
+          path: out/drawn
+          if-no-files-found: ignore
 
   typescript-package:
     name: TypeScript package for npm
