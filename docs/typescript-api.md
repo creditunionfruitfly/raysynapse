@@ -4728,7 +4728,7 @@ export interface ProgramState {
      */
     readonly refused: number;
     /**
-     * Those without such a stand-in. Their surfaces do not draw.
+     * Those without such a stand-in. Their surfaces may be missing.
      * @defaultValue 0
      */
     readonly missing: number;

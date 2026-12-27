@@ -86,7 +86,7 @@ struct ProgramState {
     unsigned compiling = 0; // Pipeline::compiling.
     // Programs that the graphics driver did not take. For most of them a fuller one draws: the picture is right, and slower.
     unsigned refused = 0;
-    unsigned missing = 0; // Those without such a stand-in. Their surfaces do not draw.
+    unsigned missing = 0; // Those without such a stand-in. Their surfaces may be missing.
     std::string reason;   // Which shader, and what draws instead. Empty when none was refused.
 };
 

@@ -515,7 +515,7 @@ Prepared ScenePass::single(const Program& program, bool transparent, bool bothSi
                 state->refused = replaced ? "The graphics driver refused a short version of " + shader.name +
                                                 ". A fuller one draws instead: the picture is right, and slower"
                                           : "The graphics driver refused " + shader.name +
-                                                ". Its surfaces do not draw. The rest does, and the graphics card still works";
+                                                ", and no fuller one can draw instead. Its surfaces may be missing. The graphics card still works";
                 if (refusals->programs.try_emplace(key, state->refused, replaced).second)
                     render::writeLog(replaced ? render::LogLevel::warning : render::LogLevel::error, "gpu",
                                      state->refused + ". The driver says: " + std::string(why.substr(0, std::min(why.find('\n'), std::size_t(300)))));

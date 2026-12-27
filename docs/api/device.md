@@ -50,7 +50,7 @@ Note: Low-level uniform packing (`Uniforms`, `HudQuad`) remains in `engine/devic
 ### `engine::gpu::ProgramState` — How the programs that draw the scene came out.
 - `unsigned compiling = 0` — Pipeline::compiling.
 - `unsigned refused = 0` — Programs that the graphics driver did not take.
-- `unsigned missing = 0` — Those without such a stand-in. Their surfaces do not draw.
+- `unsigned missing = 0` — Those without such a stand-in. Their surfaces may be missing.
 - `std::string reason` — Which shader, and what draws instead. Empty when none was refused.
 
 ### `engine::gpu::TextureStats`
