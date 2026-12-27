@@ -55,6 +55,7 @@ export interface NativeSounds {
   stopMusic(): void;
   layer(index: number, volume: number, seconds: number): boolean;
   beat(): number;
+  mouth(voice: Voice): number;
   listen(): void;
   headphones(choice: number): void;
   rooms(): void;
@@ -199,6 +200,17 @@ export class Sounds {
     if (facing === undefined) return this.#voice(voice, 'move', (own) => this.#run('move', own, x, y, z));
     const [dx, dy, dz] = components(facing, 3, 'move facing') as [number, number, number];
     return this.#voice(voice, 'move', (own) => this.#run('turn', own, x, y, z, dx, dy, dz));
+  }
+  /**
+   * The mouth of whoever says this, as it is heard now: how much of each of 15 shapes, for `hero.face.mouth(...)` every frame.
+   * It comes from the sound alone, so any language will do. Play speech in `groups.speech`, and it is listened to in time.
+   * While nothing is said the first number is 1. 16 voices can speak at once.
+   */
+  mouth(voice: Voice | null): Float32Array {
+    if (voice !== null && !isVoice(voice)) fail('option', 'mouth takes what play() returned');
+    if (voice === null) return Float32Array.from({ length: 15 }, (_, i) => Number(i === 0));
+    const at = this.#run('mouth', voice) >> 2;
+    return this.#desk.module.HEAPF32.slice(at, at + 15);
   }
   /** Also true while it is paused, delayed or loading. */
   playing(voice: Voice | null): boolean { return this.#voice(voice, 'playing', (own) => this.#run('playing', own)); }

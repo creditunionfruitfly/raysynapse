@@ -66,6 +66,10 @@ sounds.pause(sound::groups::effects); // The menu is open. Music plays on.
 
 The groups are `all`, `music`, `effects`, `speech` and `menus`. Make your own with `sounds.group("engines")`. [Mixing](sound-mix.md) turns music down under speech, and [music](music.md) has calls of its own.
 
+### Move a mouth with a voice
+
+`sounds.mouth(voice)` gives the shape of the mouth at this moment, read from the sound itself. `stage.face(object)->mouth(…)` shows it. See [speech](speech.md).
+
 ### Load before the first use
 
 A file is read when it is first played, in the background, and starts a moment later. Call `sounds.load("jump")` while the level loads and it starts at once. `load(name, bytes)` takes a file from memory, and replaces the sound of that name while the game runs. [The Last Coal](../examples/last-coal/audio/README.md) downloads its tracks this way, after the player asks for sound. A page in [TypeScript](typescript.md#play-sound) loads all of its sounds by name.
@@ -86,7 +90,7 @@ if (sounds.state().status == sound::Status::blocked)
 - **Processor.** The mix runs beside the game, never in your frame. 64 sounds take less than 0.1 ms of every 21 ms, or 0.15 ms with changed pitch. The browser takes up to a half more.
 - **Memory.** A second of stereo takes 192 kB, whatever the size of the file. Files over 20 seconds stay compressed and are [read while they play](music.md#cost). `Config::memory` allows 128 MB.
 - **Delay.** About 20 to 30 ms from `play` to the speakers, and one frame.
-- **Download.** About 130 kB in the browser.
+- **Download.** About 160 kB in the browser, 30 kB of it to [read mouth shapes](speech.md).
 
 ## Limits
 

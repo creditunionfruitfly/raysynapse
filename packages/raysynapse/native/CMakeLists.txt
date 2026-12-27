@@ -26,8 +26,8 @@ add_subdirectory("${root}/engine" engine)
 set(CMAKE_CXX_FLAGS_RELEASE "-O2 -DNDEBUG -flto")
 
 set(output "${CMAKE_BINARY_DIR}/package")
-add_executable(raysynapse bridge.cpp cameras.cpp profiler.cpp scenery.cpp)
-set_source_files_properties(cameras.cpp profiler.cpp scenery.cpp PROPERTIES COMPILE_OPTIONS -Os) # They run once a frame.
+add_executable(raysynapse bridge.cpp cameras.cpp living.cpp profiler.cpp scenery.cpp)
+set_source_files_properties(cameras.cpp living.cpp profiler.cpp scenery.cpp PROPERTIES COMPILE_OPTIONS -Os) # They run once a frame.
 target_compile_features(raysynapse PRIVATE cxx_std_23)
 target_compile_options(raysynapse PRIVATE -Wall -Wextra)
 target_link_libraries(raysynapse PRIVATE engine::assets-stream engine::device engine::stage embind)

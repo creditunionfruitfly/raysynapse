@@ -8,6 +8,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { glbJson, ImportError } from '../animation/model-report.mjs';
 import { pictureType, readBmp, readTga } from './pictures.mjs';
+import { readVrm } from './vrm.mjs';
 
 export const MODEL_FILES = Object.freeze(['.glb', '.gltf', '.vrm', '.fbx', '.obj', '.stl', '.ply', '.usdz', '.usd', '.usda', '.usdc']);
 export const isModel = (name) => MODEL_FILES.includes(name.match(/\.\w+$/)?.[0].toLowerCase());
@@ -491,11 +492,24 @@ function gatherPoints(fields, count) {
   return out;
 }
 
+// The extras of a scene and of its joints that carry what readVrm() found.
+export const LIVING = 'raysynapseLiving';
 // A VRM avatar is a .glb with more settings. Version 0 faces the other way.
 function vrm(bytes) {
   const json = glbJson(bytes);
   if (!json?.extensionsUsed?.some((name) => /^VRM/.test(name))) return null;
   const old = !!json.extensions?.VRM, ours = (name) => !/^VRM/.test(name);
+  // Its expressions and springs travel with the model to compileRig, which finds the joints by these numbers.
+  const living = readVrm(json);
+  if (living) {
+    const mark = (node) => {
+      if (json.nodes?.[node]) json.nodes[node].extras = { ...json.nodes[node].extras, [LIVING]: node };
+    };
+    for (const [, node] of living.face.joints) mark(node);
+    for (const { node } of [...living.swing.bodies, ...living.swing.chains.flatMap(({ joints }) => joints)]) mark(node);
+    const scene = json.scenes?.[json.scene ?? 0];
+    if (scene) scene.extras = { ...scene.extras, [LIVING]: living };
+  }
   json.extensionsUsed = json.extensionsUsed.filter(ours);
   if (json.extensionsRequired) json.extensionsRequired = json.extensionsRequired.filter(ours);
   if (old) {
@@ -504,7 +518,7 @@ function vrm(bytes) {
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), bin = 20 + view.getUint32(12, true);
   const part = bin + 8 <= bytes.length ? bytes.subarray(bin + 8, bin + 8 + view.getUint32(bin, true)) : null;
-  return { glb: writeGlb(json, part ? [part] : []), notes: ['Its expressions, spring bones and toon shading are left out.'] };
+  return { glb: writeGlb(json, part ? [part] : []), notes: ['Its toon shading and what its expressions do to materials are left out.'] };
 }
 
 export async function toGlb(bytes, name, read) {

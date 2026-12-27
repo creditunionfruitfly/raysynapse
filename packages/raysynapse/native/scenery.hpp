@@ -1,7 +1,7 @@
 #pragma once
 // Ground from heights, live fire and whole levels of the npm package, behind the calls of src/scenery.ts.
 // scenery.cpp is built for size, like the cameras.
-#include "cameras.hpp"
+#include "living.hpp"
 
 #include <engine/device/pipeline.hpp>
 #include <engine/render/terrain-layers.hpp>
@@ -15,9 +15,9 @@
 #include <vector>
 
 namespace package {
-class Scenery : public Cameras {
+class Scenery : public Living {
   public:
-    Scenery(engine::stage::Stage& scene, engine::gpu::Effects& look) : Cameras(scene, look), stage(scene) {}
+    Scenery(engine::stage::Stage& scene, engine::gpu::Effects& look) : Living(scene, look), stage(scene) {}
 
     // Fire. The lists of a volume are filled by the page, so they live beside it.
     unsigned makeFire();
@@ -69,7 +69,6 @@ class Scenery : public Cameras {
     unsigned firesWanted() const { return unsigned(fires.size()) > fireRoom ? unsigned(fires.size()) : 0; }
     void updateScenery(const engine::render::Perspective& camera, unsigned height); // Before the stage is sent.
     void drawScenery(engine::gpu::Pipeline& pipeline, float seconds, std::size_t lights); // After that.
-    std::uint64_t owner = 0; // Of every handle of this stage.
     engine::render::Material draft; // Of the next mesh, ground or layer.
 
   private:

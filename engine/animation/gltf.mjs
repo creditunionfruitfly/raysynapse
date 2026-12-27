@@ -8,6 +8,7 @@ import { dequantize, tangents, unweld, weld } from '@gltf-transform/functions';
 import { MeshoptDecoder } from 'meshoptimizer';
 import { generateTangents } from '../assets/tangents.mjs';
 import { decodeJPEG, drawableLobeMap, interleave, lobeExtensionJson, readWithImageFallbacks, selectUVs } from '../assets/geometry.mjs';
+import { LIVING } from '../assets/convert.mjs';
 import { gltfLobes } from '../assets/lobes.mjs';
 import { orderMeshes } from '../assets/triangle-order.mjs';
 import {
@@ -322,6 +323,46 @@ function compileClip(animation, index, ids, shapes) {
   return { name: animation.getName() || `Clip${index}`, duration, tracks };
 }
 
+// What a VRM avatar says about its face and loose parts, as convert.mjs left it in the scene, with the joints of this rig.
+// Leaves out what is not in the scene and chains that no motion can follow. Null when nothing is left.
+function livingNotes(scene, bones, morphs) {
+  const notes = scene.getExtras()?.[LIVING];
+  if (!notes) return null;
+  const places = new Map(), shapes = new Set(morphs.map(({ name }) => name)), used = new Set();
+  bones.forEach(({ node }, i) => {
+    const id = node.getExtras()?.[LIVING];
+    if (Number.isInteger(id)) places.set(id, i);
+  });
+  const below = (bone, above) => {
+    for (let i = bones[bone].parent; i >= above; i = bones[i].parent) if (i === above) return true;
+    return false;
+  };
+  const face = {
+    ...notes.face,
+    expressions: notes.face.expressions.map((one) => ({ ...one, shapes: one.shapes.filter(([shape]) => shapes.has(shape)) })).filter((one) => one.shapes.length),
+    joints: notes.face.joints.filter(([, node]) => places.has(node)).map(([name, node]) => [name, places.get(node)]),
+  };
+  const bodies = [], kept = new Map();
+  notes.swing.bodies.forEach(({ node, ...body }, i) => {
+    if (places.has(node)) kept.set(i, bodies.push({ ...body, bone: places.get(node) }) - 1);
+  });
+  const clamp = (x, most) => Math.min(Math.max(x, 0), most);
+  const chains = notes.swing.chains.map(({ joints, bodies: near, ...chain }) => ({
+    ...chain,
+    bodies: [...new Set(near.filter((id) => kept.has(id)).map((id) => kept.get(id)))],
+    joints: joints.map(({ node, ...joint }) => ({
+      ...joint, bone: places.get(node), stiffness: clamp(joint.stiffness, 1000), drag: clamp(joint.drag, 1), gravity: Math.min(Math.max(joint.gravity, -1000), 1000),
+      radius: clamp(joint.radius, 1000), down: Math.hypot(...joint.down) > 1e-6 ? joint.down : [0, -1, 0],
+    })),
+  })).filter(({ joints, tip }) => {
+    const ends = tip.some((x) => x !== 0), ids = joints.map(({ bone }) => bone);
+    if (ids.length < (ends ? 1 : 2) || ids.some((bone, i) => bone === undefined || used.has(bone) || (i && !below(bone, ids[i - 1])))) return false;
+    for (const bone of ids) used.add(bone);
+    return true;
+  });
+  return face.expressions.length || face.joints.length || chains.length ? { face, swing: { bodies, chains } } : null;
+}
+
 // A filtered mask can erase a fine line or thicken a cutout at distance. Keep
 // the same fraction of texel centres above the alpha test at every useful
 // level. Pick the nearest attainable coverage, preferring the smallest edit.
@@ -431,6 +472,7 @@ export async function compileRig(input, output, options = {}) {
     influences: draws.map((draw) => draw.weights),
     morphs,
     clips,
+    living: livingNotes(scene, bones, morphs),
   };
   const keepUncompressed = new Set(options.uncompressedTextures ?? []);
   const textureNames = images.map(
@@ -499,5 +541,7 @@ export async function compileRig(input, output, options = {}) {
     bindings: bindings.length,
     morphs: morphs.length,
     clips: clips.length,
+    expressions: rig.living?.face.expressions.length ?? 0,
+    swinging: rig.living?.swing.chains.length ?? 0,
   };
 }

@@ -278,7 +278,7 @@ jobs:
           dist/windows/ArchiveGame.exe --help
 
       # The browser builds of these examples are made with the site.
-      - name: Build Physics Yard and Toy Town for Windows
+      - name: Build Physics Yard, Toy Town and First Words for Windows
         if: matrix.player == 'windows'
         shell: bash
         run: |
@@ -288,7 +288,7 @@ jobs:
             import { activate, fetchSlang } from "./tools/toolchain.mjs";
             await fetchSlang(process.env);
             const env = await activate(process.env);
-            for (const game of ["physics-yard", "toy-town"])
+            for (const game of ["physics-yard", "toy-town", "first-words"])
               for (const step of [["-S", `examples/${game}`, "-B", `out/${game}`, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release"], ["--build", `out/${game}`]])
                 if (spawnSync("cmake", step, { env, stdio: "inherit" }).status !== 0) process.exit(1);
             for (const step of [["-S", "engine", "-B", "out/failures", "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_TESTING=ON", "-DENGINE_BUILD_DEVICE=ON"], ["--build", "out/failures", "--target", "engine-graphics-failure-tests"]])
@@ -299,6 +299,9 @@ jobs:
           out/physics-yard/player/physics-yard.exe --help
           ls out/toy-town/player/shaders/*.dxil > /dev/null
           out/toy-town/player/toy-town.exe --help
+          test -s out/first-words/player/content/speaker.rig
+          ls out/first-words/player/shaders/*.dxil > /dev/null
+          out/first-words/player/first-words.exe --help
 
       # Surface shaders that look behind their surface or keep glass, cloth and lacquer, drawn with the processor too.
       - name: Compare surface shaders with Direct3D 12
@@ -320,7 +323,7 @@ jobs:
         shell: bash
         run: |
           "$(find out/failures -name engine-graphics-failure-tests.exe | head -n 1)"
-          node tools/draw-windows.mjs out/drawn out/physics-yard/player/physics-yard.exe:low:debug 'out/physics-yard/player/physics-yard.exe:low:debug:shapes on; layer triangles; memory 5' out/physics-yard/player/physics-yard.exe:high out/toy-town/player/toy-town.exe:high
+          node tools/draw-windows.mjs out/drawn out/physics-yard/player/physics-yard.exe:low:debug 'out/physics-yard/player/physics-yard.exe:low:debug:shapes on; layer triangles; memory 5' out/physics-yard/player/physics-yard.exe:high out/toy-town/player/toy-town.exe:high out/first-words/player/first-words.exe:medium
 
       - name: Keep the pictures of Windows
         if: always() && matrix.player == 'windows'

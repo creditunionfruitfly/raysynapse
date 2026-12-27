@@ -490,15 +490,54 @@ const char* Pipeline::posesAll(const Packet& packet, const Effects& effects) con
                                                              : nullptr;
 }
 
-// Traced shadows meet every triangle of a body, wherever it stands.
+// Traced shadows meet a version of each body, wherever it stands, and the maps beside them cast from triangles too.
 const char* Pipeline::posesCasters(const Packet& packet, const Lighting& light, const Effects& effects) const {
     const auto& rays = effects.rayShadows;
     const bool traces = rays.enabled && raysReady() && !effects.jointFiltering && !packet.shadowWords.empty() &&
                         (glm::any(glm::greaterThan(light.radiance, glm::vec3(0))) || (rays.lamps > 0 && detail::contactPages(packet.shadowWords)));
-    return traces ? "Effects::rayShadows poses every triangle" : nullptr;
+    return traces ? "Effects::rayShadows poses triangles for its rays" : nullptr;
 }
 
-void Pipeline::preparePose(Packet& packet, const Lighting& light, const Effects& effects) {
+// Which animated draws the rays of this view meet, and the simplest version of each that looks the same where it stands and
+// wherever its shadow falls. One whose clusters stream keeps its map.
+void Pipeline::chooseRays(Packet& packet, const Lighting& light, const Effects& effects) {
+    packet.rayBodies.clear(), packet.rayLevels.clear();
+    const auto& scene = renderer.source();
+    const auto first = scene.deform.firstDraw;
+    if (first >= packet.casters.size() || !posesCasters(packet, light, effects))
+        return;
+    const auto lamps = effects.rayShadows.lamps;
+    const auto& view = packet.view;
+    const glm::vec3 eye(view.eyeTime);
+    render::ShadowScale scale(view.viewProjection, glm::vec2(view.screen), eye);
+    if (glm::any(glm::greaterThan(light.radiance, glm::vec3(0))))
+        scale.sun(light.direction);
+    if (lamps && detail::contactPages(packet.shadowWords)) {
+        const auto some = detail::contactLamps(packet.lightWords, packet.shadowWords, view.viewProjection, eye, unsigned(view.screen.x), unsigned(view.screen.y), lamps);
+        for (unsigned i = 0; i < some.count; ++i)
+            scale.lamp(some.lamps[i].position, some.lamps[i].range);
+    }
+    rayCasters.clear();
+    for (auto id = first; id < packet.casters.size(); ++id) {
+        const auto& caster = packet.casters[id];
+        const auto mesh = packet.store && !packet.choices.empty() ? packet.choices[id].mesh : render::clusters::NONE;
+        if (!caster.visible || !caster.castsShadow || (mesh != render::clusters::NONE && !scene.clusters.meshes[mesh]->away.empty()))
+            continue;
+        packet.rayBodies.push_back(id);
+        if (caster.levels.empty())
+            continue;
+        const auto& draw = scene.draws[id];
+        const auto& world = packet.instances[id].world;
+        const auto box = render::worldBounds(draw.minimum, draw.maximum, world);
+        rayCasters.push_back({id - first, caster.levels, draw.indexCount / 3, render::ErrorScale::stretch(world) * scale.pixels(box), caster.levelError, scale.metre(box)});
+    }
+    rayVersions.choose(rayCasters, view.picture, view.reset);
+    packet.rayLevels.assign(packet.casters.size() - first, 0);
+    for (const auto& caster : rayCasters)
+        packet.rayLevels[caster.id] = std::uint8_t(rayVersions.level(caster.id));
+}
+
+void Pipeline::preparePose(Packet& packet, const Effects& effects) {
     const auto& scene = renderer.source();
     packet.pose.all = posesAll(packet, effects);
     if (packet.pose.all)
@@ -528,12 +567,8 @@ void Pipeline::preparePose(Packet& packet, const Lighting& light, const Effects&
                 const auto& page = packet.changes[i];
                 rest(movers ? page.movers : page.draws, page.ranges.empty() ? chosen : page.ranges, clusters::Lists::page(i, movers));
             }
-    if (posesCasters(packet, light, effects)) // One whose clusters stream keeps its map.
-        for (auto id = scene.deform.firstDraw; id < packet.casters.size(); ++id) {
-            const auto mesh = packet.store && !packet.choices.empty() ? packet.choices[id].mesh : render::clusters::NONE;
-            if (packet.casters[id].visible && packet.casters[id].castsShadow && (mesh == render::clusters::NONE || scene.clusters.meshes[mesh]->away.empty()))
-                poseNeed.add(scene, id, scene.draws[id]);
-        }
+    for (const auto id : packet.rayBodies)
+        poseNeed.add(scene, id, detail::rayDraw(scene, packet.casters[id], packet.rayLevels, id));
     poseNeed.end(packet.pose);
 }
 

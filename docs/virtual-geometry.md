@@ -40,7 +40,7 @@ Pieces share `q.virtualGeometry`. Images share what `Budget::textureBytes` of th
 
 On Windows a [stage](stage.md) draws them from pieces that bend with the joints, in a view with a still model from pieces or with 450,000 triangles of animated models, a number from one graphics card. Other views and browsers use the file's [simpler versions](lod.md#animated-models-on-a-stage).
 
-At Medium their shadows come from pieces too, and at High on a card that cannot trace rays. That saves the most time. A card that [traces shadows](ray-traced-shadows.md) bends every body for the rays and gains nothing. Low has no shadow pages.
+At Medium their shadows come from pieces too, and at High on a card that cannot trace rays. That saves the most time. A card that [traces shadows](ray-traced-shadows.md) bends bodies for its rays and maps. Low has no shadow pages.
 
 Without a stage, also set `style.joints` to the matrices that posed the draw's own triangles, and keep them until the frame is drawn.
 
@@ -66,7 +66,7 @@ if (state.technique != engine::gpu::GeometryTechnique::clusters)
 | Field | What it says |
 |---|---|
 | `technique` | `off`, `levels` or `clusters` |
-| `reason` | The setting or the limit of the device in the way. With `clusters`: how many objects in view kept their triangles, and why the first one did, as in `1 draw from triangles: Shape keys move it`. Then the same for shadows, as in `24 shadows from triangles: Effects::rayShadows poses every triangle` |
+| `reason` | The setting or the limit of the device in the way. With `clusters`: how many objects in view kept their triangles, and why the first one did, as in `1 draw from triangles: Shape keys move it`. Then the same for shadows, as in `24 shadows from triangles: Effects::rayShadows poses triangles for its rays` |
 | `used`, `capacity` | Bytes of pieces on the graphics card, and the room for them |
 | `working` | Bytes of the lists |
 | `missing` | Models without room for even their simplest pieces. They draw their detail levels |

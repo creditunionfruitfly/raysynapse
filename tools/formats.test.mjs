@@ -5,16 +5,17 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { getBounds, NodeIO } from '@gltf-transform/core';
+import { Document, getBounds, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { PNG } from 'pngjs';
 import { readSky } from 'raysynapse-readers';
 import { importModel } from '../engine/animation/model.mjs';
 import { failure, glbJson, report } from '../engine/animation/model-report.mjs';
-import { beside, isModel, modelKind, places, toGlb } from '../engine/assets/convert.mjs';
+import { beside, isModel, modelKind, places, toGlb, writeGlb } from '../engine/assets/convert.mjs';
 import { writeHdr } from '../engine/assets/exr.mjs';
 import { pictureType, readBmp, readTga } from '../engine/assets/pictures.mjs';
 import { generateTangents } from '../engine/assets/tangents.mjs';
+import { decodeRigPack } from './pack-decode.mjs';
 import { corners, exr, fbx, ply, png, quad, text, usda, usdz } from './format-fixtures.mjs';
 
 const nothing = async () => null;
@@ -160,14 +161,109 @@ test('a VRM avatar of either version faces the same way', async () => {
   const avatar = async (name, extensions) => {
     const { json, resources } = await io.binaryToJSON(glb);
     Object.assign(json, { extensionsUsed: [name], extensions });
-    const { writeGlb } = await import('../engine/assets/convert.mjs');
     return made(writeGlb(json, Object.values(resources)), 'me.vrm');
   };
   const old = await avatar('VRM', { VRM: {} }), current = await avatar('VRMC_vrm', { VRMC_vrm: { specVersion: '1.0' } });
   close(old.doc.getRoot().getDefaultScene().listChildren()[0].getRotation(), [0, 1, 0, 0]);
   close(current.doc.getRoot().getDefaultScene().listChildren()[0].getRotation(), [0, 0, 0, 1]);
-  assert.match(old.notes[0], /spring bones/);
+  assert.match(old.notes[0], /toon shading/);
   assert.deepEqual([old.json.extensionsUsed, current.json.extensionsUsed], [undefined, undefined]);
+});
+
+// An avatar with a head, eyes and three joints of hair, of which the second has two joints below it.
+async function avatarFile(dir, extensions) {
+  const doc = new Document(), buffer = doc.createBuffer(), scene = doc.createScene();
+  const add = (name, parent, at) => {
+    const node = doc.createNode(name).setTranslation(at);
+    parent.addChild(node);
+    return node;
+  };
+  const hips = add('hips', scene, [0, 1, 0]), head = add('head', hips, [0, 0.6, 0]);
+  add('left', head, [0.03, 0.08, 0.08]), add('right', head, [-0.03, 0.08, 0.08]);
+  const hair = add('hair', head, [0, 0.1, -0.1]), middle = add('middle', hair, [0, -0.1, 0]);
+  add('end', middle, [0, -0.2, 0]), add('side', middle, [0.1, 0, 0]);
+  const accessor = (type, array) => doc.createAccessor().setType(type).setArray(array).setBuffer(buffer);
+  const shape = (y) => doc.createPrimitiveTarget().setAttribute('POSITION', accessor('VEC3', new Float32Array([0, y, 0, 0, 0, 0, 0, 0, 0])));
+  const primitive = doc.createPrimitive().setAttribute('POSITION', accessor('VEC3', new Float32Array([0, 1, 0, 1, 1, 0, 0, 2, 0])))
+    .setAttribute('NORMAL', accessor('VEC3', new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1])))
+    .setAttribute('JOINTS_0', accessor('VEC4', new Uint8Array(12))).setAttribute('WEIGHTS_0', accessor('VEC4', new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0])))
+    .setIndices(accessor('SCALAR', new Uint16Array([0, 1, 2]))).addTarget(shape(0.1)).addTarget(shape(0.2));
+  scene.addChild(doc.createNode('body').setMesh(doc.createMesh('Face').addPrimitive(primitive)).setSkin(doc.createSkin().addJoint(hips).setSkeleton(hips)));
+  const { json, resources } = await io.writeJSON(doc, { format: 'GLB' });
+  const node = (name) => json.nodes.findIndex((one) => one.name === name);
+  for (const mesh of json.meshes) delete mesh.extras; // As a file without names.
+  Object.assign(json, { extensions: extensions(node, json.nodes[node('body')].mesh) });
+  json.extensionsUsed = Object.keys(json.extensions);
+  const file = join(dir, `${json.extensionsUsed[0]}.vrm`);
+  writeFileSync(file, writeGlb(json, Object.values(resources)));
+  const result = await importModel(file, file + '.rig');
+  return { file, result, rig: decodeRigPack(readFileSync(file + '.rig')) };
+}
+
+test('a VRM avatar keeps its expressions, its gaze and its springs', async (t) => {
+  const dir = folder(t), degrees = (x) => (x * Math.PI) / 180;
+  const [old, current] = [await avatarFile(dir, (node, mesh) => ({
+    VRM: {
+      humanoid: { humanBones: [{ bone: 'head', node: node('head') }, { bone: 'leftEye', node: node('left') }] },
+      blendShapeMaster: { blendShapeGroups: [
+        { name: 'Joy', presetName: 'joy', binds: [{ mesh, index: 1, weight: 70 }] }, { name: 'Empty', presetName: 'fun', binds: [] },
+        { name: 'LookUp', presetName: 'lookup', binds: [{ mesh, index: 0, weight: 100 }] }, { name: 'Wink', presetName: 'unknown', binds: [{ mesh, index: 0, weight: 100 }] },
+      ] },
+      firstPerson: { lookAtTypeName: 'Bone', lookAtHorizontalInner: { xRange: 90, yRange: 10 }, lookAtHorizontalOuter: { xRange: 80, yRange: 12 } },
+      secondaryAnimation: {
+        colliderGroups: [{ node: node('head'), colliders: [{ offset: { x: 0, y: 0.1, z: 0.02 }, radius: 0.1 }] }],
+        boneGroups: [{ comment: 'Hair', stiffiness: 0.981, gravityPower: 0.1635, gravityDir: { x: 0, y: -1, z: 0 }, dragForce: 0.4, center: -1, hitRadius: 0.02, bones: [node('hair')], colliderGroups: [0] }],
+      },
+    },
+  })), await avatarFile(dir, (node) => ({
+    VRMC_vrm: {
+      specVersion: '1.0',
+      humanoid: { humanBones: { head: { node: node('head') }, leftEye: { node: node('left') } } },
+      expressions: { preset: { happy: { morphTargetBinds: [{ node: node('body'), index: 1, weight: 0.7 }], overrideBlink: 'block' } }, custom: { Wink: { morphTargetBinds: [{ node: node('body'), index: 0, weight: 1 }] } } },
+      lookAt: { type: 'bone', rangeMapHorizontalInner: { inputMaxValue: 90, outputScale: 10 }, rangeMapHorizontalOuter: { inputMaxValue: 80, outputScale: 12 } },
+    },
+    VRMC_springBone: {
+      specVersion: '1.0',
+      colliders: [{ node: node('head'), shape: { capsule: { offset: [0, 0.1, 0], tail: [0, 0.2, 0], radius: 0.1 } } }],
+      colliderGroups: [{ colliders: [0] }],
+      springs: [
+        { name: 'Hair', joints: ['hair', 'middle', 'end'].map((name) => ({ node: node(name), stiffness: 0.981, gravityPower: 0, dragForce: 0.4, hitRadius: 0.02 })), colliderGroups: [0], center: node('hips') },
+        { name: 'Again', joints: [{ node: node('middle') }, { node: node('end') }] }, // One joint cannot swing for two.
+      ],
+    },
+  }))];
+  for (const { file, result, rig: { living, bones, clips } } of [old, current]) {
+    const bone = (name) => bones.findIndex((one) => one.name === name);
+    assert.deepEqual([result.animated, result.clips, clips, result.dropped, result.expressions], [true, [], [], ['living'], 2]);
+    assert.match(report(file, result)[0], /2 expressions, [12] swinging parts?$/);
+    assert.deepEqual(living.expressions.map(({ name }) => name), ['happy', 'Wink']);
+    assert.equal(living.expressions[0].shapes[0][0], 'Face 1'); // They had no names.
+    close([living.expressions[0].shapes[0][1]], [0.7]);
+    assert.deepEqual(living.joints, [['head', bone('head')], ['leftEye', bone('left')]]);
+    close(living.gaze.slice(0, 2).flat(), [degrees(90), degrees(10), degrees(80), degrees(12)]);
+    assert.equal(living.bodies[0].bone, bone('head'));
+    assert.deepEqual(living.chains[0].joints.map((joint) => joint.bone), ['hair', 'middle', 'end'].map(bone));
+    close([living.chains[0].joints[0].stiffness, living.chains[0].joints[0].drag], [6, 0.4]);
+    assert.deepEqual([living.chains[0].bodies, living.chains[0].shaped], [[0], false]);
+  }
+  assert.deepEqual(old.rig.living.chains.map(({ name, joints }) => [name, joints.length]), [['Hair', 3], ['Hair', 1]]);
+  close(old.rig.living.chains[0].tip, [0, -0.07, 0]);
+  close([...old.rig.living.bodies[0].a, old.rig.living.chains[0].joints[0].gravity], [0, 0.1, -0.02, 1]);
+  assert.deepEqual([current.rig.living.chains.length, current.rig.living.chains[0].tip, current.rig.living.expressions[0].blink, old.rig.living.expressions[0].blink], [1, [0, 0, 0], 0, 1]);
+  close([...current.rig.living.bodies[0].b, current.rig.living.bodies[0].radius], [0, 0.2, 0, 0.1]);
+  assert.deepEqual([current.rig.living.chains[0].anchored, old.rig.living.chains[0].anchored], [true, false]);
+});
+
+test('a character without clips keeps its skeleton when it has shape keys, or when asked', async (t) => {
+  const dir = folder(t), { file, result } = await avatarFile(dir, () => ({}));
+  assert.deepEqual([result.animated, result.dropped, result.expressions], [true, ['living'], 0]);
+  const { doc } = { doc: await io.readBinary(readFileSync(file)) };
+  for (const mesh of doc.getRoot().listMeshes()) for (const primitive of mesh.listPrimitives()) for (const target of primitive.listTargets()) primitive.removeTarget(target);
+  const plain = join(dir, 'plain.glb');
+  await io.write(plain, doc);
+  const still = await importModel(plain, plain + '.pack'), kept = await importModel(plain, plain + '.rig', { animated: true });
+  assert.deepEqual([still.animated, still.dropped], [false, ['skeleton']]);
+  assert.deepEqual([kept.animated, decodeRigPack(readFileSync(plain + '.rig')).bones.length], [true, 9]);
 });
 
 const usd = async (body, { files = {}, head } = {}) => {

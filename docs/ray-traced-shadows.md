@@ -49,7 +49,9 @@ Every lamp with a [shadow map](display.md#cast-spotlight-shadows-in-every-view) 
 
 About 0.4 ms at 1920 × 1080 on an RTX 4090 for the sun in a street of 2,700 detailed objects. Four lamps take 0.4 to 1 ms, and lamps that reach little of the view cost less. A frame grows by less than that, because the picture no longer filters the maps. [Measured beside Unreal](progress.md#ray-traced-shadows).
 
-The trees take about 30 bytes for each triangle of the different meshes. Copies of a mesh share one. The passes take 12 bytes for each pixel. Every animated body has a tree of its own that follows its pose, with all of its triangles, however small it is in the picture. A moving body of 210,000 triangles takes [0.15 to 0.17 ms and 12.5 MiB](progress.md#draw-animated-models-from-clusters) on an RTX 4090. While a crowd of them is near, set `effects.rayShadows.enabled = false;` and the maps draw.
+The trees take about 30 bytes for each triangle of the different meshes. Copies of a mesh share one. The passes take 12 bytes for each pixel.
+
+Every animated body has a tree of its own that follows its pose. Close to the camera the tree has all of its triangles. Further away it takes one of the [simpler versions](lod.md#animated-models-on-a-stage) that the importer made, as long as its shadow stays within a pixel. `Stage::detail` sets that number. A body of 210,000 triangles takes 12.5 MiB at any distance. A frame with thirty of them takes [3.8 to 5.9 ms](progress.md#simpler-trees-for-bodies-in-traced-shadows) on an RTX 4090, and 1.6 to 1.8 with the maps. The first frame after a cut takes 2.4 to 3.6 ms longer for such a crowd, and a respawn has that frame too, because the renderer takes [a sudden jump of the camera](cameras.md#history-and-jitter) for a cut. While a crowd is near, set `effects.rayShadows.enabled = false;` and the maps draw.
 
 A pipeline that reserves rays takes 3 to 5% longer for its scene pass on such a card, also while `enabled` is off. When a player turns them off for good, make the pipeline again without `Quality::rayShadows`. A game that does not reserve them pays nothing.
 
@@ -65,6 +67,7 @@ The Windows build compiles a second version of each camera program with shadow p
 - **No contact shadows beside rays.** Lamps past `lamps` and objects that keep their maps go without them.
 - **Memory.** The trees take at most half of the graphics memory that is free. A scene that needs more keeps its maps. They stay while `enabled` is off, so that rays return at once.
 - **Holes come from the colour texture** and `Material::cutoff`.
+- **Bodies without simpler versions** keep every triangle in their tree. Import a model again if an older version of RaySynapse made its file.
 - **Raster pipelines only,** with shadow pages. Layer inspection and `jointFiltering` draw the maps.
 
 ## When it fails

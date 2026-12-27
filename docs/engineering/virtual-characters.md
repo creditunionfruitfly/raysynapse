@@ -459,7 +459,7 @@ The passes above showed that posing was the largest part of a frame with many bo
 | Draws of the view that do not come from clusters, see-through draws, mirrors, outlines | The version that they draw |
 | Shadow map, changed shadow pages | The versions of the casters that do not [come from clusters](#shadows-from-clusters) |
 | Rays, live light that traces them, `Scene::thin`, `Finish::layers`, render targets, an actor whose shape changed | Every vertex of every body |
-| [Ray-traced shadows](../ray-traced-shadows.md) | Every vertex of each body that casts, in view or not |
+| [Ray-traced shadows](../ray-traced-shadows.md) | The version that the rays meet, of each body that casts, in view or not |
 | Contact shadows, light points, fog, body shade, the blur of skin | Nothing. They read depth or joints |
 | Picking and bounce light on the processor | Nothing. They have their own pose |
 
@@ -512,6 +512,17 @@ To pose only what a frame reads, the renderer looks through the triangles of eac
 **Where the 7.6 ms went.** The first frame that wanted clusters made seven buffers, 3.7 to 4.0 ms together. The list of triangles alone, 71 MiB, took 1.9, the pool of 12 MiB 0.5, and the others 0.2 to 0.45 each. The buffer that uploads the first 8 MB took 0.9 more. Poses and lists took little. Now the frames that wait for the pieces share this: the first makes the tree and the pool, the second the list of triangles and the third the rest. Clusters come in the same frame as before.
 
 The six runs after that, with simpler versions between them: 5.5, 5.5, 5.6, 5.8, 6.4 and 12.1 ms. The 12.1 came at frame 221, long after the crowd. Simpler versions took 3.6, 3.8, 3.9, 4.5, 7.7 and 8.6, so 4.2 in the median. **What is left** is mostly the list of triangles, 2.1 ms in a frame of its own. That is 1.5 ms more than with simpler versions in the worst frame. A slower processor takes several times as long, and none has been measured.
+
+**Making the list cheaper was looked at and left.** A small program outside the renderer made buffers on the same computer on 27 December 2026, 40 of each kind in turns, twice:
+
+| | Median on the processor in ms |
+|---|---:|
+| 71 MiB, as the renderer makes it | 2.58 and 2.44 |
+| 71 MiB, not cleared (`D3D12_HEAP_FLAG_CREATE_NOT_ZEROED`) | 2.62 and 2.43 |
+| 12 MiB, as the renderer makes it | 0.75 and 0.79 |
+| 2 MiB, as the renderer makes it | 0.47 and 0.45 |
+
+Leaving out the clearing saves the processor nothing, so it stays. On another thread the 71 MiB take as long, 2.7 ms, but a thread that submits small frames meanwhile takes 0.45 ms for its slowest one and not 2.99. That was measured in one run. It would need a thread and one more state in which clusters wait, for one frame of a scene that stays far below the 16.7 ms of 60 frames a second here. If a slower computer shows a visible jerk, this is the way to try.
 
 - **After a cut nothing is spread,** so no view waits longer there than before. The same goes for a scene in which still models come from clusters.
 - **Where one of these buffers finds no memory,** the tree and the pool stay for the next try, the list of triangles goes, and simpler versions draw.
@@ -630,11 +641,11 @@ Still models had the same fault before this work, and more than first frames cha
 
 **Bounce light.** With `DiffuseLight::enhanced` the picture differs from the one before as little as that differs from itself, up to 6 of 255 in single pixels. With `probes` only the bodies and their shadows change.
 
-**Who gains.** Medium, and High on a card that cannot trace. High on a card that traces poses every body for the rays, and Low has no shadow pages.
+**Who gains.** Medium, and High on a card that cannot trace. High on a card that traces poses triangles of every body for the rays, and Low has no shadow pages.
 
 ### Traced shadows of a crowd
 
-[Rays](../ray-traced-shadows.md) meet the whole mesh of a body, whatever draws it. So `Pipeline::preparePose` asks for every vertex of each body that casts, as soon as rays draw in a view. [Thirty drivers](../progress.md#draw-animated-models-from-clusters) then take 5.2 ms more with clusters and 4.6 more with simpler versions than with the shadow maps. About 4 ms of that lie where the scene draws, with the trees and the rays. The rest is the pose of every vertex. A frame with `Effects::rayShadows.enabled` off looks at no body and refits no tree. `Quality::movingShadows` spares only the maps and changes nothing here.
+[Rays](../ray-traced-shadows.md) meet triangles of a body, whatever draws it. When this was written they met the whole mesh, and `Pipeline::preparePose` asked for every vertex of each body that casts. [Thirty drivers](../progress.md#draw-animated-models-from-clusters) then took 5.2 ms more with clusters and 4.6 more with simpler versions than with the shadow maps. About 4 ms of that lay where the scene draws, with the trees and the rays. The rest was the pose of every vertex. Now a body further away has [the tree of a simpler version](../progress.md#simpler-trees-for-bodies-in-traced-shadows), and only that version is posed for the rays. A frame with `Effects::rayShadows.enabled` off looks at no body and refits no tree. `Quality::movingShadows` spares only the maps and changes nothing here.
 
 **The shadow follows in the same frame.** In `rays-leap` and `rays-shadow` of [bodies.mjs](../../examples/kit-check/bodies.mjs) a body takes another pose in the last frame alone. Where only its shadow is in view the picture is that of every triangle, byte for byte. Without the line in `preparePose` the shadow keeps the old pose there: 2.06% of the blocks differ, by up to 24 of 255, with clusters and with simpler versions. With the body in view it is 6.39%, by up to 55.
 
@@ -667,7 +678,12 @@ Each refused frame is the picture of the simpler versions, byte for byte. Thirty
 
 The first browser run with 24 bodies near the camera hung once and the page lost its device. Three repeats and every later run went through. Another program on the card was stopped by force at about that time, twice, which is the **likely** cause. It is not proven. A joint count that the shader reads from memory now has an upper limit, so a wrong word there cannot make an endless loop.
 
-**A second one is open.** `kit-check --clusters` stood still in Chromium on 26 December 2026, after `air-full` and before `cuts`, for more than three minutes until it was stopped. Seen once beside `--views`, two passes alone. The cause is not known.
+**A second one is open.** `kit-check --clusters` stood still in Chromium on 26 December 2026, seen once beside `--views`, not again in two pairs and two runs alone of the same player, nor in six runs alone of later builds. The cause is not known.
+
+- **Build:** a browser player from the work that became 553aacd8, built an hour and a half before that commit.
+- **Command:** `node examples/kit-check/check.mjs --clusters --web <player> <pictures>` and the same with `--views`, started at the same moment, on the RTX 4090.
+- **What stood still:** the page of `--clusters` had written `air-full.png` about 25 seconds after the start. The next picture, `cuts.png`, had not come more than three minutes later. `--views` passed meanwhile. The card was 9% busy.
+- **Its log** had one line, the adapter (`nvidia`, `lovelace`), and no error of the page. It is not kept. Nobody asked the page what it was waiting for before it was stopped. That is the first thing to do if it happens again.
 
 ### Clusters or simpler versions
 

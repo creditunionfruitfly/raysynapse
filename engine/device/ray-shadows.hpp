@@ -4,6 +4,7 @@
 // passes and which triangles rays see. d3d12/ray-shadows.hpp records them and shaders/ray-shadows.slang draws.
 // See docs/ray-traced-shadows.md.
 #include "ambient-occlusion.hpp"
+#include "../render/shadow-pages.hpp"
 #include "contact-shadows.hpp"
 #include "diffuse-mesh.hpp"
 #include <array>
@@ -35,6 +36,17 @@ inline void validateRays(const RayShadows& r) {
         throw std::invalid_argument("RayShadows::lamps must be at most 4");
     if (r.rays < 1 || r.rays > 256)
         throw std::invalid_argument("RayShadows::rays must be in [1, 256]");
+}
+
+// The triangles of a mesh that rays meet. `levels` holds what render::RayVersions chose, from the first animated draw on: 0
+// for every triangle, or which of its simpler versions, from 1.
+inline render::Draw rayDraw(const render::Scene& scene, const render::shadows::State& caster, std::span<const std::uint8_t> levels, std::size_t id) {
+    auto draw = scene.draws[id];
+    if (id < scene.deform.firstDraw || id - scene.deform.firstDraw >= levels.size())
+        return draw;
+    if (const auto level = levels[id - scene.deform.firstDraw]; level && level <= caster.levels.size())
+        draw.firstIndex = caster.levels[level - 1].firstIndex + caster.levelShift, draw.indexCount = caster.levels[level - 1].indexCount;
+    return draw;
 }
 
 // Constants of shaders/ray-shadows.slang, one block per view and frame.

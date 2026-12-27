@@ -1409,6 +1409,140 @@ export interface Comfort {
   focusBlur: number;
 }
 
+export interface Blinking {
+  /**
+   * Seconds between two, on average. 0 is never.
+   * @defaultValue 4
+   */
+  every: number;
+  /**
+   * Seconds that the lids take to fall, stay shut and rise.
+   * @defaultValue 0.075
+   */
+  close: number;
+  /** @defaultValue 0.035 */
+  shut: number;
+  /** @defaultValue 0.17 */
+  open: number;
+  /**
+   * The share of blinks that come as two.
+   * @defaultValue 0.12
+   */
+  twice: number;
+}
+
+export interface Gaze {
+  /**
+   * The eyes turn this far before the head helps.
+   * @defaultValue 0.1396
+   */
+  alone: number;
+  /**
+   * Of the rest, what neck and head take over. 0 keeps the head still.
+   * @defaultValue 0.8
+   */
+  share: number;
+  /**
+   * The most the head turns to a side, and up or down.
+   * @defaultValue 1.1345
+   */
+  side: number;
+  /** @defaultValue 0.5236 */
+  tilt: number;
+  /**
+   * That the head needs for it. The eyes are there first.
+   * @defaultValue 0.45
+   */
+  seconds: number;
+  /**
+   * How much the eyes wander over what they look at. 0 is a stare.
+   * @defaultValue 1
+   */
+  restless: number;
+  /**
+   * Further round than this the character looks ahead again.
+   * @defaultValue 2.0071
+   */
+  lost: number;
+}
+
+/** How far an eye turns for a target so many radians to the side. */
+export interface GazeRange {
+  /** @defaultValue 0.6109 */
+  most: number;
+  /** @defaultValue 0.6109 */
+  turn: number;
+}
+
+/** What a face is made of. findFace() fills it in. */
+export interface FaceSetup {
+  get range(): readonly GazeRange[];
+  set range(value: readonly Input<GazeRange>[]);
+  /**
+   * Turn of the jaw joint for the widest mouth, where no shape key opens it.
+   * @defaultValue 0.2967
+   */
+  jawOpen: number;
+  /**
+   * How far the mouth moves for the same words. .7 mumbles, 1.3 is clear from far away.
+   * @defaultValue 1
+   */
+  speech: number;
+  get blink(): Blinking;
+  set blink(value: Input<Blinking>);
+  get gaze(): Gaze;
+  set gaze(value: Input<Gaze>);
+  /**
+   * Of the model.
+   * @defaultValue [0, 0, 1]
+   */
+  get forward(): Vector3Tuple;
+  set forward(value: Vec3);
+  /** @defaultValue [0, 1, 0] */
+  get up(): Vector3Tuple;
+  set up(value: Vec3);
+  /**
+   * Of blinks and small eye movements. The same seed does the same.
+   * @defaultValue 1
+   */
+  seed: number;
+}
+
+/** One loose part, from the joint where it starts down to its last joint. */
+export interface SwingPart {
+  joint: string;
+  /**
+   * Pull back to its own pose, in times its weight. 0 hangs freely, 5 hardly moves.
+   * @defaultValue 0.6
+   */
+  stiffness: number;
+  /**
+   * The share of its swing that it loses in a 60th of a second, 0 to 1.
+   * @defaultValue 0.12
+   */
+  drag: number;
+  /**
+   * 1 is as on earth.
+   * @defaultValue 1
+   */
+  gravity: number;
+  /**
+   * Metres that it keeps from the body.
+   * @defaultValue 0.015
+   */
+  radius: number;
+  /**
+   * The most each joint bends away from its own pose, in radians.
+   * @defaultValue Math.PI
+   */
+  limit: number;
+  /**
+   * Stay out of the body.
+   * @defaultValue true
+   */
+  collides: boolean;
+}
+
 /** One moment of a shot. */
 export interface CameraKey {
   /**
@@ -2350,6 +2484,11 @@ export interface Structs {
   Orbit: Orbit;
   Offer: Offer;
   Comfort: Comfort;
+  Blinking: Blinking;
+  Gaze: Gaze;
+  GazeRange: GazeRange;
+  FaceSetup: FaceSetup;
+  SwingPart: SwingPart;
   CameraKey: CameraKey;
   FilmShot: FilmShot;
   Volume: Volume;
@@ -2738,6 +2877,45 @@ export const structs: readonly (readonly [name: keyof Structs, fields: readonly 
     ['shake', 'f32'],
     ['motionBlur', 'f32'],
     ['focusBlur', 'f32'],
+  ]],
+  ['Blinking', [
+    ['every', 'f32'],
+    ['close', 'f32'],
+    ['shut', 'f32'],
+    ['open', 'f32'],
+    ['twice', 'f32'],
+  ]],
+  ['Gaze', [
+    ['alone', 'f32'],
+    ['share', 'f32'],
+    ['side', 'f32'],
+    ['tilt', 'f32'],
+    ['seconds', 'f32'],
+    ['restless', 'f32'],
+    ['lost', 'f32'],
+  ]],
+  ['GazeRange', [
+    ['most', 'f32'],
+    ['turn', 'f32'],
+  ]],
+  ['FaceSetup', [
+    ['range', 'list', 'GazeRange'],
+    ['jawOpen', 'f32'],
+    ['speech', 'f32'],
+    ['blink', 'struct', 'Blinking'],
+    ['gaze', 'struct', 'Gaze'],
+    ['forward', 'vec3'],
+    ['up', 'vec3'],
+    ['seed', 'u32'],
+  ]],
+  ['SwingPart', [
+    ['joint', 'string'],
+    ['stiffness', 'f32'],
+    ['drag', 'f32'],
+    ['gravity', 'f32'],
+    ['radius', 'f32'],
+    ['limit', 'f32'],
+    ['collides', 'bool'],
   ]],
   ['CameraKey', [
     ['at', 'f32'],

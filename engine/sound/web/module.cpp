@@ -2,6 +2,7 @@
 // thread of the browser and one in a worker that reads files. The game is a third module and holds neither.
 #include "../core.hpp"
 #include "../decode.hpp"
+#include "../hear.hpp"
 
 #include <array>
 #include <cstdlib>
@@ -28,6 +29,11 @@ std::vector<std::byte> file;
 std::unique_ptr<Track> track;
 std::vector<std::int16_t> pieces;
 std::uint32_t words14[14];
+std::unique_ptr<Hearing> hearing;
+struct {
+    std::uint32_t bytes = 0, shapes = 0, more = 0;
+} heard;
+std::vector<std::uint8_t> shapes;
 } // namespace
 
 // The audio thread.
@@ -120,6 +126,18 @@ EXPORT("about") std::uint32_t* aboutFile() {
                                 pcm.head, std::uint32_t(track->bytes())};
     std::copy_n(now, 14, words14);
     return words14;
+}
+// Listens to the next part of the file that was read. Three words: how many bytes of mouth shapes it found, where
+// they are, and whether there is more to hear.
+EXPORT("hear") const std::uint32_t* hear() {
+    if (!hearing)
+        hearing = std::make_unique<Hearing>();
+    shapes.clear();
+    heard.more = hearing->step(*track, shapes);
+    heard.bytes = std::uint32_t(shapes.size()), heard.shapes = std::uint32_t(std::uintptr_t(shapes.data()));
+    if (!heard.more)
+        hearing = nullptr;
+    return &heard.bytes;
 }
 EXPORT("piece") std::int16_t* piece(std::uint32_t copy, std::uint32_t frame, std::uint32_t loop) {
     pieces.resize(core::PIECE * 2);

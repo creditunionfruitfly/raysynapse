@@ -11,7 +11,7 @@ Use the model you have. The same importer serves the starter, `node engine/anima
 | `.glb`, `.gltf` | The best choice. [Every feature](#gltf-features) is listed below | |
 | `.fbx` | Meshes, skins, clips, blend shapes, materials and pictures, inside the file or beside it. Size and up axis are converted to metres and +Y | Subdivision and geometry caches, lights, cameras, height maps |
 | `.obj` | Meshes with the materials of their `.mtl` file, also roughness and metalness | Lines, points and curves |
-| `.vrm` | An avatar of version 0 or 1 with its skin and pictures. Both versions face the same way | Expressions, spring bones, toon shading. The file has no clips |
+| `.vrm` | An avatar of version 0 or 1 with its skin and pictures, its [expressions and gaze](faces.md) and [what swings](swinging-parts.md). Both versions face the same way | Toon shading, and expressions that change a material. The file has no clips |
 | `.usdz`, `.usd`, `.usda`, `.usdc` | Meshes, skins, clips, blend shapes, moving parts, copies and materials with their pictures. Layers, references and the chosen variants are joined. Size and up axis are converted | Subdivision, lights, cameras, curves, points and volumes. Shaders other than UsdPreviewSurface and simple MaterialX or OpenPBR ones |
 | `.stl` | Flat triangles in one grey material. One unit is one metre | |
 | `.ply` | A mesh with vertex colours, normals and one UV map | Clouds of points and splats are refused |
