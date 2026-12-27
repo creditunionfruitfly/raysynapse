@@ -129,8 +129,8 @@ struct Scene {
     const char* name;
     bool bodies = false, pictures = false, fire = false, mirror = false, target = false, beside = false, haze = false, bounce = false, traced = false, all = false;
     // Under an open sky with clouds. What changes in the frame that is refused something, for good or for that one frame.
-    bool storm = false, dark = false, tier = false, once = false;
-    bool wide = false; // The window gets larger there.
+    // `wide`: the window gets larger.
+    bool storm = false, dark = false, tier = false, wide = false, once = false;
     int lost = 1;      // Frames in a row that are refused something, the second one from the other end of the list.
     int from = 0;      // The first moment to refuse something.
     // One body stands still. It moves once, in the frame that is refused something, so only that frame knows of it.
@@ -157,7 +157,7 @@ struct Panel : gpu::LastPass {
 struct Run {
     static constexpr unsigned WIDE = 480, HIGH = 270, SIDE = 256;
     static constexpr int AFTER = 10;
-    enum class Way { plain, given, refused, panel }; // `given`: up before the renderer began the frame, where `refuse` and `other` are 0.
+    enum class Way { plain, given, refused, panel }; // `given`: up before the renderer began the frame, where `refuse` and `then` are 0.
 
     std::vector<std::string> said; // What each frame threw. Empty for one that drew.
     std::vector<std::string> names;
@@ -168,7 +168,7 @@ struct Run {
     // clouds come at the same moment in every run.
     static inline int programs = INT_MAX;
 
-    Run(const fs::path& root, const fs::path& out, const Scene& scene, int moment, Way way, int refuse, int other, bool debug, bool shaders) {
+    Run(const fs::path& root, const fs::path& out, const Scene& scene, int moment, Way way, int refuse, int then, bool debug, bool shaders) {
         auto light = materials::bakeEnvironment(64, 32, std::vector<glm::vec3>(64 * 32, {.42f, .48f, .58f}), 32, 64);
         stage::Stage place(stage::Budget{}, stage::Skin::gpu);
         const auto load = [&](const char* name) {
@@ -231,7 +231,7 @@ struct Run {
             if (frame == GROWS && scene.still())
                 (void)place.move(first, glm::translate(glm::mat4(1), {.5f, 0, 0}));
             (void)place.update(1 / 60.f);
-            const bool now = frame >= moment && frame < moment + scene.lost, first = frame == moment;
+            const bool now = frame >= moment && frame < moment + scene.lost, opens = frame == moment;
             std::string text;
             // With the debug layer any call can be the one that finds a mistake.
             const auto attempt = [&](auto&& step) {
@@ -318,11 +318,11 @@ struct Run {
             // The last picture shows what is there and not how it came.
             view.cut = frame == 0 || frame == moment + AFTER || ((scene.haze || scene.sky()) && way == Way::given && frame == moment + scene.lost);
             // A wireframe is refused before the renderer records anything.
-            place.scene().materials[0].wireframe = now && way == Way::given && (first ? refuse : other) == 0;
+            place.scene().materials[0].wireframe = now && way == Way::given && (opens ? refuse : then) == 0;
             e.lastPass = now && way == Way::panel ? &panel : nullptr;
             if (scene.beside)
                 attempt([&] { pipeline.renderTo(0, view, l, e, place.policy()); });
-            Card::asked = 0, Card::refuse = way != Way::refused ? Card::NEVER : first ? refuse : other, Card::open = now;
+            Card::asked = 0, Card::refuse = way != Way::refused ? Card::NEVER : opens ? refuse : then, Card::open = now;
             attempt([&] { scene.target ? pipeline.renderTo(0, view, l, e, place.policy()) : pipeline.draw(view, l, e, place.policy()); });
             Card::open = false;
             if (text.empty() && (scene.traced || scene.bounce) && !pipeline.tracing() && pipeline.diffuseLight() != gpu::DiffuseTechnique::rayTraced)
@@ -332,7 +332,7 @@ struct Run {
             if (scene.sky() && (frame == 0 || (frame == 1 && moment == 0 && Card::programs == 0)))
                 came = Card::wait(programs);
             place.scene().materials[0].wireframe = false;
-            if (first)
+            if (opens)
                 asked = Card::asked, names = Card::names();
             else if (now)
                 (void)Card::names();
