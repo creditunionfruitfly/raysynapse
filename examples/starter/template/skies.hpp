@@ -95,7 +95,7 @@ inline State sunShower() {
 inline State downpour() {
     State s;
     s.sky.sun = toward(35, 60);
-    s.sky.clouds.height = 400, s.sky.clouds.heaps = .2f, s.sky.clouds.ragged = 1;
+    s.sky.clouds.height = 400, s.sky.clouds.heaps = .2f, s.sky.clouds.ragged = 1, s.sky.clouds.thickness = 6000;
     s.sky.look.cloudContrast = .08f; // Lighter and darker places in a closed layer.
     s.weather = {.temperature = 14, .humidity = .9f, .visibility = 60000, .precipitation = 15, .wind = {7, 2}, .gustiness = .3f};
     s.ground = {.wetness = 1, .puddles = 1};
@@ -128,8 +128,8 @@ inline State stormAtDusk() {
 inline State snowfall() {
     State s;
     s.sky.sun = toward(18, 60);
-    s.sky.clouds.height = 350, s.sky.clouds.heaps = .2f, s.sky.clouds.ragged = 1;
-    s.sky.look.cloudContrast = .15f;
+    s.sky.clouds.height = 350, s.sky.clouds.heaps = .2f, s.sky.clouds.ragged = 1, s.sky.clouds.thickness = 4000;
+    s.sky.look.cloudContrast = .05f;
     s.weather = {.temperature = -3, .humidity = .9f, .visibility = 60000, .precipitation = .8f, .wind = {1.5f, .5f}, .gustiness = .15f};
     s.ground = {.snowWater = 12};
     s.stops = 1.2f + render::weather::snowExposure(s.ground);

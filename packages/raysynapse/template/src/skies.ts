@@ -64,7 +64,7 @@ export const skies = {
   },
   /** Chases, escapes, bad news. It hides what is far. */
   downpour: {
-    sky: { sun: toward(35, 60), clouds: { height: 400, heaps: 0.2, ragged: 1 }, look: { cloudContrast: 0.08 } },
+    sky: { sun: toward(35, 60), clouds: { height: 400, heaps: 0.2, ragged: 1, thickness: 6000 }, look: { cloudContrast: 0.08 } },
     weather: { temperature: 14, humidity: 0.9, visibility: 60000, precipitation: 15, wind: [7, 2], gustiness: 0.3 },
     ground: { wetness: 1, puddles: 1 },
     stops: 0.9,
@@ -83,7 +83,7 @@ export const skies = {
   },
   /** Quiet winter: villages, holidays, tracks in fresh snow. */
   snowfall: {
-    sky: { sun: toward(18, 60), clouds: { height: 350, heaps: 0.2, ragged: 1 }, look: { cloudContrast: 0.15 } },
+    sky: { sun: toward(18, 60), clouds: { height: 350, heaps: 0.2, ragged: 1, thickness: 4000 }, look: { cloudContrast: 0.05 } },
     weather: { temperature: -3, humidity: 0.9, visibility: 60000, precipitation: 0.8, wind: [1.5, 0.5], gustiness: 0.15 },
     ground: { snowWater: 12 },
     stops: 1.2 + snowExposure(12),
