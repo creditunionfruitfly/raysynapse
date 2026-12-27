@@ -20,14 +20,17 @@ float flashUnder(float2 way,float2 reach,float3 a,float3 b,float low,float loss)
     float s=deep*deep+side*side, best=clamp(along,reach.x,reach.y), far=low*low+best*best; float2 e=reach-along; e/=sqrt(s+e*e);
     return deep/s*(e.y-e.x)*low/(2.*FLASH_SIDE*far)*exp(-loss*sqrt(far));
 }
+// The light of one stretch in the rain along the way toward d. How far away it is comes out of the sum, so that goes first.
+float flashPart(FlashSky f,float3 d,float3 a,float3 b,float wide) {
+    float away; float light=flashAlong(0.,d,0.,f.lit[2].w,a,b,wide,away);
+    return light*exp(-f.color.w*away);
+}
 // What the sky shows toward d without the channel itself. flashDome in open-sky-bolt.hpp does the same.
 float flashDome(FlashSky f,float3 d) {
-    float up=saturate(4.*d.y+.5), cloud=f.lit[0].w/3., far=f.lit[2].w, low=f.base.y, away;
+    float up=saturate(4.*d.y+.5), cloud=f.lit[0].w/3., low=f.base.y;
     if(up<=0.) return 0.;
-    float light=f.base.w*flashAlong(0.,d,0.,far,f.base.xyz,f.foot.xyz,1e4,away); light*=exp(-f.color.w*away);
-    light+=cloud*flashAlong(0.,d,0.,far,f.lit[0].xyz,f.lit[1].xyz,1e6,away)*exp(-f.color.w*away);
-    light+=cloud*flashAlong(0.,d,0.,far,f.lit[1].xyz,f.lit[2].xyz,1e6,away)*exp(-f.color.w*away);
-    light+=cloud*flashAlong(0.,d,0.,far,f.lit[2].xyz,f.base.xyz,1e6,away)*exp(-f.color.w*away);
+    float light=f.base.w*flashPart(f,d,f.base.xyz,f.foot.xyz,1e4);
+    light+=cloud*(flashPart(f,d,f.lit[0].xyz,f.lit[1].xyz,1e6)+flashPart(f,d,f.lit[1].xyz,f.lit[2].xyz,1e6)+flashPart(f,d,f.lit[2].xyz,f.base.xyz,1e6));
     light*=f.lit[1].w;
     if(low>0.) {
         float flat=length(d.xz), run=flat/max(.001,d.y); float2 way=flat>1e-4 ? d.xz/flat : float2(1,0);
