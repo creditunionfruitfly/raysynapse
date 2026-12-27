@@ -94,18 +94,18 @@ Far shadows cost less than 0.1 ms a frame on an RTX 4090, [on both players](prog
 ## Limits
 
 - **Raster pipelines only.** DXR traces the sun itself.
-- **Beyond `sunDistance` only what stands still has a shadow.** A character or a car has none there. Something that moves without `style.moves` draws both far maps again in every frame it moves.
+- **Beyond `sunDistance` only what stands still has a shadow.** A character or a car has none there. Something that moves without `style.moves` draws both far maps again every frame.
 - **Far shadows are coarse.** At a reach of 320 m a texel is 0.4 m wide, and 0.8 m beyond 160 m. A post or a narrow step in a wall is lost there.
 - **A camera that moves still draws the pages of the sun in full.** `movingShadows` helps them while the camera rests, and the pages of lamps always. Something that moves without `style.moves` draws its pages in full too.
 - **Low draws one sun map** in a box around `Effects::center`, `Effects::extent` metres wide. So does a pipeline without pages. Shadows end at the edge of that box.
 - **A surface almost along the sun's rays** can shade itself a little, up to about 1° off them. A roof closer above it than 32 shadow texels, 3 m where a texel is 10 cm, can let some sun through. Use more cascades or a shorter `sunDistance`.
 - **A slight leak and a few specks remain**, mostly on curved terrain under a low sun, which can also leave a dashed pattern on a kerb. Give thin blockers a thickness.
 - **Edges show steps** of one texel where a caster touches the surface it shades, such as a post on the ground. Bodies with a skeleton, [skin](skin.md) and [cloth with sheen](surfaces.md) get a soft edge there. [Contact shadows](contact-shadows.md) draw a sharp one.
-- **The sun's width follows the single map.** Soft edges use `Effects::penumbra` divided by the pipeline's `shadowResolution`, even when only the pages are read. If you make that map smaller, scale `penumbra` by the same factor or far shadows get softer. The starter does this in `raster::frame`.
+- **The sun's width follows the single map.** Soft edges use `Effects::penumbra` divided by the pipeline's `shadowResolution`, even when only the pages are read. If you make that map smaller, scale `penumbra` with it, as `raster::frame` in the starter does.
 - **Without `sunDistance` shadow pages cover the whole scene.** On wide land a texel is then metres wide.
-- **Very high land in one model** leaves a gap between a foot and its shadow: with mountains of 3 km 2 cm under a sun at 35°, 23 cm at 3°. Cut it into pieces.
-- **The cascades fit the camera, not the content.** A camera whose far plane is closer than `sunDistance` uses the far plane.
-- **An orthographic view gets one cascade** whatever `cascades` says, because it is as wide at every depth.
+- **Very large or high land in one model** leaves a gap between a foot and its shadow. Cut it into models up to 6 km wide, or keep every triangle below that and leave out detail levels. Stay near the origin and move the world: shadows start 3 cm later at 32 km and 10 cm at 100 km.
+- **The cascades fit the camera, not the content.** A far plane closer than `sunDistance` ends them.
+- **An orthographic view gets one cascade** whatever `cascades` says.
 - **A sun that crosses straight overhead** makes the edge steps jump once. Keep a time-of-day sun 3° off the zenith.
 - `sunDistance` needs `directional = true` and does not work with `refineDirectional`. `Effects::extendSunReceivers` rejects directional pages.
 - A pipeline with `Quality::alternateRaster` shares its page pool between profiles. Fit it at setup with `Quality::sunCascades` and `Quality::sunDistance`, and switch between frames with `pipeline.selectRaster(profile, 3, 40, 512)`. A smaller page size replaces the pool, so memory follows the size in use.

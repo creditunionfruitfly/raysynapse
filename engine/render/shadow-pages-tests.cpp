@@ -963,8 +963,25 @@ float span(const glm::mat4& face) {
     return 1 / glm::length(vec3(face[0][2], face[1][2], face[2][2]));
 }
 
-// A post on flat land that is one draw, `land` metres wide. Two wide maps follow the cascades.
-Fitted landScene(float land, float elevation) {
+// Gives a draw the triangles of a level grid over its box.
+void mesh(Fitted& f, uint32_t id, uint32_t cells) {
+    auto& draw = f.scene.draws[id];
+    const auto first = uint32_t(f.scene.vertices.size());
+    for (uint32_t i = 0; i <= cells; ++i)
+        for (uint32_t j = 0; j <= cells; ++j) {
+            const vec3 at(float(j) / float(cells), 1, float(i) / float(cells));
+            f.scene.vertices.push_back({draw.minimum + (draw.maximum - draw.minimum) * at});
+        }
+    draw.firstIndex = uint32_t(f.scene.indices.size()), draw.indexCount = 6 * cells * cells;
+    for (uint32_t i = 0; i < cells; ++i)
+        for (uint32_t j = 0; j < cells; ++j) {
+            const auto a = first + i * (cells + 1) + j, b = a + cells + 1;
+            f.scene.indices.insert(f.scene.indices.end(), {a, b, a + 1, a + 1, b, b + 1});
+        }
+}
+
+// A post on flat land that is one draw, `land` metres wide, in `cells` by `cells` pieces. Two wide maps follow the cascades.
+Fitted landScene(float land, float elevation, uint32_t cells = 64) {
     Fitted f;
     f.scene = {};
     f.instances.clear();
@@ -972,6 +989,7 @@ Fitted landScene(float land, float elevation) {
     f.scene.materials.emplace_back();
     f.add({-land / 2, -.1f, -land / 2}, {land / 2, 0, land / 2});
     f.add({2.5f, 0, -4}, {2.7f, 4, -3.8f});
+    mesh(f, 0, cells);
     const float up = glm::radians(elevation);
     f.sun = glm::normalize(vec3(std::cos(up) * .37f, std::sin(up), std::cos(up) * .93f));
     f.options.sunReach = 400;
@@ -1036,6 +1054,110 @@ void fittedLand() {
     require(kept > 1000 && moved > 1000, ("This walk shows nothing: " + std::to_string(kept) + " kept, " + std::to_string(moved) + " moved").c_str());
 }
 
+// A map takes the piece in its column only from a draw whose triangles are known and none longer than LONGEST. Every
+// other draw counts with its whole box.
+void fittedPieces() {
+    const auto maps = [](Fitted& f) {
+        f.build();
+        std::vector<glm::mat4> out;
+        for (uint32_t i = 0; i < 6; ++i)
+            out.push_back(f.face(i));
+        return out;
+    };
+    auto quad = landScene(400000, 20, 1), grid = landScene(400000, 20);
+    const auto whole = maps(quad), pieces = maps(grid);
+    const float slope = std::cos(glm::radians(20.f));
+    for (uint32_t i = 0; i < 6; ++i) {
+        require(span(whole[i]) > 200000 * slope, "One quad does not count with its whole box");
+        require(span(pieces[i]) < 20000, "Land in pieces counts with its whole box");
+    }
+    const auto counts = [&](const char* what, const std::vector<glm::mat4>& expected, auto change) {
+        auto f = landScene(400000, 20);
+        change(f);
+        require(maps(f) == expected, what);
+    };
+    counts("One wide triangle among small ones went unseen", whole, [](Fitted& f) {
+        f.scene.indices.insert(f.scene.indices.end(), {0, 64, 4224});
+        f.scene.draws[0].indexCount += 3;
+    });
+    counts("Pieces of 12.5 km count as small", whole, [](Fitted& f) { mesh(f, 0, 32); });
+    counts("Triangles that nobody has count as small", whole, [](Fitted& f) { f.scene.indices.resize(100); });
+    counts("A corner that nobody has counts as small", whole, [](Fitted& f) { f.scene.vertices.resize(100); });
+    counts("A draw without triangles counts as small", whole, [](Fitted& f) { f.scene.draws[0].indexCount = 0; });
+    counts("A draw with detail levels counts as small", whole, [](Fitted& f) {
+        static constexpr std::array levels{engine::render::MeshLevel{0, 24576, 0}, engine::render::MeshLevel{0, 6, 9}};
+        f.states[0].levels = levels;
+    });
+    counts("A draw with other triangles counts as small", whole, [](Fitted& f) { f.states[0].otherTriangles = true; });
+    {
+        auto f = landScene(400000, 20);
+        f.states[0].padding = .1f;
+        require(span(maps(f)[0]) > 200000 * slope, "A draw that something may bend counts as small");
+    }
+    {
+        auto f = landScene(400000, 20);
+        f.states[0].dynamic = true;
+        const auto bent = maps(f); // The two wide maps hold only what rests.
+        require(std::equal(whole.begin(), whole.begin() + 4, bent.begin()), "A deforming draw counts as small");
+    }
+    // DrawStyle::firstIndex: what the draw shows counts, and not what else it has.
+    counts("The chosen triangles were not read", pieces, [](Fitted& f) {
+        const auto first = uint32_t(f.scene.indices.size());
+        f.scene.indices.insert(f.scene.indices.end(), {0, 64, 4224});
+        f.states[0].firstIndex = 0, f.states[0].indexCount = first;
+        f.scene.draws[0].indexCount += 3;
+    });
+    // A box no longer than LONGEST needs no look at its triangles.
+    auto small = landScene(6000, 20, 1), narrow = landScene(6000, 20);
+    require(maps(small) == maps(narrow), "Land within the limit was read");
+    // Land that moves or turns keeps its answer. The wide triangle that comes in unannounced shows that nobody reads again.
+    auto f = landScene(400000, 20);
+    f.states[0].moves = true;
+    maps(f);
+    f.scene.indices[2] = 4224;
+    for (int i = 1; i < 50; ++i) {
+        f.instances[0].world = glm::rotate(glm::translate(glm::mat4(1), vec3(3.f * float(i), 0, 0)), .01f * float(i), vec3(0, 1, 0));
+        for (const auto& map : maps(f))
+            require(span(map) < 20000, "Land that moves was read again");
+    }
+    // Scale counts, and a new revision asks for another look.
+    f.instances[0].world = glm::scale(glm::mat4(1), vec3(1.01f));
+    require(span(maps(f)[0]) > 200000 * slope, "The scale of a draw does not count");
+    f.instances[0].world = glm::mat4(1);
+    require(span(maps(f)[0]) < 20000, "Land at its own size again does not count as small");
+    ++f.states[0].revision;
+    require(span(maps(f)[0]) > 200000 * slope, "Another mesh kept the answer of the last");
+}
+
+// Far from the origin every map allows more, evenly, and near it exactly Options::bias.
+void farOffset() {
+    const auto offset = [](Fixture& f, float away) {
+        f.view.eyeTime = {.6f * away, 0, -.8f * away, 1};
+        f.build();
+        return std::bit_cast<float>(f.set.words()[2]);
+    };
+    Fixture f;
+    f.build();
+    const std::vector<uint32_t> near(f.set.words().begin(), f.set.words().end());
+    for (const float away : {1.f, 100.f, 500.f}) {
+        require(offset(f, away) == f.options.bias, "The offset grows near the origin");
+        require(std::ranges::equal(near, f.set.words()), "The place of the camera changes the maps of lamps");
+    }
+    require(std::abs(offset(f, 64000) - .0610f) < .0001f, "Wrong offset 64 km from the origin");
+    float last = offset(f, 1000);
+    for (float away = 1100; away < 100000; away += 100) {
+        const float now = offset(f, away);
+        require(now > last && now - last < .0001f, "The offset jumps on the way out");
+        last = now;
+    }
+    f.options.bias = .2f;
+    require(offset(f, 64000) == .2f, "A larger Options::bias does not hold");
+    // The sun's maps fitted to a view take the same number from its camera.
+    auto wide = landScene(400000, 35);
+    wide.camera.eye += glm::vec3(38400, 0, -51200);
+    wide.build();
+    require(std::abs(std::bit_cast<float>(wide.set.words()[2]) - .0610f) < .0001f, "The sun has another offset");
+}
 // No part of a caster or a receiver in the column of a map may lie outside its depth. Random boxes under random suns,
 // from a pebble to a mountain, some of them turned, and random lines along the sun through each map and its guard band:
 // both ends of the piece of a line that lies in a box have to be in the map.
@@ -1064,6 +1186,10 @@ void fittedColumn() {
             const vec3 side(std::round(any(-1.5f, 1.5f)), std::round(any(-1.5f, 1.5f)), std::round(any(-1.5f, 1.5f)));
             const vec3 at = f.camera.eye + side * half[i] + std::exp(any(0, 6)) * vec3(any(-1, 1), any(-.3f, .3f), any(-1, 1));
             const auto id = f.add(-half[i], half[i]);
+            // Small triangles, so that the large boxes count with a piece as well.
+            f.scene.vertices.resize(3);
+            f.scene.indices = {0, 1, 2};
+            f.scene.draws[id].firstIndex = 0, f.scene.draws[id].indexCount = 3;
             if (i == 2)
                 f.instances[id].world = glm::rotate(glm::mat4(1), any(0, 3), glm::normalize(vec3(any(-1, 1), 1, any(-1, 1))));
             f.instances[id].world[3] = glm::vec4(at, 1);
@@ -1934,6 +2060,8 @@ int main(int argc, char** argv) try {
     fittedSnapping();
     fittedReach();
     fittedLand();
+    fittedPieces();
+    farOffset();
     fittedColumn();
     fittedErrors();
     fittedSeams();

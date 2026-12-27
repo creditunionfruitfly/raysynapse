@@ -1216,7 +1216,7 @@ class Pipeline final {
                 outlined.push_back({id, style.outline, style.padding});
             if (!casters.empty())
                 casters[id] = {visible, style.castsShadow, style.padding, id >= firstDynamic, 0, style.firstIndex, style.indexCount, style.moves,
-                               style.levels, style.levelShift, style.levelError};
+                               style.levels, style.levelShift, style.levelError, style.clusters != render::clusters::NONE};
             if (!choices.empty()) {
                 // A shader may move clusters when its material says how far.
                 const bool moves = motion.moves(material.shader), told = !moves || (motion.movesClusters(material.shader) && material.displacement > 0);

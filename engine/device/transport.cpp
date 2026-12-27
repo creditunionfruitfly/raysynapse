@@ -1111,7 +1111,7 @@ void Pipeline::prepareShadows(Packet& packet, const Lighting& light, const Effec
     for (unsigned i = 0; i < packet.casters.size(); ++i)
         if (packet.motion.moved(i)) {
             packet.casters[i].revision += detail::VertexMotion::revision(packet.view.eyeTime.w);
-            packet.casters[i].moves = true;
+            packet.casters[i].moves = packet.casters[i].otherTriangles = true;
         }
     const bool active = effects.shadows && effects.measurement != Measurement::illuminance;
     if (active && !pagesSelected) {

@@ -25,6 +25,13 @@ constexpr float OWN = .85f;
 // step. So WIDE times the reach is enough half width for the shadow to be whole out to the reach.
 constexpr uint32_t WIDE_MAPS = 2;
 constexpr float WIDE_FADE = .9f, WIDE = 1.25f;
+// Positions keep 24 bits, so a pixel far from the origin is no longer where its map has it, and the plane that the
+// filter takes from neighbouring pixels tilts. Eight to sixteen steps of rounding cover both: 3 cm at 32 km.
+constexpr float ROUNDING = 0x1p-20f;
+// A fitted sun map takes only the piece of a large box in its column, while no triangle is longer than this along an
+// axis of its draw, in metres. Land in pieces of this size stayed clean as far as 100 km from the origin. One quad of
+// 400 km got stripes under a sun at 10 degrees and less, so a draw with a longer triangle counts with its whole box.
+constexpr float LONGEST = 6250;
 
 // One array, one live table, a staging table per frame and one 256-byte
 // draw constant per layer per frame. Excludes SDK allocator alignment.
@@ -42,7 +49,8 @@ struct Options {
     bool directional = false, point = false; // Existing directional and legacy point light.
     uint32_t divisions = 2, cascades = 2;
     bool cache = true, allPages = false;
-    float bias = .0005f;      // Minimum receiver offset in metres.
+    // Least receiver offset in metres. Far from the origin it grows with the camera's distance, by ROUNDING.
+    float bias = .0005f;
     float pointRadius = .01f; // Legacy point emitter radius for soft shadows only.
     // Finest to coarsest. Zero inherits divisions. This leaves local
     // projections independent of the directional screen-space footprint.
@@ -170,6 +178,8 @@ struct State {
     std::span<const MeshLevel> levels{};
     uint32_t levelShift = 0;
     float levelError = 0;
+    // Maps draw it with other triangles than Scene has: from clusters, or moved by a shader. See LONGEST.
+    bool otherTriangles = false;
 };
 
 struct Stats {
@@ -280,6 +290,10 @@ struct Stamp {
     uint32_t levelCount, levelShift;
     float levelError;
     bool operator==(const Stamp&) const = default;
+    [[nodiscard]] bool sameTriangles(const Stamp& other) const {
+        return firstIndex == other.firstIndex && indexCount == other.indexCount && chosenIndex == other.chosenIndex &&
+               chosenCount == other.chosenCount && revision == other.revision;
+    }
 };
 struct Object {
     Stamp stamp;
@@ -287,6 +301,10 @@ struct Object {
     bool receiver, caster, dynamic, moves;
     bool shown, rests; // Visible to some camera, and neither dynamic nor marked as moving.
     float stretch; // Of its world transform. Zero without levels.
+    bool other;    // A map may draw triangles that Scene does not hold.
+    // Along each axis of the draw the longest side of a triangle, in its own units, so that a move changes nothing.
+    // Negative until a map asks.
+    glm::vec3 longest{-1};
 };
 // The simplest version whose error stays below the caster's limit in texels of this page. It depends on
 // the page and the caster alone, so a page that both leave as they are never has to draw again.
@@ -307,6 +325,40 @@ inline Draw version(Draw draw, const Object& object, const ErrorScale& texels) {
         draw.indexCount = level.indexCount;
     }
     return draw;
+}
+// Infinite for triangles that the scene does not hold.
+inline glm::vec3 longest(const Scene& scene, const Draw& draw) {
+    constexpr glm::vec3 unknown(std::numeric_limits<float>::infinity());
+    const auto count = scene.indices.size();
+    if (draw.indexCount < 3 || draw.firstIndex > count || draw.indexCount > count - draw.firstIndex)
+        return unknown;
+    glm::vec3 sides(0);
+    for (auto at = scene.indices.begin() + draw.firstIndex, end = at + draw.indexCount / 3 * 3; at != end; at += 3) {
+        if (std::max({at[0], at[1], at[2]}) >= scene.vertices.size())
+            return unknown;
+        const auto &a = scene.vertices[at[0]].position, &b = scene.vertices[at[1]].position, &c = scene.vertices[at[2]].position;
+        sides = glm::max(sides, glm::max(a, glm::max(b, c)) - glm::min(a, glm::min(b, c)));
+    }
+    return sides;
+}
+// Whether a triangle may be longer than LONGEST. It reads the triangles of a large draw once.
+inline bool coarse(const Scene& scene, const Draw& draw, Object& object) {
+    const auto& half = object.bounds.half;
+    if (2 * std::max({half.x, half.y, half.z}) <= LONGEST)
+        return false;
+    if (object.other)
+        return true;
+    if (object.longest.x < 0) {
+        const auto& stamp = object.stamp;
+        auto drawn = draw;
+        if (stamp.chosenCount)
+            drawn.firstIndex = stamp.chosenIndex, drawn.indexCount = stamp.chosenCount;
+        object.longest = longest(scene, drawn);
+    }
+    for (int axis = 0; axis < 3; ++axis)
+        if (!(object.longest[axis] * glm::length(glm::vec3(object.stamp.world[axis])) <= LONGEST * 1.0001f)) // Rounding of a turn.
+            return true;
+    return false;
 }
 // Old and new bounds are separate. A moved or removed caster cannot be
 // lost by testing only its latest position against a persistent shadow.
@@ -656,14 +708,18 @@ inline void Set::gather(const Scene& scene, std::span<const Instance> instances,
                 edits.push_back({box, uint32_t(i), dynamic, updateReceiver && receiver, updateCaster && caster, true,
                                  moves, rests});
         }
-        if (!same)
+        if (!same) {
+            if (!stamp.sameTriangles(object.stamp))
+                object.longest = glm::vec3(-1);
             object.stamp = stamp, object.stretch = levelled ? float(ErrorScale::stretch(inst.world)) : 0;
+        }
         object.bounds = box;
         object.receiver = receiver;
         object.caster = caster;
         object.dynamic = dynamic;
         object.moves = moves;
         object.shown = state.visible;
+        object.other = levelled || dynamic || state.padding > 0 || state.otherTriangles;
         object.rests = rests;
     }
 }
@@ -1067,7 +1123,8 @@ inline void Set::build(uint32_t count, uint32_t pageSize, const Options& options
     pending.clear();
     changes.clear();
     selection = {};
-    header(divisions, options.bias, sources.size());
+    const auto viewer = camera ? camera->eye : glm::vec3(view.eyeTime);
+    header(divisions, std::max(options.bias, glm::length(viewer) * ROUNDING), sources.size());
     if (options.directional) {
         if (!finite(toSun) || !(glm::length(toSun) > 1.e-6f) || !finite(focus) ||
             !(extent >= .001f && std::isfinite(extent)))
@@ -1101,7 +1158,8 @@ inline void Set::build(uint32_t count, uint32_t pageSize, const Options& options
                 // and every receiver in the column away from it, so no receiver inside the
                 // square leaves the cascade by depth.
                 float top = radius, low = radius;
-                for (const auto& obj : objects) {
+                for (size_t id = 0; id < objects.size(); ++id) {
+                    auto& obj = objects[id];
                     // A wide map asks for what rests, seen or not, so that turning or a body changes nothing.
                     const bool caster = obj.caster && (obj.rests || !wide);
                     const bool receiver = wide ? obj.shown && obj.rests : obj.receiver;
@@ -1117,7 +1175,8 @@ inline void Set::build(uint32_t count, uint32_t pageSize, const Options& options
                     float over = at.z + half.z - middle.z, under = middle.z - (at.z - half.z);
                     if (!(caster && over > top) && !(receiver && under > low))
                         continue;
-                    if (std::abs(at.x - middle.x) + half.x > column || std::abs(at.y - middle.y) + half.y > column) {
+                    if ((std::abs(at.x - middle.x) + half.x > column || std::abs(at.y - middle.y) + half.y > column) &&
+                        !coarse(scene, scene.draws[id], obj)) {
                         // Land goes on for kilometres outside the column. Each pair of faces of a box ends every
                         // line along the sun, so the nearest end over the column holds for what is in it.
                         const auto from = obj.bounds.center - foot, reach = h + spread;

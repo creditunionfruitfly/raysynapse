@@ -37,7 +37,7 @@ Notable changes to the RaySynapse developer preview are recorded here.
 - A build on Windows failed with "The system cannot execute the specified program" when a game had several hundred shader programs, as one with many materials under a sky has. They are now copied a hundred at a time.
 - In a browser the shadows of dense models from [virtual geometry](docs/virtual-geometry.md) were too coarse in the first frame that drew them. They now begin with the detail of every other frame.
 - Shape keys now count as motion for [bodies posed on the graphics card](docs/stage.md#pose-crowds-on-the-gpu). The renderer used to see only the joints move. In our test scene the picture that is smoothed over frames comes a little closer to the one without smoothing.
-- [Sun shadows](docs/sun-shadows.md) begin at the foot of a thing again when the land under it is one very wide model. On land 400 km wide the shadow of a post began 70 cm behind it, and sun came through the roof of a closed room.
+- [Sun shadows](docs/sun-shadows.md) begin at the foot of a thing again when the land under it is one very wide model with no triangle longer than 6 km. On land 400 km wide the shadow of a post began 70 cm behind it, and sun came through the roof of a closed room. Tens of kilometres from the origin, bare ground no longer gets stripes in the light of the sun or of a lamp.
 
 ## [0.1.0-alpha.11](https://github.com/georgevibing/raysynapse/releases/tag/v0.1.0-alpha.11) · 2026-12-26
 
