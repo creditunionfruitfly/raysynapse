@@ -513,6 +513,17 @@ To pose only what a frame reads, the renderer looks through the triangles of eac
 
 The six runs after that, with simpler versions between them: 5.5, 5.5, 5.6, 5.8, 6.4 and 12.1 ms. The 12.1 came at frame 221, long after the crowd. Simpler versions took 3.6, 3.8, 3.9, 4.5, 7.7 and 8.6, so 4.2 in the median. **What is left** is mostly the list of triangles, 2.1 ms in a frame of its own. That is 1.5 ms more than with simpler versions in the worst frame. A slower processor takes several times as long, and none has been measured.
 
+**Making the list cheaper was looked at and left.** A small program outside the renderer made buffers on the same computer on 27 December 2026, 40 of each kind in turns, twice:
+
+| | Median on the processor in ms |
+|---|---:|
+| 71 MiB, as the renderer makes it | 2.58 and 2.44 |
+| 71 MiB, not cleared (`D3D12_HEAP_FLAG_CREATE_NOT_ZEROED`) | 2.62 and 2.43 |
+| 12 MiB, as the renderer makes it | 0.75 and 0.79 |
+| 2 MiB, as the renderer makes it | 0.47 and 0.45 |
+
+Leaving out the clearing saves the processor nothing, so it stays. On another thread the 71 MiB take as long, 2.7 ms, but a thread that submits small frames meanwhile takes 0.45 ms for its slowest one and not 2.99. That was measured in one run. It would need a thread and one more state in which clusters wait, for one frame of a scene that stays far below the 16.7 ms of 60 frames a second here. If a slower computer shows a visible jerk, this is the way to try.
+
 - **After a cut nothing is spread,** so no view waits longer there than before. The same goes for a scene in which still models come from clusters.
 - **Where one of these buffers finds no memory,** the tree and the pool stay for the next try, the list of triangles goes, and simpler versions draw.
 
