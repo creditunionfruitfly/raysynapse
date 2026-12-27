@@ -482,7 +482,6 @@ void Pipeline::prepareDiffuse(Packet& packet, const Lighting& lighting, const Ef
     const auto tiles = base + unsigned(words.size()) - start;
     words[start + 4] = tiles;
     words[start + 10] = unsigned(contiguous) | (simple && emitters == 1 ? 2u : 0u) | (coarse ? 4u : 0u);
-    packet.diffuseField = 0;
     // What the sun reaches changes all the time while clouds move. Once they stand still, their maps settle for a while. A wide
     // ground takes the shade near the camera, so a walk below clouds that stand still changes it too.
     const auto& heaven = effects.openSky;

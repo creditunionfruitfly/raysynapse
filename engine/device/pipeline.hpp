@@ -1618,7 +1618,8 @@ class Pipeline final {
         output.temporal.radialCoverage = radialWidths && scale != TemporalScale::off && activeRaster.sceneSamples == 1;
         output.temporal.splitCoverage = stripWidths && !output.temporal.radialCoverage && scale != TemporalScale::off &&
                                         activeRaster.sceneSamples == 1 && !effects.continuousLighting;
-        output.diffuseOffset = output.diffuseCells = output.distantWord = 0;
+        // No probe passes until this draw supplies a field. Preparation can be skipped or find no receivers.
+        output.diffuseOffset = output.diffuseCells = output.diffuseField = output.distantWord = 0;
         output.diffuseReuse = output.diffuseLimited = false;
         output.diffuseUpload = {};
         if (diffuse) {

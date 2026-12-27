@@ -41,7 +41,7 @@ Set these fields in `fx.ambientOcclusion`. Start with `medium` for a walking cha
 
 [Probes](indirect-light.md#light-a-level-with-probes) stand 0.75 m apart, so a ball or a table leg casts no shadow in their light. Set `.quality = engine::gpu::OcclusionQuality::traced` to add it. Rays through the scene's meshes find what is close to a surface and how much of each glowing panel it sees. Objects outside the picture count too.
 
-It needs `Quality::diffuseGrid` and `DiffuseLight::probes`. Without them the same setting draws as `high`. Read `Pipeline::occlusionTraced()` after a draw to see which one ran. `radius` has no effect on rays. In the [light room](../examples/light-room/README.md) press **6** three times and look under the sphere.
+It needs `Quality::diffuseGrid` and active probes. Keep `fx.ambientOcclusion` enabled and set `fx.indirect = 0` or `fx.diffuseLight = engine::gpu::DiffuseLight::off` to fall back to `high` in the same view. Restore `DiffuseLight::probes` and a positive indirect strength to trace again. Read `Pipeline::occlusionTraced()` after each draw to see which one ran. `radius` has no effect on rays. In the [light room](../examples/light-room/README.md) press **6** three times and look under the sphere.
 
 ### What it darkens
 

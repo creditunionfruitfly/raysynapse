@@ -255,6 +255,16 @@ In the browser the whole frame of the yard with lamp shadows takes 1.139 ms in p
 
 **What is left.** Materials with [lobes](surfaces.md) and the shadows of lamps still look at the middle of the pixel. Steep ground under a high sun is [parked](roadmap.md#parked-issues).
 
+## Stop traced contact when probes turn off
+
+27 December 2026 · [Ambient occlusion](ambient-occlusion.md#cost) · Rendering P4.1
+
+On cc779d7f, the same view could report diffuse light off while `occlusionTraced()` and `lightPoints().probes` still returned true. Both switching the mode off and setting indirect strength to zero reproduced it in a separate Direct3D 12 caller on an RTX 4090. The floor went dark correctly. The stale flags still selected work that needed the previous probe field.
+
+The draw now clears its probe pass count before preparing diffuse light, including when that step is skipped or finds no nearby geometry. Run [the indirect checks](../examples/kit-check/README.md#indirect-light). Keep ambient occlusion enabled. Check mode off, zero indirect strength and every visible draw excluded from bounce light. Expect high screen-space contact on each off frame and traced contact on all three restarts. A dark floor alone cannot detect this error.
+
+The fix on cc779d7f passed on an RTX 4090 in Direct3D 12 with the debug layer and in Chromium WebGPU. The two players each wrote 3,349 pictures. In all three cases both stopped reading probes and tracing rays on the first disabled frame. Screen-space contact still used light points. The floor patch was zero green codes when disabled and 131.09 to 131.10 after restarting. Both wall steps stayed under three codes. The first restart checks path selection and the return of indirect light. The next frame reads the new contact field. The [stripes when changing the ray path](#size-contact-buffers-for-the-active-ray-path) are separate and remain open.
+
 ## Size contact buffers for the active ray path
 
 27 December 2026 · [Ambient occlusion](ambient-occlusion.md#cost) · Rendering P4.1
