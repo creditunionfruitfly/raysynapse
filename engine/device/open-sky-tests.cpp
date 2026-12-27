@@ -1513,6 +1513,24 @@ void clouds() {
     expect(!work.clouds.on && !work.clouds.coming && !memory(), "the memory of clouds that are long gone comes back");
     sky.clouds.cover = 1;
     expect(wait(60) && work.clouds.on && memory() > 0, "clouds come again");
+    {
+        // A window that was larger leaves the pictures that all views share as large as they were, until another tier.
+        const auto settled = [&](glm::uvec2 size) {
+            for (int i = 0; i < 100; ++i)
+                step(0, size);
+            return memory();
+        };
+        const auto anew = [&](glm::uvec2 size) {
+            sky.tier = render::SkyTier::low, settled(size);
+            sky.tier = render::SkyTier::medium;
+            return settled(size);
+        };
+        const auto first = anew({640, 360}), large = settled({1280, 720}), again = settled({640, 360});
+        expect(first < again && again < large, "a smaller window gives most of its memory back");
+        for (int i = 0; i < 4; ++i)
+            expect(settled({1280, 720}) == large && settled({640, 360}) == again, "new sizes of the window add nothing");
+        expect(anew({640, 360}) == first, "and another tier gives back the rest");
+    }
     held = 1;
     step(0, {1280, 720}, true);
     expect(work.clouds.marched && work.clouds.carried() == glm::vec2(0), "the air can hold the rain of a closed sky");
