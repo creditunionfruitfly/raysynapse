@@ -28,11 +28,12 @@ enum class Level { low, medium, high };
 struct Stage {
     const char* name;
     Level level;
-    unsigned page; // Quality::pageSize, which lamps and sun cascades share.
+    unsigned page;        // Quality::pageSize, which lamps and sun cascades share.
+    unsigned contact = 4; // ContactShadows::lamps, where the level draws contact shadows at all.
 };
 inline constexpr Stage stages[]{{"Low, pages of 256", Level::low, 256},      {"Low, pages of 512", Level::low, 512},
-                                {"Medium, pages of 512", Level::medium, 512}, {"Medium, pages of 1024", Level::medium, 1024},
-                                {"High, pages of 1024", Level::high, 1024}};
+                                {"Medium", Level::medium, 1024},      {"Medium, contact shadows of the sun alone", Level::medium, 1024, 0},
+                                {"High", Level::high, 1024}};
 struct Case {
     const char* name;
     unsigned lamps, shadows; // How many are lit, and how many of them have shadows.
@@ -56,6 +57,7 @@ struct Yard {
     render::Scene scene;
     std::unique_ptr<gpu::Pipeline> pipeline;
     Level level = Level::low;
+    unsigned contact = 4;
     std::vector<unsigned> balls; // Draws, one for each lamp.
     std::vector<glm::vec3> homes;
     float time = 0;
@@ -90,7 +92,7 @@ struct Yard {
     }
     void open(const std::filesystem::path& shaders, unsigned stage, bool timed) {
         const auto& s = stages[stage];
-        level = s.level;
+        level = s.level, contact = s.contact;
         pipeline.reset(); // One for each window.
         const bool low = level == Level::low;
         gpu::Quality q{.shadowResolution = low ? 512u : 1024u, .photometric = true};
@@ -160,6 +162,7 @@ struct Yard {
         light.clear = {.004f, .006f, .012f, 1};
         gpu::Effects e{.extent = 20, .indirect = 0, .reflections = 0, .samples = 1};
         e.contactShadows.enabled = level != Level::low;
+        e.contactShadows.lamps = contact;
         const render::ViewInput view{.camera = {{0, 1.7f, 7}, glm::normalize(glm::vec3(turn, -.09f, -1)), .9f, float(size.x) / size.y, .1f, 100},
                                .width = size.x, .height = size.y, .time = time, .sampling = sampling};
         pipeline->draw(view, light, e);

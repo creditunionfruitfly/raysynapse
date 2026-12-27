@@ -266,7 +266,7 @@ A host that never calls these functions keeps the original path and never loads 
 - **Every view draws again.** Each `renderTo` repeats the directional light pass, the scene and the resolve. A 480 × 720 view of one character is [a small part of a frame](progress.md#show-a-live-view-in-the-hud). Shrink or refresh larger views less often first. [FramePacer and scaledTarget](../engine/device/pacing.hpp) help choose a size.
 - **First use.** The first `setTargets` loads the HUD program and allocates the images, so call it while loading. On Windows each changed set waits for the GPU.
 - **HUD.** Consecutive calls with the same source share one draw. A quad uploads 96 bytes a frame. `displayStats()` reports the last frame.
-- **Spotlight shadows.** A 512 px page is 1 MiB of depth. A reserved pool selects a larger surface shader for every view, even with no light chosen, so leave `shadowPages` at zero when you do not need it. See [Night Shift's measured cost](progress.md#cast-spotlight-shadows-in-every-view).
+- **Spotlight shadows.** A 512 px page is 1 MiB of depth. A reserved pool gives every view a larger surface shader, even with no light chosen, so leave `shadowPages` at zero unless you need it. On Direct3D 12 it can [save time](progress.md#what-the-shadows-of-lamps-cost).
 
 <a id="memory-and-speed"></a>
 

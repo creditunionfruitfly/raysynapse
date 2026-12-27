@@ -52,6 +52,33 @@ In the browser the whole frame of the yard with lamp shadows takes 1.139 ms in p
 
 **Copies in the page, tried once and left out.** Two whole runs with 10 ms of copies between the frames gave each row four times. The rows without shadows and those at Low then agreed within 0.01 ms. But the rows with contact shadows of lamps, and at Medium also those with moving things or eight shadows, lay up to 0.05 ms from their middle and rose by up to 0.1 ms with twice the copies. With contact shadows of lamps they read about 0.1 ms more than without copies. The limit was 3% or 0.02 ms, and copies must not change what a row says. Why these rows wait was not looked into. On Windows, with copies between the frames, one spotlight with contact shadows takes 0.20 ms at Medium and 0.12 without them.
 
+## How many lamps may cast a shadow at Low and Medium
+
+27 December 2026 · [Shadows of lamps in every view](display.md#cast-spotlight-shadows-in-every-view), [contact shadows](contact-shadows.md#light-a-scene-with-lamps) · RTX 4090 · **Open: not measured on a laptop yet**
+
+**Outcome.** A suggestion and no changed default. The starter gives its lamps no shadows today. The aim is about 2 ms for the shadows of all lamps on a MacBook Air.
+
+| Level | Suggestion | Expected on a MacBook Air M5 |
+|---|---|---:|
+| Low, up to 1280 × 720 | One spotlight with a shadow, no contact shadows | 0.5 to 1.5 ms |
+| Medium, up to 1920 × 1080 | One spotlight with a shadow, `ContactShadows::lamps = 0` | 1.2 to 3.4 ms |
+| High | As now: contact shadows for up to four lamps | Not for a laptop |
+
+**Where the numbers come from.** The shadow of one spotlight in District took 1.2, 1.4 and 3.4 ms on that computer at Medium, walking, turning and in the busiest view, [on 22 December 2026](#what-the-shadows-cost-before-the-next-stage). The soft filter has become cheaper since, so this is more likely too high than too low. Low draws 0.44 times the pixels. The rest follows from the rows of `kit-check --lamps-cost` on the RTX 4090, Direct3D 12, what the shadows add in ms at 1920 × 1080:
+
+| | Low | Medium, contact shadows of the sun alone | Medium |
+|---|---:|---:|---:|
+| 1 spot of 4 | 0.11 | 0.12 | 0.20 |
+| 2 spots of 4 | 0.14 | 0.15 | 0.28 |
+| 4 spots | 0.17 | 0.18 | 0.40 |
+| 1 round lamp of 2 | 0.14 | 0.16 | 0.24 |
+
+- **Contact shadows of lamps** cost as much as two thirds of a map again for one spot, and more than the maps for four. So they are the first thing to leave out at Medium.
+- **A second spotlight** adds a quarter in this table, but 60 to 80% in the browser, where one takes 0.05 ms and two 0.08 to 0.09. On the laptop that could be more than 2 ms at both levels.
+- **The size of a page** changes the memory alone. One page takes 1 MiB with 512 texels a side and 4 MiB with 1,024.
+
+**What decides it.** `node examples/kit-check/laptop.mjs` on a MacBook Air, with the row *Medium, contact shadows of the sun alone*. If one spotlight takes more than 2 ms at Medium there, only Low keeps the suggestion.
+
 ## What the shadows of lamps cost
 
 27 December 2026 · [Shadows of lamps in every view](display.md#cast-spotlight-shadows-in-every-view), [limits and failed trials](engineering/shadows.md#the-cost-of-lamp-shadows) · Direct3D 12 and Chromium WebGPU on an RTX 4090 at 1920 × 1080
