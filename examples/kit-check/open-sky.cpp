@@ -312,13 +312,13 @@ struct Check {
             if (s.has("cover-to")) { // `clouds=.4 cover-to=.7 blend=.5`: the same sky with more clouds, as a game blends them.
                 auto then = sky;
                 then.clouds.cover = s("cover-to");
-                sky = render::blend(sky, then, now("blend"));
+                sky = render::blend(sky, then, std::min(1.f, now("blend")));
             }
             // `preset=2 to=7 blend=.5`: skies of the starter, counted from 1, metered and set as they ask.
             if (const auto from = std::size_t(s("preset")); from > 0) {
                 auto state = skies::all.at(from - 1).make();
                 if (const auto to = std::size_t(s("to")); to > 0)
-                    state = skies::blend(state, skies::all.at(to - 1).make(), now("blend"));
+                    state = skies::blend(state, skies::all.at(to - 1).make(), std::min(1.f, now("blend")));
                 // `try-cover=.6`: another number for one field, to look for a better one without a build.
                 const auto with = [&](const char* name, float& value) {
                     if (s.has(name))
