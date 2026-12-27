@@ -155,7 +155,12 @@ static_assert(sizeof(FlashSky) == 112);
     const float up = std::clamp(4 * d.y + .5f, 0.f, 1.f), channel = f.places[3].w, cloud = f.places[0].w, low = f.places[3].y;
     if (up <= 0)
         return 0;
-    float away, light = channel > 0 ? channel * flashAlong(d, f.places[2].w, glm::vec3(f.places[3]), glm::vec3(f.places[4]), 1e4f, away) * std::exp(-f.color.w * away) : 0;
+    const auto seen = [&](float share, glm::vec3 a, glm::vec3 b, float wide) {
+        float away = 0;
+        const float lit = share * flashAlong(d, f.places[2].w, a, b, wide, away); // First, since it says how far away.
+        return lit * std::exp(-f.color.w * away);
+    };
+    float light = channel > 0 ? seen(channel, glm::vec3(f.places[3]), glm::vec3(f.places[4]), 1e4f) : 0;
     // The mean over the underside 1.7 degrees above and below, and metres along the ground to both ends of that.
     constexpr float side = .03f;
     const float flat = glm::length(glm::vec2(d.x, d.z)), run = flat / std::max(.001f, d.y);
@@ -164,7 +169,7 @@ static_assert(sizeof(FlashSky) == 112);
     float under = 0;
     for (std::size_t k = 0; k < 3; ++k) {
         const glm::vec3 a(f.places[k]), b(f.places[k + 1]);
-        light += cloud / 3 * flashAlong(d, f.places[2].w, a, b, 1e6f, away) * std::exp(-f.color.w * away);
+        light += seen(cloud / 3, a, b, 1e6f);
         const float deep = std::max(300.f, .5f * (a.y + b.y) - low);
         const glm::vec2 c = .5f * glm::vec2(a.x + b.x, a.z + b.z);
         const float along = glm::dot(c, way), beside = c.x * way.y - c.y * way.x, s = deep * deep + beside * beside;
