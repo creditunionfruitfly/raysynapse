@@ -13,7 +13,7 @@ if(EMSCRIPTEN)
     add_executable(relay web.cpp)
     set_target_properties(relay PROPERTIES SUFFIX ".js" CXX_SCAN_FOR_MODULES OFF)
     target_link_options(relay PRIVATE -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createRelay
-        -sALLOW_MEMORY_GROWTH=1 -sENVIRONMENT=web -sEXPORTED_RUNTIME_METHODS=FS,UTF8ToString
+        -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 -sENVIRONMENT=web -sEXPORTED_RUNTIME_METHODS=FS,UTF8ToString
         -sNO_EXIT_RUNTIME=1 -sFORCE_FILESYSTEM=1 --no-entry)
     add_custom_target(relay-ui ALL COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/web" "${output}" VERBATIM)

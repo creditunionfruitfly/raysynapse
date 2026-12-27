@@ -76,6 +76,7 @@ if(EMSCRIPTEN)
         -sEXPORT_ES6=1
         -sEXPORT_NAME=createViewer
         -sALLOW_MEMORY_GROWTH=1
+        -sSTACK_SIZE=1048576
         -sENVIRONMENT=web
         -sEXPORTED_RUNTIME_METHODS=FS,UTF8ToString
         -sNO_EXIT_RUNTIME=1

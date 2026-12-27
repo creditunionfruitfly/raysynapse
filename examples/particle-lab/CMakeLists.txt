@@ -9,7 +9,7 @@ target_link_libraries(lab PRIVATE engine::render)
 if(EMSCRIPTEN)
     set(player "${CMAKE_CURRENT_BINARY_DIR}/player")
     set_target_properties(lab PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${player}" SUFFIX ".js" CXX_SCAN_FOR_MODULES OFF)
-    target_link_options(lab PRIVATE -sALLOW_MEMORY_GROWTH=1 -sENVIRONMENT=web
+    target_link_options(lab PRIVATE -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 -sENVIRONMENT=web
         -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORTED_RUNTIME_METHODS=HEAPU8 --no-entry)
     foreach(asset index.html lab.css editor.mjs preset.mjs gpu.mjs graph.mjs canvas.mjs)
         configure_file("${asset}" "${player}/${asset}" COPYONLY)

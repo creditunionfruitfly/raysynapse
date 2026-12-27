@@ -31,7 +31,7 @@ add_custom_command(OUTPUT "${rig}"
 add_custom_target(stage-check-rig DEPENDS "${rig}")
 add_dependencies(stage-check stage-check-rig)
 if(EMSCRIPTEN)
-    target_link_options(stage-check PRIVATE -sALLOW_MEMORY_GROWTH=1 -sENVIRONMENT=web
+    target_link_options(stage-check PRIVATE -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 -sENVIRONMENT=web
         -sNO_EXIT_RUNTIME=1 -sMODULARIZE=1 -sEXPORT_ES6=1 --no-entry
         "SHELL:--preload-file \"${rig}@/ribbon.rig\"")
     set_property(TARGET stage-check APPEND PROPERTY LINK_DEPENDS "${rig}")

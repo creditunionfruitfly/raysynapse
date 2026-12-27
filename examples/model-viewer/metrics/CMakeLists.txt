@@ -43,7 +43,7 @@ if(EMSCRIPTEN)
     set_target_properties(viewer-metrics PROPERTIES OUTPUT_NAME "perf" SUFFIX ".js")
     target_link_options(viewer-metrics PRIVATE
         -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createPerf
-        -sALLOW_MEMORY_GROWTH=1 -sENVIRONMENT=web
+        -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 -sENVIRONMENT=web
         -sEXPORTED_RUNTIME_METHODS=FS,UTF8ToString
         -sNO_EXIT_RUNTIME=1 --no-entry)
     file(READ "${engine}/sample/benchmark.js" js)

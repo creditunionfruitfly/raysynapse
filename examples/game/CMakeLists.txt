@@ -161,7 +161,7 @@ if(EMSCRIPTEN)
     target_link_options(game PRIVATE -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createNightShift
         "SHELL:--extern-post-js \"${pace}\""
         "SHELL:--extern-post-js \"${support}\""
-        -sALLOW_MEMORY_GROWTH=1 -sENVIRONMENT=web -sNO_EXIT_RUNTIME=1 --no-entry
+        -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 -sENVIRONMENT=web -sNO_EXIT_RUNTIME=1 --no-entry
         -sEXPORTED_RUNTIME_METHODS=UTF8ToString
         "SHELL:--preload-file \"${web_station}@/night-line.pack\""
         "SHELL:--preload-file \"${web_props}@/night-shift.pack\""
