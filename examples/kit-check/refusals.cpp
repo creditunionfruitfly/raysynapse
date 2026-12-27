@@ -128,7 +128,7 @@ struct Card {
 struct Scene {
     const char* name;
     bool bodies = false, pictures = false, fire = false, mirror = false, target = false, beside = false, haze = false, bounce = false, traced = false, all = false;
-    bool contact = false; // Contact shade follows rays, from light points and then from every pixel, which takes a larger buffer.
+    bool contact = false; // Contact shade follows rays, from light points and then from every pixel, which takes a larger buffer. Probes bounce the light.
     // Under an open sky with clouds. What changes in the frame that is refused something, for good or for that one frame.
     // `wide`: the window gets larger.
     bool storm = false, dark = false, tier = false, wide = false, once = false;

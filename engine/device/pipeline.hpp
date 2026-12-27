@@ -1868,6 +1868,8 @@ class Pipeline final {
             volumePlan.lost();
             active.output().field = {};
             lastDiffuse.clear();
+            if (active.output().diffuseField > 1)
+                fieldUpdate = 0; // The probes got no light yet, although this frame was to give it all at once.
             if (stats)
                 *stats = {};
             if (shadowSet)

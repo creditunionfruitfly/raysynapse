@@ -30,6 +30,7 @@ The names of what ended a game: the poses of bodies, painted pictures, flames, s
 | Shadow pages | All are drawn again |
 | Poses of bodies | The next frame sends all rows and poses all vertices. A body that was posed in the lost frame counts as not posed |
 | Painted pictures and edited vertices | Stay in line until a submission has them |
+| Bounced light of the probes | It comes in one go at the start and after a jump. When that frame is lost, the next one does it |
 | Trees for shadow rays | All are forgotten and built again, because an old one may have followed a pose or moved in the lost list |
 | Trees for bounce light and traced frames | Follow the pose again, and the one over all objects is built again |
 | Answers about hidden objects and clusters | None is expected from the lost frame |
