@@ -756,6 +756,12 @@ GeometryState Pipeline::virtualGeometry(unsigned target) const {
         coarser = (std::max)(coarser, std::bit_cast<float>(counts[clusters::COARSER]));
         out.full |= counts[clusters::FULL] != 0;
     }
+    // A shadow page keeps what it shows until it draws again.
+    for (unsigned i = 0; shadowSet && i < pageCount; ++i)
+        if (shadowSet->holds(i)) {
+            out.full |= geometryPages.torn(i);
+            out.coarserShadows = (std::max)(out.coarserShadows, geometryPages.error(i));
+        }
     return out;
 }
 
@@ -794,7 +800,7 @@ void Pipeline::prepareGeometryPages(Packet& packet, const Lighting& light, const
         const auto most = picked.weight(*packet.store, packet.choices, change.draws) +
                           picked.weight(*packet.store, packet.choices, change.movers);
         const float guess = (std::min)(float(most), picked.side * picked.side);
-        picked.page(std::size_t(&change - picked.changes.data()), geometryPages.expects(change.slot, guess), aim);
+        picked.page(std::size_t(&change - picked.changes.data()), geometryPages.expects(change.slot, guess), aim, geometryPages.begins(change.slot, change.key));
         // The pages of a turn share a list.
         const auto room = geometryHolds(picked.parts[picked.turns() - 1].seeds.size() + change.draws.size() + change.movers.size());
         for (auto* ids : {&change.draws, &change.movers})

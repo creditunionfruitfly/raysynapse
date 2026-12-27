@@ -24,6 +24,7 @@ struct Check {
         int board = 0; // A painted board before the models. 1 has whole images. 2 to 4 read them as `streams` 1 to 3 does.
         float error = 1;     // Stage::detail.
         bool reveal = false; // A wall in front of everything goes away in the last frame.
+        bool stirs = false;  // That wall moves a little in the fourth frame, soon after its shadow was drawn.
         bool doors = false;  // A wall in three parts, of which one goes away in each of the last three frames.
         bool turns = false;  // The camera stands to the side, where one row hides the other, until the last eight frames bring it round.
         int rests = 0;       // From this frame on a browser looks for hidden pieces in two of three, whatever that finds.
@@ -44,6 +45,7 @@ struct Check {
         std::function<void()> begin;
         int frames = 40;
         std::string state = "null";
+        bool waits = false; // Its frames count from the first with clusters.
     };
     std::vector<Shot> shots;
     std::filesystem::path shaders, models, pages;
@@ -207,6 +209,8 @@ struct Check {
             e.ambientOcclusion.enabled = true;
             e.indirect = e.reflections = 1;
         }
+        if (look.stirs && i == 3)
+            (void)place->move(walls.back(), glm::rotate(glm::translate(glm::mat4(1), {.01f, 1.5f, 3}), 1.5707963f, {1, 0, 0}));
         if (!walls.empty() && !look.jumps && !look.swings && i + int(walls.size()) == 40)
             (void)place->remove(walls.back()), walls.pop_back();
         static const float usual = gpu::clusters::Second::least;
@@ -282,6 +286,7 @@ struct Check {
         };
         for (const auto& [name, look] : {std::pair<std::string, Look>{"still", {}}, {"far", {.far = true}}, {"wind", {.wind = true}}, {"moving", {.wind = true, .moves = true}}, {"cutaway", {.opens = true}},
                                          {"smoke", {.smoke = true}}, {"skin", {.skin = true}}, {"air", {.air = true}}, {"cuts", {.cuts = true}}, {"reveal", {.things = 96, .error = .02f, .reveal = true}},
+                                         {"stir", {.things = 96, .error = .02f, .reveal = true, .stirs = true}},
                                          {"doors", {.doors = true}}, {"turn", {.turns = true}}}) {
             auto other = look;
             shot(name, look);
@@ -322,17 +327,20 @@ struct Check {
             shots.back().frames = 120;
         }
         // The scene has nothing with clusters when the Pipeline starts. A browser then compiles behind the levels.
-        shots.push_back({"late-0", {}, [this] {
-                             ground();
-                             make({}, false);
-                         }, 1});
-        shots.push_back({"late-1", {}, [this] {
-                             things({});
-                             place->update(0);
-                             (void)place->sync(*pipeline);
-                             note(loaded); // Before any frame has drawn them.
-                         }, 1});
-        shots.push_back({"late-2", {}, [] {}}); // Its frames count from the first with clusters.
+        for (const auto& [name, look] : {std::pair<std::string, Look>{"joined", {.things = 96, .error = .02f, .reveal = true}}, {"late", {}}}) {
+            shots.push_back({name + "-0", look, [this, look] {
+                                 ground();
+                                 make(look, false);
+                             }, 1});
+            shots.push_back({name + "-1", look, [this, look] {
+                                 things(look);
+                                 place->update(0);
+                                 (void)place->sync(*pipeline);
+                                 note(loaded); // Before any frame has drawn them.
+                             }, 1});
+            shots.push_back({name + "-2", look, [] {}});
+            shots.back().waits = true;
+        }
     }
     // Draws one frame, as a page must so that answers of the graphics card arrive. False when the shot is done.
     bool draw(std::size_t shot) {
@@ -353,7 +361,7 @@ struct Check {
         if (drawn <= JUMP + (s.look.plain ? SWING - 3 : s.look.swings ? SWING : 0))
             atJump = gpu::clusters::Second::skipped;
         note(s.state, s.look.target || s.look.beside == 2);
-        if (s.name == "late-2" && drawn == 1 && pipeline->virtualGeometry().technique != gpu::GeometryTechnique::clusters)
+        if (s.waits && drawn == 1 && pipeline->virtualGeometry().technique != gpu::GeometryTechnique::clusters)
             drawn = 0;
         if (const bool more = arrives(s); more || drawn < s.frames)
             return true;

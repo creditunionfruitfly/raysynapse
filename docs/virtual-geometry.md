@@ -74,7 +74,7 @@ if (state.technique != engine::gpu::GeometryTechnique::clusters)
 | `stage.images().waiting` | Images that still draw blurred, and new ones until a view has drawn eight frames. Behind a loading screen, draw the scene for eight frames and open at 0. Without a view it is 0. After a cut draw eight frames before you read it |
 | `failed`, `error` | Pieces that could not be read, and why |
 | `clusters`, `triangles` | What a frame a moment ago drew, for the camera and the shadows |
-| `coarser`, `coarserShadows` | Over 1 when a frame needed more triangles than fit. Shadows then take a larger error, and the picture after them |
+| `coarser`, `coarserShadows` | Over 1 when more triangles were needed than fit, for the picture or for a shadow in it. Shadows then take a larger error, and the picture after them |
 
 The starter writes `technique` and `reason` to its [state](agents.md) as `rendering.geometry` and `rendering.geometryReason`. The [TypeScript package](typescript.md) has the option `virtualGeometry` and reports `renderer.stats.geometry`. It needs an imported pack, because a `.glb` that it loads directly has no pieces.
 
@@ -114,6 +114,6 @@ The starter writes `technique` and `reason` to its [state](agents.md) as `render
 - **`failed` is not 0.** `error` names the file. Put the `.pages` file of the same import beside the pack. The coarser pieces and images stay, and the renderer tries again.
 - **An image stays blurred.** Read `stage.images()`. If `wanted` is over `room`, raise `textureBytes` or import with `--textures compressed`.
 - **Loading says that the detail is in the `.pages` file.** Pass `openPages()` as above.
-- **`coarser` stays above 1, or `full` is true.** The view needs more than 16 million triangles. With `full` some pieces are missing in the picture. Raise `stage.detail()`.
+- **`coarser` stays above 1, or `full` stays true.** The view needs more than 16 million triangles. With `full` some pieces are missing in the picture or in a shadow. Raise `stage.detail()`.
 
 [How it works](engineering/how-it-works.md#virtual-geometry) · [Measured beside Unreal](engineering/dense-scenes.md)

@@ -3242,14 +3242,15 @@ export interface GeometryState {
   /** @defaultValue 0 */
   readonly triangles: number;
   /**
-   * Over 1: the picture and the shadows took this much more error than asked, to make them fit.
+   * Over 1: the picture and the shadows in it took this much more error than asked, to make them
+   * fit.
    * @defaultValue 1
    */
   readonly coarser: number;
   /** @defaultValue 1 */
   readonly coarserShadows: number;
   /**
-   * Even so something was left out. Lower the detail.
+   * Even so something was left out of the picture or of a shadow. Lower the detail.
    * @defaultValue false
    */
   readonly full: boolean;

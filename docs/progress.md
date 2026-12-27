@@ -2,6 +2,54 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## No missing part in a shadow of very fine detail
+
+27 December 2026 · [Virtual geometry](virtual-geometry.md), [how it works](engineering/how-it-works.md#virtual-geometry) · Direct3D 12 and Chromium WebGPU on an RTX 4090 · Rendering P6
+
+**Outcome.** With `stage.detail(0.02)` a part of a shadow could be missing for a few frames, on both backends. In the two scenes that showed it every part is there now. At `stage.detail(1)` nothing changes.
+
+**What was wrong.** The list for a shadow page has a length. When a page needs more, the round starts again with more error, up to twice, and the second time too it took only about twice what seemed to be missing. At very fine detail that was not enough, since most pieces are the finest ones and stay so while the error grows. The page then lost a part. Two ways lead there:
+
+- **Models that join late.** Behind a wall their shadow is drawn without what nobody sees. When the wall goes away, all of it has to fit at once.
+- **Something that casts a shadow moves early and goes away later.** Its page was drawn again without the casters that nobody needs, and what the page then took was too small a guess for the whole.
+
+The new shots `stir` and `joined-2` of `kit-check --clusters` show both. Blocks of 8 × 8 pixels that differ from every triangle, and the largest difference in codes of 255:
+
+| | Before | Now |
+|---|---:|---:|
+| Direct3D 12, both shots | 0.24%, 23.7 | 0.00%, 1.1 |
+| WebGPU, both shots | 0.24%, 23.3 | 0.00%, 1.1 |
+
+The renderer before this change fails the check in every one of three runs on each backend.
+
+**What changed.** Shadows with finer detail than `stage.detail(1)` have a third try, which takes the square of what seems to be missing. A page with a hole asks for its next draw itself, has a turn of its own there and begins with twice the error that it ended with, until nothing is missing. It comes back to its detail when most of it has gone or the lists have grown. `virtualGeometry().full` stays true for as long as such a page is there. Before, it was true for one frame.
+
+**Harder trials.** 143 shots with 96 to 16,000 crowns of leaves, many of them joining in one frame, at details 0.02 to 1. Shadow pages that were drawn with a hole:
+
+| | Before | Now |
+|---|---:|---:|
+| Direct3D 12 | 59 | 1 |
+| WebGPU | 65 | 3 |
+
+All of them are at `stage.detail(0.02)`. The one on Direct3D 12 comes from 1,000 crowns with about 23 million triangles in one page, while the lists still had their first length of 1.6 million. Three tries reached 64 times the error and it needed 129 times. Six frames later the page was drawn again, whole. It rests there, because lists only grow for shadows that change in frame after frame. That is an error of 2.6 texels, where `stage.detail(1)` allows one. Before, the settled picture of 1,000 crowns was up to 30.6 codes from every triangle. Now it is 8.8.
+
+**The first form, dropped.** At first the second try took the square, with no third. That closed the holes too. But at `stage.detail(1)`, with 1,000 crowns that appear at once, one shadow page came to rest at 3.5 times the error in place of 1.9 to 3.0, and the picture was up to 17.5 codes from every triangle in place of 11.0. So the usual detail keeps its two tries.
+
+**A better guess, dropped.** The first draw of a page guesses what it needs from what its models have. A guess that also knew how many pieces the casters had left changed no picture in these trials.
+
+**Pictures.** The 72 pictures of `clusters` and the 257 of `bodies` (254 in a browser) were drawn beside three runs of the older renderer. Nearly all are the same byte for byte as one of those runs, or as near to one as these are to each other. Besides `stir` and `joined-2`, three more on Direct3D 12 are not, with 1 to 30 pixels and at most 2 codes. In a browser there are three, with up to 7 pixels and 2 codes, and the edge of a cutaway with 76 pixels up to 14 codes, where the older runs differ by 90 pixels and 11. The 128 pictures of `culling` are the same byte for byte. All this leaves out the pictures with four samples, which another change on the same day altered. On the state before that change they matched as well as the others.
+
+**Cost.** The passes for shadow pages in ms on Direct3D 12 at 1920 × 1080, each scene from three places, two alternating runs with occlusion culling and two without:
+
+| | Before | Now |
+|---|---:|---:|
+| Town, `stage.detail(1)` | 0.35 · 0.33 · 0.22 | 0.35 · 0.33 · 0.22 |
+| Town, `stage.detail(0.5)` | 0.50 · 0.47 · 0.29 | 0.50 · 0.46 · 0.29 |
+| Scan, `stage.detail(1)` | 0.53 · 0.46 · 0.35 | 0.53 · 0.46 · 0.35 |
+| Scan, `stage.detail(0.5)` | 0.80 · 0.76 · 0.63 | 0.82 · 0.78 · 0.64 |
+
+The limit was 3% at 0.5, and the scan comes to 2.8%, 2.0% and 1.6%. The third try is prepared whenever something finer than usual may not fit, also when two tries were enough, and it then finds nothing to do.
+
 ## What the open sky costs on an RTX 4090
 
 27 December 2026 · [Open sky](open-sky.md), [rain and snow](rain-and-snow.md) · Direct3D 12 on an RTX 4090 · Rendering

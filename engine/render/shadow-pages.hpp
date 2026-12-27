@@ -203,6 +203,7 @@ struct Update {
     // The triangles of this page's draws, by draw ID. Only the entries of `draws` and `movers` are set.
     // Empty when no caster of the scene has State::levels. Valid until the next build or reset.
     std::span<const Draw> ranges{};
+    uint64_t key{}; // Which page of which light this is. A slot that is given to another page gets another one.
     [[nodiscard]] bool clears() const { return still == Still::none || still == Still::draw; }
     [[nodiscard]] bool saves() const { return still == Still::draw || still == Still::save; }
 };
@@ -481,6 +482,8 @@ class Set {
         owner = nullptr;
     }
 
+    // Whether a view has a page in this slot, or had one that is still there.
+    [[nodiscard]] bool holds(uint32_t slot) const { return slot < slots.size() && slots[slot].key; }
     // Draw this page again when a view next asks for it, though nothing in it changed.
     void redraw(uint32_t slot) {
         if (slot < slots.size())
@@ -951,7 +954,7 @@ inline void Set::schedule(bool cache, bool all, bool keep) {
         slot.wide = wide;
         slot.center = page.center;
         slot.stale = slot.again = false;
-        auto& update = changes.emplace_back(Update{index, page.matrix, {}});
+        auto& update = changes.emplace_back(Update{.slot = index, .matrix = page.matrix, .key = page.key});
         // Only movers changed: draw them again over the depth of the rest, once that is apart.
         using Layer = detail::Slot::Layer;
         const bool split = apart && !changed;
