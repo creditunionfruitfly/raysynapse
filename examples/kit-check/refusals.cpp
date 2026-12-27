@@ -134,19 +134,19 @@ struct Scene {
     bool storm = false, dark = false, tier = false, wide = false, once = false;
     int lost = 1;      // Frames in a row that are refused something, the second one from the other end of the list.
     int from = 0;      // The first moment to refuse something.
-    int small = 0;     // Frames for which the window is smaller. Something is refused in the last of them.
+    int narrow = 0;    // Frames for which the window is smaller. Something is refused in the last of them.
     // One body stands still. It moves once, in the frame that is refused something, so only that frame knows of it.
     [[nodiscard]] bool still() const { return bounce || traced; }
     [[nodiscard]] bool sky() const { return storm || dark || tier || wide; }
-    [[nodiscard]] bool sized() const { return wide || contact || small; }
+    [[nodiscard]] bool sized() const { return wide || contact || narrow; }
 };
 constexpr int GROWS = 7; // The slot of this frame has only ever sent small pictures.
 constexpr Scene scenes[]{{.name = "bodies", .bodies = true}, {.name = "pictures", .pictures = true}, {.name = "fire", .fire = true},
                          {.name = "mirror", .mirror = true}, {.name = "target", .bodies = true, .pictures = true, .target = true},
                          {.name = "beside", .bodies = true, .beside = true}, {.name = "haze", .bodies = true, .haze = true},
                          {.name = "bounce", .bounce = true}, {.name = "traced", .traced = true},
-                         {.name = "contact", .bounce = true, .contact = true}, {.name = "narrow", .haze = true, .from = GROWS, .small = 1},
-                         {.name = "back", .haze = true, .from = GROWS, .small = 2},
+                         {.name = "contact", .bounce = true, .contact = true}, {.name = "narrow", .haze = true, .from = GROWS, .narrow = 1},
+                         {.name = "back", .haze = true, .from = GROWS, .narrow = 2},
                          {.name = "storm", .fire = true, .mirror = true, .storm = true}, {.name = "flicker", .fire = true, .mirror = true, .storm = true, .once = true},
                          {.name = "dusk", .dark = true}, {.name = "tier", .tier = true, .once = true},
                          {.name = "again", .fire = true, .storm = true, .lost = 2, .from = 2}, {.name = "wider", .wide = true, .from = GROWS},
@@ -285,6 +285,8 @@ struct Run {
             }
             if (scene.haze)
                 e.ambientOcclusion.enabled = true, e.fog.extinction = .05f;
+            if (scene.narrow) // The shade then has buffers of the size of the view.
+                e.lightPoints = gpu::LightPoints::everyPixel;
             if (scene.sky()) {
                 const bool other = scene.once ? frame == GROWS : frame >= GROWS;
                 auto& sky = e.openSky;
@@ -319,7 +321,7 @@ struct Run {
                 const render::GlyphQuad quads[]{{{0, 0, 16, 16}, {0, 0, .0625f, .0625f}}, {{20, 0, 36, 16}, {.125f, .125f, .1875f, .1875f}}};
                 pipeline.setHud(gpu::Hud().glyphs(letters, quads, {8, 8}));
             }
-            const bool larger = scene.contact || (scene.wide && (scene.once ? frame == GROWS : frame >= GROWS)), smaller = frame <= GROWS && frame > GROWS - scene.small;
+            const bool larger = scene.contact || (scene.wide && (scene.once ? frame == GROWS : frame >= GROWS)), smaller = frame <= GROWS && frame > GROWS - scene.narrow;
             const unsigned across = larger ? WIDE * 3 / 2 : smaller ? WIDE / 2 : WIDE, down = larger ? HIGH * 3 / 2 : smaller ? HIGH / 2 : HIGH;
             if (scene.sized())
                 attempt([&] { pipeline.resize(across, down); });
@@ -336,7 +338,7 @@ struct Run {
             Card::asked = 0, Card::refuse = way != Way::refused ? Card::NEVER : opens ? refuse : then, Card::open = now;
             attempt([&] { scene.target ? pipeline.renderTo(0, view, l, e, place.policy()) : pipeline.draw(view, l, e, place.policy()); });
             Card::open = false;
-            if (text.empty() && (scene.traced || scene.bounce) && !pipeline.tracing() && pipeline.diffuseLight() != gpu::DiffuseTechnique::rayTraced)
+            if (text.empty() && (scene.traced || (scene.bounce && !scene.contact)) && !pipeline.tracing() && pipeline.diffuseLight() != gpu::DiffuseTechnique::rayTraced)
                 text = "No rays draw here";
             if (text.empty() && scene.contact && (!pipeline.occlusionTraced() || pipeline.lightPoints().occlusion != (frame < GROWS)))
                 text = "Contact is not traced here";
