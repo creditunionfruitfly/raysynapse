@@ -38,6 +38,7 @@ Notable changes to the RaySynapse developer preview are recorded here.
 - With very fine detail, `stage.detail(0.02)` in our tests and not 0.25, a part of a shadow from [virtual geometry](docs/virtual-geometry.md) could be missing for a few frames. The shadow is now coarser for that time. If a part is missing all the same, `virtualGeometry().full` stays true until that shadow is whole or gone.
 - In a browser the shadows of dense models from [virtual geometry](docs/virtual-geometry.md) were too coarse in the first frame that drew them. They now begin with the detail of every other frame.
 - Shape keys now count as motion for [bodies posed on the graphics card](docs/stage.md#pose-crowds-on-the-gpu). The renderer used to see only the joints move. In our test scene the picture that is smoothed over frames comes a little closer to the one without smoothing.
+- [Sun shadows](docs/sun-shadows.md) begin at the foot of a thing again on one very wide model without virtual geometry and detail levels, and with no triangle longer than 6 km. On land 400 km wide the shadow of a post began 70 cm behind it, and sun came through the roof of a closed room. Cut any other wide land into models up to 6 km wide. Tens of kilometres from the origin, bare ground no longer gets stripes in the light of the sun or of a lamp.
 
 ## [0.1.0-alpha.11](https://github.com/georgevibing/raysynapse/releases/tag/v0.1.0-alpha.11) · 2026-12-26
 
