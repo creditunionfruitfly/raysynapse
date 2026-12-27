@@ -1852,6 +1852,8 @@ class Pipeline final {
                 }
             } else {
                 volumePlan.lost();
+                if (output.diffuseField > 1)
+                    fieldUpdate = 0; // As below.
                 history.finer = history.steady = history.accumulated = false;
                 history.age = 0;
                 if (field.copy.tag)

@@ -50,7 +50,7 @@ TRIALS
 | Virtual geometry | 0.70 | 0.70 | 0.48 | 0.45 |
 | Virtual geometry with ray-traced shadows | 2.07 | 2.07 | 0.65 | 0.63 |
 
-**What stays.** `presentTargets`, which draws the window when it only shows render targets, still needs a new `Pipeline` after a refusal. A refusal in `resize` is not covered either. In a browser nothing throws, see [the limits](graphics-failures.md#limits).
+**What stays.** `presentTargets`, which draws the window when it only shows render targets, still needs a new `Pipeline` after a refusal. A refusal in `resize` is not covered either. In a browser nothing throws, see [the limits](graphics-failures.md#limits). There a frame can also find no surface to draw on. When the light of the probes was due in it, the next frame does it now. That branch is read and not tested, because no test can stand in for the browser's surface.
 
 ## Clouds that look the same at every start
 
