@@ -48,11 +48,11 @@ The same frames in Chromium with WebGPU, on the same card. No shipped engine dra
 | | Street | Roofs | Close |
 |---|---:|---:|---:|
 | Town, detail levels, hidden objects skipped | **1.34** | 2.15 | **1.01** |
-| Town, virtual geometry | 1.71 | **2.05** | 1.23 |
-| Scan, detail levels, hidden objects skipped | 2.87 | 3.87 | 2.08 |
-| Scan, virtual geometry | **2.28** | **2.45** | **1.82** |
+| Town, virtual geometry | 1.69 | **2.03** | 1.21 |
+| Scan, detail levels, hidden objects skipped | 2.87 | 3.91 | 2.09 |
+| Scan, virtual geometry | **2.26** | **2.41** | **1.76** |
 
-Both have the test for hidden objects, as in a new game. In the street and along the wall of the town virtual geometry takes 0.37 and 0.22 ms more, so it misses its limit on two of the six paths. A whole frame still takes less time with it on all six, by 4 to 33%, because the script and the browser have less to do. The rows that stood here until 26 December were too high, because [the clock counted waits of the browser](../progress.md#time-a-browser-without-its-waits). No slower card has been measured in a browser.
+Both have the test for hidden objects, as in a new game. In the street and along the wall of the town virtual geometry takes 0.35 and 0.20 ms more, so it misses its limit on two of the six paths, also after [its empty steps went](../progress.md#leave-out-empty-steps-of-virtual-geometry-in-a-browser). A whole frame of the town still takes no more time with it, and up to 13% less, because the script and the browser have less to do. The rows that stood here until 26 December were too high, because [the clock counted waits of the browser](../progress.md#time-a-browser-without-its-waits). No slower card has been measured in a browser.
 
 A fast picture is only worth something if it is the same picture. So the first 60 frames of each path are compared with the same frames drawn from every triangle, by the same renderer. The number is the share of blocks of 8 × 8 pixels whose mean differs by more than 2 of 255 in any colour.
 
@@ -77,7 +77,7 @@ The largest jump of a block between two frames that every triangle does not make
 | Scan, virtual geometry | **22.2** | **10.5** | **14.1** |
 | Scan, Nanite | 66.8 (24.0) | 13.9 (13.9) | 21.4 (14.2) |
 
-**What it says.** Virtual geometry takes less time than Nanite on all six paths. On the town it is also closer to every triangle. On the scan it is not: Nanite changes about half as many blocks and makes fewer small jumps. With `stage.detail(0.5)` the scan is as close as with Nanite and takes 2.16, 2.32 and 1.72 ms, which is 12% more than Nanite over the roofs. So no single setting meets both limits on the scan. Unreal's own detail levels are the fastest on the town. They change 6% of the view over the roofs, so they are not the bar.
+**What it says.** Virtual geometry takes less time than Nanite on all six paths. On the town it is also closer to every triangle. On the scan it is not: Nanite changes about half as many blocks and makes fewer small jumps. With `stage.detail(0.5)` the scan is as close as with Nanite and takes [2.24, 2.40 and 1.76 ms](../progress.md#dense-scans-at-half-a-pixel-of-error-timed-again), which is 16% more than Nanite over the roofs. So no single setting meets both limits on the scan. Unreal's own detail levels are the fastest on the town. They change 6% of the view over the roofs, so they are not the bar.
 
 **Corrected twice on 25 December 2026.** The first version of this table compared Nanite with its own finest setting, which is not every triangle of the scan. The second one compared stills, gave the two engines different tone curves and let the noise of two Unreal runs count as detail. It said that the scan meets its limit. It does not. [How it is measured now](../progress.md#film-nanite-beside-virtual-geometry).
 
@@ -151,8 +151,8 @@ The owner closed this work on 25 December 2026, with these limits missed or not 
 
 | Limit | State |
 |---|---|
-| Changed blocks no more than Nanite, on the scan | [Missed](../progress.md#film-nanite-beside-virtual-geometry) at the default error, 0.205, 0.591 and 0.124% against 0.115, 0.329 and 0.044%. `stage.detail(0.5)` meets it and is 12% over the time limit above the roofs |
-| Less time than detail levels in a browser | [Missed](../progress.md#time-a-browser-without-its-waits) on two of six paths, by 28% in the street and 22% along the wall of the town. This said five of six until 26 December, from a clock that was wrong |
+| Changed blocks no more than Nanite, on the scan | [Missed](../progress.md#film-nanite-beside-virtual-geometry) at the default error, 0.205, 0.591 and 0.124% against 0.115, 0.329 and 0.044%. `stage.detail(0.5)` meets it and is [16% over the time limit](../progress.md#dense-scans-at-half-a-pixel-of-error-timed-again) above the roofs |
+| Less time than detail levels in a browser | [Missed](../progress.md#time-a-browser-without-its-waits) on two of six paths, by 26% in the street and 20% along the wall of the town. This said five of six until 26 December, from a clock that was wrong |
 | The town and an open scene at Medium on a MacBook Air M5 | Not measured |
 
 An independent review found no pop, hole or jumping shadow. The faults it saw are those of [the sun's shadows](../roadmap.md#parked-issues) and are there with every triangle too.

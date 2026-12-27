@@ -69,7 +69,7 @@ class DepthPyramid {
             std::memcpy(mapped.data(), &constants, sizeof(constants));
             cut = true;
         }
-        return {eye.shape.mips, std::exchange(eye.before, vp), !cut};
+        return {eye.shape.mips, std::exchange(eye.before, vp), cut, std::exchange(eye.covered, false) && !cut};
     }
     // In the list, before anything reads it.
     void open(List& list, UINT slot) const { transition(list, *eyes[slot].texels.Get(), D3D12_RESOURCE_STATE_COMMON, READABLE); }
@@ -78,6 +78,7 @@ class DepthPyramid {
     void cover(Context& context, List& list, UINT slot, UINT flight, ID3D12Resource& depth, UINT samples) {
         auto& eye = eyes[slot];
         const UINT at = slot * FRAME_COUNT + flight;
+        eye.covered = true;
         D3D12_SHADER_RESOURCE_VIEW_DESC z{};
         z.Format = DXGI_FORMAT_R32_FLOAT;
         z.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
@@ -121,7 +122,8 @@ class DepthPyramid {
         pyramid::Pyramid shape;
         glm::uvec2 pixels{0};
         glm::mat4 before{1};
-        bool empty = true; // No frame has used it.
+        bool empty = true;    // No frame has used it.
+        bool covered = false; // The last frame looked at its depth.
     };
     ComPtr<ID3D12RootSignature> root;
     Pipeline reduce;

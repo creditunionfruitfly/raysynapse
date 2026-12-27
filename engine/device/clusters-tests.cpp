@@ -580,6 +580,10 @@ void lists() {
     f.lists.begin(8, 2);
     // Two materials: one draw of each stays for all with clusters, and so does the draw without any.
     expect(f.add({0, 1, 2, 3, 7}) == std::vector<unsigned>{0, 1, 7}, "one draw stands for its kind");
+    std::vector<render::Draw> draws(8, render::Draw{.indexCount = 30});
+    draws[7].indexCount = 300;
+    expect(f.lists.plain(draws, std::vector<unsigned>{0, 1, 7}) == 100, "and only the draw without clusters counts with its triangles");
+    expect(f.lists.plain(draws, {}) == 0, "never less than none");
     f.lists.page(0, 10, 1000);
     expect(f.add({7}) == std::vector<unsigned>{7} && f.lists.of(1).empty(), "a view may hold no clusters");
     expect(f.add({2, 3, 4, 5}, 1000, 2) == std::vector<unsigned>{2, 3, 4, 5}, "kinds stay apart");
@@ -796,6 +800,7 @@ void posed() {
     expect(!pose(4, palette) && !pose(5, other), "a body takes its matrices");
     expect(pose(6, std::span(palette).first(1)) && pose(0, palette), "with one for each joint, and only a body");
     expect(f.add({0, 1, 4, 5, 6}) == std::vector<unsigned>{0, 1, 6}, "a body without matrices draws its triangles");
+    expect(f.lists.parts[PICTURE].hides, "a still model may be hidden");
     const auto& entries = f.lists.entries;
     expect(entries.size() == 4 && entries[2].place.z == 0 && entries[3].place.z == 2 * JOINT && entries[0].place.z == 0, "an entry knows its first joint");
     Constants all;
@@ -814,6 +819,8 @@ void posed() {
     expect(!f.lists.casts && !pose(4, palette) && f.add({0}) == std::vector<unsigned>{0}, "each frame says so again");
     f.lists.page(0, 10, 1000);
     expect(f.add({4}) == std::vector<unsigned>{4} && !f.lists.of(1).size(), "or its triangles cast");
+    f.lists.begin(8, 2, 100);
+    expect(!pose(4, palette) && f.add({4}).size() == 1 && f.lists.parts[PICTURE].seeds.size() == 1 && !f.lists.parts[PICTURE].hides, "nothing hides a body, so a view of bodies needs no second look");
     // No matrices, although its mesh follows joints.
     f.choices[4].joints = false;
     f.lists.begin(8, 2, 100);
@@ -848,8 +855,191 @@ void measure() {
             most = (std::max)(most, std::abs(view.depths.z / depth / wanted - 1));
         else
             expect((depth > 0) == std::isfinite(wanted), "both see the eye plane");
+        // A sphere allows no more than any that lies in it.
+        const float inside = any(0, radius), all = allowed(view, {center, radius}, 3);
+        const auto away = (radius - inside) * .999f * glm::normalize(glm::vec3(any(-1, 1), any(-1, 1), any(-1, 1)));
+        expect(std::abs(all * 3 * view.depths.z - depth) <= 1e-4f * depth && all <= 1.0001f * allowed(view, {center + away, inside}, 3), "the nearest place allows the least");
     }
     expect(most < 1e-3, "a pixel is a pixel");
+}
+
+// A mesh whose groups are simplified again and again. `made` says for each cluster which group it came from.
+struct Tree {
+    Data data;
+    std::vector<unsigned> made, group;
+    // `grows` gives the first simpler version of each group more triangles than what it replaces.
+    Tree(std::mt19937& random, unsigned finest, bool grows = false) {
+        const auto any = [&](unsigned lo, unsigned hi) { return lo + unsigned(random() % (hi - lo + 1)); };
+        struct Piece {
+            unsigned triangles, made;
+            float error;
+            glm::vec4 sphere;
+        };
+        std::vector<Piece> level;
+        for (unsigned i = 0; i < finest; ++i)
+            level.push_back({any(20, 128), NONE, 0, {0, 0, 0, 0}});
+        data.records.push_back({.sphere = {0, 0, 0, 5}, .error = 1e30f, .count = 0, .to = 1});
+        std::vector<Piece> all;
+        while (!level.empty()) {
+            std::vector<Piece> next;
+            for (std::size_t from = 0; from < level.size();) {
+                const auto count = (std::min)(std::size_t(any(3, 16)), level.size() - from);
+                unsigned triangles = 0;
+                float error = .001f * float(any(1, 5));
+                for (std::size_t i = from; i < from + count; ++i) {
+                    triangles += level[i].triangles;
+                    error = (std::max)(error, level[i].error * (1 + .1f * float(any(0, 9))));
+                    all.push_back(level[i]);
+                    group.push_back(unsigned(data.records.size()));
+                }
+                const bool stuck = level.size() < 4 || any(0, 9) == 0;
+                const glm::vec4 sphere(float(data.records.size()), 0, 0, 1);
+                data.records.push_back({.sphere = sphere, .error = stuck ? 1e30f : error, .count = GROUP_BIT | unsigned(count), .to = 0, .at = unsigned(all.size() - count)});
+                const unsigned share = grows && level[from].made == NONE ? any(110, 130) : any(35, 105); // In percent.
+                for (unsigned rest = stuck ? 0 : triangles * share / 100; rest;) {
+                    const unsigned part = (std::min)(rest, any(60, 128));
+                    next.push_back({part, unsigned(data.records.size() - 1), error, sphere});
+                    rest -= part;
+                }
+                from += count;
+            }
+            level = std::move(next);
+        }
+        data.records[0].count = unsigned(data.records.size() - 1);
+        data.head.roots = data.head.pages = 1;
+        for (const auto& piece : all) {
+            render::clusters::Cluster c;
+            c.size = piece.triangles | 3u << 16;
+            c.error = piece.error;
+            c.sphere = piece.sphere;
+            c.finer = piece.made == NONE ? NONE : 0;
+            made.push_back(piece.made);
+            data.words.resize(data.words.size() + 16);
+            std::memcpy(data.words.data() + data.words.size() - 16, &c, sizeof(c));
+        }
+        data.pages.push_back(unsigned(data.words.size()));
+    }
+    static constexpr unsigned GROUP_BIT = render::clusters::GROUP;
+    // What a view takes that allows a different error at every group, and at least `least`.
+    Need take(std::mt19937& random, float least) const {
+        const auto count = data.records.size();
+        std::vector<bool> simple(count);
+        for (std::size_t g = 1; g < count; ++g)
+            simple[g] = data.records[g].error <= least * std::exp2(std::uniform_real_distribution<float>(0, 6)(random));
+        // What is simple once it is simplified further was simple before.
+        for (std::size_t i = made.size(); i--;)
+            if (made[i] != NONE && simple[group[i]])
+                simple[made[i]] = true;
+        Need out{.nodes = 1};
+        for (std::size_t g = 1; g < count; ++g)
+            out.groups += !simple[g];
+        for (std::size_t i = 0; i < made.size(); ++i)
+            if (!simple[group[i]] && (made[i] == NONE || simple[made[i]])) {
+                ++out.clusters;
+                out.triangles += render::clusters::cluster(data.page(0), unsigned(i)).triangles();
+            }
+        return out;
+    }
+};
+
+// No view takes more than the processor expects, so a turn whose lists hold that much never has to begin again.
+void needs() {
+    std::mt19937 random(11);
+    double close = 0;
+    for (int i = 0; i < 40; ++i) {
+        const bool grows = i % 4 == 3;
+        const Tree tree(random, 1 + 37 * unsigned(i), grows);
+        const Needs needs(tree.data);
+        expect(needs.sphere == glm::vec4(0, 0, 0, 5), "it knows where an error is measured");
+        for (const float least : {0.f, .0005f, .002f, .01f, .04f, .3f, 1e6f})
+            for (int k = 0; k < 8; ++k) {
+                const auto most = needs.most(least), took = tree.take(random, k ? least : (std::min)(least, 1e-9f));
+                const auto bound = k ? most : needs.most(0);
+                expect(took.triangles <= bound.triangles && took.clusters <= bound.clusters && took.groups <= bound.groups && took.nodes <= bound.nodes,
+                       "no view takes more than its mesh may need");
+                if (!k && i && !grows)
+                    close = (std::max)({close, double(bound.triangles) / double(took.triangles), double(bound.clusters) / double(took.clusters)});
+            }
+        expect(needs.most(1e6f).triangles <= needs.most(0).triangles && needs.most(.04f).clusters <= needs.most(.002f).clusters, "more error takes less");
+    }
+    expect(close < 1.1, "and a view that asks for everything takes about that");
+    // Two of them far away fit the lists of a turn, and as many before the eye do not.
+    Tree tree(random, 200);
+    Frame f(100);
+    f.scene.clusters.meshes[0] = std::make_shared<Data>(tree.data);
+    f.store.follow(f.scene.clusters);
+    const std::vector<View> views(3, View(glm::perspectiveRH_ZO(1.f, 1.f, .1f, 1000.f), {1000, 1000}));
+    const auto tries = [&](float away, unsigned turn, unsigned triangles) {
+        f.instances[0].world = f.instances[1].world = glm::translate(glm::mat4(1), glm::vec3(0, 0, -away));
+        f.lists.begin(8, 2);
+        (void)f.add(turn == PICTURE ? std::vector<unsigned>{0, 1} : std::vector<unsigned>{});
+        f.lists.page(0, 10, 1000);
+        (void)f.add(turn == PICTURE ? std::vector<unsigned>{} : std::vector<unsigned>{0, 1});
+        return f.lists.tries(turn, f.store, Room(triangles), views);
+    };
+    const auto all = unsigned(2 * Needs(tree.data).most(0).triangles);
+    for (const unsigned turn : {PICTURE, SHADOWS}) {
+        const unsigned room = turn == PICTURE ? all / 3 * 4 + 200 : all + 200; // The lists of clusters have a place for 64 triangles.
+        expect(tries(3, turn, 4 * room) == 0 && tries(3, turn, all / 2) == RETRIES && tries(900, turn, all / 2) == 0, "a turn begins again only where its lists may be too short");
+    }
+    // Nobody knows how many triangles a page has that is still in a file.
+    const auto here = Needs(tree.data).most(0);
+    tree.data.words.clear();
+    tree.data.pages = {0, 0};
+    tree.data.away.resize(1);
+    const auto away = Needs(tree.data).most(0);
+    expect(away.triangles >= here.triangles && away.clusters >= here.clusters, "a page in a file counts as full");
+}
+
+// A view where nothing is hidden looks for it now and then, and one where much is hidden always.
+void second() {
+    Second view;
+    std::vector<unsigned> last(BINS);
+    const auto looks = [&](int frames, bool streams = false) {
+        std::vector<int> found;
+        for (int i = 0; i < frames; ++i)
+            if (view.looks(streams))
+                found.push_back(i);
+        return found;
+    };
+    expect(looks(40).size() == 40, "a view looks until it knows more");
+    last[LATER_CLUSTERS] = 5000, last[DRAWN_FROM] = 900, last[DRAWN_TAIL] = 1900;
+    view.saw(last, 1920 * 1080, view.cuts());
+    expect(looks(40).size() == 40, "and while something is hidden");
+    last[DRAWN_TAIL] = 5800;
+    view.saw(last, 1920 * 1080, view.cuts());
+    const auto found = looks(1 + 2 * int(Second::rest));
+    expect(found.size() == 5 && found[1] == int(Second::rest) - 1 && found[2] == int(Second::rest), "what the second round draws was not hidden, so the view rests, and looks in two frames that follow each other");
+    expect(looks(40, true).size() == 40, "while pieces stream it looks in every frame, or hidden ones take their room");
+    last[LATER_RECORDS] = 1000;
+    view.saw(last, 1920 * 1080, view.cuts());
+    expect(looks(40).size() == 40, "something hidden wakes it");
+    last[LATER_RECORDS] = 0;
+    view.saw(last, 1920 * 1080, view.cuts());
+    expect(looks(4).size() == 1, "it rests again");
+    const unsigned before = view.cuts();
+    view.forget();
+    view.saw(last, 1920 * 1080, before);
+    expect(looks(40).size() == 40, "and looks after a cut until it knows the new place, whatever a frame before it says");
+    view.saw(last, 1920 * 1080, view.cuts());
+    expect(looks(4).size() == 1, "then it rests there");
+    last[DRAWN_TAIL] += 2000;
+    view.drew(last, 1920 * 1080, view.cuts());
+    expect(looks(4).empty(), "also where a little more is drawn");
+    last[DRAWN_TAIL] += 100;
+    view.drew(last, 1920 * 1080, before);
+    expect(looks(4).empty(), "or a frame before the cut drew more");
+    view.drew(last, 1920 * 1080, view.cuts());
+    expect(looks(40).size() == 40, "much more wakes it before the next look");
+    view.saw(last, 1920 * 1080, view.cuts());
+    view.sees(500000, 1920 * 1080);
+    expect(looks(2).size() == 2, "so do many triangles without clusters, in the frame that has them");
+    view.saw(last, 1920 * 1080, view.cuts());
+    (void)looks(1);
+    view.sees(700000, 1920 * 1080);
+    expect(looks(4).empty(), "a few more do not");
+    view.sees(710000, 1920 * 1080);
+    expect(looks(1).size() == 1, "what counts is how many more there are than in the last look");
 }
 
 void room() {
@@ -1018,6 +1208,8 @@ int main() {
     bodies();
     posed();
     measure();
+    needs();
+    second();
     room();
     watch();
     return failures != 0;
