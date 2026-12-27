@@ -54,6 +54,7 @@ const windows = {
   storms: [`${solid} sun=35 clouds=.1 storm=5000 storm-x=-8000 storm-z=-25000 joins=8 tier=2 frames=14`, 'checked'], // The array of storms grows in play.
   dusk: [`width=480 height=270 ev=1 lobes=0 sun=4 clouds=.35 cirrus=.6 tier=2 frames=8`],
   night: [`width=480 height=270 ev=17 lobes=0 sun=-30 moon=40 clouds=.3 tier=2 frames=4`],
+  stars: [`width=480 height=270 ev=22 lobes=0 sun=-50 moon=-40 stars-turn=4.9 pole-azimuth=180 galaxy-light=3 pitch=30 fov=74 tier=3 frames=4`, 'checked'], // Without a moon.
   above: [`${solid} sun=35 clouds=.4 y=3500 pitch=-15 tier=2 frames=8`],
   rain: [`${solid} sun=35 clouds=1 rain=10 wind=3 wet=1 puddles=.4 lamps=1 frames=4`, 'checked', 'weather'],
   many: [`${solid} sun=35 clouds=.4 tier=2 samples=4 temporal=0 reversed=1 frames=3`, 'checked'],
