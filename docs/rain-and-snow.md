@@ -117,7 +117,7 @@ Keep reflections at `ReflectionQuality::medium` in wet weather. Wet ground then 
 
 The first use takes about 7 MB of graphics memory. The map of what is sheltered is drawn again when something within 48 metres comes to rest or leaves, or when the camera has gone 8 metres, not every frame.
 
-The weather builds one more variant of each camera program that you stage, also of those for [ray-traced shadows](ray-traced-shadows.md), and of those for fog, fire and smoke. On Windows that is about 80 programs and 11 MB for the starter, as much again as the open sky brings. A game that stages neither weather nor the open sky has none of their code in its shaders.
+The weather builds one more variant of each camera program that you stage, also of those for [ray-traced shadows](ray-traced-shadows.md), and of those for fog, fire and smoke. On Windows that is about 80 programs for the starter, 11 MB on disk and 8 in a zip file. The [open sky](open-sky.md#cost) brings as much again. A game that stages neither weather nor the open sky has none of their code in its shaders.
 
 ## Limits
 

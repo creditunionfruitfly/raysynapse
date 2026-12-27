@@ -179,7 +179,7 @@ New clouds in a clear sky appear in about a second, or up to two after a jump in
 
 On the processor the sky takes 0.2 ms a frame in a browser, 0.6 with clouds, 0.8 while they change. `openSkyState().bytes` is the memory of your setup. It keeps a little of the largest window until the tier changes.
 
-On Windows its camera programs add 120 or 11 MB to the starter and 80 seconds to a full build on four cores. With weather, a large shader of your own compiles up to a quarter longer.
+On Windows the starter gets 120 more programs, 11 MB on disk, and a full build takes 80 seconds longer on four cores. With weather, a large shader of your own compiles up to a quarter longer.
 
 Lightning costs a browser 1.4 ms on `low` and `medium` while a bolt burns, and nothing with `flashes = 0`. On Windows an estimated 0.2 ms in every frame.
 
