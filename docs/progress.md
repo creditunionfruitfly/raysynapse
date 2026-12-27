@@ -210,6 +210,24 @@ In the browser the whole frame of the yard with lamp shadows takes 1.139 ms in p
 
 **What is left.** Materials with [lobes](surfaces.md) and the shadows of lamps still look at the middle of the pixel. Steep ground under a high sun is [parked](roadmap.md#parked-issues).
 
+## Keep a probe beside a moving box
+
+27 December 2026 · [Indirect light](indirect-light.md#light-a-level-with-probes) · Rendering P4.1
+
+A slow slide under a fixed lamp caused the green wall to flash twice. The short block covered a probe contributing about 81% of the weight. The remaining probes lit the wall more brightly. The old probe returned several frames later. The renderer now looks for a clear exit before replacing the probe's rays. The [probe relocation work](https://jcgt.org/published/0010/02/01/) describes the use of back faces and bounded offsets. Here the swept bounds choose a direction, an analytic box confirms containment and a reverse ray checks the landing.
+
+Run [the indirect checks](../examples/kit-check/README.md#indirect-light). At 1920 × 1080 after 60 still frames, the original 16 × 16 wall patch at (1450, 766) changed by about +40 and −40 green codes on both Direct3D 12 and Chromium WebGPU on a GeForce RTX 4090. The limit is four. The floor must change by more than four as the block moves.
+
+With the change, the wall steps measured 1.23 and 2.80 codes on Windows, 1.23 and 2.79 on WebGPU. The exposed floor brightened by more than 30 codes on each. Both room suites passed. The block settled in four frames and the lamp in 29 with traced contact. The closed house images still had 0.58% to 0.61% of pixels more than four codes above black. The limit is 1%.
+
+The two checks do not cover every jump. On both players the same wall patch dimmed at tick 13 by about 14 codes instead of 11. On a longer run it brightened at tick 21 by 22 codes instead of 17. The room report includes the largest signed step in the first 18 frames so these changes can be tracked separately.
+
+With traced contact, the moving room took 0.921 then 0.919 ms on Direct3D 12 and 1.225 then 1.220 ms on WebGPU. These are whole-frame GPU medians across six runs per version, with 60 warm frames and 360 measured in each. The differences are within the run spread. The Direct3D 12 95th percentile went from 1.245 to 1.320 ms. Only one trial order showed a rise above 0.05 ms. The diffuse working set stayed at 47,786,496 bytes, over the 32 MB limit. Direct3D 12 reported another 65,536 bytes of peak local video memory with traced contact. WebGPU counted the same buffer bytes but exceeded one second to prepare and draw the first traced frame. The cost check still fails.
+
+We also tried using the panel energy at the receiving surface to steady the contact correction. It smoothed the wall but caused large changes on the floor while the shutter was closed. We rejected that change on both players.
+
+The test covers a moving box near a wall. It leaves large displacements and triangle meshes to the existing classification. Probes can still see a panel appear or disappear earlier than a surface does. A blind comparison preferred the new block motion but showed a pale seam at the base, broken contact shadows and visible steps as the lamp came into view. Neither version improved the shutter. Keep [traced contact](ambient-occlusion.md#contact-shadows-for-probes) optional.
+
 ## Time a laptop with one line
 
 27 December 2026 · [Shadows of lamps in kit check](../examples/kit-check/README.md#shadows-of-lamps) · Chromium WebGPU on an RTX 4090 at 1920 × 1080

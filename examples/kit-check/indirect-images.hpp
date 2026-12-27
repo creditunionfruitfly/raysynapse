@@ -4,7 +4,7 @@
 #include "indirect-room.hpp"
 
 namespace roomcheck {
-enum class View { front, doorway, removed, pan, block, light, window, sealed, inside, yard, merged, house };
+enum class View { front, doorway, removed, pan, block, light, window, sealed, inside, yard, merged, house, slide };
 struct Shot {
     std::string file;
     Mode mode;
@@ -172,6 +172,10 @@ struct Images {
         shots.push_back({"room-traced-house", Mode::probes, View::house, -1, 0, 60, true});
         for (auto [read, points] : {std::pair{"every", gpu::LightPoints::everyPixel}, {"points", gpu::LightPoints::automatic}})
             shots.push_back({std::string("room-traced-large-") + read, Mode::probes, View::front, -1, 0, 150, true, 1, points, 4, true});
+        // A slow block slide under a fixed lamp. Start from 60 still frames at 1920 x 1080.
+        for (unsigned tick = 0; tick <= 17; ++tick)
+            shots.push_back({"room-traced-slide-" + std::to_string(tick), Mode::probes, View::slide, -1, tick,
+                             tick ? 0u : 60u, true, 1, gpu::LightPoints::automatic, 6, true});
     }
 
     const char* draw(std::size_t index) {
@@ -197,12 +201,14 @@ struct Images {
             light.radiance = vec3(5);
             if (v == View::house)
                 light.ambient = vec3(1);
+        } else if (v == View::slide) {
+            room.move(glm::clamp((float(shot.tick) - 5.f) / 30.f, 0.f, 1.f), 0.f);
         } else if (v != View::merged) {
             room.move(v == View::block && shot.tick ? 1.f : 0.f, v == View::light && shot.tick ? 1.f : 0.f,
                       v == View::removed);
         }
         if (current != &next || traced != shot.traced || samples != shot.samples || scale != shot.scale ||
-            pages != shot.pages) {
+            pages != shot.pages || (v == View::slide && !shot.tick)) {
             pipeline.reset();
             gpu::Quality q{.photometric = true};
             q.diffuseGrid = true;
@@ -224,6 +230,7 @@ struct Images {
         fx.lightPoints = shot.points;
         fx.indirect = shot.mode == Mode::off ? 0.f : 1.f;
         fx.reflections = 0;
+        fx.continuousLighting = v == View::slide;
         fx.ambientOcclusion = {.enabled = shot.traced, .quality = gpu::OcclusionQuality::traced};
         if (shot.channel >= 0) {
             fx.measurement = gpu::Measurement::exposed;
@@ -242,8 +249,13 @@ struct Images {
                     throw;
             }
         }
-        for (unsigned i = 0; i <= shot.warm; ++i)
+        for (unsigned i = 0; i <= shot.warm; ++i) {
+            if (v == View::slide)
+                view.time = float(60u + shot.tick - shot.warm + i) / 30;
             pipeline->draw(view, light, fx);
+        }
+        if (v == View::slide && pipeline->diffuseLimited())
+            throw std::runtime_error("Incomplete probe coverage in " + shot.file);
         if (pipeline->occlusionTraced() != shot.traced)
             throw std::runtime_error("Unexpected occlusion in " + shot.file);
         const bool points = shot.mode == Mode::probes && shot.points == gpu::LightPoints::automatic;

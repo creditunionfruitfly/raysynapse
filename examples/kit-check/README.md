@@ -160,6 +160,8 @@ node examples/kit-check/check.mjs --indirect --web out/kit-check-web/player out/
 
 ### Automatic diffuse light
 
+The last room sequence slides the short block under a stationary panel at 1920 × 1080. The wall beside the moving block should dim gradually. In `room.json`, `motion["traced-slide"]` records the mean green code of two 16 × 16 patches for ticks 0 through 17. The changes from 8 to 9 and from 16 to 17 must each stay within four codes on the wall. The floor exposed between ticks 5 and 8 must brighten by more than four. Check `observations["traced-slide"]` for the largest wall step across all 18 frames, including its sign and ending tick. For a failure, compare the adjacent `room-traced-slide-*.png` files, check the selected technique in `room.txt` and rebuild both the player and its shaders before repeating in a fresh directory.
+
 Before the first room image, the kit draws a non-shadow-casting emitter with two triangles, then 204,800, then two again. The mesh budget must cause `diffuseLimited()` to switch from false to true and back. The shared technique must stay active throughout.
 
 The [synthetic room](indirect-room.hpp) is built from primitives at the same positions, sizes, colours and emitter radiance as the [Blender room](../light-room/room.json). Its two grading cameras are the front and doorway. The [reference sampler](indirect-reference.mjs) reads linear RGB from [Cycles](../light-room/room.py) before display encoding. To reproduce the frozen [sample file](indirect-room.bin), render the 1920 × 1080 reference set into `out/room` as described in the [example](../light-room/reference/README.md), then run from the project root with Node 24.
