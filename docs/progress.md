@@ -219,7 +219,7 @@ The likely cause is the third try. The shadow passes of the street start 53 step
 
 **Seen on the way.** With [ray-traced shadows](ray-traced-shadows.md) large areas of ground could turn dark kilometres from the origin, before and after this change. It has [a record and a repair of its own](#ground-that-turned-dark-with-ray-traced-shadows).
 
-**The misses.** In `culling` and `clusters` every picture that differs has a map with another depth range, and none differs without one. In `culling` 112 of the 118 changed pixels are nearer to the picture from rays. In `clusters` all changes are one code. The 30 pictures of `receiver` differ in 1 to 25 pixels by at most 7 codes. All of them use maps fitted to the view, and none of those with nested pages or a single map differs. Nobody has compared them with rays yet.
+**The misses.** In `culling` and `clusters` every picture that differs has a map with another depth range, and none differs without one. In `culling` 112 of the 118 changed pixels are nearer to the picture from rays. In `clusters` all changes are one code. The 30 pictures of `receiver` differ in 1 to 25 pixels by at most 7 codes. All of them use maps fitted to the view, and none of those with nested pages or a single map differs. Beside the same shots drawn with rays, 110 of their 206 changed pixels are nearer to the rays than before, 31 are further away and 65 are as near as they were.
 
 **First use.** A draw with a box wider than 6.25 km has its triangles read once, when a map first asks. The window and the render targets each pay it once. Moving land does not pay again, another mesh does.
 
