@@ -491,7 +491,6 @@ void Pipeline::prepareDiffuse(Packet& packet, const Lighting& lighting, const Ef
         cloudsEye = packet.camera.eye;
     cloudsMoved = heaven == cloudsSeen && !activeSky.cloudsComing && !walked ? cloudsMoved - (cloudsMoved > 0) : 60;
     cloudsSeen = heaven;
-    const bool appeared = std::exchange(cloudsLate, activeSky.cloudsComing) && !activeSky.cloudsComing;
     const bool drifting = cloudsMoved && heaven.enabled() && (heaven.clouds.any() || heaven.highClouds.any() || cloudsShown);
     if (effects.diffuseLight == DiffuseLight::probes) {
         // One field serves every view. It follows the window, and without one the largest target.
@@ -500,6 +499,8 @@ void Pipeline::prepareDiffuse(Packet& packet, const Lighting& lighting, const Ef
         const bool window = packet.target == UINT32_MAX;
         const bool leads = window || (windowLight == DiffuseLight::off &&
                                       (packet.target == fieldView || pixels > fieldPixels || ++fieldIdle > 8 || !fieldUpdate));
+        // The first clouds are there. The view that renews the field has to hear of it, not a target before it in the frame.
+        const bool appeared = leads && std::exchange(cloudsLate, activeSky.cloudsComing) && !activeSky.cloudsComing;
         // The window starts again after a target beside it, whose place and light can be others.
         const bool first = !fieldUpdate || (window && batch && fieldView != UINT32_MAX);
         // Settle before the first picture. After a jump a shorter burst gives every probe
