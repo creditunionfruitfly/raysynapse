@@ -1403,16 +1403,30 @@ void longFiles() {
     check(many.sounds.state().heard == core::STREAMS && complains(many, "16 long files"), "too many of them are named");
 }
 // The audio thread alone, with a reader that is too slow.
-void mouths() { // Bursts of 0.2 s with as much silence between them.
+void mouths() { // An "ah" for 0.2 s, then as much silence, again and again.
     const auto talk = [](double seconds) {
-        return wav(std::uint32_t(seconds * 48000), [](std::uint32_t i, std::uint32_t) { return i / 9600 % 2 ? 0 : .4 * std::sin(TAU * 220 * i / 48000.); });
+        // Pulses of a throat through the first three resonances of an open mouth.
+        std::array<std::array<double, 2>, 3> memory{};
+        double turn = 0, loud = 0;
+        return wav(std::uint32_t(seconds * 48000), [=](std::uint32_t i, std::uint32_t) mutable {
+            constexpr std::array tones{730., 1090., 2440.};
+            loud += ((i / 9600 % 2 ? 0. : 1.) - loud) * .004;
+            turn += 120. / 48000, turn -= std::floor(turn);
+            double x = loud * (turn < .5 ? std::sin(TAU * turn) : 0.) * (turn < .4 ? 1. : 0.);
+            for (std::size_t t = 0; t < 3; ++t) {
+                const double r = std::exp(-TAU / 2 * (60 + tones[t] * .04) / 48000), c = 2 * r * std::cos(TAU * tones[t] / 48000);
+                const double y = (1 - c + r * r) * x + c * memory[t][0] - r * r * memory[t][1];
+                memory[t] = {y, memory[t][0]}, x = y;
+            }
+            return std::clamp(.3 * x, -.9, .9);
+        });
     };
-    const auto shut = [](const std::array<float, 15>& m) { return m[0] > .5f; };
+    const auto shut = [](const std::array<float, 15>& m) { return m[0] + m[1] + m[2] > .5f; }; // Rest, or lips on lips or teeth, as between two syllables.
     // The share of a second in which the mouth is open while the file speaks and shut while it does not.
     const auto follows = [&](Stage& t, Voice v, double from, double rate, double seconds) {
         int right = 0, all = 0;
         for (double at = 0; at < seconds; at += .01, ++all) {
-            const double place = from + at * rate + .045; // It moves a little ahead of the sound.
+            const double place = from + at * rate + .05; // It moves a little ahead of the sound.
             right += shut(t.sounds.mouth(v)) == (int(place / .2) % 2 == 1);
             t.run(.01);
         }

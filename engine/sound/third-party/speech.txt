@@ -1,0 +1,16 @@
+mouth-weights.inc, the table that reads mouth shapes from a voice, was made by training on these recordings.
+None of them is in it, or in anything that is built with it.
+
+LibriSpeech, by Vassil Panayotov, Guoguo Chen, Daniel Povey and Sanjeev Khudanpur
+  https://www.openslr.org/12
+  Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/
+LibriSpeech Alignments, by Loren Lugosch
+  https://zenodo.org/records/2619474
+  Creative Commons Attribution 4.0 International
+DEMAND, by Joachim Thiemann, Nobutaka Ito and Emmanuel Vincent
+  https://zenodo.org/records/1227121
+  Creative Commons Attribution 4.0 International
+Common Voice 17, by Mozilla and its speakers, https://commonvoice.mozilla.org
+  Creative Commons CC0 1.0 Universal
+VoxCommunis Corpus, by Emily Ahn and Eleanor Chodroff, https://huggingface.co/datasets/pacscilab/VoxCommunis
+  Creative Commons CC0 1.0 Universal

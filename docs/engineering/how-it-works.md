@@ -889,7 +889,19 @@ Guide: [Faces that live](../faces.md).
 
 Guide: [Speech](../speech.md).
 
-SPEECH_BODY
+**Hearing.** [`MouthReader`](../../engine/sound/mouth.cpp) turns any sample rate into 16 kHz and measures 100 times a second how loud 28 bands from 80 to 7,200 Hz are, spaced as the ear hears them. It compares them with the loudest the voice was lately, so the volume of a recording falls out.
+
+**A small network.** Two layers look for patterns over a few neighbouring bands and moments, the same at every height, because a small head sounds like a big one, only higher. Five more layers look back, together over a little more than a second. The result is a share for each of the 15 usual mouth shapes, 50 times a second, blended with the ones beside it against flicker. A shape needs 114 ms of sound after its moment. The table has 29 kB, and 100 seconds of speech take 0.2 to 0.4 seconds on one core.
+
+**Where the numbers come from.** The network learned from LibriSpeech and from Common Voice recordings in ten languages, whose sounds are marked in time by open alignments, with echo, music and the noise of real places mixed in. A phoneme in those marks says which shape the mouth has. No text goes in, so it hears sounds and not words. [The scripts and their sources](../../tools/mouth/README.md) make a new table.
+
+**Beside the game.** A sound in the speech group is read when it is loaded, in quarters of a second on the thread or worker that decodes files. That is some three hundred times faster than it plays, so a line can start at once. Any other sound is read once somebody asks for its mouth. At most 16 voices are followed at once. [`hear.hpp`](../../engine/sound/hear.hpp) keeps one byte for each shape.
+
+**In time.** `Mixer::mouth` knows which sample is at the speakers: the place of the voice in the mix, less the delay of the output times the pitch. It looks 50 ms ahead of that, because lips move before the sound and the face takes about 20 ms to follow. It blends between two steps.
+
+**On the face.** [`Face::mouth`](../../engine/animation/face.cpp) turns the 15 shapes into the ARKit keys, the five vowels of a VRM avatar, a single key for an open mouth or a jaw joint, whichever the model has. A shape comes in 22 ms and goes in 45 ms, so a closed lip between two vowels is not lost. An expression can take part of the mouth away from speech.
+
+**Tests.** [mouth-tests.cpp](../../engine/sound/mouth-tests.cpp) speaks with a synthetic throat: vowels at three pitches, closed lips, silence, hum, hiss, every sample rate, broken input and the exact shapes on every platform. [tests.cpp](../../engine/sound/tests.cpp) checks the timing through pauses, changes of pitch and long files.
 
 ## Hair and straps that swing
 

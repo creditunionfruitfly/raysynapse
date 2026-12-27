@@ -46,6 +46,7 @@ renderer.start(() => hero.face.mouth(sounds.mouth(line)));
 
 ## Limits
 
+- **English is heard best.** Other languages work well too, but F and V often pass without the lip touching the teeth. Now and then the lips close where they should not.
 - **It hears sound, not meaning.** It does not smile at a joke. Set the expression yourself.
 - **Music and noise under the voice** make the mouth move for them too. Record speech dry and mix the music in the game.
 - **Singing and whispering** give weaker shapes than speech.

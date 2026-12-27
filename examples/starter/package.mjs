@@ -173,6 +173,9 @@ const PARTS = [
     absent: (at) => !['engine/sound', 'renderer/sound'].some((folder) => existsSync(join(at.build, folder))),
     from: (at) => join(at.renderer, 'engine/sound/third-party/LICENSE.txt'), cut: /headphones\.inc, made from the SADIE II database/,
     see: 'https://www.york.ac.uk/sadie-project/database.html' },
+  { name: 'Recordings that the reader of mouth shapes learned from', terms: 'CC BY 4.0 and CC0 1.0', file: 'speech.txt',
+    absent: (at) => !['engine/sound', 'renderer/sound'].some((folder) => existsSync(join(at.build, folder))),
+    from: (at) => join(at.renderer, 'engine/sound/third-party/speech.txt'), see: 'https://github.com/georgevibing/raysynapse/blob/main/NOTICES.md#speech' },
   // The transcoder is optional. A build that says it is off has no Basis Universal code in it.
   { name: 'Basis Universal', terms: 'Apache-2.0', file: 'BasisUniversal.txt',
     absent: (at) => /^ENGINE_BASIS_TRANSCODER:[^=]*=(?:OFF|FALSE|NO|0)\s*$/im.test(at.cache),

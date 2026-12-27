@@ -74,6 +74,7 @@ function writeLicences(folder, native, { outputs }) {
   const readers = join(root, 'packages/readers/licenses');
   for (const file of readdirSync(readers)) files.set(file, readFileSync(join(readers, file)));
   files.set('sound-readers-license.txt', readFileSync(join(root, 'engine/sound/third-party/LICENSE.txt')));
+  files.set('speech-credits.txt', readFileSync(join(root, 'engine/sound/third-party/speech.txt')));
   files.set('navigation-license.txt', readFileSync(join(root, 'engine/navigation/recast/License.txt')));
   files.set('physics-license.txt', physicsLicence(native));
   files.set('contact-shadows-license.txt', readFileSync(join(root, 'engine/device/third-party/LICENSE.txt')));

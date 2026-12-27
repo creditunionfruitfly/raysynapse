@@ -1479,7 +1479,7 @@ std::array<float, 15> Mixer::mouth(Voice voice) {
         return shut;
     // Where the speakers are in the file. Without a mixer that runs, for example before the first click on a page,
     // the time that passed since play().
-    constexpr double AHEAD = .045; // A mouth moves before it is heard, and Face takes a moment to follow.
+    constexpr double AHEAD = .05; // A mouth moves before it is heard, and Face takes a moment to follow.
     double at = double(c->start.from) + c->age;
     if (m.backend->live()) {
         const auto w = std::ranges::find_if(m.snapshot.watched, [&](const auto& o) { return o.voice == voice.slot && o.version == voice.version; });
@@ -1492,12 +1492,12 @@ std::array<float, 15> Mixer::mouth(Voice voice) {
             return shut;
         at = double(w->frame) / core::RATE - double(m.backend->state().latency) * double(c->start.pitch);
     }
-    at = (at + AHEAD) / double(Mouth::STEP) - .5; // The middle of a step.
+    at = (at + AHEAD) / double(Mouth::STEP); // The first shape is that of time 0.
     const auto steps = s.mouth.size() / Mouth::SHAPES;
-    if (at >= double(steps) || at < -.5)
+    if (at >= double(steps) || at < 0)
         return shut;
-    const auto first = std::size_t(std::max(at, 0.)), next = std::min(first + 1, steps - 1);
-    const float f = float(std::max(at, 0.) - double(first));
+    const auto first = std::size_t(at), next = std::min(first + 1, steps - 1);
+    const float f = float(at - double(first));
     for (std::size_t i = 0; i < shut.size(); ++i)
         shut[i] = glm::mix(float(s.mouth[first * Mouth::SHAPES + i]), float(s.mouth[next * Mouth::SHAPES + i]), f) / 255;
     return shut;
