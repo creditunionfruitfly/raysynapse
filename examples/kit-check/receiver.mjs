@@ -44,7 +44,7 @@ const SPECK_CODES = 6, SPECK_EDGE = 4, SPECK_LIMIT = 0;
 // that sun cascades at 1x drew over all 88 views with the per-tap reference of 20 December 2026
 // (11 on D3D12 and on WebGPU for each filter). The shaders before it drew about 10,570.
 // With four samples the sun was read outside the triangle at its edges and drew 154 specks. Read at the middle of the
-// covered samples it draws 3 to 6 (26 December 2026), so that bound is 12.
+// covered samples it draws 3 to 6 (27 December 2026), so that bound is 12.
 const SPECK_BOUND = {
   'cascades-soft-1x': 22, 'cascades-compact-1x': 22, 'cascades-hard-1x': 22, 'cascades-contact-1x': 22,
   'cascades-soft-4x': 12, 'cascades-compact-4x': 12, 'cascades-hard-4x': 12, 'cascades-contact-4x': 12,
