@@ -114,6 +114,9 @@ constexpr std::array<Move, 5> VOWELS{{
     {"ee", {0, 0, 0, 0, 0, .05f, 0, .05f, 0, 0, 0, .75f, 0, 0, 0}},
     {"oh", {0, 0, 0, 0, 0, 0, 0, 0, 0, .05f, 0, 0, 0, .85f, 0}},
 }};
+// The names of the 15 shapes. Not a local of findFace: Visual Studio gives a lambda a second copy of a constexpr local,
+// and then an iterator of one copy minus the begin() of the other is no index.
+constexpr std::array<std::string_view, 15> SHAPES{"sil", "pp", "ff", "th", "dd", "kk", "ch", "ss", "nn", "rr", "aa", "e", "ih", "oh", "ou"};
 // How wide a jaw without shape keys opens, 1 is the widest.
 constexpr std::array<float, 15> JAW{0, 0, .1f, .28f, .26f, .34f, .2f, .08f, .24f, .26f, 1, .6f, .4f, .72f, .32f};
 } // namespace
@@ -208,10 +211,9 @@ FaceSetup findFace(const Rig& rig) {
     }
 
     // The mouth: shapes made for it, then ARKit's, then the vowels of an avatar. The jaw alone is left for the rest.
-    constexpr std::array<std::string_view, 15> shapes{"sil", "pp", "ff", "th", "dd", "kk", "ch", "ss", "nn", "rr", "aa", "e", "ih", "oh", "ou"};
     std::size_t found = 0;
     for (std::size_t i = 1; i < 15; ++i) {
-        const std::string name(shapes[i]);
+        const std::string name(SHAPES[i]);
         bool has = add(out.mouth[i], "viseme" + name, 0) || add(out.mouth[i], "v" + name, 0) || add(out.mouth[i], "vrcv" + name, 0);
         if (!has && i >= 12) // Some tools write i, o and u.
             has = add(out.mouth[i], std::string("viseme") + "iou"[i - 12], 0);
@@ -239,7 +241,7 @@ FaceSetup findFace(const Rig& rig) {
     const bool vowels = from(VOWELS, [&](auto& to, std::string_view key, float weight) {
         auto vowel = parts(key);
         if (vowel.empty()) // Some models have shapes for speech, but only for the vowels.
-            vowel = few[std::size_t(std::ranges::find(shapes, key == "ee" ? "e" : key) - shapes.begin())];
+            vowel = few[std::size_t(std::ranges::find(SHAPES, key == "ee" ? "e" : key) - SHAPES.begin())];
         for (const auto& part : vowel)
             to.push_back({part.shape, part.weight * weight});
         return !vowel.empty();
