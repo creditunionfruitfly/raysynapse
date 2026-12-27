@@ -171,7 +171,7 @@ The sky draws rain in the distance. [Rain, snow and wet ground](rain-and-snow.md
 | `medium` | Worked out for each view, at a quarter of its pixels across and down | TBD | 99 MB, 107 with a storm |
 | `high` | More pixels, more steps, every ray in every frame. For a fast graphics card | TBD | 175 MB, 197 with a storm |
 
-Clouds take memory when you first ask for them, and each storm adds a map of its own. New clouds are made without a stop and grow in over about a second. The first frame after a [camera cut](cameras.md) does more work than the next.
+Clouds take memory when you first ask for them, and each storm adds a map. New ones take about a second to appear, and two after a jump in time or place. A [camera cut](cameras.md) has them at once, for one longer frame.
 
 On the processor the sky takes TBD ms a frame. `openSkyState().bytes` is the memory of your own setup.
 
