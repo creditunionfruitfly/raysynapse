@@ -1412,7 +1412,8 @@ void fittedReaders() {
                     vec3 p = f.camera.eye + f.camera.forward * depth + side * (at.x * lens.x * scale) + up * (at.y * lens.y * scale);
                     if (sample % 2 && p.y < 0 && !f.camera.orthographic())
                         p = f.camera.eye + (p - f.camera.eye) * (f.camera.eye.y / (f.camera.eye.y - p.y));
-                    // Nobody sees a point under the land, and a cascade ends with the land in its column.
+                    // Not under the land. The slice of a view lies within the depth of its own cascade, and it leaves
+                    // that of a finer one only below every receiver in the column of that: where nobody can look.
                     if (p.y < -.1f)
                         continue;
                     const auto chosen = pick(f, p, faces);
