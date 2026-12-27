@@ -2336,6 +2336,8 @@ Guide: [Know why the graphics card failed](../graphics-failures.md).
 
 **A new image or buffer on Windows.** Make it with `Context::create` or `buffer`, under a name that a game developer understands, because the error quotes it. If the frame can do without it, ask with `tryCreate` or `tryBuffer` before `slot.begin` in `record` instead, and say in the state what is missing. Whatever a pass keeps from frame to frame, such as a size, a history or "has been drawn", holds only once the frame is sent: write it down after the submission, or give the pass a `lost()` that takes it back and call that in `giveUp`. Then add a scene that needs the new memory to [refusals.cpp](../../examples/kit-check/refusals.cpp).
 
+**In a browser this is not solved yet.** There `CreateBuffer` and `CreateTexture` always give an object, and a refusal is reported later. Only gas and changed images of materials ask whether they got their memory. Any other pass keeps a refused buffer as if it were good, so what it draws can stay away until the buffer is made anew. A new pass there asks with an error scope for `OutOfMemory` around the calls, and forgets the size that it noted when the answer is no.
+
 **Wrong addresses.** With the debug layer, Windows keeps the names of memory that lies, or lay, at an address that a shader used wrongly (DRED). Its own record of steps is not used, because ours has the names of the profiler and costs less.
 
 **Messages.** The debug layer stores what it finds, and the renderer reads the store at the calls that already waited for it. The text of a message is its key. The first goes to the log and the rest are counted.
