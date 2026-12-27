@@ -114,7 +114,7 @@ Keep each mood as an `OpenSky` and blend two of them.
 fx.openSky = render::blend(calm, wild, t); // t goes from 0 to 1 over your change.
 ```
 
-Sun and moon take the shorter way. In a long change, clouds with another `seed` clear up before the new ones grow. `tier`, `time` and the drift stay those of the first sky, so keep them running there. Clouds need at least four seconds, and 20 or more look natural. Set your own cloud numbers before the blend.
+Sun and moon take the shorter way. In a long change, clouds with another `seed` clear up before the new ones grow. `tier`, `time` and the drift stay those of the first sky, so keep them running there. 20 seconds or more look natural. Set your own cloud numbers before the blend.
 
 ### Bring a storm
 
@@ -185,13 +185,14 @@ Lightning costs a browser about 1.4 ms on `low` and `medium` while a bolt burns,
 
 ## Limits
 
+- **Clouds are softer while the weather changes.** Night to day in 5 seconds shows squares.
 - **Every tier draws the same sky.** On `low`, clouds are coarser, their edges show steps up close, and a night has fewer faint stars. Pictures less than 256 pixels wide and mirrors have softer clouds without lightning, which follow a change over half a second. The game reads what ran in `openSkyState().tier`, and why in `reason`.
 - **If a device cannot make the clouds,** the sky with sun, moon, stars and air still draws.
 - **Glass, fire and particles** show in front of a cloud before them.
 - **One sky for all views of a frame.** A second camera high above the first gets the light of the first. All views draw with the tier of the window, or of the first target if no window draws.
 - **Cloud shadows** reach 24 km from the camera. Farther away the ground is evenly lit. They dim light that bounces too, but no [baked light](baked-light.md). Leave the sun out of a bake.
 - **The light of a flash** has shade within 40 metres of the camera, and only while [Weather](weather.md) wets or covers the ground. Else it passes through walls. In a browser, glass catches none.
-- **The stars are invented.** They turn as real ones do, but form no known constellation. The milky way has its real shape. Water and mirrors show its glow and the brightest stars.
+- **The stars are invented.** They turn as real ones do, but form no known constellation. Water and mirrors show the milky way's glow and the brightest stars.
 - **Sunlight on far water** ignores the mountain in front of the sun once it lies beyond the reach of your [shadow maps](sun-shadows.md).
 - **Parallel cameras** look in one direction only, so the sky has one colour.
 - **Photometric raster only.** `Quality::sky`, `Quality::atmosphere` and `Quality::tracing` are refused by name. To paint your own sky, use [a picture](sky.md).
