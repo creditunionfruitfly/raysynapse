@@ -58,6 +58,7 @@ const windows = {
   stars: [`width=480 height=270 ev=22 lobes=0 sun=-50 moon=-40 stars-turn=4.9 pole-azimuth=180 galaxy-light=3 pitch=30 fov=74 tier=3 frames=4`, 'checked'], // Without a moon.
   above: [`${solid} sun=35 clouds=.4 y=3500 pitch=-15 tier=2 frames=8`],
   rain: [`${solid} sun=35 clouds=1 rain=10 wind=3 wet=1 puddles=.4 lamps=1 frames=4`, 'checked', 'weather'],
+  strike: [`width=480 height=270 ev=-2 lobes=0 sun=-25 moon=-30 clouds=1 rain=12 wind=2 wet=1 puddles=.6 storm=2600 storm-x=412 storm-z=0 flashes=10 flash-number=4 flash=.06 strength=1000 tier=2 frames=4`, 'checked', 'weather'], // Behind the houses.
   many: [`${solid} sun=35 clouds=.4 tier=2 samples=4 temporal=0 reversed=1 frames=3`, 'checked'],
   partners: [`${solid} sun=20 clouds=.4 cirrus=.4 tier=2 fog=1 volumes=1 probes=1 mirrors=1 ao=1 contact=1 scale=67 bloom=.3 frames=4`, 'checked'],
   bounce: [`${under} probes=1 ao=2 frames=40`, 'checked'], // The probes still hold the light from before the clouds in the first frames.
@@ -130,8 +131,15 @@ const wetPlate = (picture) => {
   const now = sum / 90 / 120;
   return [...beside([['in the rain', 240, 90, 180]])(picture), ...now > 50 && now < 68 ? [] : [`the plate has a brightness of ${now.toFixed(1)}, not that of a wet one (50 to 68)`]];
 };
+// A flash is the only light in that street but for its windows. Without its light on surfaces the road has a brightness of 1 and the wall of 3.
+const struck = ({ width, data }) => Object.entries({ 'the sky': [230, 20, 270, 60, 55, 95], 'the road': [150, 200, 260, 250, 18, 36], 'the wall on the left': [60, 60, 100, 100, 15, 32] }).flatMap(([part, [left, top, right, bottom, least, most]]) => {
+  let sum = 0;
+  for (let y = top; y < bottom; ++y) for (let x = left; x < right; ++x) sum += luma(data.subarray(4 * (y * width + x)));
+  const now = sum / (right - left) / (bottom - top);
+  return now > least && now < most ? [] : [`${part} has a brightness of ${now.toFixed(1)} in a flash (${least} to ${most})`];
+});
 const wrong = {
-  panes: beside([['at 400 m', 146, 102, 122], ['at 1500 m', 240, 102, 122], ['at 5000 m', 334, 102, 122]]), 'wet-panes': wetPlate,
+  panes: beside([['at 400 m', 146, 102, 122], ['at 1500 m', 240, 102, 122], ['at 5000 m', 334, 102, 122]]), 'wet-panes': wetPlate, strike: struck,
   bounce: even, grid: even, patches: even,
   turning: (picture) => { const { dots, share } = marks(picture); return [dots > 9 && `${dots} dots`, !(share > .5) && `the pattern that hides steps is not in it (${share.toFixed(2)})`].filter(Boolean); },
 };
@@ -165,7 +173,8 @@ async function shoot(page, settings, file) {
   const frames = Number(/frames=(\d+)/.exec(settings)?.[1] ?? 24);
   const draw = (k) => page.evaluate(([s, k]) => window.draw(s, k), [settings, k]);
   let state = await draw(0);
-  for (let tries = 0; state.coming && tries < 2000; ++tries) { // The browser compiles what draws clouds meanwhile.
+  const waits = () => state.coming || state.sky?.endsWith?.(' coming'); // The weather player says it with its reason.
+  for (let tries = 0; waits() && tries < 2000; ++tries) { // The browser compiles what draws clouds meanwhile.
     await new Promise((done) => setTimeout(done, 16));
     state = await draw(0);
   }
