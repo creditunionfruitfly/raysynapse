@@ -57,7 +57,7 @@ Whole frame on the graphics card in ms, the middle of 300 frames after the first
 
 Nested shadow pages with four samples go from 70,981 specks to 10,685, with every filter. With one sample a pixel all 1,740 pictures are the same as before, byte for byte. The check now fails above 12 specks at four samples, and the renderer before this change does not pass it.
 
-**Under a sky.** The [open sky](open-sky.md) and [wet ground](rain-and-snow.md) have camera programs of their own, and they take the change along. Over the same 88 views with soft cascades and four samples, on both players 3 specks are left under an open sky and none on wet ground. Without the change Direct3D 12 draws 146 and 42 there. A build of the kit check with `-DKIT_CHECK_SKY=ON` keeps the bound of 12 there too. The download of a starter game with an open sky grows from 2,364 to 2,369 KB with gzip.
+**Under a sky.** The [open sky](open-sky.md) and [wet ground](rain-and-snow.md) have camera programs of their own, and they take the change along. Over the same 88 views with soft cascades and four samples, on both players 3 specks are left under an open sky and none on wet ground. Without the change Direct3D 12 draws 146 and 42 there, and the browser 146 and 40. A build of the kit check with `-DKIT_CHECK_SKY=ON` keeps the bound of 12 there too. The download of a starter game with an open sky grows from 2,364 to 2,369 KB with gzip.
 
 **Cost.** The scene pass in ms with four samples at 1920 × 1080, Direct3D 12, the middle of ten alternating rounds:
 
