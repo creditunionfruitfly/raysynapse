@@ -1498,6 +1498,7 @@ class Pipeline final {
     [[nodiscard]] std::optional<ExposureReading> reading(unsigned slot) const;
     [[nodiscard]] std::optional<ExposureReading> manualReading(const History& history) const;
     [[nodiscard]] double graphicsBytes() const; // In use now, for the profiler. 0 when that is not known.
+    [[nodiscard]] bool cloudsArrive(unsigned target) const; // The clouds that a sky has from its start come in this frame.
     template <class Policy>
     void run(render::Renderer<1, Packet>& active, History& history, unsigned target, unsigned w,
              unsigned h, render::ViewInput input, const Lighting& given, Effects effects,
@@ -1511,6 +1512,7 @@ class Pipeline final {
             stats = &counted;
         field.validate(fieldProgram);
         input.cut |= input.shot && input.shot != history.shot;
+        input.cut |= effects.openSky.enabled() && cloudsArrive(target);
         if (!field.inputs.empty() && effects.measurement != Measurement::none)
             throw std::invalid_argument("Disable the field for photometric measurement");
         if ((!field.inputs.empty() || effects.resolve.enabled) &&

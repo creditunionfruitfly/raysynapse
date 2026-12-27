@@ -132,8 +132,8 @@ void air() {
     expect(part.fall.x == 0, "and one overhead that of the place");
     OpenSky low{.tier = SkyTier::low}, medium{.tier = SkyTier::medium};
     low.clouds.cover = medium.clouds.cover = 1, low.clouds.rain = medium.clouds.rain = 12;
-    detail::weatherHaze(low, w), detail::weatherHaze(medium, w);
-    expect(low.clouds.rain == 2 && medium.clouds.rain == 12, "the picture of a low tier has what the air does not");
+    near(detail::rainInAir(low, w), 10. / 12, 1e-6, "the picture of a low tier has what the air does not");
+    expect(detail::rainInAir(medium, w) == 0, "that of the others has all of it");
     const Weather flakes{.temperature = -5, .precipitation = 3};
     auto white = detail::weatherAir(flakes, weather::derive(flakes), true, nullptr);
     wet = {}, wet.clouds.cover = 1, wet.clouds.rain = 3, wet.clouds.snow = 1;

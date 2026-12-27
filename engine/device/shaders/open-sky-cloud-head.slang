@@ -1,7 +1,27 @@
-// Quality::openSky: writes the head of the map of cloud shadow, once its texels are there. See cloudSun in fog.slang.
+// Quality::openSky, for the map of cloud shadow. See cloudSun in fog.slang.
+//        csCloudHead  writes its head, once the texels are there
+//   TURN csCloudTurn  mixes two maps while the shadow of one weather goes over to that of the next
 #define FOG_PASS 1
 #include "types.slang"
 #include "fog.slang"
+#ifdef TURN
+struct CloudTurn { float4 share; }; // x: of the second map. y: texels in one.
+[[vk::binding(1,0)]] ConstantBuffer<CloudTurn> turn : register(b1);
+[[vk::binding(14,0)]] StructuredBuffer<uint2> before : register(t9);
+[[vk::binding(16,0)]] StructuredBuffer<uint2> after : register(t11);
+[[vk::binding(30,0)]] RWStructuredBuffer<uint2> mixed : register(u0);
+[numthreads(64,1,1)]
+void csCloudTurn(uint3 group:SV_GroupID,uint member:SV_GroupIndex) {
+    uint i=CLOUD_HEADER+member+64u*(group.x+64u*group.y);
+    if(i>=CLOUD_HEADER+uint(turn.share.y)) return;
+    uint2 a=before[i], b=after[i];
+    float4 low=shadeLow(a), next=shadeLow(b); float high=shadeHigh(a), above=shadeHigh(b);
+    float share=evenShare(low.w*high+.1,next.w*above+.1,turn.share.x); // The light of the sky adds about a tenth to that of the sun.
+    // Light gets through about one over the depth. A few hundredths of a closed layer would still be a closed one.
+    float2 deep=1./lerp(1./(1.+low.yz),1./(1.+next.yz),share)-1.;
+    mixed[i]=cloudPack(float4(lerp(low.x,next.x,share),deep,lerp(low.w,next.w,share)),lerp(high,above,share));
+}
+#else
 // Mirrors gpu::detail::CloudHead in cloud-work.hpp.
 struct CloudHead { uint4 words[4]; };
 [[vk::binding(1,0)]] ConstantBuffer<CloudHead> head : register(b1);
@@ -25,3 +45,4 @@ void csCloudHead() {
     shadowOut[6]=asuint(grey.xy); shadowOut[7]=asuint(float2(grey.z,above.x));
     shadowOut[8]=head.words[3].xy; shadowOut[9]=asuint(above.yz);
 }
+#endif

@@ -315,7 +315,7 @@ void tiles() {
     for (int i = 0; i < 3; ++i)
         expect(seen[{int(CloudStep::boxes), i}].size() == 144, "every tile of every box comes round: " + std::to_string(seen[{int(CloudStep::boxes), i}].size()));
     expect(seen[{int(CloudStep::storms), 0}].size() == 36 * 8, "and those of a storm: " + std::to_string(seen[{int(CloudStep::storms), 0}].size()));
-    near(f.next.w, medium.stormHeights, 0, "the shaders know the heights of a storm");
+    near(f.maps.w, medium.stormHeights, 0, "the shaders know the heights of a storm");
     // Four storms come round as often as one, in small parts. One that has just come is made at once.
     auto four = s;
     for (std::size_t i = 0; i < 4; ++i)

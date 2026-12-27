@@ -222,8 +222,8 @@ inline constexpr std::array<Named, 17> all{{{"clear day", clearDay}, {"fair weat
     {"mist at dawn", [] { return mistAtDawn(); }}, {"dust", dust}, {"deep blue night", deepBlueNight}, {"moonlit clouds", moonlitClouds},
     {"high clouds at sunset", highCloudsAtSunset}, {"bright galaxy", brightGalaxy}, {"storm at dusk", stormAtDusk}}};
 
-// From any of them to any other. Rain waits for its clouds and stops before they are gone. For a change that the player
-// lives through, take 20 seconds or more and let the ground follow by itself:
+// From any of them to any other. Rain begins a little after the middle of the change and stops before its clouds are
+// gone. For a change that the player lives through, take 20 seconds or more and let the ground follow by itself:
 // ground = render::weather::settle(ground, now.weather, step).
 inline State blend(const State& a, const State& b, float t) {
     const auto part = [t](float from, float to) { return std::clamp((t - from) / (to - from), 0.f, 1.f); };

@@ -19,10 +19,10 @@
 // Mirrors gpu::detail::CloudLamp in engine/device/open-sky.hpp.
 struct CloudLamp {
     float4 toLight;   // Unit, toward the sun, or toward the moon while it gives more light. w: radius of its disc.
-    float4 power;     // Its illuminance above the air.
+    float4 power;     // Its illuminance above the air. w: 1 while clouds grow or the weather and its light change, 0 otherwise.
     Rows<3> place;    // Light volume, one level each. xy: add to the air frame for the texels of the level. z: its width.
-    float4 block;     // First texel x and y of the block of columns in work, w: its level. For the rays of a view, x: exposure over
-                      // that of the last frame, z: frames from turn to turn of a group of them.
+    float4 block;     // First texel x and y of the block of columns in work, w: its level. For the rays of a view, z: frames from
+                      // turn to turn of a group of them, below 0 in a picture that nobody sees yet.
     float4 shadow;    // Map of cloud shadow. xy: add to the air frame for its texels. z: its width. w: height of its plane.
     float4 part;      // First row of the map in work, texels across, x and z of the camera in the air frame.
     float4 march;     // Longest step count, factor on the length of a step, range in kilometres, live steps to the light.
@@ -30,6 +30,7 @@ struct CloudLamp {
     float4 rebuilt;   // Rebuilt pixels across and down, pixels of the view that one is wide, rays that history holds or 0 for none.
     float4 depth;     // Turns the depth buffer into metres along the axis, as volume-draw.slang.
     Rows<6> flash;    // Stretches of lightning, kilometres. Mirrors gpu::detail::FlashPlaces. All w are 0 without any.
+    float4 exposed;   // Exposure of this frame over that of itself, of the last frame of the view and of the two before.
 };
 [[vk::binding(10,0)]] ConstantBuffer<CloudLamp> lamp : register(b2);
 
@@ -106,7 +107,7 @@ float3 depthsPlace(float3 air,int level,out float edge) {
     float wide=lamp.place[level].z;
     float2 off=abs(air.xz-lamp.part.zw)/wide;
     edge=saturate((.485-max(off.x,off.y))*12.);
-    float2 l=cloudLevels();
+    float2 l=cloud.maps.yz;
     float k=clamp((air.y-l.x)/(l.y-l.x)*DEPTHS_HIGH,.5,DEPTHS_HIGH-.5);
     return float3((air.xz+lamp.place[level].xy)/wide,(k+level*DEPTHS_HIGH)/(DEPTHS_HIGH*DEPTHS_LEVELS));
 }
@@ -268,7 +269,7 @@ groupshared float columnBeside[2][4][DEPTHS_HIGH];
 [numthreads(2,1,DEPTHS_HIGH)]
 void csCloudDepths(uint3 id:SV_DispatchThreadID,uint3 member:SV_GroupThreadID) {
     int level=int(lamp.block.w); float4 grid=lamp.place[level];
-    float voxel=grid.z/DEPTHS_WIDE; float2 l=cloudLevels(); float tall=(l.y-l.x)/DEPTHS_HIGH;
+    float voxel=grid.z/DEPTHS_WIDE; float2 l=cloud.maps.yz; float tall=(l.y-l.x)/DEPTHS_HIGH;
     // The texel holds the place nearest to the camera that falls on it.
     float2 air=(lamp.block.xy+id.xy+.5)*voxel-grid.xy;
     air+=grid.z*round((lamp.part.zw-air)/grid.z);

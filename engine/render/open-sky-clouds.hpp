@@ -133,7 +133,7 @@ struct CloudFrame {
     glm::vec4 matter{0}, rain{0};
     glm::vec4 map{0, 0, 1, 0};
     std::array<glm::vec4, 8> storms{};
-    glm::vec4 next{0}, nextRise{0};
+    glm::vec4 maps{0}, slots{0, 1, 2, 3};
 };
 static_assert(sizeof(CloudFrame) == 32 * 16);
 
@@ -152,11 +152,11 @@ struct StormForm {
     [[nodiscard]] static float top(float r, float high) { return 1.2f * r + 1.4f * (core(r, high) - .46f * r); }
 };
 // The part of the constants that says what the clouds are. `eye` is a place in the scene, in metres: the numbers are
-// most exact around it.
-inline CloudFrame cloudState(const OpenSky& s, glm::dvec2 eye, const SkyCoverMap* map = nullptr) {
+// most exact around it. `known`: cloudNumbers() of its clouds, for who asks often.
+inline CloudFrame cloudState(const OpenSky& s, glm::dvec2 eye, const SkyCoverMap* map = nullptr, const CloudNumbers* known = nullptr) {
     const auto& c = s.clouds;
     const bool mapped = map && map->width > 0 && map->weight > 0;
-    const auto n = cloudNumbers(c, mapped);
+    const auto n = known ? *known : cloudNumbers(c, mapped);
     CloudFrame f;
     const glm::dvec2 air = glm::dvec2(-s.driftX, -s.driftZ) / 1000., e = eye / 1000. + air; // The camera in endless air.
     const glm::dvec2 unit = glm::floor(e / cloudUnit), place = air - unit * cloudUnit, at = e - unit * cloudUnit;
@@ -189,7 +189,7 @@ inline CloudFrame cloudState(const OpenSky& s, glm::dvec2 eye, const SkyCoverMap
             continue;
         const glm::dvec2 middle = glm::dvec2(storm.x, storm.z) / 1000. + place;
         f.storms[2 * i] = {middle, storm.radius / 1000, storm.age};
-        f.storms[2 * i + 1] = {anvil + 1.2, storm.anvil / 1000, storm.rain, 1};
+        f.storms[2 * i + 1] = {anvil + 1.2, storm.anvil / 1000, storm.rain, 0};
         stormy = true, wet = wet || storm.rain > 0;
     }
     if (stormy)
@@ -204,6 +204,7 @@ inline CloudFrame cloudState(const OpenSky& s, glm::dvec2 eye, const SkyCoverMap
     f.weave = {.06, c.ragged, wet ? .6 : 0, n.level};
     f.matter = {120 * c.density, .15, .004, 1};
     f.rain = {c.rain, 14 * c.density, n.full, c.heaps};
+    f.maps.y = f.reach.x, f.maps.z = f.reach.y;
     if (mapped)
         f.map = {-(glm::dvec2(map->x, map->z) / 1000. + place), map->width / 1000, std::min(1.f, map->weight)};
     return f;
@@ -482,7 +483,7 @@ struct CloudReader {
         const float high = (b.x - low) * mix(.2f, 1, grow);
         const float heads = .75f * (a.z < 4 ? .5f : a.z < 8 ? 1 : a.z < 16 ? 2 : 4);
         const float odd = ease(.45f, 1, std::min(r / heads / 4.5f, a.z / 2.4f)), even = ease(.15f, .4f, a.z / 2.4f); // Fewer on a young or a narrow storm.
-        const float gone = 1 - b.w * cloudStormThere(a.w);
+        const float gone = 1 - cloudStormThere(a.w);
         const auto back = [&](float y) { return cloudStormBack * share(a.w > .5f ? 3 * gone - 2 * share((y - low) / (cloud.reach.w - low)) : gone); }; // It dissolves from its base upward.
         const auto part = [&](glm::vec2 from, float y0, float s0, glm::vec2 to, float y1, float s1) {
             s0 -= back(y0), s1 -= back(y1);

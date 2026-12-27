@@ -309,6 +309,11 @@ struct Check {
             look.airTint = color("air"), look.airReach = now("reach", 1);
             look.cloudColor = color("lit"), look.cloudShade = color("shade"), look.cloudContrast = now("contrast", 1), look.silver = now("silver", 1);
             look.halo = now("halo", 1), look.rainbow = now("rainbow", 1);
+            if (s.has("cover-to")) { // `clouds=.4 cover-to=.7 blend=.5`: the same sky with more clouds, as a game blends them.
+                auto then = sky;
+                then.clouds.cover = s("cover-to");
+                sky = render::blend(sky, then, now("blend"));
+            }
             // `preset=2 to=7 blend=.5`: skies of the starter, counted from 1, metered and set as they ask.
             if (const auto from = std::size_t(s("preset")); from > 0) {
                 auto state = skies::all.at(from - 1).make();

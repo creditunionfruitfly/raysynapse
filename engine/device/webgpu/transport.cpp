@@ -2343,7 +2343,7 @@ fn gone(p: vec3<f32>) -> f32 {
                 openSky.plan(outputSlot, effects.openSky, packet.camera,
                              {.size = pixels, .jitter = glm::vec2(uniforms.jitter) * glm::vec2(pixels), .gain = uniforms.reserved[1].x,
                               .dim = effects.environmentScale, .ambient = exposed.ambient, .fog = effects.fog.ambientScale, .cut = packet.effectCut,
-                              .depth = detail::cloudDepth(drawn.vp, packet.camera.eye, packet.camera.forward), .many = camera.samples == 4});
+                              .depth = detail::cloudDepth(drawn.vp, packet.camera.eye, packet.camera.forward), .held = detail::rainInAir(effects.openSky, effects.weather), .many = camera.samples == 4});
                 // The atlas holds light times a scale of its own.
                 uniforms.reserved[0].w = effects.environmentScale / openSky.scale();
             }
@@ -3345,6 +3345,9 @@ std::optional<LostDevice> Pipeline::lost() const {
 }
 void Pipeline::loseDevice() {
     engine_gpu_lose();
+}
+bool Pipeline::cloudsArrive(unsigned target) const {
+    return impl_->openSky.arrives(target == UINT32_MAX ? 0 : 1 + target);
 }
 double Pipeline::graphicsBytes() const {
     return impl_->watch.bytes();

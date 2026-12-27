@@ -16,6 +16,7 @@ struct SkyWork {
         float fog = 1;           // Fog::ambientScale.
         bool cut = false;
         glm::vec4 depth{0}; // See cloudDepth.
+        float held = 0;     // See rainInAir.
         bool many = false;  // The depth of the scene has four samples.
         bool ready = false; // The programs of the clouds are there.
     };
@@ -37,8 +38,9 @@ struct SkyWork {
         else if (now.shine.blend)
             stored = now.shine.scale;
         light = skyLightSteps(now.shine, tile, stored, in.dim, in.ambient, in.fog);
-        clouds.plan(slot, sky, now.frame, {in.size, in.gain, in.depth, in.many, in.cut, now.drives, in.ready});
-        light.back().tile.w = clouds.inWhole;
+        clouds.plan(slot, sky, now.frame, {in.size, in.gain, in.depth, in.held, in.many, in.cut, now.drives, in.ready});
+        if (clouds.on)
+            light.back().tile.w = clouds.over.whole.y, light.back().turns.w = clouds.over.whole.x, light.back().blend.w = clouds.over.whole.z;
     }
 };
 } // namespace engine::gpu::detail

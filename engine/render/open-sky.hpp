@@ -82,6 +82,14 @@ struct SkyClouds {
     bool operator==(const SkyClouds&) const = default;
 };
 
+// How far a change of the clouds is. blend() writes it. What draws them then makes them ahead of time, and they move for as
+// long as the change takes. It counts while `share` is below 1 and the clouds are what blend() made of both.
+struct SkyChange {
+    SkyClouds from{}, to{};
+    float share = 1;
+    bool operator==(const SkyChange&) const = default;
+};
+
 // The sky of a game. State it once a frame, and the view, the light of the sun or the moon, the light from the sky,
 // reflections and the air between things follow from it. Set `tier` to draw it.
 struct OpenSky {
@@ -106,6 +114,7 @@ struct OpenSky {
     SkyHighClouds highClouds{};
     SkyLook look{};                    // Taste. The defaults are nature.
     LightningLook lightning{};         // Of the storms in `clouds`.
+    SkyChange change{};                // Written by blend().
     bool operator==(const OpenSky&) const = default;
     [[nodiscard]] bool enabled() const { return tier != SkyTier::off; }
 };

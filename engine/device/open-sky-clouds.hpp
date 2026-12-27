@@ -69,7 +69,7 @@ static_assert(sizeof(CloudTiles) == 256);
 
 enum class CloudStep { noise, noiseLevel, boxes, storms, columns, high };
 // `groups` for dispatch. noiseLevel writes level `level` from the one before, boxes writes layers `tiles.size.z` times
-// the layers of a box and on, storms writes the volumes of storms, columns writes layer tiles.size.z.
+// the layers of a box and on, storms writes the volumes of storms, columns and high write layer tiles.size.z.
 struct CloudTask {
     CloudStep pass = CloudStep::noise;
     int level = 0;
@@ -79,15 +79,15 @@ struct CloudTask {
 
 // What changes from frame to frame: the camera, how far the air has moved, and which boxes are ready.
 inline CloudFrame cloudFrame(const render::OpenSky& sky, glm::dvec3 eye, const CloudSizes& z, glm::dvec2 lastDrift, float ready = 1,
-                             const render::SkyCoverMap* map = nullptr) {
+                             const render::SkyCoverMap* map = nullptr, const render::detail::CloudNumbers* known = nullptr) {
     using render::detail::cloudMod;
     using render::detail::cloudUnit;
-    CloudFrame f = render::detail::cloudState(sky, {eye.x, eye.z}, map);
+    CloudFrame f = render::detail::cloudState(sky, {eye.x, eye.z}, map, known);
     f.place.w = z.boxes > 0 ? ready : 0;
     const glm::dvec2 moved = (glm::dvec2(sky.driftX, sky.driftZ) - lastDrift) / 1000.;
     f.drift.x = float(moved.x), f.drift.y = float(moved.y);
     f.drift.w = std::log2(128.f / float(z.noise));
-    f.eye.z = float(z.columns), f.eye.w = float(z.boxes), f.next.w = float(z.stormHeights);
+    f.eye.z = float(z.columns), f.eye.w = float(z.boxes), f.maps.w = float(z.stormHeights);
     const auto shift = [&](double wide) { return glm::vec2(cloudMod(f.unit.x * cloudUnit, wide), cloudMod(f.unit.y * cloudUnit, wide)); };
     // The heights of the boxes come in few sizes, so that a change of the weather rarely makes them anew.
     constexpr std::array<glm::vec2, 7> tall{{{1.5f, 1.2f}, {2.5f, 1.25f}, {4, 1.3f}, {6, 1.4f}, {9, 1.6f}, {13, 1.75f}, {20, 1.9f}}};
@@ -108,10 +108,19 @@ inline CloudFrame cloudFrame(const render::OpenSky& sky, glm::dvec3 eye, const C
     return f;
 }
 
+// For what both pictures share while one weather goes over to the next: light, shade and the air. `a` and `b`: the constants of
+// their maps. `t`: 0 to 1.
+inline CloudFrame cloudBetween(const CloudFrame& a, const CloudFrame& b, float t) {
+    CloudFrame f = a;
+    for (const auto part : {&CloudFrame::reach, &CloudFrame::heaps, &CloudFrame::rain})
+        f.*part = glm::mix(a.*part, b.*part, t);
+    return f;
+}
+
 // Hands out the tiles. `out` is filled anew and keeps its memory. Constants of one program: at most 32 blocks a frame.
 class CloudSchedule {
     CloudSizes z_;
-    unsigned turn_ = 0;
+    unsigned turn_ = 0, far_ = 0; // Frames, and tiles of the maps far away.
     // What a tile of a box holds: which piece of the endless air, since which frame, and whether that was empty.
     struct Held { glm::ivec2 place{std::numeric_limits<int>::min()}; int since = 0; bool clear = false; };
     std::array<std::vector<Held>, 3> held_;
@@ -178,8 +187,8 @@ class CloudSchedule {
         const bool behind = away > close && glm::dot(ahead, ahead) > .25f && glm::dot(way, glm::normalize(ahead)) < .2f * glm::length(way) - .5f * wide;
         return behind ? 2 * frames : frames;
     }
-    // Renews the tiles that are most overdue, `most` in a frame.
-    void overdue(std::vector<CloudTask>& out, const CloudFrame& f, glm::vec2 ahead, int most) {
+    // Renews the tiles that are most overdue, `most` in a frame, or only fills air that has just come in.
+    void overdue(std::vector<CloudTask>& out, const CloudFrame& f, glm::vec2 ahead, int most, bool waits) {
         struct Due { float late; int box; glm::ivec2 tile; };
         std::vector<Due> due;
         for (int i = 0; i < z_.boxes; ++i) {
@@ -189,7 +198,7 @@ class CloudSchedule {
                 const auto& h = held_[std::size_t(i)][std::size_t(at.y * grid.n + at.x)];
                 // Air that has just come into a box goes first, nearest first.
                 const float late = h.place != t ? 1e6f / float(1 + (1 << i)) : float(int(turn_) - h.since) / float(lasts(f, i, grid, t, ahead));
-                if (late >= 1)
+                if (late >= (waits ? 1e5f : 1.f))
                     due.push_back({late, i, t});
             }
         }
@@ -225,11 +234,13 @@ class CloudSchedule {
     }
 
 public:
-    explicit CloudSchedule(const CloudSizes& sizes = {}) : z_(sizes) {
+    // `turn`: goes on from the turn of another one.
+    explicit CloudSchedule(const CloudSizes& sizes = {}, unsigned turn = 0) : z_(sizes), turn_(turn) {
         for (int i = 0; i < z_.boxes; ++i)
             held_[std::size_t(i)].resize(std::size_t(across() * across()));
     }
     [[nodiscard]] const CloudSizes& sizes() const { return z_; }
+    [[nodiscard]] unsigned turn() const { return turn_; }
 
     // The noise, all of it. Its levels must run one after the other. The passes write into a buffer, one texel of two bytes
     // after the other in rows of 256 bytes, and `tiles.size.w` rows in a slice. After each task it must be copied into
@@ -263,22 +274,23 @@ public:
             out.push_back(w);
     }
     // Step 0 to startSteps - 1 of making all maps but those of storms. The far maps and the high one are whole after
-    // farSteps, the boxes after the last. Run one step a frame, or several at once behind a cut.
+    // farSteps, the boxes after the last. Run one step a frame, or several at once behind a cut, or `part` of so many `parts` of one.
     static constexpr int farSteps = 4, startSteps = 16;
-    void start(const CloudFrame& f, int step, std::vector<CloudTask>& out) {
+    static constexpr int stormRound = 288; // Frames in which frame() makes a storm anew.
+    void start(const CloudFrame& f, int step, std::vector<CloudTask>& out, int part = 0, int parts = 1) {
         out.clear();
         if (step < farSteps) {
             const int wide = z_.across / 64, high = z_.high / 64, some = wide * wide / farSteps;
+            const int from = step * some + some * part / parts, count = some * (part + 1) / parts - some * part / parts;
             if (step == 0)
-                square(out, f, CloudStep::high, z_.highWide, z_.high, 64, 0, 0, high * high);
-            square(out, f, CloudStep::columns, z_.farWide, z_.across, 64, 0, step * some, some);
-            square(out, f, CloudStep::columns, z_.farWider, z_.across, 64, 1, step * some, some);
+                square(out, f, CloudStep::high, z_.highWide, z_.high, 64, int(f.maps.x), high * high * part / parts, high * high * (part + 1) / parts - high * high * part / parts);
+            square(out, f, CloudStep::columns, z_.farWide, z_.across, 64, 0, from, count);
+            square(out, f, CloudStep::columns, z_.farWider, z_.across, 64, 1, from, count);
             return;
         }
-        constexpr int steps = startSteps - farSteps;
-        const auto part = [&](int total) { return std::pair(total * (step - farSteps) / steps, total * (step - farSteps + 1) / steps); };
+        const int steps = (startSteps - farSteps) * parts, now = (step - farSteps) * parts + part;
         for (int i = 0; i < z_.boxes; ++i) {
-            const auto [from, to] = part(across() * across());
+            const int total = across() * across(), from = total * now / steps, to = total * (now + 1) / steps;
             square(out, f, CloudStep::boxes, z_.box * double(1 << i), z_.columns, 32, i, from, to - from);
             const Grid grid = box(f, i);
             for (int k = from; k < to; ++k) { // As if they had been written one after the other, or all would be due at once.
@@ -290,27 +302,30 @@ public:
     }
     // The share of one frame. Near clouds in view are new after 144 frames, distant ones and those behind the camera
     // later, the far maps after 360 and the high one after 180. Never more than two tiles of the boxes. `ahead`: X and Z of the way the camera looks, of length 1 when it looks level. Without
-    // it every way counts as seen.
-    void frame(const CloudFrame& f, std::vector<CloudTask>& out, glm::vec2 ahead = {0, 0}) {
+    // it every way counts as seen. `waits`: while there is another set of maps, only storms go on, air that comes
+    // in, and the maps far away at half that pace.
+    // Storms belong to no set, so one alone asks for them.
+    void frame(const CloudFrame& f, std::vector<CloudTask>& out, glm::vec2 ahead = {0, 0}, bool waits = false, bool storms = true) {
         out.clear();
         const auto turn = turn_++;
-        const int slow = int(turn % 5), round = int(turn / 5 % (1u << 20));
+        const bool rests = waits && turn % 2 != 0; // Two sets have the maps far away to keep.
+        const int slow = int(far_ % 5), round = int(far_ / 5 % (1u << 20));
         const int wide = z_.across / 64, high = z_.high / 64;
-        if (slow == 4)
-            square(out, f, CloudStep::high, z_.highWide, z_.high, 64, 0, round % (high * high), 1);
-        else
+        far_ += !rests;
+        if (slow == 4 && !rests)
+            square(out, f, CloudStep::high, z_.highWide, z_.high, 64, int(f.maps.x), round % (high * high), 1);
+        else if (!rests)
             square(out, f, CloudStep::columns, slow % 2 ? z_.farWider : z_.farWide, z_.across, 64, slow % 2, (2 * round + slow / 2) % (wide * wide), 1);
         // All new after 288 frames: a storm is far away, and its bubbles rise by a few metres a second. Storms take turns.
-        constexpr int stormRound = 288;
         auto w = work(CloudStep::storms, 32, 0, z_.stormColumns());
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 4 && storms; ++i) {
             const int at = (int(turn % stormRound) + i * stormRound / 4) % stormRound, all = stormTiles();
             for (int k = at * all / stormRound; k < (at + 1) * all / stormRound && f.storms[std::size_t(2 * i)].z > 0; ++k)
                 put(out, w, i, k, false);
         }
         // An anvil grows by up to two hundred metres a second, so its map is new as a whole or its tiles would show. That
         // happens only when it changes, and for one storm in a frame.
-        for (unsigned k = 0; k < 4; ++k) {
+        for (unsigned k = 0; k < 4 && storms; ++k) {
             const std::size_t i = (turn + k) % 4;
             if (f.storms[2 * i].z <= 0 || ices_[i] == ice(f, i))
                 continue;
@@ -321,7 +336,7 @@ public:
         }
         if (w.tiles.size.y > 0)
             out.push_back(w);
-        overdue(out, f, ahead, 2);
+        overdue(out, f, ahead, 2, waits);
     }
 };
 } // namespace engine::gpu::detail

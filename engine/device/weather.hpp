@@ -165,15 +165,16 @@ inline float sunPastClouds(const render::OpenSky& sky, glm::dvec2 place) {
             share *= glm::smoothstep(.8, 1.2, glm::length(place - glm::dvec2(storm.x, storm.z)) / storm.radius);
     return float(share);
 }
+// The share of the rain of the clouds that the air of a view may hold for them, 0 to 1. The low tier has no rays through the
+// clouds in front of land, so below a closed sky the air shows it there.
+inline float rainInAir(const render::OpenSky& sky, const render::Weather& w) {
+    return sky.tier == render::SkyTier::low && sky.clouds.rain > 0 ? std::min(1.f, w.precipitation / sky.clouds.rain) : 0;
+}
 // What an open sky takes from the weather: the haze of its visibility, and the wind that carries its clouds unless the
 // game moves them itself.
 inline void weatherHaze(render::OpenSky& sky, const render::Weather& w) {
     if (w.visibility > 0)
         sky.air.visibility = std::max(skyVisibility, w.visibility);
-    // The low tier has no rays through the clouds in front of land. The air holds the rain there, so its picture of a
-    // closed sky leaves it out.
-    if (sky.tier == render::SkyTier::low && sky.clouds.cover >= 1)
-        sky.clouds.rain = std::max(0.f, sky.clouds.rain - w.precipitation);
     if (sky.driftX == 0 && sky.driftZ == 0) {
         sky.driftX = w.driftAloft.x;
         sky.driftZ = w.driftAloft.y;

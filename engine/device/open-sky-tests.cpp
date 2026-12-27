@@ -413,9 +413,11 @@ void tiers() {
 void sharedPictures() {
     using namespace gpu::detail;
     using engine::render::SkyTier;
-    const auto changes = [](bool shared, bool batched) {
-        OpenSky sky;
-        sky.clouds.cover = .5f, sky.highClouds.cirrus = .4f;
+    const auto changes = [](bool shared, bool batched, bool weather = false) {
+        OpenSky from;
+        from.clouds.cover = .5f, from.highClouds.cirrus = .4f;
+        auto to = from, sky = from;
+        to.clouds.cover = .9f;
         engine::render::Perspective camera;
         camera.eye = {0, 2, 0};
         SkyWork work;
@@ -423,23 +425,31 @@ void sharedPictures() {
         SkyTiers tiers;
         std::vector<SkyItem> had;
         int count = 0;
-        for (int frame = 0; frame < 40; ++frame)
+        bool seen = true;
+        for (int frame = 0; frame < (weather ? 700 : 40); ++frame)
             for (const unsigned slot : {1u, 0u}) {
                 const auto asked = slot ? SkyTier::low : SkyTier::medium;
-                sky.time += slot ? 1 / 60. : 0;
+                const double time = sky.time + (slot ? 1 / 60. : 0);
+                sky = engine::render::blend(from, to, weather ? std::clamp((frame - 200) / 300.f, 0.f, 1.f) : 0.f);
+                sky.time = time;
                 sky.tier = shared ? tiers.choose(slot, asked, batched && slot == 0) : asked;
-                SkyWork::Inputs in{.size = slot ? glm::uvec2(320, 180) : glm::uvec2(960, 540)};
+                SkyWork::Inputs in{.size = slot ? glm::uvec2(320, 180) : glm::uvec2(960, 540), .cut = work.clouds.arrives(slot)}; // As the pipeline does.
                 in.ready = true;
                 work.plan(slot, sky, camera, in);
+                seen &= frame < 30 || work.clouds.on;
                 const auto& items = work.clouds.items;
                 for (std::size_t i = 0; frame >= 30 && i < items.size(); ++i)
                     count += !had[i].same(items[i]);
                 had = items;
             }
+        expect(seen, "both views have clouds");
         return count;
     };
     expect(changes(true, false) == 0 && changes(true, true) == 0, "ten frames with a second view of another tier make no picture again");
     expect(changes(false, false) >= 20, "which each view of its own tier would do");
+    // The next clouds have 7 pictures. The mix has 9 for both views, which are given back in the end.
+    const int changed = changes(true, false, true);
+    expect(changed == 7 + 9 + 9, "a change of weather makes each of its pictures once: " + std::to_string(changed));
 }
 
 void track() {
@@ -538,6 +548,7 @@ void cloudMaps() {
     struct Held {
         glm::dvec2 place{1e30};
         glm::vec3 rise{0};
+        std::array<glm::vec4, 4> weather{};
     };
     for (const auto tier : {render::SkyTier::low, render::SkyTier::medium, render::SkyTier::high}) {
         const auto called = std::string("tier ") + std::to_string(int(tier)) + ": ";
@@ -549,43 +560,119 @@ void cloudMaps() {
         SkyWork work;
         const auto sizes = cloudSizes(tier);
         std::map<std::array<int, 4>, Held> tiles; // By item, layer and first texel.
-        std::array<glm::uvec3, 3> made{};
-        int astray = 0; // Tiles that were read at other heights than they hold.
+        std::map<int, glm::uvec3> made;
+        std::array<std::set<int>, 8> bodies; // The tiles of each volume of a storm that are there.
+        std::array<float, 8> ages{};
+        std::map<std::uint32_t, std::uint32_t> rays; // Which weather an item with the rays of a view shows.
+        std::array<int, 2> lasts{};                  // Frames in both pictures.
+        std::array<std::array<int, 16>, 2> shades{}; // Frames since each part of the shade of both weathers is new.
+        int oldest = 0;
+        // Tiles that were read at other heights than they hold, or as another weather, storms before they were whole, jumps, and rays of the other weather.
+        int astray = 0, mixed = 0, early = 0, odd = 0, lost = 0;
+        float share = 0, density = 0;
+        std::uint32_t at = 0;
+        const auto weatherOf = [](const CloudFrame& f) { return std::array{f.heaps, f.habit, f.sheet, f.weave}; };
+        double beat = 1 / 60.;
         const auto step = [&](bool cut, bool ready = true) {
-            sky.time += 1 / 60., sky.driftX += .2, sky.driftZ -= .1;
-            SkyWork::Inputs in{.size = {640, 360}, .cut = cut};
+            sky.time += beat, sky.driftX += .2, sky.driftZ -= .1;
+            SkyWork::Inputs in{.size = {640, 360}, .cut = cut || work.clouds.arrives(0)}; // As the pipeline does.
             in.ready = ready;
             work.plan(0, sky, camera, in);
             const auto& list = work.clouds.list;
-            for (const auto item : {CLOUD_NEAR, CLOUD_FAR, CLOUD_HIGH})
-                if (auto& size = made[item == CLOUD_NEAR ? 0 : item == CLOUD_FAR ? 1 : 2]; size != work.clouds.items[item].size) {
+            const auto fault = skyListFault(list, clouds::programs, work.clouds.items, CLOUD_GIVEN);
+            expect(fault.empty(), called + "a list that runs: " + fault);
+            for (const std::uint32_t item : {CLOUD_NEAR + 0u, CLOUD_NEAR + 1u, CLOUD_FAR + 0u, CLOUD_FAR + 1u, CLOUD_HIGH + 0u})
+                if (auto& size = made[int(item)]; size != work.clouds.items[item].size) {
                     size = work.clouds.items[item].size;
                     std::erase_if(tiles, [&](const auto& held) { return held.first[0] == int(item); });
                 }
-            for (const auto& p : list.before)
-                if (p.program == CLOUD_MAKE_NEAR || p.program == CLOUD_MAKE_FAR || p.program == CLOUD_MAKE_HIGH) {
+            const auto read = [&](std::uint32_t from, auto& to) { std::memcpy(&to, list.constants.data() + from, sizeof(to)); };
+            const unsigned layers = unsigned(sizes.stormLayers(1));
+            for (auto& shade : shades)
+                for (int& age : shade)
+                    ++age;
+            for (const auto& p : list.before) {
+                if (p.program == CLOUD_MAKE_SHADOW) {
+                    CloudLamp lamp;
+                    read(p.uses[6].id, lamp);
+                    auto& shade = shades[p.uses[3].id - CLOUD_NEAR];
+                    const int rows = p.groups.y * 8, one = int(cloudShadowSide) / 16;
+                    for (int k = 0; k < rows / one; ++k)
+                        shade[std::size_t(int(lamp.part.x) / one + k)] = 0;
+                }
+                if (p.program == SkyPass::COPY && p.uses[1].id >= CLOUD_STORMS && p.uses[1].id <= CLOUD_STORMS_MORE) {
+                    const auto was = bodies;
+                    const auto old = ages;
+                    for (unsigned k = 0; k < p.groups.z / layers; ++k)
+                        bodies[p.origin.z / layers + k] = was[p.layer / layers + k], ages[p.origin.z / layers + k] = old[p.layer / layers + k];
+                }
+                if (p.program == CLOUD_MAKE_STORM) {
                     CloudFrame shape;
                     CloudTiles block;
-                    std::memcpy(&shape, list.constants.data() + p.uses[0].id, sizeof(shape));
-                    std::memcpy(&block, list.constants.data() + p.uses[3].id, sizeof(block));
+                    read(p.uses[0].id, shape), read(p.uses[3].id, block);
                     for (int i = 0; i < block.size.y; ++i) {
                         const auto& t = block.tiles[std::size_t(i)];
-                        tiles[{int(p.uses[4].id), block.size.z, int(t.x), int(t.y)}] = {glm::dvec2(t.z, t.w) + glm::dvec2(glm::ivec2(shape.unit)) * render::detail::cloudUnit,
-                                                                                         {shape.nearRise.x - shape.heaps.y, shape.nearRise.y, shape.nearRise.z}};
+                        const auto slot = std::size_t(shape.slots[int(t.w)]);
+                        // Tiles of another age may not stand beside each other in a storm that is seen.
+                        if (bodies[slot].size() == std::size_t(CloudSchedule(sizes).stormTiles()) && std::abs(ages[slot] - shape.storms[std::size_t(2 * int(t.w))].w) > .05f)
+                            bodies[slot].clear();
+                        ages[slot] = shape.storms[std::size_t(2 * int(t.w))].w;
+                        bodies[slot].insert(int(t.x) + 1000 * int(t.y) + 1000000 * int(t.z));
                     }
                 }
-            // What draws the boxes must look for each height where it was written, also while they fade out.
-            for (const auto& p : list.after)
-                if (p.program == CLOUD_MARCH) {
-                    CloudFrame shape;
-                    std::memcpy(&shape, list.constants.data() + p.uses[1].id, sizeof(shape));
-                    const glm::vec3 rise(shape.nearRise.x - shape.heaps.y, shape.nearRise.y, shape.nearRise.z);
-                    for (const auto& [at, held] : tiles)
-                        astray += shape.place.w > 0 && at[0] == int(CLOUD_NEAR) && glm::distance(held.rise, rise) > 1e-4f;
+                if (p.program != CLOUD_MAKE_NEAR && p.program != CLOUD_MAKE_FAR && p.program != CLOUD_MAKE_HIGH)
+                    continue;
+                CloudFrame shape;
+                CloudTiles block;
+                read(p.uses[0].id, shape), read(p.uses[3].id, block);
+                for (int i = 0; i < block.size.y; ++i) {
+                    const auto& t = block.tiles[std::size_t(i)];
+                    tiles[{int(p.uses[4].id), block.size.z, int(t.x), int(t.y)}] = {glm::dvec2(t.z, t.w) + glm::dvec2(glm::ivec2(shape.unit)) * render::detail::cloudUnit,
+                                                                                     {shape.nearRise.x - shape.heaps.y, shape.nearRise.y, shape.nearRise.z}, weatherOf(shape)};
                 }
+            }
+            int seen = 0;
+            for (const auto& p : list.after) {
+                if (p.program == CLOUD_REBUILD) { // It goes on with the rays of its own weather.
+                    CloudLamp lamp;
+                    read(p.uses[2].id, lamp);
+                    const std::uint32_t set = (p.uses[4].id - CLOUD_VIEWS - CLOUD_PLACES) / CLOUD_NEXT;
+                    lost += lamp.rebuilt.w > 0 && rays[p.uses[5].id] != set;
+                    rays[p.uses[8].id] = set;
+                    lasts[set] = lamp.rebuilt.w > 0 ? lasts[set] + 1 : 0;
+                }
+                if (p.program != CLOUD_MARCH)
+                    continue;
+                CloudFrame shape;
+                read(p.uses[1].id, shape);
+                const std::uint32_t set = p.uses[3].id - CLOUD_NEAR;
+                if (seen++ == 0) {
+                    const float now = work.clouds.over.spot.w;
+                    if (!in.cut) // It goes over evenly, and a set that comes after another one is that which was seen.
+                        odd += set == at ? std::abs(now - share) > float(beat) / 3 + 1e-4f : share < 1 - float(beat) / 3 - 1e-4f;
+                    share = now, density = shape.matter.x, at = set;
+                }
+                // All of a set that is seen is of one weather, and it is read at the heights where it was written.
+                const glm::vec3 rise(shape.nearRise.x - shape.heaps.y, shape.nearRise.y, shape.nearRise.z);
+                const Held* first = nullptr;
+                for (const auto& [place, held] : tiles) {
+                    const bool near = place[0] == int(CLOUD_NEAR + set), high = place[0] == int(CLOUD_HIGH) && place[1] == int(set);
+                    if ((!near || shape.place.w <= 0) && place[0] != int(CLOUD_FAR + set) && !high)
+                        continue;
+                    astray += near && glm::distance(held.rise, rise) > .1001f;
+                    first = first ? first : &held;
+                    for (std::size_t i = 0; i < 4; ++i)
+                        mixed += glm::any(glm::greaterThan(glm::abs(held.weather[i] - first->weather[i]), glm::vec4(.05f)));
+                }
+                astray += std::uint32_t(shape.maps.x) != set;
+                for (int i = 0; i < 4; ++i)
+                    early += shape.storms[std::size_t(2 * i)].z > 0 && bodies[std::size_t(shape.slots[i])].size() < std::size_t(CloudSchedule(sizes).stormTiles());
+            }
+            if (work.clouds.marched)
+                lost += rays[work.clouds.picture[0]] != at || rays[work.clouds.picture[1]] != (seen > 1 ? 1 - at : at) || (share > 0 && (seen != 2 || lasts[1 - at] < 15));
         };
         // The share of the tiles that hold what belongs there.
-        const auto share = [&] {
+        const auto right = [&] {
             const auto f = cloudFrame(sky, glm::dvec3(camera.eye), sizes, {sky.driftX, sky.driftZ});
             const glm::dvec2 eye = glm::dvec2(f.eye) + glm::dvec2(glm::ivec2(f.unit)) * render::detail::cloudUnit;
             int good = 0, all = 0;
@@ -593,17 +680,17 @@ void cloudMaps() {
                 const int n = texels / side;
                 const double across = wide / n;
                 for (int k = 0; k < n * n; ++k, ++all) {
-                    const glm::dvec2 t = glm::floor(eye / across + .5) - double(n / 2) + glm::dvec2(k % n, k / n), at = t - glm::floor(t / double(n)) * double(n);
-                    const auto held = tiles.find({int(item), layer, int(at.x) * side, int(at.y) * side});
-                    good += held != tiles.end() && glm::distance(held->second.place, t * across) < 1e-3 &&
-                            (item != CLOUD_NEAR || glm::distance(held->second.rise, glm::vec3(f.nearRise.x - f.heaps.y, f.nearRise.y, f.nearRise.z)) < 1e-4f);
+                    const glm::dvec2 t = glm::floor(eye / across + .5) - double(n / 2) + glm::dvec2(k % n, k / n), slot = t - glm::floor(t / double(n)) * double(n);
+                    const auto held = tiles.find({int(item), layer, int(slot.x) * side, int(slot.y) * side});
+                    good += held != tiles.end() && glm::distance(held->second.place, t * across) < 1e-3 && glm::distance(held->second.weather[0], f.heaps) < .06f &&
+                            (item != CLOUD_NEAR + at || held->second.rise.y == f.nearRise.y);
                 }
             };
             for (int i = 0; i < sizes.boxes; ++i)
-                map(CLOUD_NEAR, i, sizes.box * double(1 << i), sizes.columns, 32);
-            map(CLOUD_FAR, 0, sizes.farWide, sizes.across, 64);
-            map(CLOUD_FAR, 1, sizes.farWider, sizes.across, 64);
-            map(CLOUD_HIGH, 0, sizes.highWide, sizes.high, 64);
+                map(CLOUD_NEAR + at, i, sizes.box * double(1 << i), sizes.columns, 32);
+            map(CLOUD_FAR + at, 0, sizes.farWide, sizes.across, 64);
+            map(CLOUD_FAR + at, 1, sizes.farWider, sizes.across, 64);
+            map(CLOUD_HIGH, int(at), sizes.highWide, sizes.high, 64);
             return double(good) / all;
         };
         const auto wait = [&](const std::string& when) {
@@ -611,70 +698,319 @@ void cloudMaps() {
             do
                 step(false);
             while (work.clouds.coming && ++frames < 200);
-            expect(!work.clouds.coming && share() == 1, called + when + " every tile is there: " + std::to_string(share()) + " after " + std::to_string(frames) + " frames");
+            expect(!work.clouds.coming && right() > .95, called + when + " the tiles are there: " + std::to_string(right()) + " after " + std::to_string(frames) + " frames");
+        };
+        // Until the picture shows the weather of the game: frames, and of those the ones in which it goes over.
+        const auto change = [&](const std::string& when, int least = 320, int most = 400) {
+            int frames = 0, over = 0;
+            oldest = 0;
+            do {
+                step(false), ++frames, over += share > 0;
+                for (const auto& shade : shades)
+                    oldest = std::max(oldest, share > 0 ? *std::ranges::max_element(shade) : 0);
+            } while ((over == 0 || share > 0 || right() < 1) && frames < 500);
+            expect(right() == 1 && frames >= least && frames <= most && over >= 239 && over <= 274,
+                   called + when + " the picture goes over: " + std::to_string(right()) + " after " + std::to_string(frames) + " frames, " + std::to_string(over) + " of them on the way");
+            expect(oldest < 80, called + when + " the shade of both weathers follows the sun: " + std::to_string(oldest) + " frames behind");
+        };
+        const auto whole = [&](const std::string& when) {
+            expect(astray == 0 && mixed == 0 && early == 0 && odd == 0 && lost == 0, called + when + " no picture shows two weathers side by side: " + std::to_string(astray) + ", " +
+                                                                          std::to_string(mixed) + ", " + std::to_string(early) + ", " + std::to_string(odd) + ", " + std::to_string(lost));
+            astray = mixed = early = odd = lost = 0;
+        };
+        const auto memory = [&] {
+            std::uint64_t sum = 0;
+            for (const auto& item : work.clouds.items)
+                sum += item.bytes();
+            return sum;
         };
         step(true, false); // The programs come later.
         for (int i = 0; i < 20; ++i)
             step(false, false);
-        wait("in play");
+        step(false);
+        expect(work.clouds.arrives(0) && !work.clouds.on, called + "clouds of a sky that nobody has seen yet ask for a cut when their programs come");
+        step(false);
+        expect(!work.clouds.arrives(0) && work.clouds.marched && !work.clouds.coming && !work.clouds.grows && right() == 1 && density == 120, called + "and stand in it at once");
         for (int i = 0; i < 300; ++i)
             step(false);
-        expect(share() == 1, called + "and they stay");
+        expect(right() == 1, called + "and they stay");
+        const auto calm = memory();
         sky.clouds.thickness = 3200;
-        for (int i = 0; i < 35; ++i) // The boxes fade out first.
-            step(false);
-        wait("when the clouds grow tall");
+        change("when the clouds grow tall");
+        expect(memory() > calm, called + "with a second set of maps");
         sky.clouds.rain = 4; // Scraps hang below the bases.
-        for (int i = 0; i < 35; ++i)
+        change("when it begins to rain");
+        whole("in new weather");
+        // Weather that goes on changing: a whole set after the other.
+        int sets = 0;
+        for (int i = 0; i < 2400; ++i) {
+            const float was = share, t = .5f - .5f * std::cos(float(i) / 300);
+            sky.clouds.cover = 1 - .8f * t, sky.clouds.heaps = t, sky.clouds.height = 1500 + 900 * t;
             step(false);
-        wait("when it begins to rain");
-        // Storms have volumes of their own. One that comes leaves the other clouds as they are, and so does a second one.
-        for (int i = 0; i < 160; ++i)
+            sets += was > 0 && share == 0;
+        }
+        expect(sets >= 2400 / 350, called + "endless change shows many weathers: " + std::to_string(sets));
+        whole("in weather that never rests");
+        // Back and forth, faster than a set is made: the picture stays between both, and then it is where the game is.
+        for (int i = 0; i < 2400; ++i)
+            sky.clouds.cover = i / 40 % 2 ? .2f : .8f, step(false);
+        int settles = 0;
+        while ((right() < 1 || share > 0) && settles < 900)
+            step(false), ++settles;
+        expect(settles <= 500, called + "weather that turned back and forth arrives after " + std::to_string(settles) + " frames");
+        whole("in weather that turns back");
+        // Slow change asks for no second set.
+        for (int i = 0; i < 400; ++i)
             step(false);
+        bool second = false;
+        for (int i = 0; i < 300; ++i)
+            sky.clouds.cover += 1e-5f, step(false), second |= share > 0;
+        expect(!second, called + "the maps follow a slow change by themselves");
+        // And it is gone when the weather has rested.
+        for (int i = 0; i < 4000; ++i)
+            step(false);
+        expect(memory() == calm, called + "the memory of the second set comes back: " + std::to_string(memory()) + " of " + std::to_string(calm));
+        whole("at rest");
+        // Storms have volumes of their own and come with the maps around them.
         const auto storms = [&] { return work.clouds.items[CLOUD_STORMS].bytes() + work.clouds.items[CLOUD_STORMS_MORE].bytes(); };
         const std::uint64_t each = sizes.bytes(1) - sizes.bytes(0);
         expect(storms() == 4, called + "no storm takes no memory");
         for (int many = 1; many <= 2; ++many) {
-            sky.clouds.storms[std::size_t(many - 1)] = {.x = 19000.f * float(many), .z = -19000, .radius = 4000, .age = .4f};
-            int renewed = 0, storming = 0, copied = 0;
-            float ready = 1, shown = 1;
-            for (int i = 0; i < 160; ++i) {
+            sky.clouds.storms[std::size_t(many - 1)] = {.x = 19000.f * float(many) + sky.driftX, .z = -19000 + sky.driftZ, .radius = 4000, .age = .4f};
+            int volumes = 0, frames = 0, over = 0;
+            do {
                 step(false);
-                expect(skyListFault(work.clouds.list, clouds::programs, work.clouds.items, CLOUD_GIVEN).empty(), called + "a list that runs when a storm comes");
-                for (const auto& p : work.clouds.list.before) {
-                    renewed += p.program == CLOUD_MAKE_NEAR ? int(p.groups.z) : 0, copied += p.program == SkyPass::COPY;
-                    storming += p.program == CLOUD_MAKE_STORM ? int(p.groups.z) : 0;
-                }
-                for (const auto& p : work.clouds.list.after)
-                    if (p.program == CLOUD_MARCH) {
-                        CloudFrame shape;
-                        std::memcpy(&shape, work.clouds.list.constants.data() + p.uses[1].id, sizeof(shape));
-                        ready = std::min(ready, shape.place.w), shown = many == 2 ? std::min(shown, shape.storms[1].w) : shape.storms[1].w;
-                    }
-            }
-            expect(ready == 1 && renewed <= 2 * 160, called + "a storm leaves the boxes to their usual round: " + std::to_string(renewed) + ", " + std::to_string(ready));
-            expect(shown == 1 && storming >= CloudSchedule(sizes).stormTiles() && copied == many - 1, called + "and the first one stays when the second comes: " + std::to_string(shown));
+                for (const auto& p : work.clouds.list.before)
+                    volumes += p.program == CLOUD_MAKE_STORM ? int(p.groups.z) : 0;
+                over += share > 0;
+            } while (++frames < 500 && (over == 0 || share > 0));
+            const int all = CloudSchedule(sizes).stormTiles();
+            expect(volumes >= all && 2 * volumes < 5 * all, called + "one storm comes and the other one keeps its volume: " + std::to_string(volumes) + " tiles of " + std::to_string(all));
             expect(storms() == each * std::uint64_t(many), called + "memory of the storms: " + std::to_string(storms()));
         }
+        whole("when storms come");
+        // One that lives its life in seconds: each set holds one age of it.
+        for (int i = 0; i < 600; ++i) {
+            for (auto& storm : sky.clouds.storms)
+                storm.x += storm.radius > 0 ? .2 : 0, storm.z -= storm.radius > 0 ? .1 : 0;
+            sky.clouds.storms[0].age = .4f + float(i) / 1200;
+            step(false);
+        }
+        whole("in the life of a storm");
+        const auto keep = [&](int frames) {
+            for (int i = 0; i < frames; ++i) {
+                for (auto& storm : sky.clouds.storms)
+                    storm.x += storm.radius > 0 ? .2 : 0, storm.z -= storm.radius > 0 ? .1 : 0;
+                step(false);
+            }
+        };
+        keep(4200);
+        expect(storms() == 2 * each, called + "and gives back what it took for that: " + std::to_string(storms()) + " of " + std::to_string(2 * each));
+        whole("in a storm at rest");
         sky.clouds.storms = {};
+        change("when the storms are gone");
         step(false);
-        expect(storms() == 4, called + "which is free again after them");
+        expect(storms() == 4, called + "their memory is free again");
+        whole("when storms go");
+        for (const double slower : {1 / 30., 1 / 20.}) {
+            beat = slower, oldest = 0, sky.clouds.thickness += 400;
+            for (int i = 0; i < 300; ++i) {
+                step(false);
+                for (const auto& shade : shades)
+                    oldest = std::max(oldest, share > 0 ? *std::ranges::max_element(shade) : 0);
+            }
+            expect(right() == 1 && share == 0 && oldest > 16 && oldest < 80, called + "a slower game gets all of the next maps and their shade: " + std::to_string(oldest));
+            whole("in a slower game");
+        }
+        beat = 1 / 60.;
+        // A cut shows all of the new weather in its frame, also when a change is under way.
         sky.clouds.cover = .5f;
+        for (int i = 0; i < 60; ++i)
+            step(false);
+        sky.clouds.height = 900, sky.clouds.storms[1] = {.x = 9000, .z = -20000, .radius = 4000};
         camera.eye.x += 20000;
         step(true);
-        expect(!work.clouds.coming && share() == 1, called + "at once behind a cut to a place 20 km away: " + std::to_string(share()));
+        expect(!work.clouds.coming && right() == 1 && share == 0 && density == 120, called + "at once behind a cut to a place 20 km away: " + std::to_string(right()));
+        whole("behind a cut");
+        sky.clouds.storms = {};
+        change("after a cut");
         camera.eye.z -= 20000;
         wait("after 20 km without a cut");
+        sky.clouds.storms[3] = {.x = 9000, .z = -20000, .radius = 4000};
+        for (int i = 0; i < 25; ++i)
+            step(false);
+        // Clouds that leave the sky take their time too.
+        sky.clouds = {};
+        int frames = 0;
+        do
+            step(false), ++frames;
+        while (work.clouds.marched && frames < 900);
+        expect(frames > 290 && frames < 780, called + "clouds that go leave slowly: " + std::to_string(frames) + " frames");
+        whole("at the end");
+        // Skies from blend(), as games use it.
+        auto fair = sky, storm = sky, pour = sky;
+        fair.clouds = {}, fair.clouds.cover = .4f;
+        storm.clouds = fair.clouds, storm.clouds.cover = .6f, storm.clouds.thickness = 3000;
+        storm.clouds.storms[0] = {.x = -2000, .z = -19000, .radius = 4000, .age = .5f};
+        pour.clouds = fair.clouds, pour.clouds.cover = 1, pour.clouds.heaps = .1f, pour.clouds.rain = 10, pour.clouds.height = 900;
+        const auto go = [&](render::OpenSky a, const render::OpenSky& b, float t) {
+            a.time = sky.time, a.driftX = sky.driftX, a.driftZ = sky.driftZ;
+            sky = render::blend(a, b, t);
+            step(false);
+        };
+        const auto arrives = [&](const std::string& when, int most) {
+            int after = 0;
+            while ((right() < .95 || share > 0) && after < 900) // The maps far away follow the wind more slowly.
+                step(false), ++after;
+            expect(after <= most, called + when + " the picture is there after " + std::to_string(after) + " frames");
+            for (int i = 0; i < 400; ++i)
+                step(false);
+            expect(right() > .95 && share == 0, called + when + " and stays there: " + std::to_string(right()) + ", " + std::to_string(share));
+            whole(when);
+        };
+        const auto begin = [&] { sky.clouds = fair.clouds, sky.change = {}, step(true), step(false); };
+        constexpr int all = 300; // Frames of a change.
+        begin();
+        for (int i = 1; i <= all; ++i)
+            go(fair, storm, float(i) / all);
+        arrives("fair to storm", 100);
+        begin();
+        for (int i = 1; i <= all / 2; ++i)
+            go(fair, storm, float(i) / all);
+        for (int i = 0; i < 600; ++i)
+            go(fair, storm, .5f);
+        near(share, .5, .15, called + "a change that stops half way has the picture stop near it");
+        for (int i = all / 2; i <= all; ++i)
+            go(fair, storm, float(i) / all);
+        arrives("a change that stopped and went on", 100);
+        begin();
+        for (int i = 1; i <= all / 2; ++i)
+            go(fair, storm, float(i) / all);
+        for (int i = 0; i < 2100; ++i)
+            go(fair, storm, .5f);
+        expect(right() == 1 && share == 0, called + "one that stops for good gets maps of its own");
+        for (int i = all / 2; i <= all; ++i)
+            go(fair, storm, float(i) / all);
+        arrives("and one that goes on after that", 240);
+        begin();
+        for (int i = 1; i <= all * 6 / 10; ++i)
+            go(fair, storm, float(i) / all);
+        for (int i = all * 6 / 10; i >= 0; --i)
+            go(fair, storm, float(i) / all);
+        arrives("a change that turned round", 40);
+        begin();
+        for (int i = 1; i <= all * 6 / 10; ++i)
+            go(fair, storm, float(i) / all);
+        const auto turned = sky;
+        for (int i = 1; i <= all; ++i)
+            go(turned, fair, float(i) / all);
+        arrives("a new blend back", 40);
+        begin();
+        for (int i = 1; i <= all / 2; ++i)
+            go(fair, storm, float(i) / all);
+        const auto half = sky;
+        for (int i = 1; i <= all; ++i)
+            go(half, pour, float(i) / all);
+        arrives("a new goal half way", 320);
+        begin();
+        for (int i = 1; i <= all; ++i)
+            if (i <= all / 5 || i > all * 4 / 5)
+                go(fair, storm, float(i) / all);
+        arrives("a change that jumps", 280);
+        // A game that was saved on the way shows that moment when it is loaded, and then goes on.
+        const auto saved = render::blend(fair, storm, .5f);
+        work.clouds = CloudWork(), tiles.clear(), made.clear(), bodies = {}, ages = {};
+        sky = saved;
+        step(true);
+        expect(right() == 1 && share == 0 && density == 120, called + "a game that was saved on the way stands there at once");
+        for (int i = all / 2; i <= all; ++i)
+            go(fair, storm, float(i) / all);
+        arrives("and then goes on", 250);
         // Other clouds a frame before the cut.
         sky.clouds.height += 300;
         step(false);
         tiles.clear();
         step(true);
-        expect(!work.clouds.coming && share() == 1, called + "a cut a frame after other clouds makes every tile: " + std::to_string(share()));
+        expect(!work.clouds.coming && right() == 1, called + "a cut a frame after other clouds makes every tile: " + std::to_string(right()));
         tiles.clear();
         step(true);
-        expect(share() < .5, called + "and the next one keeps them: " + std::to_string(share()));
+        expect(right() < .5, called + "and the next one keeps them: " + std::to_string(right()));
         expect(astray == 0, called + "tiles read at other heights than they hold: " + std::to_string(astray));
+    }
+}
+
+// A sky from blend() says where it goes. So the clouds move for nearly as long as the change of the game takes, and arrive with it.
+void cloudPace() {
+    using namespace gpu::detail;
+    namespace render = engine::render;
+    for (const int fps : {30, 60, 144}) {
+        render::OpenSky a;
+        a.tier = render::SkyTier::medium;
+        a.clouds.cover = .5f, a.clouds.density = 1, a.clouds.thickness = 1000;
+        auto b = a;
+        b.clouds.density = 2, b.clouds.thickness = 3000; // The density passes from 1 to 2 as the share does.
+        SkyWork work;
+        double time = 0;
+        const auto shown = [&](float share) {
+            auto sky = render::blend(a, b, share);
+            sky.time = time += 1. / fps;
+            render::Perspective camera;
+            camera.eye = {0, 2, 0};
+            SkyWork::Inputs in{.size = {640, 360}, .cut = work.clouds.arrives(0), .ready = true};
+            work.plan(0, sky, camera, in);
+            std::vector<float> density;
+            for (const auto& p : work.clouds.list.after)
+                if (p.program == CLOUD_MARCH) {
+                    CloudFrame shape;
+                    std::memcpy(&shape, work.clouds.list.constants.data() + p.uses[1].id, sizeof(shape));
+                    density.push_back(shape.matter.x / 120 - 1);
+                }
+            return density.empty() ? -1 : glm::mix(density.front(), density.back(), work.clouds.over.spot.w);
+        };
+        const auto rest = [&](float share, float seconds) {
+            float last = 0;
+            for (int i = 0; i < int(seconds * float(fps)); ++i)
+                last = shown(share);
+            return last;
+        };
+        for (const auto& [seconds, gently] : {std::pair(5.f, false), std::pair(5.f, true), std::pair(20.f, false), std::pair(20.f, true)}) {
+            const auto called = std::to_string(fps) + " frames a second, a change in " + std::to_string(int(seconds)) + (gently ? " s that begins gently: " : " s: ");
+            near(rest(0, 10), 0, 1e-4, called + "at rest");
+            std::vector<float> way;
+            for (int i = 1; i <= int(seconds * float(fps)); ++i) {
+                const float x = float(i) / (seconds * float(fps));
+                way.push_back(shown(gently ? x * x * (3 - 2 * x) : x));
+            }
+            const float end = way.back();
+            for (int i = 0; i < 3 * fps; ++i)
+                way.push_back(shown(1));
+            expect(end > (seconds > 5 ? .9f : .55f), called + "the picture arrives with the game: " + std::to_string(end));
+            near(way.back(), 1, 1e-4, called + "and stays there");
+            float most = 0, back = 0;
+            int still = 0;
+            for (std::size_t i = 1; i < way.size(); ++i) {
+                back = std::max(back, way[i - 1] - way[i]), still += way[i] == way[i - 1] && i < std::size_t(seconds * float(fps));
+                if (i >= std::size_t(fps))
+                    most = std::max(most, way[i] - way[i - std::size_t(fps)]);
+            }
+            expect(back == 0, called + "it never goes back");
+            expect(most < std::min(.34f, (gently ? 3 : 1.7f) / seconds), called + "no second has much more than its share: " + std::to_string(most));
+            expect(float(still) < .45f * float(way.size()), called + "it moves most of the time: " + std::to_string(still) + " of " + std::to_string(way.size()) + " frames at rest");
+        }
+        // Forth, and back before it is there.
+        near(rest(0, 9), 0, 1e-4, "at rest again");
+        for (int i = 0; i < 3 * fps; ++i)
+            shown(float(i) / float(5 * fps));
+        for (int i = 3 * fps; i > 0; --i)
+            shown(float(i) / float(5 * fps));
+        near(rest(0, 9), 0, 1e-4, "a change that turns back ends where it began");
+        // A game that stops halfway sees the weather of that moment.
+        for (int i = 0; i < 2 * fps; ++i)
+            shown(float(i) / float(5 * fps));
+        const float stops = rest(.4f, 5);
+        expect(stops > 0 && stops < .5f, "one that stops has the picture stop before it: " + std::to_string(stops));
+        near(rest(.4f, 5), stops, 1e-4, "and it stands still");
+        near(rest(.4f, 25), .4f, 1e-3, "and gets its own maps in the end");
     }
 }
 
@@ -715,12 +1051,14 @@ void clouds() {
     SkyWork work;
     work.track = SkyTrack(3);
     work.clouds = CloudWork(3);
-    float gain = 1; // Exposure.
+    float gain = 1, held = 0; // Exposure, share of the rain in the air.
+    std::set<unsigned> shown;
     const auto step = [&](unsigned slot, glm::uvec2 size, bool cut = false, bool ready = true) {
         sky.time += 1 / 60.;
         sky.driftX += .2;
-        SkyWork::Inputs in{.size = size, .gain = gain, .cut = cut};
-        in.ready = ready;
+        // As the pipeline does: a new view starts with a cut, and so do the clouds that a view waited for.
+        SkyWork::Inputs in{.size = size, .gain = gain, .cut = cut || shown.insert(slot).second || work.clouds.arrives(slot)};
+        in.ready = ready, in.held = held;
         work.plan(slot, sky, camera, in);
         const auto fault = skyListFault(work.clouds.list, gpu::detail::clouds::programs, work.clouds.items, CLOUD_GIVEN);
         expect(fault.empty(), "list of cloud passes: " + fault);
@@ -768,28 +1106,26 @@ void clouds() {
     };
     expect(density() > 0 && density() < 1, "clouds that come in play begin thin");
     // What the constants of the march say of its rays. 0 without it.
-    const auto block = [&] {
+    const auto rays = [&] {
+        CloudLamp l;
         for (const auto& p : work.clouds.list.after)
-            if (p.program == CLOUD_MARCH) {
-                CloudLamp l;
+            if (p.program == CLOUD_MARCH)
                 std::memcpy(&l, work.clouds.list.constants.data() + p.uses[6].id, sizeof(l));
-                return l.block;
-            }
-        return glm::vec4(0);
+        return l;
     };
-    const auto turns = [&] { return block().z; }; // Frames from turn to turn of a group.
+    const auto turns = [&] { return rays().block.z; }; // Frames from turn to turn of a group.
     expect(turns() == 1, "every ray works while clouds come");
     for (int i = 0; i < 30; ++i)
         step(0, {1920, 1080});
     const float half = density();
-    expect(half > 1 && half < 10, "after half a second they are still thin");
+    expect(half > 1 && half < 10 && work.clouds.grows, "after half a second they are still thin, and a game can wait for them");
     for (int i = 0; i < 40; ++i)
         step(0, {1920, 1080});
     near(density(), 120, 1e-3, "after a second they are all there");
     expect(turns() == 1, "but the boxes fade in for two seconds");
     for (int i = 0; i < 60; ++i)
         step(0, {1920, 1080});
-    expect(turns() == 2, "then half of the rays do");
+    expect(turns() == 2 && !work.clouds.grows, "then half of the rays do");
     step(0, {1600, 900});
     expect(turns() == 1, "all of them in a picture of another size");
     step(0, {1600, 900});
@@ -801,14 +1137,14 @@ void clouds() {
     step(1, {512, 512});
     gain = 3;
     step(0, {1600, 900});
-    expect(block().x == 3, "kept rays get the new exposure");
+    expect(rays().exposed.y == 3, "kept rays get the new exposure");
     step(0, {1600, 900});
-    expect(block().x == 1, "once");
+    expect(rays().exposed == glm::vec4(1, 1, 3, 3), "once, but those that waited still need it");
     step(1, {512, 512});
-    expect(block().x == 3, "and those of another view when it draws again");
+    expect(rays().exposed.y == 3, "and those of another view when it draws again");
     gain = 1;
     step(0, {1600, 900}, true);
-    expect(block().x == 1, "a cut keeps no rays");
+    expect(rays().exposed == glm::vec4(1), "a cut keeps no rays");
     step(1, {512, 512});
     for (int i = 0; i < 120; ++i) {
         step(0, {1920, 1080});
@@ -844,8 +1180,11 @@ void clouds() {
         sky.lightning.bolts = 1;
         const auto storm = render::skyStorm(sky, 2);
         const auto first = render::flashes(storm, 0, 600).at(0);
-        sky.time = first.start + .05;
+        sky.time = first.start + .05 - 1 / 60.;
         step(0, {1920, 1080});
+        expect(work.clouds.bolts.empty() && work.clouds.over.flash == glm::vec4(0), "no lightning before the storm is seen");
+        sky.time = first.start + .05 - 1 / 60.;
+        step(0, {1920, 1080}, true);
         const auto lamp = [&] {
             for (const auto& p : work.clouds.list.after)
                 if (p.program == CLOUD_MARCH) {
@@ -864,6 +1203,7 @@ void clouds() {
         sky = calm;
         step(0, {1920, 1080});
         expect(work.clouds.bolts.empty() && work.clouds.over.flash == glm::vec4(0), "no storm, no lightning");
+        step(0, {1920, 1080}, true);
     }
 
     const auto before = memory();
@@ -878,10 +1218,12 @@ void clouds() {
     expect(work.clouds.on && work.clouds.marched && work.clouds.high == HIGH_SKY && work.clouds.shafts == CLOUD_SHAFTS, "both kinds");
     sky.clouds.cover = 0;
     step(0, {1920, 1080});
+    expect(work.clouds.marched, "low clouds do not vanish at once");
+    for (int i = 0; i < 420; ++i)
+        step(0, {1920, 1080});
     expect(work.clouds.on && work.clouds.own && !work.clouds.marched && work.clouds.high == HIGH_SKY && work.clouds.shafts == CLOUD_NOTHING, "high clouds alone");
     sky.clouds.storms[1] = {.x = 9000, .z = -20000, .radius = 4000};
-    step(0, {1920, 1080});
-    expect(work.clouds.marched, "a storm is a low cloud");
+    expect(wait(90) && work.clouds.marched, "a storm is a low cloud");
 
     // Another tier, after a cut: all at once.
     sky.clouds.cover = .4f;
@@ -932,7 +1274,7 @@ void clouds() {
         bool ordered = true;
         const auto draw = [&](unsigned slot, bool cut, bool ready = true) {
             day.time += 1 / 60.;
-            SkyWork::Inputs in{.size = {640, 360}, .cut = cut};
+            SkyWork::Inputs in{.size = {640, 360}, .cut = cut || views.clouds.arrives(slot)};
             in.ready = ready;
             views.plan(slot, day, camera, in);
             blocks = 0, ordered = true;
@@ -949,11 +1291,19 @@ void clouds() {
         };
         const auto share = [&] { return std::ranges::count_if(light, [&](const auto& b) { return glm::distance(b.second, glm::normalize(day.sun)) < 1e-3f; }); };
         const auto turn = [&](float height) { day.sun = {std::sqrt(1 - height * height), height, 0}; };
-        // The programs come while the game runs on. Half of the light is there when the camera cuts to another time.
+        // The first clouds of a sky wait for their programs, and then all of their light is there.
         turn(.8f);
         for (int i = 0; i < 5; ++i)
-            draw(0, false, false);
-        while (light.size() < 24)
+            draw(0, i == 0, false);
+        expect(light.empty(), "no light in clouds before their programs");
+        draw(0, false), draw(0, false);
+        expect(light.size() == 48 && share() == 48 && !views.clouds.coming, "the first clouds have all of their light: " + std::to_string(share()));
+        // Clouds come up in a clear sky. Half of their light is there when the camera cuts to another time.
+        views.clouds = CloudWork(2), light.clear();
+        day.clouds.cover = 0;
+        draw(0, true);
+        day.clouds.cover = .4f;
+        for (int i = 0; i < 60 && light.size() < 24; ++i)
             draw(0, false);
         expect(views.clouds.coming, "the clouds are still coming");
         turn(.3f);
@@ -1011,6 +1361,7 @@ void clouds() {
     // Both pictures of the whole sky together show it once, and every row of one is made once in a turn.
     step(0, {1280, 720}, true);
     std::map<float, int> rows;
+    float share = 0;
     for (int i = 0; i < 40; ++i) {
         step(0, {1280, 720});
         expect(strips() <= 1, "at most one share of the whole sky in a frame");
@@ -1023,15 +1374,23 @@ void clouds() {
         if (i == 31)
             expect(rows.size() == 16 && std::ranges::all_of(rows, [](const auto& r) { return r.second == 1; }), "all of it in 32 frames");
         const auto w = work.clouds.over.whole;
-        near(w.x + w.y, 1, 1e-5, "shares of the whole sky");
-        near(w.y, w.z, 1e-5, "its light and what it leaves fade together");
+        expect(std::abs(w.x - 1) < 1e-5f && std::abs(w.y - 1) < 1e-5f, "both pictures of the whole sky are exposed as the view");
+        expect(w.z >= 0 && w.z <= 1 && (i == 0 || w.z == share || w.z < .05f || std::abs(w.z - share - 1 / 32.f) < 1e-5f), "one goes over to the next evenly");
+        share = w.z;
     }
     sky.clouds = {}, sky.highClouds = {};
-    for (int i = 0; i < 200; ++i)
+    for (int i = 0; i < 600; ++i)
         step(0, {1280, 720});
     expect(!work.clouds.on && !work.clouds.coming && !memory(), "the memory of clouds that are long gone comes back");
     sky.clouds.cover = 1;
     expect(wait(60) && work.clouds.on && memory() > 0, "clouds come again");
+    held = 1;
+    step(0, {1280, 720}, true);
+    expect(work.clouds.marched && work.clouds.carried() == 0, "the air can hold the rain of a closed sky");
+    sky.clouds.cover = .5f;
+    step(0, {1280, 720}, true);
+    near(work.clouds.carried(), 1, 1e-5, "but not the curtains below single clouds");
+    held = 0;
 
     // The conversion of depth, for both directions of it.
     const auto vp = glm::perspectiveRH_ZO(1.f, 1.5f, .1f, 5000.f) * glm::lookAt(glm::vec3(3, 4, 5), glm::vec3(2, 4, -5), glm::vec3(0, 1, 0));
@@ -1216,7 +1575,7 @@ void blending() {
     near(half.look.airReach, 1.6, 1e-5, "reach by the air that counts");
     expect(half.look.starSize == 2 && half.look.galaxyColor == glm::vec3(2, 1, .5f) && half.shootingStars == 50, "stars and milky way go along");
     // A new field needs a line in sky-blend.hpp, or it jumps. Then write its new size here.
-    expect(sizeof(OpenSky) == 816 && sizeof(SkyAir) == 80 && sizeof(SkyClouds) == 232 && sizeof(SkyStorm) == 40 && sizeof(SkyHighClouds) == 168 &&
+    expect(sizeof(OpenSky) == 1288 && sizeof(SkyAir) == 80 && sizeof(SkyClouds) == 232 && sizeof(SkyStorm) == 40 && sizeof(SkyHighClouds) == 168 &&
            sizeof(SkyLook) == 140 && sizeof(LightningLook) == 72, "blend knows every field of a sky");
     auto wild = a, still = a;
     wild.lightning = {.color = {3, 1, 1}, .strength = 3, .bolts = .75f, .width = 4, .duration = 2, .flicker = true}, still.lightning.flicker = false;
@@ -1305,6 +1664,7 @@ int main() {
     track();
     bindings();
     cloudMaps();
+    cloudPace();
     clouds();
     if (!failures)
         std::puts("open-sky: ok");

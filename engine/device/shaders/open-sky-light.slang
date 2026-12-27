@@ -14,9 +14,10 @@
 static const float WHOLE_LEVELS=6.; // 128 texels along an edge down to 4.
 struct SkyLightStep {
     float4 tile;   // Number, texels along its side, texels along an edge of the cube, exposure of the view over
-                   // that of the picture with clouds or 0 without them.
-    float4 blend;  // Share of the older and of the newer one, light in the unit of the scene for one of the result, 0.
-    float4 turns;  // Which one is in work, which is the older and which the newer one, 0.
+                   // that of the newer picture with clouds or 0 without them.
+    float4 blend;  // Share of the older and of the newer one, light in the unit of the scene for one of the result, share
+                   // of the newer picture with clouds.
+    float4 turns;  // Which one is in work, which is the older and which the newer one, tile.w for the older picture.
     float4 around; // Other light from everywhere, scale of all that for fog.
 };
 #if defined(TILE) || defined(TABLE) || defined(LOBES) || defined(BLEND) || defined(SHINE)
@@ -35,6 +36,8 @@ float3 faceRay(uint face,float2 uv) {
 
 #ifdef WHOLE
 #include "open-sky-night.slang"
+#define FOG_PASS 1
+#include "fog.slang"
 [[vk::binding(2,0)]] SamplerState around : register(s0);
 [[vk::binding(3,0)]] Texture2D<float4> view : register(t0);
 [[vk::binding(4,0)]] Texture2D<float4> haze : register(t1);
@@ -42,7 +45,8 @@ float3 faceRay(uint face,float2 uv) {
 [[vk::binding(1,0)]] SamplerState smooth : register(s1);
 [[vk::binding(6,0)]] ConstantBuffer<SkyLightStep> work : register(b1);
 [[vk::binding(7,0)]] Texture2D<float4> clouds : register(t3); // The whole sky with clouds, see skyFold.
-[[vk::binding(9,0)]] Texture2D<float4> galaxy : register(t4);
+[[vk::binding(9,0)]] Texture2D<float4> before : register(t4); // The picture before that one. Mirrors show the same mix.
+[[vk::binding(10,0)]] Texture2D<float4> galaxy : register(t5);
 [[vk::binding(8,0)]] [format("rgba16f")] WTexture2DArray<float4> wholeOut : register(u0);
 // Mirrors and calm water show the brightest stars too, as wide spots that do not twinkle.
 groupshared float3 starWay[64], starLight[64];
@@ -70,8 +74,9 @@ void csWhole(uint3 id:SV_DispatchThreadID,uint own:SV_GroupIndex) {
     }
     light=skyColour(light);
     [branch] if(work.tile.w>0.) {
-        float4 c=clouds.SampleLevel(smooth,skyFold(d),0);
-        light=c.rgb*work.tile.w+light*c.a;
+        float4 a=before.SampleLevel(smooth,skyFold(d),0), b=clouds.SampleLevel(smooth,skyFold(d),0);
+        a.rgb=a.rgb*work.turns.w+light*a.a; b.rgb=b.rgb*work.tile.w+light*b.a;
+        light=lerp(a.rgb,b.rgb,evenShare(a.g,b.g,work.blend.w));
     }
     wholeOut.Store(id,float4(clamp(light,0.,60000.),1));
 }
