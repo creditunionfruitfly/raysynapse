@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -113,4 +114,18 @@ test('an imported model has simpler versions, a blended one has none', async () 
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
+});
+
+test('simpler versions wait for the whole library, also when one part of it loads late', () => {
+  const late = `const { instantiate } = WebAssembly;
+    WebAssembly.instantiate = async (...given) => {
+      const made = await instantiate(...given);
+      if (made.instance?.exports.meshopt_encodeVertexBuffer) await new Promise((done) => setTimeout(done, 100));
+      return made;
+    };
+    const { simplerLevels, simplifierReady } = await import(${JSON.stringify(new URL('../engine/assets/simpler.mjs', import.meta.url).href)});
+    await simplifierReady;
+    const { vertex, index } = (${sheet})(40);
+    console.log(simplerLevels(vertex, index).length);`;
+  assert(Number(execFileSync(process.execPath, ['--input-type=module', '--eval', late], { encoding: 'utf8' })) > 0);
 });
