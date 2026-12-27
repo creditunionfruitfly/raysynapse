@@ -311,6 +311,7 @@ Old and new sets coexist during a replacement. [`pipeline.targetStorage(index)`]
 | `draw` says that a render target has no picture yet, or is not declared any more | Nothing was drawn and the window keeps its last picture. Call `renderTo` for that target or set a HUD without it, then call `draw` again in the same frame |
 | `present` rejects the HUD | It names a target missing from the current set, a target not drawn since the set changed, or a missing or unsupported texture. The views stay recorded. Correct the `Hud` or pass an empty one and call `present` again without repeating `renderTo` |
 | `setTargets`, `setShadowPages` or `setOutput` asks you to draw or present first | A `renderTo` has begun a frame. Make the change before it, or finish the frame with `draw` or `present` |
+| `setLights` says that `Quality::shadowPages` is smaller than the pages needed | The lamps you chose with `setShadowPages` stay chosen, by their place in the list, and the new ones need more pages. The old lamps stay and the next frame draws them. Where spots become point lights, call `setShadowPages({})`, then `setLights`, then choose again. Or reserve more pages |
 | `present` without a view asks for photometric raster | A frame with only the HUD needs the same pipeline as render targets. Otherwise draw a view with `setHud` |
 | `Device::render` or `Device::setTargets` asks you to present | Finish the recorded views with `present` |
 | A `hud-vs` or `hud-ps` file is missing | Add `engine_stage_hud(my_player)` and rebuild |

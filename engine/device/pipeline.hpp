@@ -902,7 +902,10 @@ class Pipeline final {
     // Copy up to 32 rectangles between draws. Empty removes the dynamic return.
     void setIndirectSurfaces(std::span<const IndirectSurface> surfaces);
 
-    // Copies the sources. The view determines clustering at draw time.
+    // Copies the sources. The view determines clustering at draw time. The lamps that setShadowPages chose
+    // stay chosen, by their number in this list. If the new ones need more pages than the pool has, this
+    // throws std::invalid_argument naming Quality::shadowPages and the old list stays. Where spots become
+    // point lights, take their shadows off with setShadowPages first.
     void setLights(std::span<const render::lights::Light> lights, render::lights::Options options = {});
     [[nodiscard]] render::lights::Stats lightStats() const { return localSet.stats(); }
     // Soft shade behind characters: capsules that follow their joints dim the sky, the bounce

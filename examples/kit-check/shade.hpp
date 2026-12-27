@@ -157,6 +157,7 @@ struct Check {
         render::shade::Options options = Check::options();
         unsigned lamps = 0; // How many get contact shadows.
         glm::vec3 sun{0};
+        bool keep = false; // Draw with the lamps and the shadows that are set.
     };
     void render(const Frame& f) {
         use(f.setup);
@@ -189,12 +190,17 @@ struct Check {
             fx.measurement = gpu::Measurement::exposed;
             fx.channel = 1;
         }
-        pipeline->setLights(f.lights);
+        if (!f.keep)
+            pipeline->setLights(f.lights);
         // The first lamp casts a real shadow here, so it takes no body shade.
         if (f.setup == pages)
             pipeline->setShadowPages(f.lights.empty() ? render::shadows::Options{} : render::shadows::Options{.lights = {0}});
-        if (f.setup == contacts || f.setup == contactsFour)
-            pipeline->setShadowPages({.lights = {0, 1, 2}, .divisions = 1});
+        if (!f.keep && (f.setup == contacts || f.setup == contactsFour)) {
+            render::shadows::Options every{.divisions = 1};
+            for (unsigned i = 0; i < f.lights.size(); ++i)
+                every.lights.push_back(i);
+            pipeline->setShadowPages(every);
+        }
         pipeline->setBodyShade(f.bodies, f.options);
         const render::ViewInput view{.camera = f.setup == mirrored ? low() : above(), .width = width, .height = height,
                                      .sampling = render::Sampling::single, .jitter = false, .cut = false};
@@ -350,6 +356,37 @@ struct Check {
         }
         // The bracket is .13 m from the last lamp, so its shadow is left to the map.
         contact({contactLamp(2).position.x + .25f, 0, 1.6f}, true, "a lamp's own bracket");
+        // Four spots beside the three lamps fill 22 of the 24 pages. As point lights all seven need 42, so the
+        // pipeline refuses them, and the next frame shows the lamps it had.
+        auto seven = low3;
+        for (int i = 0; i < 4; ++i) {
+            auto spot = contactLamp(i % 3);
+            spot.intensity = glm::vec3(.2f); // So weak that the three keep their contact shadows.
+            spot.position.y = 2;
+            spot.direction = {0, -1, 0};
+            spot.outer = .5f;
+            spot.inner = .3f;
+            seven.push_back(spot);
+        }
+        shots.push_back({"lamps-set", [this, seven] { render({.setup = contacts, .fill = glm::vec3(0), .lights = seven, .lamps = 3}); }});
+        shots.push_back({"lamps-refused", [this, seven] {
+            Frame frame{.setup = contacts, .fill = glm::vec3(0), .lights = seven, .lamps = 3};
+            render(frame);
+            auto round = seven;
+            for (auto& light : round)
+                light.outer = light.inner = 0;
+            std::string message = "accepted";
+            try {
+                pipeline->setLights(round);
+            } catch (const std::invalid_argument& e) {
+                message = e.what();
+            }
+            if (message.find("Quality::shadowPages (24)") == std::string::npos)
+                throw std::runtime_error("Lamps that need 42 shadow pages of 24: " + message);
+            frame.keep = true;
+            render(frame);
+        }});
+        equal.push_back({"lamps-set", "lamps-refused", "0"});
         shots.push_back({"refused", [this] { refuse(); render({}); }});
     }
 
