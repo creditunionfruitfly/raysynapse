@@ -164,12 +164,12 @@ The sky draws rain in the distance. [Rain, snow and wet ground](rain-and-snow.md
 
 ## Cost
 
-| Tier | Clouds | GPU time at 1080p | Memory at 1080p |
+| Tier | Clouds | GPU time at 1080p on a small laptop | Memory at 1080p |
 |---|---|---|---|
-| Any | None, a clear sky | TBD | 8 MB. At night 10, 13 or 17 by tier |
-| `low` | Worked out for each view, at an eighth of its pixels across and down, with long steps. For phones and small laptops | TBD | 42 MB, 44 with a storm, up to 68 during a change of weather and for ten seconds after it |
-| `medium` | Worked out for each view, at a quarter of its pixels across and down | TBD | 99 MB, 103 with a storm, up to 160 during a change of weather and for a minute after it |
-| `high` | More pixels, more steps, every ray in every frame. For a fast graphics card | TBD | 175 MB, 182 with a storm, up to 298 during a change of weather and for a minute after it |
+| Any | None, a clear sky | 1 ms | 8 MB. At night 10, 13 or 17 by tier |
+| `low` | Worked out for each view, at an eighth of its pixels across and down, with long steps. For phones and small laptops | 4 ms more | 42 MB, 44 with a storm, up to 68 during a change of weather and for ten seconds after it |
+| `medium` | Worked out for each view, at a quarter of its pixels across and down | 4.5 ms more | 99 MB, 103 with a storm, up to 160 during a change of weather and for a minute after it |
+| `high` | More pixels, more steps, every ray in every frame. For a fast graphics card | 20 to 24 ms more | 175 MB, 182 with a storm, up to 298 during a change of weather and for a minute after it |
 
 Clouds take memory when you first ask for them. The first frame after a [camera cut](cameras.md) does more work than the next.
 
