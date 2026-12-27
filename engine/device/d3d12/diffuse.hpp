@@ -84,15 +84,17 @@ class DiffusePass {
 
     // Lazy setup before opening the command list. Missing shader files remain
     // actionable packaging errors, distinct from an unsupported device or scene.
-    DiffuseTechnique prepare(Context& context, const std::filesystem::path& dir, const Geometry& geometry,
+    // `air`: the prefix of the programs that know the clouds of an open sky, or empty.
+    DiffuseTechnique prepare(Context& context, const std::filesystem::path& dir, const std::string& air, const Geometry& geometry,
                              const render::Scene& scene, unsigned firstDynamic, DiffuseLight request) {
         if (!root) {
             const std::array params{descriptor(D3D12_ROOT_PARAMETER_TYPE_CBV, 0),
                                     descriptor(D3D12_ROOT_PARAMETER_TYPE_UAV, 0),
-                                    descriptor(D3D12_ROOT_PARAMETER_TYPE_SRV, 0)};
-            root = signature(*context.gpu.Get(), params, {});
+                                    descriptor(D3D12_ROOT_PARAMETER_TYPE_SRV, 0),
+                                    descriptor(D3D12_ROOT_PARAMETER_TYPE_SRV, 1)}; // Cloud shadow.
+            root = signature(*context.gpu.Get(), std::span(params).first(air.empty() ? 3 : 4), {});
         }
-        const auto load = [&](Pipeline& program, const char* file) {
+        const auto load = [&](Pipeline& program, const std::string& file) {
             if (program)
                 return;
             const Shader shader(dir / file);
@@ -101,14 +103,14 @@ class DiffusePass {
             desc.CS = shader.code();
             program = build(context, desc, "Create diffuse compute pipeline");
         };
-        load(field, "diffuse-field.dxil");
+        load(field, air + "diffuse-field.dxil");
         if (request == DiffuseLight::probes)
             return DiffuseTechnique::probes;
         load(filter, "diffuse-filter.dxil");
         load(step, "diffuse-step.dxil");
         load(back, "diffuse-return.dxil");
-        load(seed, "diffuse-seed.dxil");
-        load(wide, "diffuse-wide.dxil");
+        load(seed, air + "diffuse-seed.dxil");
+        load(wide, air + "diffuse-wide.dxil");
         if (request != DiffuseLight::enhanced || !context.raytracing || declined || gap)
             return DiffuseTechnique::surface;
 
@@ -124,12 +126,13 @@ class DiffusePass {
                 return DiffuseTechnique::surface;
             }
         }
-        load(trace, "diffuse-trace.dxil");
+        load(trace, air + "diffuse-trace.dxil");
         context.wait(hierarchy->serials[hierarchy->cursor]);
         return DiffuseTechnique::rayTraced;
     }
 
-    void encode(List& list, ID3D12Resource& data, GpuAddress frame, unsigned cells, bool coarse,
+    // `clouds`: what they leave of the sun, or zeros, for programs with a prefix. Else 0.
+    void encode(List& list, ID3D12Resource& data, GpuAddress frame, GpuAddress clouds, unsigned cells, bool coarse,
                 DiffuseTechnique technique, bool reuse, std::span<const std::uint8_t> masks,
                 std::span<const render::Instance> instances, bool deformed, unsigned probes) {
         // Probes trace the compute tree. The hierarchy may miss their edits meanwhile.
@@ -152,6 +155,8 @@ class DiffusePass {
         list.SetComputeRootUnorderedAccessView(1, data.GetGPUVirtualAddress());
         if (query)
             list.SetComputeRootShaderResourceView(2, hierarchy->rays.address());
+        if (clouds)
+            list.SetComputeRootShaderResourceView(3, clouds);
         if (probes) {
             list.SetPipelineState(field.Get());
             D3D12_RESOURCE_BARRIER settled{};

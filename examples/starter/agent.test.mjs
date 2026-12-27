@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { deflateSync } from 'node:zlib';
-import { AUTO_RUN_SENTINEL, absoluteBasisMessage, acquireProjectLock, buildPlayer, defaultShotTarget, fitJsonBudget, pruneRunDirs, selectPreferredWindowsAdapter } from './agent.mjs';
+import { AUTO_RUN_SENTINEL, TIME_LIMIT, absoluteBasisMessage, acquireProjectLock, buildPlayer, defaultShotTarget, fitJsonBudget, pruneRunDirs, runBuild, selectPreferredWindowsAdapter } from './agent.mjs';
 import { classifyWebFailure, detectSoftwareAdapter, launchArgs, runWebScript, runWebSmoke } from './browser.mjs';
 import { check as checkWebSupport } from './template/host/web/support.js';
 import { comparePngFiles, decodePng, encodePng } from './compare.mjs';
@@ -958,7 +958,7 @@ test('cli-output.schema.json validates complete success shapes for every command
   const stateSchema = { $defs: cliSchema.$defs, $ref: '#/$defs/gameState' };
   const sampleState = {
     frame: 121, elapsedSeconds: 2.01666667, quality: 'high', locale: 'en-US',
-    rendering: { cascades: 4, autoExposure: true, ambientOcclusion: true, contactShadows: true, contactLamps: 0, rayShadows: false, rayShadowsReason: '', screenReflections: true, reflectionTechnique: 'screen', reflectionPlane: null, reflectionProbe: false, roughFallback: false, movingMirror: false, glassFallback: false, scatterMode: 'none', focusBlur: 'none', bounceLight: 'probes', geometry: 'off', geometryReason: '', culling: 'occlusion', cullingReason: '', receiverHistory: false, splitCoverage: false, solidFallback: false, radialCoverage: false, recovering: false, historyFrames: 120, fog: true, textureFormats: 'srgb8', images: { streaming: 0, waiting: 0, failed: 0, error: '' }, temporal: 'stock', temporalCoverage: 'none', internalSize: { width: 1280, height: 720 }, imageBytes: 224395264 },
+    rendering: { cascades: 4, autoExposure: true, ambientOcclusion: true, contactShadows: true, contactLamps: 0, rayShadows: false, rayShadowsReason: '', screenReflections: true, reflectionTechnique: 'screen', reflectionPlane: null, reflectionProbe: false, roughFallback: false, movingMirror: false, glassFallback: false, scatterMode: 'none', focusBlur: 'none', bounceLight: 'probes', geometry: 'off', geometryReason: '', culling: 'occlusion', cullingReason: '', receiverHistory: false, splitCoverage: false, solidFallback: false, radialCoverage: false, recovering: false, historyFrames: 120, fog: true, openSky: 'off', openSkyReason: '', cloudsComing: false, weather: { drops: 0, sheltered: false, reason: '' }, textureFormats: 'srgb8', images: { streaming: 0, waiting: 0, failed: 0, error: '' }, temporal: 'stock', temporalCoverage: 'none', internalSize: { width: 1280, height: 720 }, imageBytes: 224395264 },
     renderSize: { width: 1280, height: 720 },
     camera: { eye: [0, 2.1, -3.8], direction: [0, -0.285227, -0.95846], fovY: 0.75, aspect: 1.77777778, near: 0.05, far: 120 },
     stats: { draws: 7, triangles: 4216, opaqueCalls: 7, opaqueTriangles: 4216, transparentCalls: 0, transparentTriangles: 0, instances: 7 },
@@ -1692,4 +1692,22 @@ test('G3: every new AGENTS.md & recipe statement matches code constants with one
   assert.deepEqual(webShot.shots[0].game, mockSnap.game);
   // UTF-8 round-trip preservation in saved state JSON
   assert.equal(JSON.parse(readFileSync(webShot.shots[0].state, 'utf8')).hud.lines[0], 'Γειά σου!');
+});
+
+test('A build that takes too long says how far it got and how to go on', async () => {
+  // It counts its steps as Ninja does and then sleeps.
+  const slow = ['-e', "console.log('[1/9] Compiling a'); console.log('[3/9] Compiling b'); setTimeout(() => {}, 60000)"], seen = [], began = Date.now();
+  const stopped = await runBuild(process.execPath, slow, { timeoutMs: 1500, limitSeconds: 40, mirror: (text) => seen.push(text) });
+  assert.ok(Date.now() - began < 20000, 'It ends at the limit');
+  assert.equal(stopped.timedOut, true);
+  assert.equal(stopped.problem.message, 'Build timed out (limit 40 s) after step 3 of 9.');
+  assert.equal(stopped.problem.fix, `Run the same command again, it goes on where it stopped. Or give it more time with --timeout ${TIME_LIMIT}.`);
+  assert.match(seen.join(''), /\[3\/9\] Compiling b/, 'The steps show while it builds');
+
+  const silent = await runBuild(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { timeoutMs: 300, limitSeconds: TIME_LIMIT, clean: true });
+  assert.equal(silent.problem.message, `Build timed out (limit ${TIME_LIMIT} s).`);
+  assert.match(silent.problem.fix, /again without --clean, .* --timeout 2400\.$/);
+
+  const done = await runBuild(process.execPath, ['-e', "console.log('[1/1] Done')"], { timeoutMs: 20000 });
+  assert.deepEqual([done.code, done.timedOut, done.problem], [0, false, undefined]);
 });

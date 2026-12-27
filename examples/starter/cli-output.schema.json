@@ -546,7 +546,7 @@
         "rendering": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["cascades", "autoExposure", "ambientOcclusion", "contactShadows", "contactLamps", "rayShadows", "rayShadowsReason", "screenReflections", "reflectionTechnique", "reflectionPlane", "reflectionProbe", "roughFallback", "movingMirror", "glassFallback", "scatterMode", "focusBlur", "bounceLight", "geometry", "geometryReason", "culling", "cullingReason", "receiverHistory", "splitCoverage", "solidFallback", "radialCoverage", "recovering", "historyFrames", "fog", "textureFormats", "images", "temporal", "temporalCoverage", "internalSize", "imageBytes"],
+          "required": ["cascades", "autoExposure", "ambientOcclusion", "contactShadows", "contactLamps", "rayShadows", "rayShadowsReason", "screenReflections", "reflectionTechnique", "reflectionPlane", "reflectionProbe", "roughFallback", "movingMirror", "glassFallback", "scatterMode", "focusBlur", "bounceLight", "geometry", "geometryReason", "culling", "cullingReason", "receiverHistory", "splitCoverage", "solidFallback", "radialCoverage", "recovering", "historyFrames", "fog", "openSky", "openSkyReason", "cloudsComing", "weather", "textureFormats", "images", "temporal", "temporalCoverage", "internalSize", "imageBytes"],
           "oneOf": [
             { "properties": { "reflectionTechnique": { "const": "planar" }, "reflectionPlane": { "type": "integer" } } },
             { "properties": { "reflectionTechnique": { "enum": ["off", "screen"] }, "reflectionPlane": { "type": "null" } } }
@@ -580,6 +580,20 @@
             "recovering": { "type": "boolean" },
             "historyFrames": { "type": "integer", "minimum": 0, "description": "Frames since the image history last restarted. 0 in every frame means that something restarts it each time" },
             "fog": { "type": "boolean" },
+            "openSky": { "enum": ["off", "low", "medium", "high"], "description": "Which tier drew the open sky in the last view. off in an unchanged game. While it draws, lights.sun is its sun or moon" },
+            "openSkyReason": { "type": "string", "description": "Why the open sky is not what the game asked for. Otherwise empty" },
+            "cloudsComing": { "type": "boolean", "description": "True while the clouds that the game asked for are still being made" },
+            "weather": {
+              "type": "object",
+              "description": "Rain and snow around the camera in the last view",
+              "additionalProperties": false,
+              "required": ["drops", "sheltered", "reason"],
+              "properties": {
+                "drops": { "type": "integer", "minimum": 0, "description": "Streaks or flakes that were worked out. 0 on a dry day" },
+                "sheltered": { "type": "boolean", "description": "True when roofs kept the ground below them dry" },
+                "reason": { "type": "string", "description": "Why rain or snow does not draw as drops. Otherwise empty" }
+              }
+            },
             "textureFormats": { "type": "string" },
             "images": {
               "type": "object",

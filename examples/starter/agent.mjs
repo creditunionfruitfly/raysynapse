@@ -38,8 +38,9 @@ import { compileScript, filmReport, loadScript, prepareFilms } from './script.mj
 
 const windows = process.platform === 'win32';
 const MAX_JSON_BYTES = 15500; // Strict margin under 16 KB (16384 bytes) for failed checks.
-// Seconds for a build and what follows it. The first build takes about 5 minutes on a slow computer with 4 cores.
-export const TIME_LIMIT = 900;
+// Seconds for a build and what follows it, without --timeout. The first build takes about 5 minutes on a slow computer
+// with 4 cores, and longer with a sky and weather. A game that hangs has its own, shorter limit.
+export const TIME_LIMIT = 1200;
 export const MAX_KEPT_RUNS = 5;
 export const AUTO_RUN_SENTINEL = '.raysynapse-auto-run';
 
@@ -550,6 +551,17 @@ export async function resolveBuildTools(projectDir, context, target, { env = pro
   return { cmake, ninja, toolchain, slangc, childEnv };
 }
 
+/** Runs a build with a time limit. One that takes too long comes with the problem to report: how far it got and how to go on. */
+export async function runBuild(file, args, { cwd, env, timeoutMs, limitSeconds, clean = false, mirror = null }) {
+  const built = await spawnCaptured(file, args, { cwd, env, timeoutMs, mirror });
+  if (!built.timedOut) return built;
+  const steps = [...built.stdout.matchAll(/^\[(\d+)\/(\d+)\]/gm)].at(-1), limit = limitSeconds ?? Math.round(timeoutMs / 1000);
+  return { ...built, problem: {
+    message: `Build timed out (limit ${limit} s)${steps ? ` after step ${steps[1]} of ${steps[2]}` : ''}.`,
+    fix: `Run the same command again${clean ? ' without --clean' : ''}, it goes on where it stopped. Or give it more time with --timeout ${Math.min(3600, Math.max(TIME_LIMIT, 2 * limit))}.`,
+  } };
+}
+
 // Single shared builder for both interactive/live runs (capture=false) and structured runs (capture=true) (M12).
 export async function buildPlayer(project, context, target, {
   clean = false,
@@ -656,12 +668,12 @@ export async function buildPlayer(project, context, target, {
     return { ok: false, stage: parsed.stage, folder, player, durationMs: Date.now() - startMs, problems, dropped: parsed.dropped, log: savedLog };
   }
 
-  const built = await spawnCaptured(tools.cmake, ['--build', folder], { cwd: projectDir, env: tools.childEnv, timeoutMs, mirror });
+  const built = await runBuild(tools.cmake, ['--build', folder], { cwd: projectDir, env: tools.childEnv, timeoutMs, limitSeconds, clean, mirror });
   const fullLog = cfgLog + '\n' + built.stdout + '\n' + built.stderr;
   if (built.timedOut) {
     const savedLog = writeLogFile(resolvedLogPath, fullLog);
-    const problem = makeProblem('RS-RUN-TIMEOUT', { stage: 'build', message: `Build timed out (${timeoutDesc}).` });
-    if (!capture) throw new ProblemError('RS-RUN-TIMEOUT', problem.message, { stage: 'build' });
+    const problem = makeProblem('RS-RUN-TIMEOUT', { stage: 'build', ...built.problem });
+    if (!capture) throw new ProblemError('RS-RUN-TIMEOUT', problem.message, { stage: 'build', fix: problem.fix });
     return { ok: false, stage: 'build', folder, player, durationMs: Date.now() - startMs, problems: [problem], dropped: 0, log: savedLog };
   }
   if (built.code !== 0) {

@@ -7,6 +7,7 @@
 // has it, or why it does not. bindings.test.mjs fails for a field or method nobody decided on.
 
 const pipeline = 'engine/device/pipeline.hpp', stage = 'engine/stage/stage.hpp', lights = 'engine/render/lights.hpp';
+const openSky = 'engine/render/open-sky.hpp', highClouds = 'engine/render/sky-high-clouds.hpp', weather = 'engine/render/weather-state.hpp';
 const player = 'engine/animation/animation.hpp', faces = 'engine/animation/face.hpp', swings = 'engine/animation/swing.hpp';
 const rig = 'engine/render/camera-rig.hpp', shapesOver = 'engine/render/debug-draw.hpp', director = 'engine/render/camera-director.hpp', volume = 'engine/device/volume.hpp', terrain = 'engine/render/terrain.hpp', land = 'engine/stage/terrain.hpp', levels = 'engine/stage/level.hpp', shots = 'engine/render/camera-shots.hpp';
 
@@ -56,6 +57,17 @@ export const structs = [
   { name: 'ContactShadows', cpp: 'engine::gpu::ContactShadows', file: 'engine/device/contact-shadows.hpp' },
   { name: 'Fog', cpp: 'engine::gpu::Fog', file: 'engine/device/fog.hpp', lists: { volumes: 'volumeCount' } },
   { name: 'FogVolume', cpp: 'engine::gpu::FogVolume', file: 'engine/device/fog.hpp' },
+  { name: 'OpenSky', cpp: 'engine::render::OpenSky', file: openSky, skip: { change: 'Renderer.blendSky writes it' } },
+  { name: 'SkyAir', cpp: 'engine::render::SkyAir', file: openSky },
+  { name: 'SkyClouds', cpp: 'engine::render::SkyClouds', file: openSky, lists: { storms: true } },
+  { name: 'SkyStorm', cpp: 'engine::render::SkyStorm', file: openSky },
+  { name: 'SkyHighClouds', cpp: 'engine::render::SkyHighClouds', file: highClouds, lists: { trails: true } },
+  { name: 'SkyTrail', cpp: 'engine::render::SkyTrail', file: highClouds },
+  { name: 'SkyLook', cpp: 'engine::render::SkyLook', file: 'engine/render/sky-look.hpp' },
+  { name: 'LightningLook', cpp: 'engine::render::LightningLook', file: 'engine/render/lightning-look.hpp' },
+  { name: 'Weather', cpp: 'engine::render::Weather', file: weather },
+  { name: 'GroundWater', cpp: 'engine::render::GroundWater', file: weather },
+  { name: 'WeatherLook', cpp: 'engine::gpu::WeatherLook', file: 'engine/device/weather.hpp' },
   { name: 'ScreenReflections', cpp: 'engine::gpu::ScreenReflections', file: 'engine/device/reflections.hpp' },
   { name: 'ReflectionPlane', cpp: 'engine::gpu::ReflectionPlane', file: 'engine/device/reflections.hpp' },
   {
@@ -130,6 +142,11 @@ export const structs = [
   { name: 'BodyShadeStats', cpp: 'engine::render::shade::Stats', file: 'engine/render/body-shade.hpp', state: true },
   { name: 'TemporalState', cpp: 'engine::gpu::TemporalState', file: pipeline, state: true },
   { name: 'ReflectionState', cpp: 'engine::gpu::ReflectionState', file: 'engine/device/reflections.hpp', state: true },
+  { name: 'OpenSkyState', cpp: 'engine::gpu::OpenSkyState', file: 'engine/device/open-sky.hpp', state: true, skip: { lightAge: 'frames, for tests' } },
+  { name: 'SkyLight', cpp: 'engine::render::SkyLight', file: openSky, state: true },
+  { name: 'WeatherState', cpp: 'engine::gpu::WeatherState', file: 'engine/device/weather.hpp', state: true },
+  { name: 'WeatherNumbers', cpp: 'engine::render::WeatherNumbers', file: weather, state: true },
+  { name: 'WeatherClouds', cpp: 'engine::render::WeatherClouds', file: weather, state: true },
   { name: 'OutlineState', cpp: 'engine::gpu::OutlineState', file: 'engine/device/outline.hpp', state: true, skip: { area: 'pixels, for tests' } },
   { name: 'GeometryState', cpp: 'engine::gpu::GeometryState', file: pipeline, state: true },
   { name: 'CullingState', cpp: 'engine::gpu::CullingState', file: pipeline, state: true },
@@ -138,6 +155,7 @@ export const structs = [
   { name: 'OutputState', cpp: 'engine::gpu::OutputState', file: 'engine/device/output.hpp', state: true },
   { name: 'ExposureReading', cpp: 'engine::gpu::ExposureReading', file: 'engine/device/output.hpp', state: true },
   { name: 'RasterStorage', cpp: 'engine::gpu::RasterStorage', file: pipeline, state: true },
+  { name: 'ProgramState', cpp: 'engine::gpu::ProgramState', file: 'engine/device/device.hpp', state: true },
   {
     name: 'TextureStats', cpp: 'engine::gpu::TextureStats', file: 'engine/device/device.hpp', state: true,
     skip: { uploadedMask: 'a bit mask. count and preferredFormat say the same', support: 'the adapter reports it' },
@@ -152,6 +170,11 @@ export const otherStructs = {
   [rig]: { Smooth: 'inside a follow camera', Subject: 'the arguments of FollowCamera.update and teleport', Fly: 'a page flies with a camera of its own' },
   [director]: { Frame: 'inside cameras.step' },
   [volume]: { VolumePattern: 'Fire.pattern in src/scenery.ts' },
+  [openSky]: { SkyPlace: 'the first argument of Renderer.placeSky', SkyTime: 'the second argument of Renderer.placeSky', SkyBodies: 'Renderer.placeSky writes them into Effects.openSky', SkyChange: 'Renderer.blendSky writes it into Effects.openSky' },
+  [weather]: {
+    GroundRates: 'Renderer.settleGround takes the usual ones', Flake: 'inside the renderer',
+    ScheduleKey: 'a page blends its own numbers over time', Schedule: 'a page blends its own numbers over time', Front: 'a page blends its own numbers over time',
+  },
   [terrain]: { TerrainChunk: 'inside Terrain', TerrainHit: 'returned by Terrain.raycast', TerrainScene: 'for a loop without a stage' },
   [levels]: {
     ...Object.fromEntries(['LevelLimits', 'LevelLight', 'LevelCamera', 'LevelModel', 'LevelInfo', 'LevelShot', 'LevelFile', 'Reader'].map((name) => [name, 'inside loadLevel'])),
@@ -184,7 +207,7 @@ export const classes = [
       reserve: 'Renderer.reserve', load: { to: 'Renderer.load, Renderer.createMesh', overloads: 2 }, unload: 'Model.unload',
       spawn: 'Renderer.spawn', remove: 'SceneObject.remove', alive: 'SceneObject.alive', loaded: 'Model.loaded', visible: 'SceneObject.visible',
       modelOf: 'SceneObject.model', modelName: 'Model.name', clipName: 'Model.clips', objects: 'Renderer.objects', info: 'Renderer.objects', part: skipped('for the C++ inspector'),
-      move: 'SceneObject.position, rotation, scale', where: skipped('TypeScript keeps the placement'), tint: 'SceneObject.tint', glow: 'SceneObject.glow', layers: 'SceneObject.layers', outline: 'SceneObject.outline', cutaway: 'SceneObject.cutaway',
+      move: 'SceneObject.position, rotation, scale', where: skipped('TypeScript keeps the placement'), tint: 'SceneObject.tint', glow: 'SceneObject.glow', layers: 'SceneObject.layers', outline: 'SceneObject.outline', cutaway: 'SceneObject.cutaway', weathers: 'SceneObject.weathers',
       opacity: 'SceneObject.opacity', parameters: 'SceneObject.parameters', show: { to: 'SceneObject.visible, SceneObject.showPart', overloads: 2 }, reshape: 'Model.reshape',
       materials: 'Model.materials', material: 'Model.material', retexture: 'Model.setTexture', bakeThickness: 'Model.bakeThickness', fitCornea: 'Model.fitCornea', clip: 'SceneObject.play', clips: 'Model.clips',
       shareClips: 'Model.shareClips', fitBodyShade: 'Model.fitBodyShade', bodyShade: skipped('inside the frame loop'), duration: 'Model.duration',
@@ -209,7 +232,7 @@ export const classes = [
       edit: skipped('inside the frame loop'), setTerrainLayers: 'Renderer.createTerrain', paintTerrainLayers: 'Terrain.paint',
       paint: 'Renderer.paint',
       setIndirectSurfaces: 'Renderer.setIndirectSurfaces', setLights: 'Renderer.addLight', lightStats: 'Renderer.stats', setBodyShade: 'Renderer.bodyShade', bodyShadeStats: 'Renderer.stats',
-      setVolumes: 'Renderer.addFire', volumeState: 'Renderer.stats',
+      setVolumes: 'Renderer.addFire', volumeState: 'Renderer.stats', openSkyState: 'Renderer.stats', weatherState: 'Renderer.stats', programState: 'Renderer.stats',
       setShadowPages: skipped('the package fits the sun cascades'), setSunCascades: 'Renderer.setSunShadows', shadowStats: 'Renderer.stats',
       setTriangleOrder: skipped('cannot be combined with GPU animation'), triangleOrderStats: skipped('cannot be combined with GPU animation'),
       pollField: slang, drawField: slang, draw: 'Renderer.render', capture: skipped('Windows only. Use canvas.toBlob after renderer.render'),

@@ -71,4 +71,6 @@ When the graphics card has too little free memory for one frame, many effects ma
 - **`D3D12 validation error: ...`.** The text says which call was wrong. When it comes from your own shader or pass, look there. Otherwise please [report it](https://github.com/georgevibing/raysynapse/issues) with the text.
 - **The report has no step on Windows.** `markPasses` was off, or the card cannot mark its work.
 - **It took longer than Windows allows.** Look for a loop without an end in your own shader, or for a setting that is far too high for this card. Then lower the [quality](reach.md).
+- **`The graphics driver refused a short version of ...`.** In a browser, mostly on a Mac. There is nothing to do. A fuller program draws the same picture, but slower. `pipeline->programState()` counts these, and `renderer.stats.programs` does in TypeScript.
+- **`The graphics driver refused ... Its surfaces may be missing`.** The rest of the game goes on. Make the named shader shorter, or turn off a setting that its material uses. Wait with the first frame until `pipeline->compiling()` is 0, as the starter does. A program that is needed sooner and refused stops the graphics card.
 - **`The software adapter of this Windows has no Shader Model 6.5`.** Use a newer Windows.

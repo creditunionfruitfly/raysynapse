@@ -72,9 +72,22 @@ test('the library knows every part of the base programs and asks for it when a s
   assert.deepEqual(groupsFor({ ...usual, virtualGeometry: 256, occlusionCulling: true, shadowPages: 0 }, false), ['base', 'plain'], 'both need shadow pages');
   for (const temporalScale of ['off', 'native']) assert.deepEqual(groupsFor({ ...usual, temporalScale, sceneSamples: 4 }, false), ['base', 'samples']);
   assert.deepEqual(groupsFor({ ...usual, lobes: true, diffuseGrid: true, pageFilter: 'hard' }, false), ['base', 'lobes', 'filters', 'probes', 'grid-base', 'grid-lobes', 'grid-filters']);
+  // A sky or weather puts other texts of the same programs over the plain ones, so those come last.
+  for (const air of [{ openSky: true }, { weather: true }]) {
+    const groups = groupsFor({ ...usual, ...air, lobes: true, fogTile: 8, volumes: 1, diffuseGrid: true, outlineSamples: 1 }, true);
+    assert.deepEqual(groups.filter((group) => group.startsWith('air-')), ['air-base', 'air-lobes', 'air-fog', 'air-fire', 'air-probes', 'air-grid-base', 'air-grid-lobes']);
+    assert.ok(groups.slice(-7).every((group) => group.startsWith('air-')));
+  }
   // Every setting at once asks for every kind of group. Each needs a file.
-  const all = { ...usual, lobes: true, scatterBlur: true, ambientOcclusion: true, contactShadows: true, pageFilter: 'hard', directionalRefinement: true, sampleCutouts: true, differentialMotion: true, jointFiltering: true, screenReflections: true, fogTile: 8, outlineSamples: 1, debugDraw: true, volumes: 1, occlusionCulling: true, virtualGeometry: 256, indirectSurfaces: 1, diffuseGrid: true };
+  const all = { ...usual, lobes: true, scatterBlur: true, ambientOcclusion: true, contactShadows: true, pageFilter: 'hard', directionalRefinement: true, sampleCutouts: true, differentialMotion: true, jointFiltering: true, screenReflections: true, fogTile: 8, outlineSamples: 1, debugDraw: true, volumes: 1, occlusionCulling: true, virtualGeometry: 256, indirectSurfaces: 1, diffuseGrid: true, openSky: true, weather: true };
   assert.deepEqual(groupsFor(all, true, true).filter((group) => !addresses[group]), [], 'groups without a file');
+});
+
+test('the engine looks into a program only for words that packing keeps', () => {
+  const engine = (name) => readFileSync(new URL(`../../engine/device/webgpu/${name}`, import.meta.url), 'utf8');
+  const asked = ['transport.cpp', 'scene-pass.cpp', 'open-sky.hpp', 'weather.hpp'].flatMap((name) => [...engine(name).matchAll(/\bnames\(\w+, "[\w-]+", "([^"]+)"\)/g)]).map(([, word]) => word);
+  assert.ok(asked.length, 'It finds such a place');
+  assert.deepEqual(asked.filter((word) => !/^@\w+(\(\w+\))?$/.test(word)), [], 'a name is another one in the npm package');
 });
 
 test('a declaration ends where WGSL ends it', () => {

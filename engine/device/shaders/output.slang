@@ -1,6 +1,11 @@
 // Output pass of gpu::Pipeline: meter, adapt and encode for the display.
 // Scalar functions also run in the portable output tests. See docs/exposure.md.
 #include "display.slang"
+#ifdef OPEN_SKY
+#include "steps.slang"
+#else
+#define hideSteps(codes,at) codes
+#endif
 
 static const uint OUTPUT_BINS=128u;
 static const float METER_FLOOR=-14.f; // log2 cd/m2 of the darkest voting pixel
@@ -211,8 +216,8 @@ float4 psOutput(float4 position:SV_Position):SV_Target0 {
     [branch] if(output.view.w>0u) c.rgb=lerp(c.rgb,bloomGlow(position.xy),asfloat(output.frame.y));
     float3 exposed=max(0,c.rgb*scale);
     if(!hdr) {
-        if(output.display.w>0.) return float4(toFinishedDisplay(exposed,output.tone),1);
-        return float4(toDisplay(exposed),1);
+        if(output.display.w>0.) return float4(hideSteps(toFinishedDisplay(exposed,output.tone),position.xy),1);
+        return float4(hideSteps(toDisplay(exposed),position.xy),1);
     }
     return float4(encodeHdr(toOutputDisplay(exposed,output.tone,output.display.y)),1);
 }

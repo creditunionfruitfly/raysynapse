@@ -40,6 +40,8 @@ export const addresses = {
   filters: () => new URL('./shaders/filters.json', import.meta.url),
   refinement: () => new URL('./shaders/refinement.json', import.meta.url),
   cutouts: () => new URL('./shaders/cutouts.json', import.meta.url),
+  'open-sky': () => new URL('./shaders/open-sky.json', import.meta.url),
+  weather: () => new URL('./shaders/weather.json', import.meta.url),
   motion: () => new URL('./shaders/motion.json', import.meta.url),
   joint: () => new URL('./shaders/joint.json', import.meta.url),
   'grid-base': () => new URL('./shaders/grid-base.json', import.meta.url),
@@ -52,6 +54,30 @@ export const addresses = {
   'grid-cutouts': () => new URL('./shaders/grid-cutouts.json', import.meta.url),
   'grid-motion': () => new URL('./shaders/grid-motion.json', import.meta.url),
   'grid-joint': () => new URL('./shaders/grid-joint.json', import.meta.url),
+  'air-base': () => new URL('./shaders/air-base.json', import.meta.url),
+  'air-lobes': () => new URL('./shaders/air-lobes.json', import.meta.url),
+  'air-scatter': () => new URL('./shaders/air-scatter.json', import.meta.url),
+  'air-fog': () => new URL('./shaders/air-fog.json', import.meta.url),
+  'air-fire': () => new URL('./shaders/air-fire.json', import.meta.url),
+  'air-probes': () => new URL('./shaders/air-probes.json', import.meta.url),
+  'air-indirect': () => new URL('./shaders/air-indirect.json', import.meta.url),
+  'air-ground': () => new URL('./shaders/air-ground.json', import.meta.url),
+  'air-occlusion': () => new URL('./shaders/air-occlusion.json', import.meta.url),
+  'air-filters': () => new URL('./shaders/air-filters.json', import.meta.url),
+  'air-refinement': () => new URL('./shaders/air-refinement.json', import.meta.url),
+  'air-cutouts': () => new URL('./shaders/air-cutouts.json', import.meta.url),
+  'air-motion': () => new URL('./shaders/air-motion.json', import.meta.url),
+  'air-joint': () => new URL('./shaders/air-joint.json', import.meta.url),
+  'air-grid-base': () => new URL('./shaders/air-grid-base.json', import.meta.url),
+  'air-grid-lobes': () => new URL('./shaders/air-grid-lobes.json', import.meta.url),
+  'air-grid-scatter': () => new URL('./shaders/air-grid-scatter.json', import.meta.url),
+  'air-grid-ground': () => new URL('./shaders/air-grid-ground.json', import.meta.url),
+  'air-grid-occlusion': () => new URL('./shaders/air-grid-occlusion.json', import.meta.url),
+  'air-grid-filters': () => new URL('./shaders/air-grid-filters.json', import.meta.url),
+  'air-grid-refinement': () => new URL('./shaders/air-grid-refinement.json', import.meta.url),
+  'air-grid-cutouts': () => new URL('./shaders/air-grid-cutouts.json', import.meta.url),
+  'air-grid-motion': () => new URL('./shaders/air-grid-motion.json', import.meta.url),
+  'air-grid-joint': () => new URL('./shaders/air-grid-joint.json', import.meta.url),
 };
 export type Group = keyof typeof addresses;
 
@@ -73,6 +99,8 @@ export function groupsFor(quality: Partial<Quality>, sky: boolean, ground = fals
   if (quality.contactShadows) groups.push('contact');
   if (quality.screenReflections) groups.push('reflections');
   if (quality.fogTile) groups.push('fog');
+  if (quality.openSky) groups.push('open-sky');
+  if (quality.weather) groups.push('weather');
   if (quality.outlineSamples) groups.push('outlines');
   if (quality.debugDraw) groups.push('debug');
   if (quality.volumes) groups.push('fire');
@@ -85,6 +113,8 @@ export function groupsFor(quality: Partial<Quality>, sky: boolean, ground = fals
     groups.push('probes', 'grid-base');
     for (const [on, group] of cameras) if (on) groups.push(`grid-${group}` as Group);
   }
+  // Cameras, fog and fire that know the air of a sky and the weather, under the names of the plain ones.
+  if (quality.openSky || quality.weather) groups.push(...groups.map((group) => `air-${group}` as Group).filter((group) => group in addresses));
   return groups;
 }
 

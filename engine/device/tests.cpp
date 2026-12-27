@@ -660,12 +660,12 @@ void cameraVersions() {
     table[source + 4] = 1;
     table[source + 12 + 19] = table[source + 12 + stride + 19] = 1;
     const auto parts = [&](auto&& change, bool bodies = false, bool lamps = false, bool coats = false, bool fog = false,
-                           bool probes = false) {
+                           bool probes = false, bool weather = false, bool air = false, bool flash = false) {
         auto frame = still;
         auto words = table;
         change(frame, words);
         const std::span<const uint32_t> pages = words;
-        return cameraParts(frame, &pages, bodies, lamps, coats, fog, probes);
+        return cameraParts(frame, &pages, bodies, lamps, coats, fog, probes, weather, air, flash);
     };
     const auto one = [&](auto&& change) { return parts([&](Constants& f, std::vector<uint32_t>&) { change(f); }); };
     const auto listed = [&](auto&& change) { return parts([&](Constants&, std::vector<uint32_t>& w) { change(w); }); };
@@ -701,6 +701,19 @@ void cameraVersions() {
     require(parts([](auto&, auto&) {}, false, false, true) == PART_COATS, "A surface with a clear coat or grain");
     require(parts([](auto&, auto&) {}, false, false, false, true) == PART_EFFECTS, "Volumetric fog");
     require(parts([](auto&, auto&) {}, false, false, false, false, true) == PART_PROBES, "Probe light");
+    require(parts([](auto&, auto&) {}, false, false, false, false, false, true) == (PART_WEATHER | PART_AIR), "Wet or snowy ground");
+    require(parts([](auto&, auto&) {}, false, false, false, false, false, false, true) == PART_AIR, "The air of an open sky");
+    for (const bool sky : {false, true})
+        for (const bool weather : {false, true}) {
+            const auto asked = parts([](auto&, auto&) {}, true, true, true, true, true, weather, sky || weather);
+            require((asked & ~(PART_ALL | wholeAir(sky, weather))) == 0 && (sky || weather || wholeAir(sky, weather) == 0),
+                    "The whole program holds the air and the weather that a frame can ask for, and in a game without them neither");
+        }
+    require(parts([](auto&, auto&) {}, false, false, false, false, false, false, true, true) == (PART_AIR | PART_FLASH), "A bolt that shines");
+    require((PART_ALL & PART_FLASH) == 0 && (surfaceParts(PART_FLASH) & PART_FLASH) == 0, "No other frame pays for it, nor does the reflection pass");
+    require((PART_ALL & PART_AIR) == 0 && (surfaceParts(PART_AIR) & PART_AIR) && (layerParts(PART_AIR, 10) & PART_AIR), "A game without a sky never has its air");
+    require((PART_ALL & PART_WEATHER) == 0 && (surfaceParts(PART_WEATHER) & PART_WEATHER) && (layerParts(PART_WEATHER, 10) & PART_WEATHER),
+            "A dry frame never has the weather, and a wet one shows it in reflections and layers");
     require(one([](auto& f) { f.finishBloom.w = 4; }) == PART_DETAIL && one([](auto& f) { f.finishBloom.w = 3; }) == 0,
             "A view that rebuilds fine detail");
     for (float width : {1.f, -1.f, -2.f})
@@ -1996,6 +2009,22 @@ void finish() {
     };
     require(turned(0) == 1 && turned(.01f) > .99f && turned(1) > base.feedback, "A day keeps its whole history");
     require(std::abs(turned(3) - .7925f) < .001f && turned(90) < .12f, "A fast sun keeps less history");
+    // So does a picture that lightning lights, but not by day, far away, or while the flash fades.
+    engine::render::OpenSky storm;
+    storm.tier = engine::render::SkyTier::medium;
+    storm.sun = {0, -1, 0};
+    storm.clouds.storms[0] = {.radius = 3000, .flashes = 10};
+    const auto strikes = engine::render::flashes(engine::render::skyStorm(storm, 0), 0, 600);
+    require(!strikes.empty(), "A storm that flashes");
+    const auto kept = [&](double from, double to, glm::vec3 eye) {
+        auto was = storm, now = storm;
+        was.time = strikes[0].start + from, now.time = strikes[0].start + to;
+        return gpu::detail::flashMemory(was, now, eye);
+    };
+    require(kept(-.02, -.005, {}) == 1 && kept(-.005, .03, {}) < .3f, "A strike in the night leaves little of the frame before it");
+    require(kept(.2, .216, {}) == 1 && kept(-.005, .03, {60000, 0, 0}) > .95f, "It fades slowly, and far away it changes nothing");
+    storm.sun = {0, 1, 0};
+    require(kept(-.005, .03, {}) > .95f, "By day it hardly shows");
 
     // A sun map that follows a walking player moves its footprint every frame. History must survive.
     auto walked = base;
@@ -2019,6 +2048,22 @@ void finish() {
         require(gpu::detail::hostCut(false, false, size, {240, 135}, manual, manual), "A resize sets Packet::hostCut");
         require(gpu::detail::hostCut(false, false, size, size, manual, automatic),
                 "An exposure mode change sets Packet::hostCut");
+    }
+
+    // Rain over an open sky moves the light in every frame. Only a jump and the host's own changes start history again.
+    {
+        gpu::Lighting was, now;
+        was.direction = {0, 1, 0}, was.radiance = {20, 19, 18}, was.ambient = {1, 1, 1};
+        now = was, now.radiance *= .98f, now.ambient += .05f;
+        auto compared = was;
+        gpu::detail::followSky(compared, now, true);
+        require(compared == now, "Weather that comes on must keep the history of an open sky");
+        compared = was;
+        gpu::detail::followSky(compared, now, false);
+        require(compared != now, "Ambient light that the host changed itself starts history again");
+        compared = was, now.radiance *= .2f;
+        gpu::detail::followSky(compared, now, true);
+        require(compared == was, "A jump of the sun starts history again");
     }
 
     auto stable = base;
@@ -2893,12 +2938,14 @@ void cutaways() {
     for (const std::uint32_t layers : {0u, 1u, 0x8000u, 0xffffu})
         for (const bool reflects : {false, true})
             for (const bool cut : {false, true})
-                for (const bool bends : {false, true}) {
-                    const float word = render::detail::packLayers(layers, reflects, cut, bends);
-                    require((std::uint32_t(std::abs(word)) & 0xffff) == layers && (word > 0) == reflects &&
-                                render::detail::packedCutaway(word) == cut && render::detail::packedBends(word) == bends,
-                            "Layers, reflections and the marks do not disturb one another");
-                }
+                for (const bool bends : {false, true})
+                    for (const bool weathers : {false, true}) {
+                        const float word = render::detail::packLayers(layers, reflects, cut, bends, weathers);
+                        require((std::uint32_t(std::abs(word)) & 0xffff) == layers && (word > 0) == reflects &&
+                                    render::detail::packedCutaway(word) == cut && render::detail::packedBends(word) == bends &&
+                                    render::detail::packedWeathers(word) == weathers,
+                                "Layers, reflections and the marks do not disturb one another");
+                    }
     std::vector<render::Instance> instances(3);
     instances[1].surface.w = .5f;
     instances[2].emissive.w = render::detail::packLayers(1, true, true);

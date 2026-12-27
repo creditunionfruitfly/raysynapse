@@ -147,7 +147,8 @@ std::optional<gpu::LostDevice> Context::lost() const {
         collect(fault.pHeadExistingAllocationNode, "");
         collect(fault.pHeadRecentFreedAllocationNode, " (no longer there)");
         if (about.memory.empty())
-            about.memory.push_back(std::format("nothing at 0x{:X}", fault.PageFaultVA));
+            about.memory.push_back("nothing");
+        about.memory.push_back(std::format("0x{:X}", fault.PageFaultVA));
     }
     return about;
 }
@@ -290,6 +291,10 @@ Context::Context(const Choice& choice) {
               canTear;
     D3D12_COMMAND_QUEUE_DESC desc{};
     desc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+    // The processor translates a program where it is drawn first, which takes minutes for the largest ones. Windows would
+    // take the device away meanwhile. A graphics card keeps the limit: it guards the desktop.
+    if (choice.software)
+        desc.Flags = D3D12_COMMAND_QUEUE_FLAG_DISABLE_GPU_TIMEOUT;
     check(gpu->CreateCommandQueue(&desc, IID_PPV_ARGS(&queue)), "Create graphics queue");
     check(queue->GetTimestampFrequency(&frequency), "Query GPU timestamp frequency");
     check(gpu->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)), "Create fence");

@@ -50,6 +50,10 @@ The models, water and most surface patterns of [Tidal Relay](examples/orbit/) ar
 
 The [site thumbnail](website/media/tidal-relay.webp) was encoded as WebP from a 23 December 2026 Direct3D 12 capture. Run `./dev orbit -- --smoke 560 --size 1280x720 --capture out/reef.png` with the default seed. The PNG SHA-256 is `b15ee46efe526a89f875a6d08425b890b5b527b430cb16a45eac3a9386c0f2c4`. The WebP SHA-256 is `71a556ea420e07f6330a33969933bb031d50f27f1aa7486f92021a733d76ce56`.
 
+### Rain and snow
+
+The [street in the rain](docs/rain-blue-hour.webp) is a project image of 27 December 2026 from the browser player of the [weather check](examples/kit-check/weather.cpp), whose street is original code in that file. Build the player and run `node examples/kit-check/weather.mjs --web <player> <new folder> "blue hour"`. It was encoded as WebP. The SHA-256 is `76769807db6ee644730c2a3da30ed317dda445f76e161fc6579e23b7e349863e`.
+
 ### Pocket Cosmos
 
 The [orrery and capture](examples/model-viewer/ASSETS.md#pocket-cosmos) are original RaySynapse Contributors work under the [MIT license](LICENSE). All shapes and colours come from C++ in the example.
