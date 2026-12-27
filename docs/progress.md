@@ -331,7 +331,9 @@ The likely cause is the third try. The shadow passes of the street start 53 step
 
 **The misses.** In `culling` and `clusters` every picture that differs has a map with another depth range, and none differs without one. In `culling` 112 of the 118 changed pixels are nearer to the picture from rays. In `clusters` all changes are one code. The 30 pictures of `receiver` differ in 1 to 25 pixels by at most 7 codes. All of them use maps fitted to the view, and none of those with nested pages or a single map differs. Beside the same shots drawn with rays, 110 of their 206 changed pixels are nearer to the rays than before, 31 are further away and 65 are as near as they were.
 
-**First use.** A draw with a box wider than 6.25 km has its triangles read once, when a map first asks. The window and the render targets each pay it once. Moving land does not pay again, another mesh does.
+**First use.** A draw with a box wider than 6.25 km has its triangles read once, when a map first asks. The window and the render targets each pay it once. Moving land does not pay again, another mesh does. With a million triangles the processor takes 6.9 ms for the sun maps of that frame instead of 2.4 ms.
+
+**Every frame.** Working out the sun maps takes the processor 0.11 ms more with 10,000 objects, 4%, while the camera walks. That is 2.77 ms instead of 2.66 without wide land, and 2.73 instead of 2.62 on that land. On it 4,992 maps were drawn in 1,500 frames, before 4,912. All times are medians of five runs on an AMD Ryzen 9 7900X, before and after in turns. Only this step was timed, not the rest of a frame. An early version of the repair had taken 0.02 ms, and no limit was set for this time.
 
 **Tried and left out**
 
