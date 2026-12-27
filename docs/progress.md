@@ -4,7 +4,7 @@
 
 ## Go on after a frame without memory
 
-27 December 2026 · [Go on after a frame without memory](graphics-failures.md#go-on-after-a-frame-without-memory), [how it works](engineering/how-it-works.md#the-report-of-a-stopped-graphics-card) · Direct3D 12 on an RTX 4090 · 480 × 270 · Compared with `a0f367a9`
+27 December 2026 · [Go on after a frame without memory](graphics-failures.md#go-on-after-a-frame-without-memory), [how it works](engineering/how-it-works.md#the-report-of-a-stopped-graphics-card) · Direct3D 12 on an RTX 4090 · 480 × 270 · Compared with `985d2c16`
 
 **Outcome.** When the graphics card refuses memory while a frame is recorded, that frame is lost and the next one draws. Before, no later frame could draw at all, so a game had to end or make a new `Pipeline`.
 
@@ -50,6 +50,53 @@ TRIALS
 | Virtual geometry with ray-traced shadows | 2.07 | 2.07 | 0.65 | 0.63 |
 
 **What stays.** `presentTargets`, which draws the window when it only shows render targets, still needs a new `Pipeline` after a refusal. A refusal in `resize` is not covered either. In a browser nothing throws, see [the limits](graphics-failures.md#limits).
+
+## Clouds that look the same at every start
+
+27 December 2026 · [Open sky](open-sky.md) · Direct3D 12 and Chromium WebGPU on an RTX 4090
+
+**Outcome.** On Windows two starts of a game now draw the same clouds. Before, one of two noises was made, and clouds far away differed by a few codes. Nothing changes in a browser.
+
+**What was wrong.** Clouds take their detail from a noise that is made once at the start, in levels that halve down to a single texel. A small level is one group of 4 × 4 × 4 threads, and the level of two texels is narrower than that. Rows 2 and 3 of a slice landed on rows 0 and 1 of the next slice, where other threads wrote other values. Which of them came last decided the noise. Now a thread outside the level writes nothing. The other passes that place rows in a buffer already did so.
+
+| | Starts | Wrong rows | Right rows | No clouds within ten frames |
+|---|---:|---:|---:|---:|
+| Direct3D 12 before | 44 | 29 | 15 | 0 |
+| Direct3D 12 now | 44 | 0 | 43 | 1 |
+| Browser before | 20 | 0 | 20 | 0 |
+| Browser now | 20 | 0 | 20 | 0 |
+
+The right rows are those of the repaired program. On Windows they were the rarer ones. In the browser each start was a new browser, and every level had the same bytes before and after.
+
+**Stored pictures may differ.** At 480 × 270, up to 5,280 of 129,600 pixels change by at most 9 codes in the first picture with clouds. Ten frames later it is 13 pixels by one code, once 212. The changed pixels lie in single clouds far away and cannot be seen side by side. At 1280 × 720 there is no number: that player starts its clouds at another moment in every run, and old against new stays within what the new one differs from itself.
+
+**The test.** `tools/sky-noise.test.mjs` takes the size of a group, the number of groups and the place of each write from the sources and counts who writes each texel. Without the repair it finds two writers in the level of two texels.
+
+## Release alpha 12
+
+27 December 2026 · Adoption P0.1 · [v0.1.0-alpha.12](https://github.com/georgevibing/raysynapse/releases/tag/v0.1.0-alpha.12) · [Release checklist](releases.md#maintain-a-release)
+
+| Check on the release commit `415451c` | Result |
+| --- | --- |
+| The C++ core, all Node tests, the examples, lint and boundary on a MacBook Air M5 | Pass |
+| The unpacked source archive: the portable suite | 109 tests pass |
+| `packaging/candidate.mjs` on macOS | All 15 steps pass, vcpkg and Conan |
+| `packaging/candidate.mjs` on Windows, in a short and in a longer folder | All 19 steps pass in both, vcpkg and Conan, with the modules and the device. The first draw reached an RTX 4090 |
+| The site and its tests | Night Shift needs Blender, which this Mac does not have. The other players build, and 44 of 45 tests pass without it. The build on GitHub has Blender and passes for `main`, which holds this engine and later changes |
+| The packaged viewer in Chromium on the M5, and without WebGPU | Opens a model. Explains itself after 160 KB |
+| The npm file: installed, compiled and bundled | Pass |
+| Page tests of that file on the graphics card | 91 of 91 pass |
+| The TypeScript example with that file in Chromium and in Playwright's WebKit | Plays without an error |
+| CI on the branch and on the tag | Pass on both. The parked check on Linux without a graphics card does not count |
+| The six published files, downloaded again | The same to the byte as the tested ones. npm serves the same file as `latest` |
+
+**A first candidate could not be built for debugging on Windows.** `candidate.mjs` stopped when vcpkg built the device module as Debug: `transport.cpp` had 73,888 sections, and an object file holds 65,279 without `/bigobj`. Physics Yard was over the limit too, and the starter close to it. All three have the switch now. CI was green with the fault in it, because it builds these only as Release. A job that builds them as Debug follows.
+
+**Kit-check in Chromium on the M5.** 29 modes ran on `52403a5`, which has the same browser code. 25 pass. `--fog`, `--occlusion` and `--reflections` have the misses of alpha 11 and no other. `--lobes` needs reference pictures from Windows, so its pictures were compared with those of alpha 11: 403 of 448 are the same to the byte, and in the others at most 0.002% of the pixels differ by more than two steps of 255. Rain, snow, the cloud deck and the light of the sky pass. Apple's driver takes all 2,124 shaders.
+
+**On Direct3D 12 with the debug layer**, on an RTX 4090, all 34 modes drew without a message from it. 33 have the result of alpha 11. `--bodies` misses three limits in pictures with baked light, which are new since alpha 11. Physics Yard, Toy Town and First Words each played twice, and the open sky drew rain, lightning, snow, storm and dusk, without a message. These ran on `52403a5`. Its optimised objects are the same as those of the release in all 15 files that were compared. Without the debug layer Toy Town takes 2.64 ms for a frame against 2.61 in alpha 11, and Physics Yard 4.57 against 4.48.
+
+**Not tried.** The starter as a finished game on Windows, a browser on Windows, another graphics card than the RTX 4090 on Windows, and phones.
 
 ## Ground that turned dark with ray-traced shadows
 
@@ -151,6 +198,15 @@ All of them are at `stage.detail(0.02)`. The one on Direct3D 12 comes from 1,000
 
 Until then `full` is true. The last list has a place for 2,048 pieces, and each crown needs at least one. So no error helps. The page rests at the largest error, asks once in 300 frames, and `full` stays true. With 524,288 triangles 4.2% of the blocks differed from the same frame with all the room while the holes were there, by up to 30 codes. Some of that is the coarser shadow and not the hole. After 60 frames it was 0.7% and 16 codes.
 
+The renderer before this change closes the holes of the first two rows with the next draw too, and with less error: 1.5 to 9.6 times what was asked for, where it is 30 to 38 times now. With 262,144 triangles one of its holes comes back every 24 frames, and now none does. In the third row it never closes them either. With 16,000 crowns the first page keeps its hole with 524,288 triangles, before and now. After 60 frames the 4,000 crowns beside every triangle:
+
+| Room in triangles | Before | Now |
+|---|---:|---:|
+| 524,288 | 4.91%, 31.9 | 3.77%, 27.0 |
+| 262,144 | 7.71%, 34.8 | 7.21%, 34.3 |
+
+With all the room it is 3.30% and 25.3.
+
 **Which frame it is.** A page that is drawn again within four frames leaves out the casters that nobody sees. So how soon the counts of a frame come back decides whether a scene takes the second way. On the RTX 4090 the shot `reveal` draws its page again in the sixth frame, with every caster, and always passed. In Chromium on an M5 it failed in three of three runs of the renderer before this change, with 0.24% up to 23.3 and pixels that lie in the shadow. Nothing had to force it there. That fits a card whose counts come back sooner, but the frame was not looked at. With this change `reveal`, `stir` and `joined-2` give 0.00% up to 1.1 on the M5 too.
 
 **The first form, dropped.** At first the second try took the square, with no third. That closed the holes too. But at `stage.detail(1)`, with 1,000 crowns that appear at once, one shadow page came to rest at 3.5 times the error in place of 1.9 to 3.0, and the picture was up to 17.5 codes from every triangle in place of 11.0. So the usual detail keeps its two tries.
@@ -179,6 +235,18 @@ In Chromium the town at `stage.detail(1)` was drawn in two sets, both renderers 
 | Close | 0.355 (8) | 0.343 (8) | -3.3% | -5.1% |
 
 The two do the same work there, so these differences are noise. The first set alone had the street at +3.6%, and the second at -3.5%.
+
+**In a browser the scan at `stage.detail(0.5)` missed its limit of 3.1%.** The town passed. Medians in milliseconds, with the number of runs that count:
+
+| Place | Town before | Town now | | Scan before | Scan now | |
+|---|---:|---:|---:|---:|---:|---:|
+| Street | 0.651 (8) | 0.651 (4) | 0.0% | 1.427 (5) | 1.508 (5) | **+5.7%** |
+| Roofs | 0.485 (8) | 0.486 (4) | +0.1% | 1.292 (5) | 1.351 (5) | **+4.6%** |
+| Close | 0.456 (8) | 0.455 (4) | -0.2% | 1.255 (4) | 1.298 (4) | **+3.4%** |
+
+That is 0.04 to 0.08 ms of a frame of 2.4 to 3.1 ms. Something else used the card in two runs of the scan before the change. Their frames in the street took 3.67 and 3.80 ms, where the other three took 3.00 to 3.07, and one of them took 2.84 ms in the close place in place of 2.39 to 2.48. The table still counts them. They pull the means so far up that those would show the change as 4% to 5% faster. Without these three values it is +7.3% in the street and +4.2% in the close place.
+
+The likely cause is the third try. The shadow passes of the street start 53 steps a frame in place of 42, and a browser pays for each one, also when it finds nothing to do. Nobody has measured it with the third try alone taken out.
 
 ## Sun shadows on very wide land
 
@@ -221,7 +289,7 @@ The two do the same work there, so these differences are noise. The first set al
 
 **Seen on the way.** With [ray-traced shadows](ray-traced-shadows.md) large areas of ground could turn dark kilometres from the origin, before and after this change. It has [a record and a repair of its own](#ground-that-turned-dark-with-ray-traced-shadows).
 
-**The misses.** In `culling` and `clusters` every picture that differs has a map with another depth range, and none differs without one. In `culling` 112 of the 118 changed pixels are nearer to the picture from rays. In `clusters` all changes are one code. The 30 pictures of `receiver` differ in 1 to 25 pixels by at most 7 codes. All of them use maps fitted to the view, and none of those with nested pages or a single map differs. Nobody has compared them with rays yet.
+**The misses.** In `culling` and `clusters` every picture that differs has a map with another depth range, and none differs without one. In `culling` 112 of the 118 changed pixels are nearer to the picture from rays. In `clusters` all changes are one code. The 30 pictures of `receiver` differ in 1 to 25 pixels by at most 7 codes. All of them use maps fitted to the view, and none of those with nested pages or a single map differs. Beside the same shots drawn with rays, 110 of their 206 changed pixels are nearer to the rays than before, 31 are further away and 65 are as near as they were.
 
 **First use.** A draw with a box wider than 6.25 km has its triangles read once, when a map first asks. The window and the render targets each pay it once. Moving land does not pay again, another mesh does.
 

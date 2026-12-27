@@ -310,7 +310,8 @@ elseif(WIN32)
     target_compile_definitions(game PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
     target_link_libraries(game PRIVATE user32)
     if(MSVC)
-        target_compile_options(game PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /EHsc)
+        # /bigobj lets a debug build of a large main.cpp have more sections than an object file holds without it.
+        target_compile_options(game PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /EHsc /bigobj)
         # A double click opens the game without a console window.
         target_link_options(game PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:wmainCRTStartup)
     endif()

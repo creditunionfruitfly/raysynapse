@@ -2,7 +2,14 @@
 
 Notable changes to the RaySynapse developer preview are recorded here.
 
-## [Unreleased](https://github.com/georgevibing/raysynapse/compare/v0.1.0-alpha.11...HEAD)
+## [Unreleased](https://github.com/georgevibing/raysynapse/compare/v0.1.0-alpha.12...HEAD)
+
+### Fixed
+
+- On Windows a game goes on when the [graphics card has no memory](docs/graphics-failures.md#go-on-after-a-frame-without-memory) for one frame. That frame still throws, and the error now names what was missing. Before, a refusal for a new body, a painted picture, a fire, fog, clouds or rain meant that no later frame could draw.
+- On Windows the clouds of an [open sky](docs/open-sky.md) could look slightly different from one start of a game to the next. Now they look the same at every start.
+
+## [0.1.0-alpha.12](https://github.com/georgevibing/raysynapse/releases/tag/v0.1.0-alpha.12) · 2026-12-27
 
 ### Added
 
@@ -29,7 +36,6 @@ Notable changes to the RaySynapse developer preview are recorded here.
 
 ### Fixed
 
-- On Windows a game goes on when the [graphics card has no memory](docs/graphics-failures.md#go-on-after-a-frame-without-memory) for one frame. That frame still throws, and the error now names what was missing. Before, a refusal for a new body, a painted picture, a fire, fog, clouds or rain meant that no later frame could draw.
 - With `--software`, which draws on Windows without a graphics card, a game with skin, glass, cloth, hair or car paint could hang or draw them broken. They now [draw as plain surfaces](docs/surfaces.md#limits) there, and the log and `Pipeline::plainLobes()` say so. Graphics cards were never affected.
 - With [ray-traced shadows](docs/ray-traced-shadows.md#limits) large areas of ground could turn dark and flicker kilometres from the origin of the world, and characters could have dark patches. The starter turns these shadows on at High. The ground is now right in all our tests, up to 32 km at eye height and up to 8 km from high up.
 - With `--software`, ray-traced shadows could now and then end a game on Windows. The processor reads behind the end of small buffers, and there is now room for that. Graphics cards were never affected.

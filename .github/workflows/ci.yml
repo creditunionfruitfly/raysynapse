@@ -434,6 +434,44 @@ jobs:
           path: out/drawn
           if-no-files-found: ignore
 
+  # vcpkg and an IDE build for debugging too. That code is larger, and MSVC has limits that a release build never meets.
+  debug-windows:
+    name: Games for debugging on Windows
+    if: github.event.repository.private == false
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+
+      - name: Set up pnpm for the models
+        uses: pnpm/action-setup@a8198c4bff370c8506180b035930dea56dbd5288
+        with:
+          version: 12.29.0
+
+      - name: Build a new game and Physics Yard for debugging
+        shell: bash
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          node --input-type=module -e '
+            import { spawnSync } from "node:child_process";
+            import { activate, fetchSlang } from "./tools/toolchain.mjs";
+            await fetchSlang(process.env);
+            const env = await activate(process.env), root = `-DRAYSYNAPSE_ROOT=${process.cwd().replaceAll("\\", "/")}`;
+            for (const [source, build] of [["examples/starter/template", "out/debug-game"], ["examples/physics-yard", "out/debug-physics-yard"]])
+              for (const step of [["-S", source, "-B", build, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Debug", root], ["--build", build]])
+                if (spawnSync("cmake", step, { env, stdio: "inherit" }).status !== 0) process.exit(1);
+          '
+
   typescript-package:
     name: TypeScript package for npm
     if: github.event.repository.private == false
