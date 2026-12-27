@@ -6,24 +6,25 @@
 
 27 December 2026 · [Ray-traced shadows](ray-traced-shadows.md) · Direct3D 12 on an RTX 4090 · Rendering
 
-**Outcome.** Not repaired. Far from the origin large areas of ground can lie in shadow with rays, up to a sharp straight line. A player would see it at once. The nearest known case is 4 km out, on land in one model with triangles of 6.25 km. It was found while the [range of the sun maps](#sun-shadows-on-very-wide-land) was repaired, and that change does not touch it.
+**Outcome.** Not repaired. Far from the origin large areas of ground can lie in shadow with rays, up to a sharp straight line. A player would see it at once. It happens on every kind of land that was drawn, and the nearest known cases are 4 km out. Up to 2 km all pictures are right. It was found while the [range of the sun maps](#sun-shadows-on-very-wide-land) was repaired, and that change does not touch it.
 
-Bare level land of 400 km with a post and a room, the sun at 35°, 3840 × 2160, compared with the same picture at the origin. The table counts the pictures with dark ground and says how much of the picture it covers. Each place lies in one of five directions from the origin, at 6, 12 and 32 km in one of four, and at 1 km in one.
+Bare level land with a post and a room, the sun at 35°, 3840 × 2160, compared with the same picture at the origin. The table counts the pictures with dark ground and says how much of the picture it covers. The places lie in five directions from the origin, at 6, 12 and 32 km in four, and at 1 km in one. The last two lands are single models that lie at the place itself.
 
-| Distance | One model, triangles of 6.25 km | Models of 5.97 km |
-|---|---|---|
-| 1 km | 0 of 1 | 0 of 1 |
-| 2 km | 0 of 5 | 0 of 5 |
-| 4 km | 1 of 5, 84% | 0 of 5 |
-| 6 km | 2 of 4, 36 and 41% | 0 of 4 |
-| 8 km | 1 of 5, 37% | 0 of 5 |
-| 12 km | 3 of 4, 5 to 94% | 3 of 4, 46 to 94% |
-| 16 km | 2 of 5, 94% | 2 of 5, 31 and 39% |
-| 32 km | 4 of 4, 37 to 94% | 2 of 4, 94% |
+| Distance | 400 km in one model, triangles of 6.25 km | 400 km in models of 5.97 km, two triangles each | 6.4 km, triangles of 100 m | 400 m, triangles of 6 m |
+|---|---|---|---|---|
+| 1 km | 0 of 1 | 0 of 1 | | |
+| 2 km | 0 of 5 | 0 of 5 | | 0 of 5 |
+| 4 km | 1 of 5, 84% | 0 of 5 | 1 of 5, 92% | 0 of 5 |
+| 6 km | 2 of 4, 36 and 41% | 0 of 4 | | |
+| 8 km | 1 of 5, 37% | 0 of 5 | 0 of 5 | 1 of 5, 40% |
+| 12 km | 3 of 4, 5 to 94% | 3 of 4, 46 to 94% | | |
+| 16 km | 2 of 5, 94% | 2 of 5, 31 and 39% | | 3 of 5, 10 to 79% |
+| 32 km | 4 of 4, 37 to 94% | 2 of 4, 94% | | 1 of 1, 93% |
+| 100 km | | | | 1 of 1, 89% |
 
-Land of 400 m with triangles of 6 m, which lies at that place itself, was dark on 93% of the picture at 32 km and on 89% at 100 km, with one picture each.
+Which place it hits looks irregular. Five right pictures at 4 to 8 km do not show that a land is safe there, and nothing was drawn between 2 and 4 km.
 
-**The cause is open.** A ray starts 1 mm plus the width of a pixel above the ground, 2 to 3 mm in these pictures. This does not grow with the distance from the origin. But the rounding of a position alone does not explain the fault: a coordinate has steps of 0.24 mm at 4 km, and 1 mm at 12 km. Cutting the land moves the start further out and does not remove it.
+**The cause is open.** A ray starts 1 mm plus the width of a pixel above the ground, 2 to 3 mm in these pictures. This does not grow with the distance from the origin. But the rounding of a position alone does not explain the fault: a coordinate has steps of 0.24 mm at 4 km, and 1 mm at 12 km. The length of the triangles does not explain it either, because it happens with 6 m, 100 m and 6 km.
 
 ## Sun shadows on very wide land
 
