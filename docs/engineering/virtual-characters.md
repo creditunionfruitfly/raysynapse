@@ -678,7 +678,12 @@ Each refused frame is the picture of the simpler versions, byte for byte. Thirty
 
 The first browser run with 24 bodies near the camera hung once and the page lost its device. Three repeats and every later run went through. Another program on the card was stopped by force at about that time, twice, which is the **likely** cause. It is not proven. A joint count that the shader reads from memory now has an upper limit, so a wrong word there cannot make an endless loop.
 
-**A second one is open.** `kit-check --clusters` stood still in Chromium on 26 December 2026, after `air-full` and before `cuts`, for more than three minutes until it was stopped. Seen once beside `--views`, two passes alone. The cause is not known.
+**A second one is open.** `kit-check --clusters` stood still in Chromium on 26 December 2026, seen once beside `--views`, not again in two pairs and two runs alone of the same player, nor in six runs alone of later builds. The cause is not known.
+
+- **Build:** a browser player from the work that became 553aacd8, built an hour and a half before that commit.
+- **Command:** `node examples/kit-check/check.mjs --clusters --web <player> <pictures>` and the same with `--views`, started at the same moment, on the RTX 4090.
+- **What stood still:** the page of `--clusters` had written `air-full.png` about 25 seconds after the start. The next picture, `cuts.png`, had not come more than three minutes later. `--views` passed meanwhile. The card was 9% busy.
+- **Its log** had one line, the adapter (`nvidia`, `lovelace`), and no error of the page. It is not kept. Nobody asked the page what it was waiting for before it was stopped. That is the first thing to do if it happens again.
 
 ### Clusters or simpler versions
 
