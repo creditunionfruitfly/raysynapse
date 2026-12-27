@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -129,16 +130,22 @@ struct Scene {
     bool bodies = false, pictures = false, fire = false, mirror = false, target = false, beside = false, haze = false, bounce = false, traced = false, all = false;
     // Under an open sky with clouds. What changes in the frame that is refused something, for good or for that one frame.
     bool storm = false, dark = false, tier = false, once = false;
+    bool wide = false; // The window gets larger there.
+    int lost = 1;      // Frames in a row that are refused something, the second one from the other end of the list.
+    int from = 0;      // The first moment to refuse something.
     // One body stands still. It moves once, in the frame that is refused something, so only that frame knows of it.
     [[nodiscard]] bool still() const { return bounce || traced; }
-    [[nodiscard]] bool sky() const { return storm || dark || tier; }
+    [[nodiscard]] bool sky() const { return storm || dark || tier || wide; }
 };
+constexpr int GROWS = 7; // The slot of this frame has only ever sent small pictures.
 constexpr Scene scenes[]{{.name = "bodies", .bodies = true}, {.name = "pictures", .pictures = true}, {.name = "fire", .fire = true},
                          {.name = "mirror", .mirror = true}, {.name = "target", .bodies = true, .pictures = true, .target = true},
                          {.name = "beside", .bodies = true, .beside = true}, {.name = "haze", .bodies = true, .haze = true},
                          {.name = "bounce", .bounce = true}, {.name = "traced", .traced = true},
                          {.name = "storm", .fire = true, .mirror = true, .storm = true}, {.name = "flicker", .fire = true, .mirror = true, .storm = true, .once = true},
                          {.name = "dusk", .dark = true}, {.name = "tier", .tier = true, .once = true},
+                         {.name = "again", .fire = true, .storm = true, .lost = 2, .from = 2}, {.name = "wider", .wide = true, .from = GROWS},
+                         {.name = "peek", .wide = true, .once = true, .from = GROWS}, {.name = "resized", .wide = true, .lost = 2, .from = GROWS},
                          {.name = "all", .bodies = true, .pictures = true, .fire = true, .mirror = true, .all = true}};
 
 // A panel of the game that fails. By then the renderer has noted everything that a frame does.
@@ -149,8 +156,8 @@ struct Panel : gpu::LastPass {
 
 struct Run {
     static constexpr unsigned WIDE = 480, HIGH = 270, SIDE = 256;
-    static constexpr int GROWS = 7, AFTER = 10; // The slot of this frame has only ever sent small pictures.
-    enum class Way { plain, given, refused, panel }; // `given`: up before the renderer began the frame.
+    static constexpr int AFTER = 10;
+    enum class Way { plain, given, refused, panel }; // `given`: up before the renderer began the frame, where `refuse` and `other` are 0.
 
     std::vector<std::string> said; // What each frame threw. Empty for one that drew.
     std::vector<std::string> names;
@@ -161,7 +168,7 @@ struct Run {
     // clouds come at the same moment in every run.
     static inline int programs = INT_MAX;
 
-    Run(const fs::path& root, const fs::path& out, const Scene& scene, int moment, Way way, int refuse, bool debug, bool shaders) {
+    Run(const fs::path& root, const fs::path& out, const Scene& scene, int moment, Way way, int refuse, int other, bool debug, bool shaders) {
         auto light = materials::bakeEnvironment(64, 32, std::vector<glm::vec3>(64 * 32, {.42f, .48f, .58f}), 32, 64);
         stage::Stage place(stage::Budget{}, stage::Skin::gpu);
         const auto load = [&](const char* name) {
@@ -224,7 +231,7 @@ struct Run {
             if (frame == GROWS && scene.still())
                 (void)place.move(first, glm::translate(glm::mat4(1), {.5f, 0, 0}));
             (void)place.update(1 / 60.f);
-            const bool now = frame == moment;
+            const bool now = frame >= moment && frame < moment + scene.lost, first = frame == moment;
             std::string text;
             // With the debug layer any call can be the one that finds a mistake.
             const auto attempt = [&](auto&& step) {
@@ -301,17 +308,21 @@ struct Run {
                 const render::GlyphQuad quads[]{{{0, 0, 16, 16}, {0, 0, .0625f, .0625f}}, {{20, 0, 36, 16}, {.125f, .125f, .1875f, .1875f}}};
                 pipeline.setHud(gpu::Hud().glyphs(letters, quads, {8, 8}));
             }
+            const bool larger = scene.wide && (scene.once ? frame == GROWS : frame >= GROWS);
+            const unsigned across = larger ? WIDE * 3 / 2 : WIDE, down = larger ? HIGH * 3 / 2 : HIGH;
+            if (scene.wide)
+                attempt([&] { pipeline.resize(across, down); });
             const glm::vec3 eye(.8f, 1.5f, 4), aim(0, .8f, 0);
-            render::ViewInput view{.camera = {eye, glm::normalize(aim - eye), 1.f, float(WIDE) / HIGH, .05f, 200}, .width = WIDE, .height = HIGH,
+            render::ViewInput view{.camera = {eye, glm::normalize(aim - eye), 1.f, float(WIDE) / HIGH, .05f, 200}, .width = across, .height = down,
                                    .time = float(frame) / 60, .sampling = render::Sampling::temporal};
             // The last picture shows what is there and not how it came.
-            view.cut = frame == 0 || frame == moment + AFTER || ((scene.haze || scene.sky()) && way == Way::given && frame == moment + 1);
+            view.cut = frame == 0 || frame == moment + AFTER || ((scene.haze || scene.sky()) && way == Way::given && frame == moment + scene.lost);
             // A wireframe is refused before the renderer records anything.
-            place.scene().materials[0].wireframe = now && way == Way::given;
+            place.scene().materials[0].wireframe = now && way == Way::given && (first ? refuse : other) == 0;
             e.lastPass = now && way == Way::panel ? &panel : nullptr;
             if (scene.beside)
                 attempt([&] { pipeline.renderTo(0, view, l, e, place.policy()); });
-            Card::asked = 0, Card::refuse = way == Way::refused ? refuse : Card::NEVER, Card::open = now;
+            Card::asked = 0, Card::refuse = way != Way::refused ? Card::NEVER : first ? refuse : other, Card::open = now;
             attempt([&] { scene.target ? pipeline.renderTo(0, view, l, e, place.policy()) : pipeline.draw(view, l, e, place.policy()); });
             Card::open = false;
             if (text.empty() && (scene.traced || scene.bounce) && !pipeline.tracing() && pipeline.diffuseLight() != gpu::DiffuseTechnique::rayTraced)
@@ -321,11 +332,13 @@ struct Run {
             if (scene.sky() && (frame == 0 || (frame == 1 && moment == 0 && Card::programs == 0)))
                 came = Card::wait(programs);
             place.scene().materials[0].wireframe = false;
-            if (now)
+            if (first)
                 asked = Card::asked, names = Card::names();
+            else if (now)
+                (void)Card::names();
             said.push_back(text);
             text.clear();
-            auto* const picture = frame + 1 == moment ? &before : now && moment ? &held : frame == moment + 1 ? &next : frame == moment + AFTER ? &last : nullptr;
+            auto* const picture = frame + 1 == moment ? &before : now && moment && !scene.wide ? &held : frame == moment + scene.lost ? &next : frame == moment + AFTER ? &last : nullptr;
             if (picture && (now || said.back().empty()))
                 attempt([&] {
                     const auto file = out / "picture.png";
@@ -363,46 +376,65 @@ int main(int argc, char** argv) try {
         if (!only.empty() && only != scene.name)
             continue;
         if (scene.sky() && Run::programs == INT_MAX) {
-            Run::programs = Run(root, out, scene, Run::GROWS, Run::Way::plain, Card::NEVER, debug, shaders).came;
+            Run::programs = Run(root, out, scene, GROWS, Run::Way::plain, Card::NEVER, Card::NEVER, debug, shaders).came;
             if (!Run::programs)
                 throw std::runtime_error("No clouds come");
         }
-        for (const int moment : {0, 1, 2, Run::GROWS}) { // A history gets its memory in the second frame, and clouds come in the third.
-            if (moment == 2 && !scene.sky())
+        for (const int moment : {0, 1, 2, GROWS}) { // A history gets its memory in the second frame, and clouds come in the third.
+            if (moment < scene.from || (moment == 2 && !scene.sky()))
                 continue;
             const std::string where = std::string(scene.name) + (moment > 2 ? " while it grows" : moment > 1 ? " with the first clouds" : moment ? " in the second frame" : " at the start");
-            const Run plain(root, out, scene, moment, Run::Way::plain, Card::NEVER, debug, shaders);
-            const Run given(root, out, scene, moment, Run::Way::given, Card::NEVER, debug, shaders);
-            // Under a sky a lost frame may have asked for the clouds first, and it has seen where the rain falls.
-            const Run late = !scene.sky() ? given : Run(root, out, scene, moment, moment ? Run::Way::refused : Run::Way::panel, moment ? 0 : Card::NEVER, debug, shaders);
+            const auto play = [&](Run::Way way, int refuse = Card::NEVER, int other = Card::NEVER) { return Run(root, out, scene, moment, way, refuse, other, debug, shaders); };
+            const Run plain = play(Run::Way::plain);
+            // Runs that give the same frames up, whatever was missing there. Bit 0 is the first of them.
+            struct Control {
+                Run given, late;
+            };
+            std::map<int, Control> controls;
+            const auto control = [&](int up) -> const Control& {
+                const int a = up & 1 ? 0 : Card::NEVER, b = up & 2 ? 0 : Card::NEVER;
+                const auto at = controls.find(up);
+                if (at != controls.end())
+                    return at->second;
+                auto given = play(Run::Way::given, a, b);
+                for (int k = 0; k < scene.lost; ++k)
+                    if (given.said[std::size_t(moment + k)].empty() == bool(up >> k & 1))
+                        throw std::runtime_error(where + ": the frame to compare with was not given up");
+                // Under a sky a lost frame may have asked for the clouds first, and it has seen where the rain falls.
+                auto late = !scene.sky() ? given : moment ? play(Run::Way::refused, a, b) : play(Run::Way::panel);
+                return controls.emplace(up, Control{std::move(given), std::move(late)}).first->second;
+            };
             adapter = plain.adapter;
             for (const auto& text : plain.said)
                 if (!text.empty())
                     throw std::runtime_error(where + ", without a refusal: " + text);
-            if (given.said[std::size_t(moment)].empty())
-                throw std::runtime_error(where + ": the frame to compare with was not given up");
             std::cout << where << ": asks for " << plain.asked << " pieces\n";
             for (int i = 0; i <= plain.asked + !scene.target; ++i) { // A view in a target has no panel.
                 const bool all = i == plain.asked, panel = i > plain.asked;
-                const Run run(root, out, scene, moment, panel ? Run::Way::panel : Run::Way::refused, panel ? Card::NEVER : all ? Card::ALL : i, debug, shaders);
+                const Run run = panel ? play(Run::Way::panel) : all ? play(Run::Way::refused, Card::ALL, Card::ALL) : play(Run::Way::refused, i, (std::max)(0, plain.asked - 1 - i));
                 ++runs;
                 const auto& now = run.said[std::size_t(moment)];
-                const auto& control = now.empty() || scene.beside ? plain : given;
+                int up = 0; // The frames that threw.
+                for (int k = 0; k < scene.lost; ++k)
+                    up |= !run.said[std::size_t(moment + k)].empty() << k;
+                const bool draws = !up || scene.beside;
                 // The gas starts again after a frame that did not draw, and the light of a sky is a frame behind.
-                const auto& end = scene.fire || scene.sky() ? control : plain;
-                const auto same = [&](std::vector<char> Run::* picture, const Run& other) { return run.*picture == other.*picture || (!now.empty() && run.*picture == late.*picture); };
+                const auto same = [&](std::vector<char> Run::* picture, bool begins) {
+                    return run.*picture == (draws || !begins ? plain : control(up).given).*picture || (!draws && begins && run.*picture == control(up).late.*picture);
+                };
                 const std::string what = panel ? Panel::TEXT : all ? "everything" : plain.names[std::size_t(i)];
                 std::vector<std::string> wrong;
-                const auto lost = std::count_if(run.said.begin() + moment + 1, run.said.end(), [](const auto& s) { return !s.empty(); });
+                const auto after = run.said.begin() + moment + scene.lost;
+                const auto lost = std::count_if(after, run.said.end(), [](const auto& s) { return !s.empty(); });
                 if (lost)
-                    wrong.push_back(std::to_string(lost) + " of the next ten frames do not draw, first: " + *std::find_if(run.said.begin() + moment + 1, run.said.end(), [](const auto& s) { return !s.empty(); }));
+                    wrong.push_back(std::to_string(lost) + " of the next ten frames do not draw, first: " + *std::find_if(after, run.said.end(), [](const auto& s) { return !s.empty(); }));
                 if (!now.empty() && !all && !now.contains(what))
                     wrong.push_back("does not name what it missed");
-                if (!now.empty() && run.held != run.before)
+                if (up == (1 << scene.lost) - 1 && !scene.wide && run.held != run.before) // Another size has nothing to keep.
                     wrong.push_back("the window does not keep the last picture");
-                if (!lost && run.state.empty() && !same(&Run::last, end))
+                if (!lost && run.state.empty() && !same(&Run::last, scene.fire || scene.sky()))
                     wrong.push_back("still another picture after ten frames");
-                else if (!lost && run.state.empty() && !(scene.all && moment < Run::GROWS) && !same(&Run::next, control)) // There trees and clusters come a frame apart.
+                else if (!lost && run.state.empty() && !(scene.all && moment < GROWS) && !same(&Run::next, true)) // There trees and clusters come a frame apart.
                     wrong.push_back("another picture in the next frame");
                 std::cout << "  " << what << ": " << (now.empty() ? run.state.empty() ? "draws" : "draws, " + run.state : now);
                 for (const auto& each : wrong)

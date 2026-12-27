@@ -50,6 +50,7 @@ TRIALS
 | Virtual geometry with ray-traced shadows | 2.07 | 2.07 | 0.65 | 0.63 |
 
 **What stays.** `presentTargets`, which draws the window when it only shows render targets, still needs a new `Pipeline` after a refusal. A refusal in `resize` is not covered either. In a browser nothing throws, see [the limits](graphics-failures.md#limits).
+
 ## Fewer specks with four samples
 
 27 December 2026 · [Sun shadows](sun-shadows.md), [how it works](engineering/how-it-works.md#sun-shadows) · Direct3D 12 and Chromium WebGPU on an RTX 4090 · Rendering S1b
