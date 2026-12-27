@@ -234,6 +234,8 @@ class ClusterPass {
         retired.insert(retired.end(), std::make_move_iterator(replaced.begin()), std::make_move_iterator(replaced.end()));
         replaced.clear();
     }
+    // It did not get there, so no answers come from it either.
+    void lost(UINT slot, UINT flight) { eyes[slot].flights[flight].asked = false; }
     // Pick what a turn draws. The draws of the turn before must be in the list already. The picture is the last one.
     void pick(List& list, UINT slot, UINT flight, unsigned turn, GpuAddress instances) {
         auto& eye = eyes[slot];

@@ -43,6 +43,10 @@ A browser always checks. Its errors go to the same log.
 
 Destroy the old `Pipeline` and make a new one with the same scene. Your game, its bodies and its sounds are not touched. In a browser, the page must ask for a new `GPUDevice` first, so a reload is simpler. [Save](saving.md) before.
 
+### Go on after a frame without memory
+
+When the graphics card has too little free memory for one frame, many effects make do with less, and their state says so. A frame that cannot do without throws a `std::runtime_error` that names what was missing. On Windows you keep the same `Pipeline`. The last picture stays on the screen, and you draw again with the next frame. As soon as there is room, the picture is the one that it would have been.
+
 ### Test without a graphics card
 
 `config.softwareAdapter = true`, or `--software`, lets the processor draw on Windows. The first frame can take a minute and later ones about a second, but the picture is complete, so a build server can check that your game draws.
@@ -61,6 +65,7 @@ Destroy the old `Pipeline` and make a new one with the same scene. Your game, it
 
 ## When it fails
 
+- **`The graphics card has no memory left for: ...`.** Other programs or your own scene fill the card. [Draw again](#go-on-after-a-frame-without-memory) in the next frame. When it keeps coming, lower the [quality](reach.md). If it comes from `presentTargets`, make a new `Pipeline`.
 - **`Enable Graphics Tools validation failed`.** Graphics Tools are not installed. Add them in the optional features of Windows, or start without `debug`.
 - **`D3D12 validation error: ...`.** The text says which call was wrong. When it comes from your own shader or pass, look there. Otherwise please [report it](https://github.com/georgevibing/raysynapse/issues) with the text.
 - **The report has no step on Windows.** `markPasses` was off, or the card cannot mark its work.

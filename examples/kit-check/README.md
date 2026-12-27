@@ -453,6 +453,17 @@ Something small changes in every frame: a place, 100 vertices, the map of a mate
 
 `node examples/kit-check/memory.mjs <player folder>` opens and closes renderers on six pages of the browser player, ten times each. The buffers and images that are left must take as many bytes after every turn as after the first. Then it closes some while they still draw. The browser must not report an error.
 
+## A card without memory
+
+`kit-check-refusals` is a player of its own, for Windows only. It stands between the renderer and `CreateCommittedResource` and refuses each piece of memory that a frame asks for: one at a time and then all of them, in the first frame and in one where bodies, fires and painted pictures arrive. Once more, a panel of the game fails when everything else has been recorded.
+
+```sh
+cmake --build out/kit-check --target kit-check-refusals
+out/kit-check/refusals-player/kit-check-refusals.exe out/refusals --debug
+```
+
+It fails when one of the next ten frames does not draw, the error does not name what was missing, or the picture differs in any byte from a run without the refusal. A frame that did not draw starts the history and the gas again, so there the other run gives the same frame up before the renderer begins. Where a state says that an effect does with less, its picture is not compared. `--only fire` plays one scene, and `--tell` lists what each frame says without judging it.
+
 ## Bounce light among detailed models
 
 `kit-check <new folder> --dense-light [--debug]` draws [probe light](../../docs/indirect-light.md#light-a-place-full-of-detailed-models) from [dense-light.hpp](dense-light.hpp). `node examples/kit-check/check.mjs --dense-light <folder>` grades it with [dense-light.mjs](dense-light.mjs). In the browser use `--dense-light --web <player folder> <new folder>`.

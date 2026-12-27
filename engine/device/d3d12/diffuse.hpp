@@ -189,6 +189,11 @@ class DiffusePass {
         transition(list, data, write, read);
     }
 
+    // A list with encode() never ran.
+    void lost() noexcept {
+        if (hierarchy)
+            hierarchy->rays.lost(), hierarchy->refit = true;
+    }
     void submitted(DiffuseTechnique technique, UINT64 serial, bool deformed) noexcept {
         // A view without bounce light leaves what another view stored.
         if (technique != DiffuseTechnique::off)

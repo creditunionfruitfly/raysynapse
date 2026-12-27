@@ -169,6 +169,13 @@ class VolumePass {
         return true;
     }
 
+    // A frame never reached the graphics card, and nothing is on its way any more. The plan makes the gas again.
+    void lost() {
+        for (auto& s : slots)
+            s.pattern.Reset(); // Its texels may not have come.
+        waiting.clear();
+    }
+
     struct Inputs {
         GpuAddress frame = 0; // The constants of the view.
         ID3D12Resource* lights = nullptr; // Read by pixel shaders. Left so.
@@ -672,6 +679,7 @@ class VolumePass {
     void resize(Context& context, glm::uvec2 layer, glm::uvec2 scene) {
         if (images[0])
             context.drain();
+        layerSize = copySize = glm::uvec2(0); // A failed allocation starts again.
         constexpr auto pixel = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
         constexpr std::array formats{DXGI_FORMAT_R32_FLOAT, HDR_FORMAT, BEND, HDR_FORMAT};
         constexpr std::array<UINT, 4> width{4, 8, 4, 8};

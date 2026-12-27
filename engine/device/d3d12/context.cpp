@@ -482,7 +482,8 @@ UINT64 Context::allocated() const {
 Resource Context::create(const D3D12_RESOURCE_DESC& desc, D3D12_RESOURCE_STATES state, D3D12_HEAP_TYPE heap,
                          std::wstring_view label, const D3D12_CLEAR_VALUE* clear) const {
     auto result = tryCreate(desc, state, heap, label, clear);
-    check(result ? S_OK : E_OUTOFMEMORY, "Create GPU resource");
+    if (!result)
+        throw std::runtime_error("The graphics card has no memory left for: " + utf8(std::wstring(label).c_str()));
     return result;
 }
 

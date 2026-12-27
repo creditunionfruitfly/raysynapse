@@ -2184,6 +2184,8 @@ Guide: [Know why the graphics card failed](../graphics-failures.md).
 
 **The report.** After a failure, the oldest submission with a step that has not ended is the one. A step that began and did not end was running. Where every call may fail, one place asks: `check` sees the code of a stopped device, finds the context that has stopped and throws `DeviceLost`.
 
+**No memory for one frame.** On Windows, whatever a frame can do without asks for its memory before the command list opens. The rest can be refused later, by a new body, a fire or a painted picture. `Unsent` in [transport.cpp](../../engine/device/d3d12/transport.cpp) then closes the list, waits for the frames on their way and takes back what the passes had noted, because its commands never ran: the pose in the trees of the rays, uploaded glyphs, the light of the last exposure. The view starts without a history. [The test](../../examples/kit-check/README.md#a-card-without-memory) refuses every piece of memory of a frame once.
+
 **Wrong addresses.** With the debug layer, Windows keeps the names of memory that lies, or lay, at an address that a shader used wrongly (DRED). Its own record of steps is not used, because ours has the names of the profiler and costs less.
 
 **Messages.** The debug layer stores what it finds, and the renderer reads the store at the calls that already waited for it. The text of a message is its key. The first goes to the log and the rest are counted.

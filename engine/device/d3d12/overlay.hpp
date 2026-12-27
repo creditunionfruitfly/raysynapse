@@ -81,6 +81,7 @@ inline D3D12_SHADER_RESOURCE_VIEW_DESC feedView(bool srgb) {
 class HudPass {
   public:
     [[nodiscard]] bool ready() const { return state != nullptr; }
+    void lost() noexcept { uploads.again(); } // The frame that drew never reached the graphics card.
     [[nodiscard]] std::span<const uint8_t> modes() const { return sourceModes; }
     [[nodiscard]] std::span<const render::Format> formats() const { return sourceFormats; }
 

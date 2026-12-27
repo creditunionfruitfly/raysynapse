@@ -422,6 +422,9 @@ class GlyphUploads {
         return {first, last - first, sheet->coverage.data() + size_t(first) * size};
     }
 
+    // The rows that were taken did not arrive.
+    void again() noexcept { copied = 0; }
+
   private:
     std::shared_ptr<const render::GlyphSheet> current;
     unsigned size = 0;
