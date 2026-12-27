@@ -723,7 +723,7 @@ class CloudWork {
         }();
         if (fits && keeps(maps, now)) {
             follow(maps, now), low.asked = 0;
-            if (++low.calm == (s.tier == render::SkyTier::low ? 600 : 3600)) // It may change again soon.
+            if (++low.calm == (s.tier == render::SkyTier::low ? 600u : 3600u)) // It may change again soon.
                 leaveNext(), low.tidy = true;
             return;
         }
