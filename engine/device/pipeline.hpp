@@ -325,8 +325,9 @@ struct Quality {
     // or 69 with four sceneSamples. Without it they draw with a softer edge of the shadow. See docs/skin.md.
     bool scatterBlur = false;
     // Reserve ambient occlusion for Effects::ambientOcclusion: readable camera depth, its compute
-    // programs and 6 bytes a pixel of the largest view, or 12 for each view that works at every
-    // pixel (Pipeline::lightPoints). Requires photometric raster and engine_stage_ambient_occlusion.
+    // programs and light points. Traced contact adds a history and scratch per view, about 9.5 bytes
+    // per pixel from points or 12 after tracing at every pixel. A change to a larger scratch buffer
+    // can wait for the GPU. Requires photometric raster and engine_stage_ambient_occlusion.
     // See docs/ambient-occlusion.md.
     bool ambientOcclusion = false;
     // Reserve contact shadows for Effects::contactShadows: readable camera depth, two compute programs and
@@ -1617,7 +1618,8 @@ class Pipeline final {
         output.temporal.radialCoverage = radialWidths && scale != TemporalScale::off && activeRaster.sceneSamples == 1;
         output.temporal.splitCoverage = stripWidths && !output.temporal.radialCoverage && scale != TemporalScale::off &&
                                         activeRaster.sceneSamples == 1 && !effects.continuousLighting;
-        output.diffuseOffset = output.diffuseCells = output.distantWord = 0;
+        // No probe passes until this draw supplies a field. Preparation can be skipped or find no receivers.
+        output.diffuseOffset = output.diffuseCells = output.diffuseField = output.distantWord = 0;
         output.diffuseReuse = output.diffuseLimited = false;
         output.diffuseUpload = {};
         if (diffuse) {

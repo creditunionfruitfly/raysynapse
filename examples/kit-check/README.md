@@ -160,6 +160,8 @@ node examples/kit-check/check.mjs --indirect --web out/kit-check-web/player out/
 
 ### Automatic diffuse light
 
+The room sequence slides the short block under a stationary panel at 1920 × 1080. The wall beside the moving block should dim gradually. In `room.json`, `motion["traced-slide"]` records the mean green code of two 16 × 16 patches for ticks 0 through 17. The changes from 8 to 9 and from 16 to 17 must each stay within four codes on the wall. The floor exposed between ticks 5 and 8 must brighten by more than four. After the slide, `room-traced-path-0.png` through `room-traced-path-3.png` hold the pose. Rays start twice at every pixel, then twice at light points on the same view. Both history fields must keep the exposed floor lit. Check `observations["traced-slide"]` for the largest wall step across all 18 frames, including its sign and ending tick. For a failure, compare the adjacent `room-traced-slide-*.png` files, check the selected technique in `room.txt` and rebuild both the player and its shaders before repeating in a fresh directory.
+
 Before the first room image, the kit draws a non-shadow-casting emitter with two triangles, then 204,800, then two again. The mesh budget must cause `diffuseLimited()` to switch from false to true and back. The shared technique must stay active throughout.
 
 The [synthetic room](indirect-room.hpp) is built from primitives at the same positions, sizes, colours and emitter radiance as the [Blender room](../light-room/room.json). Its two grading cameras are the front and doorway. The [reference sampler](indirect-reference.mjs) reads linear RGB from [Cycles](../light-room/room.py) before display encoding. To reproduce the frozen [sample file](indirect-room.bin), render the 1920 × 1080 reference set into `out/room` as described in the [example](../light-room/reference/README.md), then run from the project root with Node 24.
@@ -180,6 +182,8 @@ The [sequence](indirect-images.hpp) and [grader](indirect-images.mjs) cover the 
 **Specks.** Ten frames after the short block jumps, at most 0.5% of the pixels may be more than a quarter away from the settled light, for `probes` and `traced`.
 
 **Closed house.** `room-probes-house` and `room-traced-house` look into a corner of a house with walls of 10 cm, closed on every side, in sun and sky. At most 1% of the pixels may be brighter than 4 codes. Most of what is left is the sun along a seam.
+
+**Disabling probes on a live view.** The slide ends with `room-off-mode`, `room-off-strength` and `room-off-geometry`, each followed by a `room-traced-restart-` shot. The first selects off at full strength. The second keeps probes selected at zero strength. The third excludes all draws from bounce lighting while leaving them visible. The exposed floor must go dark, then light again after each restart. The player also checks that high screen-space contact replaces tracing on each off frame and that probe reads stop immediately. Run the entire sequence without changing the order.
 
 **Rays from light points.** The pair `room-traced-large-` draws the front at 1280 × 720 with [traced contact](../../docs/ambient-occlusion.md#contact-shadows-for-probes), once with a ray at every pixel and once from light points. At most 1% of the pixels may differ by more than 4 codes. The small views must trace at every pixel.
 

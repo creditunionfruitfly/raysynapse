@@ -41,7 +41,7 @@ Set these fields in `fx.ambientOcclusion`. Start with `medium` for a walking cha
 
 [Probes](indirect-light.md#light-a-level-with-probes) stand 0.75 m apart, so a ball or a table leg casts no shadow in their light. Set `.quality = engine::gpu::OcclusionQuality::traced` to add it. Rays through the scene's meshes find what is close to a surface and how much of each glowing panel it sees. Objects outside the picture count too.
 
-It needs `Quality::diffuseGrid` and `DiffuseLight::probes`. Without them the same setting draws as `high`. Read `Pipeline::occlusionTraced()` after a draw to see which one ran. `radius` has no effect on rays. In the [light room](../examples/light-room/README.md) press **6** three times and look under the sphere.
+It needs `Quality::diffuseGrid` and active probes. Keep `fx.ambientOcclusion` enabled and set `fx.indirect = 0` or `fx.diffuseLight = engine::gpu::DiffuseLight::off` to fall back to `high` in the same view. Restore `DiffuseLight::probes` and a positive indirect strength to trace again. Read `Pipeline::occlusionTraced()` after each draw to see which one ran. `radius` has no effect on rays. In the [light room](../examples/light-room/README.md) press **6** three times and look under the sphere.
 
 ### What it darkens
 
@@ -57,7 +57,11 @@ Some views look at every pixel instead and use the depth of the frame before. Th
 
 ## Cost
 
-At light points a view draws its depth first, runs three small compute steps and uses about 6.5 bytes per scene pixel. On a MacBook Air at Medium that costs [about a third of the time](progress.md#shade-corners-at-a-few-points-without-a-trail) of a look at every pixel, which makes two passes and uses about 12 bytes. A game that shows a [view of the second kind](#limits) pays the full price there, so plan for it. The first draw allocates the buffers. Higher quality takes more samples. A smaller scene saves both work and memory. On a MacBook Air at 1920 × 1080 `traced` adds [3 ms to probes in a room and 4.5 ms on a street](progress.md#trace-contact-from-light-points). District does not hold 60 frames a second with it. It uses 12 bytes per pixel in any view. A size change can make the renderer wait for the GPU while it replaces the buffers.
+At light points a view draws its depth first, runs three small compute steps and uses about 6.5 bytes per scene pixel. On a MacBook Air at Medium that costs [about a third of the time](progress.md#shade-corners-at-a-few-points-without-a-trail) of a look at every pixel, which makes two passes and uses about 12 bytes. A game that shows a [view of the second kind](#limits) pays the full price there, so plan for it. The first draw allocates the buffers. Higher quality takes more samples. A smaller scene saves both work and memory. On a MacBook Air at 1920 × 1080 `traced` adds [3 ms to probes in a room and 4.5 ms on a street](progress.md#trace-contact-from-light-points). District does not hold 60 frames a second with it.
+
+With `traced` the two history fields and scratch use about 9.5 bytes per pixel when rays start at light points in a fresh view. At 1920 × 1080 that saves 5.18 MB compared with tracing at every pixel. The light points themselves are shared with probes and counted separately. Check `pipeline.occlusionTraced()` and `pipeline.lightPoints().occlusion` after drawing.
+
+A switch to rays at every pixel grows the scratch buffer to about 12 bytes per pixel including history. Direct3D 12 can wait for the GPU at that switch or on resize. WebGPU rebuilds the two compute bind groups. The larger scratch stays until the view releases its buffers or changes internal size. If a view will use both paths, warm it at the intended size with `fx.lightPoints = engine::gpu::LightPoints::everyPixel;` and then with `engine::gpu::LightPoints::automatic` before play.
 
 Disabling the effect skips its passes and keeps existing buffers. If your game changes its quality level in play, set `Quality::ambientOcclusion` in every level and switch only the effect. The camera programs then stay the same. In a browser a level without it compiles others, and in one flight that held the page for 4 seconds. Remove the reservation from all tiers to release them on rebuild. Omitting the staging calls also reduces the browser download.
 

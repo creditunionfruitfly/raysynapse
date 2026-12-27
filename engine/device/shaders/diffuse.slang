@@ -195,6 +195,39 @@ uint fieldMovers(uint base,float3 p,float s) {
     }
     return near;
 }
+// Losing a mature probe to a moving solid can leave a surface lit by distant neighbours.
+// Try a short exit before tracing this update. The swept bounds only choose a direction.
+bool fieldEscape(uint base,uint movers,float3 p,float s,inout float3 moved) {
+    uint info=diffuseData[base+23u];
+    [loop] while(movers!=0u) {
+        uint i=uint(firstbitlow(movers));
+        movers&=movers-1u;
+        float3 lo=p-gridRGB(info+32u+8u*i),hi=gridRGB(info+36u+8u*i)-p;
+        float3 gap=min(lo,hi);
+        if(any(gap<0.)) continue;
+        uint axis=gap.x<=min(gap.y,gap.z)?0u:(gap.y<=gap.z?1u:2u);
+        float3 d=0.;
+        d[axis]=lo[axis]<hi[axis]?-1.:1.;
+        float distance=s;
+        float3 normal;
+        bool back;
+        uint hit=fieldTrace(base,p,d,distance,normal,back);
+        if(!back || hit>=miss-1u) continue;
+        if(diffuseData[gridShape(base,hit)+31u]!=1u) continue; // Only a closed box proves containment.
+        // Test the position that fieldStep will decode, including its rounding.
+        float3 next=round((moved+d*(distance+.1*s))*(1024./s))*(s/1024.);
+        if(any(abs(next)>=.45*s)) continue;
+        // Looking back must reach the same face without crossing another surface.
+        float margin=dot(next-moved,d)-distance,limit=margin+.002;
+        uint other=firstSurface(base,miss,p+(next-moved),-d,limit);
+        if(other!=hit || abs(limit-margin)>.001) continue;
+
+        moved=next;
+        return true;
+    }
+    return false;
+}
+
 bool fieldMeets(uint base,uint movers,float3 p,float3 d) {
     uint info=diffuseData[base+23u];
     float3 inv=inverseDirection(d);
@@ -231,7 +264,14 @@ void captureField(uint3 group:SV_GroupID,uint lane:SV_GroupIndex) {
     // Rays at something that moves go every time. Beside new ones, old ones would still see it where
     // it was and draw specks. The lanes share these rays, then each takes its own turn.
     uint movers=known?fieldMovers(base,p,s):0u,asked=0u;
-    [loop] for(uint more=1u;movers!=0u && more<8u;++more) {
+    // Keep the age only with a complete replacement for every stored direction.
+    bool relocated=false;
+    if(movers!=0u && age>=8u) relocated=fieldEscape(base,movers,p,s,moved);
+    if(relocated) {
+        p=(float3(cell)+fieldShift)*s+moved;
+        asked=0xfeu; // Recompute all 256 directions from the new position.
+    }
+    [loop] for(uint more=1u;!relocated && movers!=0u && more<8u;++more) {
         uint2 at=uint2((lane&3u)*4u,(lane>>2u)*2u)+turns[(age+level+more)&7u];
         if(fieldMeets(base,movers,p,octahedron((float2(at)+.5)/16.))) asked|=1u<<more;
     }
