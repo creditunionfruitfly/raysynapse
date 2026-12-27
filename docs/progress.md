@@ -427,9 +427,19 @@ The last row counts pixels of 640 × 360 without the temporal resolve that are m
 
 **Bright clouds in a closed deck.** With `look.cloudContrast` far below 1, single clouds under a thick deck glowed almost as if the sun reached them. The contrast compared them with a cloud in full light, so it also lifted the shadow that other clouds cast. Now it compares with a cloud in the same shadow. A contrast of 1 takes neither way.
 
-**Dry lines at the foot of boxes.** In rain every box, crate and bin stood in a pale line, as if it floated. The map of shelter has a soft edge, and its middle lay on the outline of the box, so the ground at the foot was half dry. A first cure moved the edge below everything that shelters. It also narrowed the dry strip in the lee of houses and was dropped. Now only what is lower than about two metres has an edge 9 cm further in. At low, medium and high the line is gone in the starter and in the street of the weather check. The strips below an awning, beside a car and in the lee of houses look as before, without wind and with 5 m/s. The mask reads 48 heights a texel instead of 16. It is only drawn when the scene near the camera or the lean of the rain changes. The cost of that was not measured.
+**Dry lines at the foot of boxes.** In rain every box, crate and bin stood in a pale line, as if it floated. The map of shelter has a soft edge, and its middle lay on the outline of the box, so the ground at the foot was half dry. A first cure moved the edge below everything that shelters. It also narrowed the dry strip in the lee of houses and was dropped. Now only what is lower than about two metres has an edge 9 cm further in. At low, medium and high the line is gone in the starter and in the street of the weather check. The strips below an awning, beside a car and in the lee of houses look as before, without wind and with 5 m/s. The mask reads 48 heights a texel instead of 16. It is only drawn when the scene near the camera or the lean of the rain changes. One new map took 2.5 ms with the finer mask and 2.9 ms before, half of the times between 2.2 and 3.5 ms in both, with other work on the machine. So no difference shows. Who walks needs a new one every 8 metres.
 
 **Straight lines on wet ground.** Thin half wet lines crossed level ground along the squares of a metre in the map of shelter, for example on a raised floor below a roof. Each square holds the mask for one height of ground. A pixel at the border also read the next square, which may hold it for lower ground or for the roof itself. Now it reads across the border only where the next square was made for the same ground. The lines are gone on such a floor and on the pavement of the street. Where a soft edge crosses a border, a small step stays that only shows with much raised contrast.
+
+**What these repairs take together.** From the ends of rays in rain to the lines on wet ground, at 1920 × 1080 in a street with 10 mm/h, on a laptop in a browser, both builds in turns, eleven times:
+
+| Sky and weather | Before | Now | Longer by | Middle half of the pairs |
+|---|---:|---:|---:|---:|
+| Low, without reflections | 21.9 ms | 21.9 ms | 0.0 ms | -0.1 to 0.1 ms |
+| Medium | 30.2 ms | 30.4 ms | 0.2 ms | -0.2 to 0.3 ms |
+| High | 59.3 ms | 59.8 ms | 2.0 ms | -0.5 to 2.3 ms |
+
+At high the pairs differ too much to tell. The computer was busy before and after, so only the differences count, not the times.
 
 **Time on the graphics card** at 1920 × 1080 with the open sky at medium, on a street that fills the view. Each number is the middle of 7 turns with the same view on a dry day, with the middle half of them in brackets. Other programs were running, with a load of 4 to 16.
 
