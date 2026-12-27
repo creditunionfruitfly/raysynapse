@@ -2,7 +2,7 @@
 // Which programs engine/device/stage.cmake builds for a game. Nothing is compiled.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -49,6 +49,26 @@ test('A browser gets no such cameras', { skip: !cmake && 'needs CMake' }, () => 
   const { none, last } = lists(true);
   assert(none.length > 8);
   assert.deepEqual(last, none);
+});
+
+// Windows refuses to start a command with more than about 32,000 characters.
+test('The build copies very many programs in commands that Windows can run', { skip: !cmake && 'needs CMake' }, () => {
+  for (const browser of ['OFF', 'ON']) {
+    const folder = mkdtempSync(join(tmpdir(), 'raysynapse-crowd-'));
+    try {
+      const run = spawnSync('cmake', ['-S', project, '-B', folder, `-DBROWSER=${browser}`], { encoding: 'utf8' });
+      assert.equal(run.status, 0, run.stderr);
+      // Of any generator: a Visual Studio project, build.ninja or a makefile.
+      const lines = readdirSync(folder, { recursive: true, withFileTypes: true }).filter(f => f.isFile() && /\.(vcxproj|ninja|make|bat)$/.test(f.name))
+        .flatMap(f => readFileSync(join(f.parentPath, f.name), 'utf8').split(/\r?\n| && /)).filter(line => line.includes('copy_if_different') && line.includes('very-many'));
+      const copied = new Set(lines.flatMap(line => [...line.matchAll(/of-a-game-(\d+)\.dxil/g)].map(([, n]) => n)));
+      assert.equal(copied.size, 700, `browser ${browser}: every program is copied`);
+      const longest = Math.max(...lines.map(line => line.length));
+      assert(longest < 32000, `browser ${browser}: a command of ${longest} characters`);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  }
 });
 
 // CameraVariant of the engine writes the names that a pipeline loads. Its own line of parts is read here, so that their
