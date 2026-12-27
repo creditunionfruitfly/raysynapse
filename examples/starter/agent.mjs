@@ -38,6 +38,9 @@ import { compileScript, filmReport, loadScript, prepareFilms } from './script.mj
 
 const windows = process.platform === 'win32';
 const MAX_JSON_BYTES = 15500; // Strict margin under 16 KB (16384 bytes) for failed checks.
+// Seconds for a build and what follows it, without --timeout. The first build takes about 5 minutes on a slow computer
+// with 4 cores, and longer with a sky and weather. A game that hangs has its own, shorter limit.
+export const TIME_LIMIT = 1200;
 export const MAX_KEPT_RUNS = 5;
 export const AUTO_RUN_SENTINEL = '.raysynapse-auto-run';
 
@@ -428,7 +431,7 @@ export function setupProblemsFor(doctorReport, target) {
 
 // Run a child process capturing stdout+stderr, stripping RS_FRAME progress lines,
 // registering SIGINT/SIGTERM cleanup, and killing the process tree on timeout.
-function spawnCaptured(file, args, { cwd, env, timeoutMs = 300000, mirror = null, trackFrames = false } = {}) {
+function spawnCaptured(file, args, { cwd, env, timeoutMs = TIME_LIMIT * 1000, mirror = null, trackFrames = false } = {}) {
   return new Promise((done) => {
     const child = spawn(file, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let stdout = '', stderr = '', timedOut = false, settled = false, lastFrame = 0, outBuf = '';
@@ -548,9 +551,6 @@ export async function resolveBuildTools(projectDir, context, target, { env = pro
   return { cmake, ninja, toolchain, slangc, childEnv };
 }
 
-/** Seconds that a command may take without --timeout. A first build with many features needs minutes, and a stuck game has its own, shorter limit. */
-export const DEFAULT_TIMEOUT = 1200;
-
 /** Runs a build with a time limit. One that takes too long comes with the problem to report: how far it got and how to go on. */
 export async function runBuild(file, args, { cwd, env, timeoutMs, limitSeconds, clean = false, mirror = null }) {
   const built = await spawnCaptured(file, args, { cwd, env, timeoutMs, mirror });
@@ -558,7 +558,7 @@ export async function runBuild(file, args, { cwd, env, timeoutMs, limitSeconds, 
   const steps = [...built.stdout.matchAll(/^\[(\d+)\/(\d+)\]/gm)].at(-1), limit = limitSeconds ?? Math.round(timeoutMs / 1000);
   return { ...built, problem: {
     message: `Build timed out (limit ${limit} s)${steps ? ` after step ${steps[1]} of ${steps[2]}` : ''}.`,
-    fix: `Run the same command again${clean ? ' without --clean' : ''}, it goes on where it stopped. Or give it more time with --timeout ${Math.min(3600, Math.max(DEFAULT_TIMEOUT, 2 * limit))}.`,
+    fix: `Run the same command again${clean ? ' without --clean' : ''}, it goes on where it stopped. Or give it more time with --timeout ${Math.min(3600, Math.max(TIME_LIMIT, 2 * limit))}.`,
   } };
 }
 
@@ -567,7 +567,7 @@ export async function buildPlayer(project, context, target, {
   clean = false,
   capture = true,
   textures = 'fast',
-  timeoutMs = 300000,
+  timeoutMs = TIME_LIMIT * 1000,
   limitSeconds = undefined,
   log = () => {},
   env = process.env,
@@ -865,7 +865,7 @@ export async function runCheck(project, context, options = {}) {
     ? resolve(process.cwd(), options.out)
     : resolve(projectDir, 'out/check', `run-${Date.now()}-${process.pid}`);
   // Whole-command deadline shared across build and run stages (with a 90 s default run cap when --timeout is omitted).
-  const totalTimeoutSec = options.timeout ?? DEFAULT_TIMEOUT;
+  const totalTimeoutSec = options.timeout ?? TIME_LIMIT;
   const totalTimeoutMs = totalTimeoutSec * 1000;
   const commandDeadline = Date.now() + totalTimeoutMs;
   const remainingMs = () => commandDeadline - Date.now();
@@ -1079,7 +1079,7 @@ export async function runShot(project, context, options = {}) {
   const outDir = options.out
     ? resolve(process.cwd(), options.out)
     : resolve(projectDir, 'out/shots', `${target}-${Date.now()}-${process.pid}`);
-  let totalTimeoutSec = options.timeout ?? DEFAULT_TIMEOUT, commandDeadline = Date.now() + totalTimeoutSec * 1000;
+  let totalTimeoutSec = options.timeout ?? TIME_LIMIT, commandDeadline = Date.now() + totalTimeoutSec * 1000;
   const remainingMs = () => commandDeadline - Date.now();
   let runCapMs = options.timeout !== undefined ? totalTimeoutSec * 1000 : (options.runTimeout ?? 120) * 1000;
   const debug = options.debug !== false;

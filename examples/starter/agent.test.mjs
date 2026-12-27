@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { deflateSync } from 'node:zlib';
-import { AUTO_RUN_SENTINEL, DEFAULT_TIMEOUT, absoluteBasisMessage, acquireProjectLock, buildPlayer, defaultShotTarget, fitJsonBudget, pruneRunDirs, runBuild, selectPreferredWindowsAdapter } from './agent.mjs';
+import { AUTO_RUN_SENTINEL, TIME_LIMIT, absoluteBasisMessage, acquireProjectLock, buildPlayer, defaultShotTarget, fitJsonBudget, pruneRunDirs, runBuild, selectPreferredWindowsAdapter } from './agent.mjs';
 import { classifyWebFailure, detectSoftwareAdapter, launchArgs, runWebScript, runWebSmoke } from './browser.mjs';
 import { check as checkWebSupport } from './template/host/web/support.js';
 import { comparePngFiles, decodePng, encodePng } from './compare.mjs';
@@ -1701,11 +1701,11 @@ test('A build that takes too long says how far it got and how to go on', async (
   assert.ok(Date.now() - began < 20000, 'It ends at the limit');
   assert.equal(stopped.timedOut, true);
   assert.equal(stopped.problem.message, 'Build timed out (limit 40 s) after step 3 of 9.');
-  assert.equal(stopped.problem.fix, `Run the same command again, it goes on where it stopped. Or give it more time with --timeout ${DEFAULT_TIMEOUT}.`);
+  assert.equal(stopped.problem.fix, `Run the same command again, it goes on where it stopped. Or give it more time with --timeout ${TIME_LIMIT}.`);
   assert.match(seen.join(''), /\[3\/9\] Compiling b/, 'The steps show while it builds');
 
-  const silent = await runBuild(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { timeoutMs: 300, limitSeconds: DEFAULT_TIMEOUT, clean: true });
-  assert.equal(silent.problem.message, `Build timed out (limit ${DEFAULT_TIMEOUT} s).`);
+  const silent = await runBuild(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { timeoutMs: 300, limitSeconds: TIME_LIMIT, clean: true });
+  assert.equal(silent.problem.message, `Build timed out (limit ${TIME_LIMIT} s).`);
   assert.match(silent.problem.fix, /again without --clean, .* --timeout 2400\.$/);
 
   const done = await runBuild(process.execPath, ['-e', "console.log('[1/1] Done')"], { timeoutMs: 20000 });

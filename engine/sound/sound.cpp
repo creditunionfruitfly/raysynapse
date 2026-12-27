@@ -1,5 +1,5 @@
 #include "sound.hpp"
-#include "mouth.hpp"
+#include "hear.hpp"
 #include "../render/input-file.hpp"
 
 #include <algorithm>
@@ -14,6 +14,7 @@
 #include <utility>
 
 namespace engine::sound {
+constinit Speaking speaking;
 namespace {
 using core::Op;
 
@@ -387,7 +388,7 @@ struct Mixer::Impl {
             c.heard = hear(index);
             core::put(words, Op::place, c.heard);
         }
-        if (c.watched || slots[c.slot].speech || speaks(c.start.group))
+        if (c.watched || slots[c.slot].speech || (speaking.wanted && speaks(c.start.group)))
             listenTo(index);
     }
 
@@ -1465,7 +1466,7 @@ void Mixer::volume(Group group, float volume, float seconds) {
     core::put(impl->words, Op::group, core::Group{group.index, bus.parent, bus.volume, clean(seconds, 0, LONGEST, 0)});
     impl->flush();
 }
-std::array<float, 15> Mixer::mouth(Voice voice) {
+std::array<float, 15> Mixer::lips(Voice voice) {
     static_assert(Mouth::SHAPES == 15);
     auto& m = *impl;
     std::array<float, 15> shut{1};

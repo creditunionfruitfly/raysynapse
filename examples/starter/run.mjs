@@ -9,7 +9,6 @@ import { join, relative, resolve } from 'node:path';
 import { SLANG, ToolError as Stop } from '../../tools/toolchain.mjs';
 import { fetchAllBasis, hasCachedBasis } from '../../engine/assets/basis.mjs';
 import {
-  DEFAULT_TIMEOUT,
   absoluteBasisMessage,
   acquireProjectLock,
   basisFetchFix,
@@ -23,6 +22,7 @@ import {
   runDoctor,
   runList,
   runShot,
+  TIME_LIMIT,
 } from './agent.mjs';
 import { runAllCleanups } from './browser.mjs';
 import { comparePngFiles } from './compare.mjs';
@@ -303,8 +303,8 @@ async function packageGame(project, options, context) {
         clean: options.clean,
         capture: options.json,
         textures: 'compressed',
-        timeoutMs: (options.timeout ?? DEFAULT_TIMEOUT) * 1000,
-        limitSeconds: options.timeout ?? DEFAULT_TIMEOUT,
+        timeoutMs: (options.timeout ?? TIME_LIMIT) * 1000,
+        limitSeconds: options.timeout ?? TIME_LIMIT,
         log: (chunk) => process.stderr.write(String(chunk)),
         json: options.json,
       });
@@ -484,8 +484,8 @@ async function run(project, options, context) {
         const built = await buildPlayer(project, context, target, {
           clean: options.clean,
           capture: options.json,
-          timeoutMs: (options.timeout ?? DEFAULT_TIMEOUT) * 1000,
-          limitSeconds: options.timeout ?? DEFAULT_TIMEOUT,
+          timeoutMs: (options.timeout ?? TIME_LIMIT) * 1000,
+          limitSeconds: options.timeout ?? TIME_LIMIT,
           log: (chunk) => process.stderr.write(String(chunk)),
           json: options.json,
         });
@@ -520,8 +520,8 @@ async function run(project, options, context) {
   const built = await withSignalCleanup(() => buildPlayer(project, context, target, {
     clean: options.clean,
     capture: false,
-    timeoutMs: (options.timeout ?? DEFAULT_TIMEOUT) * 1000,
-    limitSeconds: options.timeout ?? DEFAULT_TIMEOUT,
+    timeoutMs: (options.timeout ?? TIME_LIMIT) * 1000,
+    limitSeconds: options.timeout ?? TIME_LIMIT,
     json: options.json,
   }), { json: options.json, command: 'run' });
   if (typeof built === 'number') return built;

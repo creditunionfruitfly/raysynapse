@@ -5,8 +5,9 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  DEFAULT_TIMEOUT, MAX_KEPT_RUNS, acquireProjectLock, buildPlayer, defaultShotTarget, fitJsonBudget, markAutoRunDir, pruneRunDirs,
+  MAX_KEPT_RUNS, acquireProjectLock, buildPlayer, defaultShotTarget, fitJsonBudget, markAutoRunDir, pruneRunDirs,
   runDoctor, runWindowsPlayer, setupProblemsFor,
+  TIME_LIMIT,
 } from './agent.mjs';
 import { runWebMeasure } from './browser.mjs';
 import { ProblemError, boundProblems, makeProblem, problemFromError, writeLogFile } from './errors.mjs';
@@ -121,7 +122,7 @@ export async function runMeasure(project, context, options = {}) {
   const runs = options.runs ?? DEFAULT_RUNS, tolerance = options.tolerance ?? DEFAULT_TOLERANCE;
   const locale = options.locale || process.env.RAYSYNAPSE_LOCALE || 'en-US';
   const outDir = options.out ? resolve(process.cwd(), options.out) : resolve(projectDir, 'out/measure', `${target}-${Date.now()}-${process.pid}`);
-  const limit = options.timeout ?? DEFAULT_TIMEOUT, playLimit = options.timeout ?? 600;
+  const limit = options.timeout ?? TIME_LIMIT, playLimit = options.timeout ?? 600;
   let deadline = Date.now() + limit * 1000;
   const remaining = () => Math.max(1000, deadline - Date.now());
   const base = { command: 'measure', project: projectDir, target, outDir, timeoutSeconds: limit };
