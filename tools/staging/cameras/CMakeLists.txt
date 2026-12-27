@@ -38,7 +38,9 @@ else()
         list(TRANSFORM files REPLACE "/air/" "/air@")
         list(TRANSFORM files REPLACE ".*/" "${package}/programs/")
         list(TRANSFORM files REPLACE "air@" "air/")
-        file(TOUCH ${files})
+        if(files) # Some groups are empty in a browser, and CMake before 3.30 refuses that.
+            file(TOUCH ${files})
+        endif()
     endforeach()
 endif()
 
