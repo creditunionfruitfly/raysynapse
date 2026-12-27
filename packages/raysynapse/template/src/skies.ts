@@ -14,7 +14,7 @@ export interface Sky extends SkyMood {
   readonly darkest?: number;
 }
 
-const { PI, asin, cos, exp, hypot, max, min, sin } = Math;
+const { PI, abs, asin, cos, exp, hypot, max, min, sin } = Math;
 /** From 0 to 1 without a jerk at either end. */
 const smooth = (x: number): number => { const at = min(1, max(0, x)); return at * at * (3 - 2 * at); };
 /** Degrees above the horizon, and around from -Z toward +X. */
@@ -135,14 +135,25 @@ export const skies = {
   },
 } satisfies Record<string, Sky>;
 
+type Direction = NonNullable<NonNullable<Sky['sky']>['sun']>;
+/** The height of a sun above the horizon in degrees. */
+const height = (sun: Direction): number => {
+  const [x, y, z] = 'x' in sun ? [sun.x, sun.y, sun.z] : sun;
+  return asin(y / hypot(x, y, z)) * 180 / PI;
+};
+/** How far the sun is on its way from night to day: 0 from 8 degrees below the horizon, 1 above it. A sky that names no sun has a high one. */
+const dawn = (sun: Direction = [0.45, 0.8, 0.4]): number => smooth(1 + height(sun) / 8);
+
 // A real night is a million times darker than a day, and any lamp of your game would outshine it. This makes it 3000 times
-// brighter, more and more while the sun goes from 4 to 14 degrees below the horizon.
+// brighter, more and more while the sun goes from 3 to 8 degrees below the horizon. There dusk is about as bright, so one
+// takes over from the other. The renderer lets `nightLight` in only from 6 to 13 degrees, and `late` makes up for that.
 function finish({ effects: { exposure, openSky } }: Renderer, stops: number, darkest: number): void {
   [exposure.compensation, exposure.minimum] = [stops, darkest];
-  const [x, y, z] = openSky.sun, part = smooth((-asin(y / hypot(x, y, z)) * 180 / PI - 4) / 10), times = 2 ** (11.5 * part);
+  const below = -height(openSky.sun), lift = smooth((below - 3) / 5), times = 2 ** (11.5 * lift);
+  const late = 1 + (1 / max(0.1, smooth((sin(below * PI / 180) - 0.1) / 0.13)) - 1) * lift;
   openSky.moonlight *= times;
   openSky.stars *= times;
-  openSky.look.nightLight *= times;
+  openSky.look.nightLight *= times * late;
 }
 
 /** Change to a sky while the game runs. */
@@ -164,5 +175,8 @@ export function blend(renderer: Renderer, from: Sky, to: Sky, t: number, tier: S
   const mix = (a: number, b: number): number => a + (b - a) * sky;
   renderer.effects.openSky.tier = tier;
   renderer.blendSky(from, to, sky, fall);
-  finish(renderer, mix(from.stops ?? 0, to.stops ?? 0), mix(from.darkest ?? -6, to.darkest ?? -6));
+  // Eyes that see at night go on doing so until dawn is bright enough. By time alone the last of a night would be black.
+  const night = dawn(from.sky?.sun), way = dawn(to.sky?.sun) - night, light = abs(way) > 0.01 ? min(1, max(0, (dawn(renderer.effects.openSky.sun) - night) / way)) : sky;
+  const [dark, bright] = [from.darkest ?? -6, to.darkest ?? -6];
+  finish(renderer, mix(from.stops ?? 0, to.stops ?? 0), dark + (bright - dark) * light);
 }

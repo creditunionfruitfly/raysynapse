@@ -222,6 +222,14 @@ inline constexpr std::array<Named, 17> all{{{"clear day", clearDay}, {"fair weat
     {"mist at dawn", [] { return mistAtDawn(); }}, {"dust", dust}, {"deep blue night", deepBlueNight}, {"moonlit clouds", moonlitClouds},
     {"high clouds at sunset", highCloudsAtSunset}, {"bright galaxy", brightGalaxy}, {"storm at dusk", stormAtDusk}}};
 
+// From 0 to 1 without a jerk at either end.
+inline float smooth(float x) {
+    x = std::clamp(x, 0.f, 1.f);
+    return x * x * (3 - 2 * x);
+}
+// How far the sun is on its way from night to day: 0 from 8 degrees below the horizon, 1 above it.
+inline float dawn(const render::OpenSky& sky) { return smooth(1 + glm::degrees(std::asin(glm::normalize(sky.sun).y)) / 8); }
+
 // From any of them to any other. Rain begins a little after the middle of the change and stops before its clouds are
 // gone. For a change that the player lives through, take 20 seconds or more and let the ground follow by itself:
 // ground = render::weather::settle(ground, now.weather, step).
@@ -236,16 +244,20 @@ inline State blend(const State& a, const State& b, float t) {
     s.weather = render::weather::blend(a.weather, b.weather, weather);
     s.ground = {std::lerp(a.ground.wetness, b.ground.wetness, weather), std::lerp(a.ground.puddles, b.ground.puddles, weather),
                 std::lerp(a.ground.snowWater, b.ground.snowWater, weather), std::lerp(a.ground.dustCover, b.ground.dustCover, weather)};
-    s.stops = std::lerp(a.stops, b.stops, sky), s.darkest = std::lerp(a.darkest, b.darkest, sky);
+    // Eyes that see at night go on doing so until dawn is bright enough. By time alone the last of a night would be black.
+    const float from = dawn(a.sky), way = dawn(b.sky) - from, light = std::abs(way) > .01f ? std::clamp((dawn(s.sky) - from) / way, 0.f, 1.f) : sky;
+    s.stops = std::lerp(a.stops, b.stops, sky), s.darkest = std::lerp(a.darkest, b.darkest, light);
     return s;
 }
 
 // A real night is a million times darker than a day: too dark for the meter, and any lamp of your game would outshine it.
-// This makes it 3000 times brighter, more and more while the sun goes from 4 to 14 degrees below the horizon.
+// This makes it 3000 times brighter, more and more while the sun goes from 3 to 8 degrees below the horizon. There dusk is
+// about as bright, so one takes over from the other. The renderer lets `nightLight` in only from 6 to 13 degrees, and
+// `late` makes up for that.
 inline void liftNight(render::OpenSky& sky) {
-    const float below = -glm::degrees(std::asin(glm::normalize(sky.sun).y)), x = std::clamp((below - 4) / 10, 0.f, 1.f);
-    const float times = std::exp2(11.5f * x * x * (3 - 2 * x));
-    sky.moonlight *= times, sky.stars *= times, sky.look.nightLight *= times;
+    const float up = glm::normalize(sky.sun).y, lift = smooth((-glm::degrees(std::asin(up)) - 3) / 5), times = std::exp2(11.5f * lift);
+    const float late = std::lerp(1.f, 1 / std::max(.1f, smooth((-up - .1f) / .13f)), lift);
+    sky.moonlight *= times, sky.stars *= times, sky.look.nightLight *= times * late;
 }
 
 // Gives a state to the effects of a frame. `seconds` is the time of your game: clouds change with it, and stand still

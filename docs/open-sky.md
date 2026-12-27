@@ -171,13 +171,13 @@ The sky draws rain in the distance. [Rain, snow and wet ground](rain-and-snow.md
 | `medium` | Worked out for each view, at a quarter of its pixels across and down | 4.5 ms more | 99 MB, 103 with a storm, up to 160 during a change of weather and for a minute after it |
 | `high` | More pixels, more steps, every ray in every frame. For a fast graphics card | 20 to 24 ms more | 175 MB, 182 with a storm, up to 298 during a change of weather and for a minute after it |
 
-Clouds take memory when you first ask for them. New ones in a clear sky take about a second to appear, and up to two after a jump in time or place. A [camera cut](cameras.md) has them at once, for one longer frame.
+Clouds take memory once you ask for them. New ones in a clear sky take about a second to appear, and up to two after a jump in time or place. A [camera cut](cameras.md) has them at once, for one longer frame.
 
 **A change of weather costs more, steady weather does not.** While clouds change, the sky draws two sets of them. That takes about 2.5 ms more on `low` and `medium`: for six seconds in a quick change, nearly all of one of a minute, half of one of five minutes. Without room for it, change the weather with `view.cut = true` while nobody sees the sky.
 
-On the processor the sky takes TBD ms a frame. `openSkyState().bytes` is the memory of your own setup.
+On the processor the sky takes 0.2 ms a frame in a browser, 0.6 with clouds, 0.8 while they change. `openSkyState().bytes` is the memory of your setup.
 
-On Windows the sky adds a variant of each camera program. The starter grows by about 120 programs or 11 MB, 8 MB packed, and a full build takes about 80 seconds longer on four cores.
+On Windows the sky adds a variant of each camera program: 120 or 11 MB in the starter. A full build takes 80 seconds longer on four cores.
 
 ## Limits
 

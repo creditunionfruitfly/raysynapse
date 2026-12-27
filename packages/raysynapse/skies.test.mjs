@@ -40,6 +40,34 @@ test('a sky replaces the one before it, and only a night is lifted', () => {
   assert.deepEqual([sky.tier, sky.moonlight, sky.stars, sky.look.nightLight, renderer.effects.exposure.compensation], ['high', times, 6 * times, 3 * times, 0]);
 });
 
+test('the eyes of a night stay until dawn is bright enough, and its light stays until then', () => {
+  const renderer = { effects: { exposure: {}, openSky: {} }, blendSky: () => {} };
+  // What a change shows while the sun stands so high.
+  const at = (from, to, t, height) => {
+    renderer.effects.openSky = { sun: toward(height, 80), moonlight: 1, stars: 1, look: { nightLight: 1 } };
+    blend(renderer, skies[from], skies[to], t);
+    return [renderer.effects.exposure.minimum, renderer.effects.openSky.look.nightLight, renderer.effects.openSky.stars];
+  };
+  const times = 2 ** 11.5, near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6 * Math.abs(b), `${a} and ${b}`);
+  for (const [from, to, share] of [['deepBlueNight', 'clearDay', (t) => t], ['clearDay', 'deepBlueNight', (t) => 1 - t]]) {
+    near(at(from, to, share(0.3), -14)[0], -9.1);
+    near(at(from, to, share(0.36), -8)[0], -9.1);
+    near(at(from, to, share(0.5), 4)[0], -6);
+    near(at(from, to, share(0.36), -8)[2], times);
+  }
+  // The renderer lets the light of the night in from 6 to 13 degrees. With that it does not fall below a half before dusk is as bright.
+  const letsIn = (height) => { const x = Math.min(1, Math.max(0, (Math.sin(-height * Math.PI / 180) - 0.1) / 0.13)); return x * x * (3 - 2 * x); };
+  for (let height = -40; height <= -7.5; height += 0.5) assert.ok(at('deepBlueNight', 'clearDay', 0.3, height)[1] * letsIn(height) > times / 2, `at ${height} degrees`);
+  // Between two nights time decides, and by day nothing is lifted.
+  near(at('deepBlueNight', 'moonlitClouds', 0.5, -40)[0], -7.45);
+  assert.deepEqual(at('clearDay', 'fairWeather', 0.5, 45), [-6, 1, 1]);
+  blend(renderer, {}, skies.clearDay, 0.5); // A sky of a game may leave out everything.
+  blend(renderer, { sky: { sun: { x: 0, y: -1, z: 0 } }, darkest: -9 }, skies.clearDay, 0.5); // Or write a direction like this.
+  near(renderer.effects.exposure.minimum, -6);
+  // The numbers are those of skies.hpp.
+  for (const text of ['glm::normalize(sky.sun).y)) / 8)', '- 3) / 5), times = std::exp2(11.5f * lift)', 'std::max(.1f, smooth((-up - .1f) / .13f))']) assert.ok(source.includes(text), text);
+});
+
 test('rain begins after the middle of a change and stops before its clouds are gone, as in skies.hpp', () => {
   const smooth = (x) => x * x * (3 - 2 * x), calls = [];
   const renderer = { effects: { exposure: {}, openSky: { sun: [0, 1, 0], moonlight: 1, stars: 1, look: { nightLight: 1 } } }, blendSky: (...given) => calls.push(given) };

@@ -2,6 +2,28 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## No black moment between night and day
+
+27 December 2026 · [Open sky](open-sky.md) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** A change from night to day, or back, went through a black sky in the starter, whether it took 5, 20 or 60 seconds. Now the night stays as it is until dawn is as bright. The starters in C++ and TypeScript have the same repair.
+
+Mean brightness of the sky at its darkest in a change, of 255, at `medium`. The night at rest has 45, the one with the galaxy 17.
+
+| Change | Before, 20 s | Before, 60 s | After, 20 s | After, 60 s |
+|---|---:|---:|---:|---:|
+| Deep blue night to clear day | 1.5 | 1.5 | 31 | 32 |
+| Bright galaxy to clear day | 0.8 | 0.8 | 17 | 17 |
+| Clear day to deep blue night | 1.5 | 1.5 | 31 | 31 |
+
+The sky stays under four fifths of the night for 0.2 seconds of 20, and for 0.5 of 60, where it was 4.5 and 13.
+
+**Why it was black.** The limit of the exposure went over with the time of the change, so a night got darker from the first second. The light that the starter adds to a night was gone 4 degrees below the horizon and mostly gone at 9, where dusk is still darker than that night. And the renderer lets `nightLight` in only from 6 to 13 degrees. Now the limit follows the sun from 8 degrees below the horizon up to it, the added light goes between 8 and 3 degrees, and what the renderer holds back is made up for.
+
+**Checks.** All 17 skies at rest get the same numbers as before, and every change between two of them begins and ends on theirs.
+
+**Still open.** Moonlit clouds to fair weather in 20 seconds falls from 74 to 4 of 255 for a moment, where it was 0. The moon has set before dawn, and this sky keeps the exposure from going as far as in other nights. Direct3D 12 was not drawn.
+
 ## Clouds that cost less, and weather that changes without a jump
 
 27 December 2026 · [Open sky](open-sky.md) · [How it works](engineering/how-it-works.md) · Chromium WebGPU · MacBook Air M5
@@ -56,6 +78,14 @@ How long that lasts, at 60 frames a second, worked out on the processor for thre
 | 1 minute | 13 s | 36 to 38 s |
 | 5 minutes | 33 to 48 s | 100 to 140 s |
 | 20 minutes | 51 to 104 s | 148 to 302 s |
+
+What the sky takes on the processor, in ms a frame. In the browser it is the time of its own calls in the page, 300 frames each, the middle of three rounds on a busy machine. The browser's own work with these commands is not in it. In C++ it is the choice of all work of a frame without its recording. A change is the first five seconds of one from fair weather to a storm in 20.
+
+| Sky | Browser, `medium` | Browser, `low` | C++, `medium` | C++, `low` |
+|---|---:|---:|---:|---:|
+| Clear | 0.16 | 0.15 | 0.01 | 0.01 |
+| Fair weather | 0.55 | 0.53 | 0.02 | 0.02 |
+| In a change | 0.75 | 0.71 | 0.09 | 0.07 |
 
 Memory of the sky at 1920 × 1080, in MB, read from a running player.
 
