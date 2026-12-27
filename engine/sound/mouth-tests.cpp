@@ -318,7 +318,8 @@ void cost() {
     while (reader.next(mouth))
         used += mouth.shapes[0];
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    check(allocations == before, "No memory is taken while it reads: " + std::to_string(allocations - before));
+    const auto taken = allocations - before; // Counted first, because the text of the check takes memory itself.
+    check(taken == 0, "No memory is taken while it reads: " + std::to_string(taken));
     std::printf("100 s of sound in %.3f s, %.2f%% of a core. Behind by %.0f ms. (%.0f)\n", seconds, seconds, double(reader.behind()) * 1000, double(used));
 #ifdef NDEBUG
     check(seconds < 3, "It is quick: " + std::to_string(seconds) + " s");
