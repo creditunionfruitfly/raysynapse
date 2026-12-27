@@ -88,6 +88,8 @@ void csCloudNoise(uint3 id:SV_DispatchThreadID) {
 #elif defined(NOISE_LEVEL)
 [numthreads(4,4,4)]
 void csCloudNoiseLevel(uint3 id:SV_DispatchThreadID) { // The mean of eight. The level below repeats, so nothing is lost at the border.
+    // The group is wider than the level of two texels. Its rows would land in the next slice, over what others write there.
+    if(any(id.yz>=uint(tiles.size.w))) return;
     float2 v[4]; float n=float(tiles.size.w);
     [unroll] for(int i=0;i<4;++i) v[i]=cloudNoise.SampleLevel(wrap,(float3(4u*id.x+uint(i),id.yz)+.5)/n,0);
     noiseStore(id,v);

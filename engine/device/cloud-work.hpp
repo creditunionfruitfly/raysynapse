@@ -276,6 +276,7 @@ class CloudWork {
             for (auto& each : views)
                 each.rays = {};
         }
+        // This one, "No storm" and "No map of clouds" are never written. They rely on a new image being zero.
         items[CLOUD_NOTHING] = {"No picture", SkyShape::flat, SkyFormat::half4, {1, 1, 1}};
         items[CLOUD_SKYLIGHT] = {"Light around clouds", SkyShape::numbers, SkyFormat::half4, {27 * 16, 1, 1}};
         items[CLOUD_SHADOW] = {"Cloud shadow", SkyShape::numbers, SkyFormat::half4, {unsigned(cloudShadowBytes), 1, 1}};
