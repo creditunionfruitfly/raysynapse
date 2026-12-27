@@ -90,7 +90,7 @@ if (sounds.state().status == sound::Status::blocked)
 - **Processor.** The mix runs beside the game, never in your frame. 64 sounds take less than 0.1 ms of every 21 ms, or 0.15 ms with changed pitch. The browser takes up to a half more.
 - **Memory.** A second of stereo takes 192 kB, whatever the size of the file. Files over 20 seconds stay compressed and are [read while they play](music.md#cost). `Config::memory` allows 128 MB.
 - **Delay.** About 20 to 30 ms from `play` to the speakers, and one frame.
-- **Download.** About 160 kB in the browser, 30 kB of it to [read mouth shapes](speech.md).
+- **Download.** About 130 kB in the browser. A game that [moves mouths](speech.md) downloads 40 kB more.
 
 ## Limits
 
