@@ -111,7 +111,7 @@ On a dry day a browser draws nothing extra, and with Direct3D 12 ground that fil
 | Wet ground | 1 to 1.5 ms | up to 2 ms | An empty `fx.groundWater` |
 | What it mirrors | 4.5 ms | 3.5 to 4.5 ms | `Quality::screenReflections = false`, and a wet street mirrors the sky alone |
 
-The columns are the tier of the [sky](open-sky.md), with [reflections](reflections.md) at medium quality. The map of what is sheltered is too small to measure here. Without reflections damp ground takes about 1.5 ms, a downpour 4 ms and snow 3.5 ms. Low takes about 2 ms.
+The columns are the tier of the [sky](open-sky.md), with [reflections](reflections.md) at medium quality. The map of what is sheltered takes 1.2 ms in the frame that draws it. Without reflections damp ground takes about 1.5 ms, a downpour 4 ms and snow 3.5 ms. Low takes about 2 ms.
 
 Keep reflections at `ReflectionQuality::medium` in wet weather. Wet ground then takes one ray for four pixels, and fine glitter on wet asphalt can flicker a little when nothing moves. `ReflectionQuality::high` traces every pixel there, for about 5 ms more and a difference that is hard to see. Choose it for stills and strong graphics cards.
 

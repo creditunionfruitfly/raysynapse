@@ -39,7 +39,7 @@ pipeline.draw(view, light, fx);
 
 The sky sets `Lighting::direction` and `Lighting::radiance` for the picture, so yours no longer count. Read them from `pipeline.openSkyState().light`. `sky.sunlight` is the strength of the sun above the air, in the unit of your lamps. Use [automatic exposure](exposure.md) for a day that turns to night.
 
-The first 20 to 40 frames have no clouds, so the sun shines unshaded even in rain. Like the starters, draw them behind your loading screen while `pipeline.openSkyState().cloudsComing` is true, for two seconds at most.
+The first 20 to 40 frames have no clouds, so the sun shines unshaded even in rain. Draw them behind your loading screen while `pipeline.openSkyState().cloudsComing` is true, for two seconds at most.
 
 ### Set the hour
 
@@ -126,7 +126,7 @@ sky.clouds.storms[0] = {.x = 0, .z = -20000, .radius = 5000, .age = .5f, .rain =
 
 A `radius` of 5000 or more reads as a storm from 15 km away. Turn `clouds.wind` across your view to see its whole anvil, and keep `cover` low. Move `x` and `z` with the drift and let `age` run from 0 to 1 over its life. A low sun behind the camera adds a rainbow.
 
-To end it, blend from it to the calm sky. The first blend run backwards would take the anvil before the tower.
+To end it, blend from it to the calm sky. Do not run the first blend backwards.
 
 For its thunder, call this once a frame.
 
@@ -142,7 +142,7 @@ for (const auto& clap : render::thunder(storm, camera.eye, sky.time - step, sky.
 
 ### Shape the lightning
 
-`sky.lightning` says how flashes look. Its defaults are natural, and nothing costs more.
+`sky.lightning` says how flashes look. Its defaults are natural.
 
 ```cpp
 sky.lightning = {.color = {1, .5f, 2}, .bolts = .6f, .branches = 2}; // Violet, many bolts, richly forked.
@@ -166,22 +166,22 @@ sky.lightning = {.color = {1, .5f, 2}, .bolts = .6f, .branches = 2}; // Violet, 
 
 ## Cost
 
-| Tier | Clouds | GPU time at 1080p on a small laptop | Memory at 1080p |
+| Tier | Clouds | GPU time at 1080p on a MacBook Air M5 | Memory at 1080p |
 |---|---|---|---|
 | Any | None, a clear sky | 1 ms | 8 MB. At night 10, 13 or 17 by tier |
-| `low` | Worked out for each view, at an eighth of its pixels across and down, with long steps. For phones and small laptops | 4 ms more | 42 MB, 44 with a storm, up to 68 during a change of weather and for ten seconds after it |
-| `medium` | Worked out for each view, at a quarter of its pixels across and down | 4.5 ms more | 99 MB, 103 with a storm, up to 160 during a change of weather and for a minute after it |
-| `high` | More pixels, more steps, every ray in every frame. For a fast graphics card | 20 to 24 ms more | 175 MB, 182 with a storm, up to 298 during a change of weather and for a minute after it |
+| `low` | Worked out for each view, at an eighth of its pixels across and down, with long steps. For phones and small laptops | 2 to 3 ms more | 42 MB, 44 with a storm, up to 68 during a change of weather and for ten seconds after it |
+| `medium` | Worked out for each view, at a quarter of its pixels across and down | 4 to 5 ms more | 99 MB, 103 with a storm, up to 160 during a change of weather and for a minute after it |
+| `high` | More pixels, more steps, every ray in every frame. For a fast graphics card | 17 to 23 ms more | 175 MB, 182 with a storm, up to 298 during a change of weather and for a minute after it |
 
 New clouds in a clear sky take about a second to appear, and up to two after a jump in time or place. A [camera cut](cameras.md) has them at once, for one longer frame.
 
-**A change of weather costs more, steady weather does not.** While clouds change, the sky draws two sets of them. That takes about 2.5 ms more on `low` and `medium`: for six seconds in a quick change, nearly all of one of a minute, half of one of five minutes. Without room for it, change the weather with `view.cut = true` while nobody sees the sky.
+**A change of weather costs more, steady weather does not.** While clouds change, the sky draws two sets of them. That takes 2.5 ms more on `low` and `medium`: for six seconds in a quick change, nearly all of one of a minute, half of one of five minutes. Without room for it, change the weather with `view.cut = true` while nobody sees the sky.
 
 On the processor the sky takes 0.2 ms a frame in a browser, 0.6 with clouds, 0.8 while they change. `openSkyState().bytes` is the memory of your setup.
 
-On Windows the sky adds a variant of each camera program: 120 or 11 MB in the starter. A full build takes 80 seconds longer on four cores.
+On Windows the sky adds a variant of each camera program: 120 or 11 MB in the starter. A full build takes 80 seconds longer on four cores. With weather, a large shader of your own compiles up to a quarter longer.
 
-Lightning costs a browser about 1.4 ms on `low` and `medium` while a bolt burns, and nothing with `flashes = 0`. On Windows it is an estimated 0.2 ms in every frame.
+Lightning costs a browser 1.4 ms on `low` and `medium` while a bolt burns, and nothing with `flashes = 0`. On Windows an estimated 0.2 ms in every frame.
 
 ## Limits
 
@@ -202,7 +202,7 @@ Lightning costs a browser about 1.4 ms on `low` and `medium` while a bolt burns,
 - **`Quality::openSky requires Quality::photometric and Tracing::raster`.** Set `q.photometric = true` and leave `q.tracing` alone.
 - **`Quality::openSky draws the sky itself. Leave out Quality::sky`.**
 - **Effects::openSky is refused.** Set `q.openSky = true` before the pipeline is created.
-- **`Missing shader open-sky-...`.** Call `engine_stage_open_sky(game)`, then rebuild and relink the player.
+- **`Missing shader open-sky-...`.** Call `engine_stage_open_sky(game)`, then rebuild.
 - **`SkyClouds::cover must be in [0, 1]`** and messages like it name the field and its range. The last good frame stays until you correct it. `render::blend needs a share in [0, 1]` asks you to clamp `t`.
 - **The picture is white or black.** Turn on [automatic exposure](exposure.md), or set `sky.sunlight` to the strength of your old sun.
 - **Clouds jump when the wind changes.** Add small steps to `driftX` and `driftZ`.

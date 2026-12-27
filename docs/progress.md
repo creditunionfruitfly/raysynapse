@@ -85,6 +85,29 @@ What clouds cost at rest, 1920 × 1080, over a meadow with mountains, in ms. A t
 
 `high` traces every ray in every frame: 18 to 22 ms for the rays and 20 to 24 added to a frame, in an earlier and less quiet run. It is not for this machine.
 
+**On a quiet machine.** A second run had the graphics card to itself, with a load of 1.3 to 1.8 on ten cores. Five frames were sent one behind the other, so that the card kept its clock, and the time in which it was busy was shared by five. The ground and balls of the picture check with nothing but the sky, 1920 × 1080, the middle of three rounds, in ms a frame. Without a sky it is 1.3. A clear sky is drawn alike at every tier and takes 2.2.
+
+| Tier | Fair | Closed layer | Storm | Clouds add |
+|---|---:|---:|---:|---:|
+| `low` | 4.6 | 4.3 | 5.1 | **2.1 to 2.9** |
+| `medium` | 6.3 | 6.0 | 7.2 | **3.8 to 5.0** |
+| `high` | 19.1 | 19.4 | 25.1 | **17 to 23** |
+
+The [guide](open-sky.md#cost) uses these. Single rounds were off by up to 3 ms, one of a closed layer at `medium` and some of a clear sky.
+
+A camera cut works out light, shade and the picture of the whole sky in one frame. With the sun somewhere else after the cut that takes 17 to 26 ms at `medium` over two evenings of three rounds, where 33 were allowed, 18 to 21 at `low`, and 27 to 28 at `high`, where 50 were. With the same light it takes 7 to 10 at `medium`.
+
+The maps of light and shade in clouds take 32 looks along each way. With 24 a frame in play took 0.0 to 0.1 ms less, and the frame of a cut nothing that shows. It stays at 32.
+
+**A large shader of your own.** The largest one that a game can build, 281 KB and 188 without `LOBES`, compiled for the first time in Chromium with every part on, two rounds of five turns, the middle in ms. The limit was a fifth longer than before the sky.
+
+| | Before the sky | Now, no sky | Clear sky | Sky and weather | With a flash |
+|---|---:|---:|---:|---:|---:|
+| With lobes | 2013, 1861 | 1780, 1858 | 1851, 2009 | 2033, 2195 | 2050, 2203 |
+| Without lobes | 1040, 1066 | 1017, 1069 | 1121, 1179 | **1277, 1334** | 1296, 1337 |
+
+Without a sky nothing changes. With lobes a sky and weather take up to 18% longer. Without them it is 23 and 25%, so **that limit is missed**, by about 0.05 seconds. An earlier check of the same limit had loaded the text without the code of the sky and proved nothing for a game that has one.
+
 A change from fair weather to a storm in 5 seconds, 1920 × 1080, the time in which the graphics card was busy at all, in ms, half of the frames below it.
 
 | | At rest | Makes the next clouds | Middle of the mix | Right after |
@@ -187,7 +210,7 @@ A white plate under a sky, one half solid and one half a blended material with n
 
 **The largest surface shader of a game.** A shader of the game with lobes, shadow pages, probes, screen reflections, ambient occlusion and contact shadows, which reads what is behind it, was drawn in a downpour. Blended and solid gave the same light, and both came within 2 % of a stock material beside them, dry and wet. It also drew with fog, and with fire volumes and four samples. A processor instead of a graphics card compiled the program in 6 seconds, but showed no picture within the 170 seconds that it was given.
 
-**Not checked.** The cost of a frame with much glass.
+**Cost.** A pane over the whole picture, 1920 × 1080 at `medium`, before and after in turns on a quiet machine. Under a sky the pass that blends took 28.0 and 28.2 ms, clouds in front of it and waiting included, so nothing that shows. In rain of 10 mm an hour it took 8.6 and 10.8 ms: 2.2 ms for the drops and the wet that such a pane did not show before.
 
 ## A black strip on land 400 km wide
 
@@ -664,7 +687,7 @@ At high the pairs differ too much to tell. The computer was busy before and afte
 
 No part is clearly above 2 ms. The map of roofs costs nothing that can be measured. With reflections at medium quality, rain at high takes 10.0 and 9.5 ms, and without them 5.7 and 6.1 ms. Times of single passes do not answer this on this chip, since a pass also counts the time it waits for others.
 
-The drops of 10 mm/h took 0.35, 0.63, 0.90 and 1.43 ms in four runs, and those of 50 mm/h 0.77 and 1.10 ms. The aim of 0.6 ms at 10 mm/h is not proven. A dry day against a pipeline without weather gave 38.2 and 38.0 ms with a spread of 10 ms and more, which decides nothing. That a dry day is free rests on the code: such a frame has no pass for drops or shelter and uses the same camera programs.
+The drops of 10 mm/h took 0.35, 0.63, 0.90 and 1.43 ms in four runs, and those of 50 mm/h 0.77 and 1.10 ms. The aim of 0.6 ms at 10 mm/h is not proven. A dry day against a pipeline without weather gave 38.2 and 38.0 ms with a spread of 10 ms and more, which decides nothing. That a dry day is free rests on the code: such a frame has no pass for drops or shelter and uses the same camera programs. On a quiet machine the map of what is sheltered took 1.2 ms in the frame that draws it, at `medium` as at `high`. A walk draws it every 8 metres.
 
 **What the pictures found.** Snow that hung over the edge of a roof gave blocks and spikes in four versions and was left out. Puddles stood on hills and lawns. Slopes and ground with the colour of leaves or straw now carry none. A meadow of straw looked like snow from a hill until then, since water on it mirrored the bright clouds.
 
