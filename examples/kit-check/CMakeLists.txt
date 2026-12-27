@@ -136,7 +136,7 @@ endif()
 engine_stage_diffuse_grid(kit-check)
 engine_stage_baked_light(kit-check) # kit-check --baked.
 if(MSVC)
-    target_compile_options(kit-check PRIVATE /W4 /utf-8)
+    target_compile_options(kit-check PRIVATE /W4 /utf-8 /bigobj)
 endif()
 # The lobe check's GPU skinning steps pose the starter robot (requires pnpm install).
 find_program(KIT_CHECK_NODE node REQUIRED NO_CMAKE_FIND_ROOT_PATH)
