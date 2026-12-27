@@ -68,7 +68,14 @@ const windows = {
   panes: [`${solid} yard=1 land=.8 sun=35 clouds=.6 tier=2 x=300 z=300 y=60 fov=60 panes=3 frames=8`, 'checked'], // Plates far away, half of each blends.
   'wet-panes': [`${solid} sun=35 clouds=.6 rain=10 wet=1 x=62 y=3 z=20 pitch=-70 fov=50 mirrors=0 ao=0 frames=8`, 'checked', 'weather'], // And one in the rain.
   wet: [`width=480 height=270 nosky=1 ambient=.3 sunlight=1 rain=10 wet=1 puddles=.6 mirrors=0 ao=0 frames=3`, 'checked', 'weather'],
+  // Models that the engine draws in clusters and hides behind others, while the camera turns.
+  clusters: [`width=480 height=270 ev=-.7 lobes=0 sun=35 clouds=.5 cirrus=.3 tier=2 weather=1 rain=10 knobs=24 y=3 pitch=2 yaw=-24 yaw-step=2 frames=20 rests=12`, 'checked'],
+  // Two views beside the window, drawn before it. Haze and rain come in play, and the window is larger for three frames.
+  targets: [`width=512 height=120 ev=-.7 targets=1 probes=1 lobes=0 yard=1 rooms=1 land=.8 sun=35 clouds=.5 cirrus=.3 tier=2 x=40 z=-33 y=1.7 weather=1 closed=0 wet=0 puddles=0 fog=1 fog-density=.002 fog-from=3 rain=8 rain-from=5 turn=2 turn-at=8 turn-back=3 to-width=640 to-height=144 frames=30`, 'checked'],
 };
+// The same once more with other settings, which must give the same picture.
+const twins = { clusters: 'clusters=0', targets: 'targets=0' };
+const change = (settings, changes) => [...settings.split(' ').filter((each) => !changes.some((one) => one.split('=')[0] === each.split('=')[0])), ...changes].join(' ');
 // For a real card, by name only. WARP of the runner takes minutes for the program that has lobes and shadow pages and
 // draws glass black or white and cloth grey (26 December 2026). An RTX 4090 draws the same files right in a second.
 const cards = {
@@ -138,7 +145,35 @@ const struck = ({ width, data }) => Object.entries({ 'the sky': [230, 20, 270, 6
   const now = sum / (right - left) / (bottom - top);
   return now > least && now < most ? [] : [`${part} has a brightness of ${now.toFixed(1)} in a flash (${least} to ${most})`];
 });
+// Blocks of 8 by 8 pixels of two pictures, from a corner of each: the mean and the largest step between them, of 255.
+const apart = (a, [ax, ay], b, [bx, by], width, height) => {
+  let sum = 0, most = 0, count = 0;
+  for (let v = 0; v + 8 <= height; v += 8) for (let u = 0; u + 8 <= width; u += 8) {
+    let step = 0;
+    for (let y = v; y < v + 8; ++y) for (let x = u; x < u + 8; ++x) step += luma(a.data.subarray(4 * ((ay + y) * a.width + ax + x))) - luma(b.data.subarray(4 * ((by + y) * b.width + bx + x)));
+    sum += Math.abs(step) / 64, most = Math.max(most, Math.abs(step) / 64), ++count;
+  }
+  return { mean: sum / count, most };
+};
+const differs = (what, { mean, most }, limits) => mean < limits[0] && most < limits[1] ? [] : [`${what} differs by ${mean.toFixed(2)} of 255 and by up to ${most.toFixed(1)} (${limits.join(' and ')})`];
+// The HUD lays both views over the left half of the window. The first stands where the window does and is half as wide, so between a
+// quarter and a half of the width it shows what the window shows a quarter further to the right.
+const besides = (picture, state, alone) => {
+  const { width, height } = picture, quarter = width / 4;
+  return [
+    ...differs('the window beside two views', apart(picture, [2 * quarter, 0], alone, [2 * quarter, 0], 2 * quarter, height), [.5, 3]),
+    ...differs('a view from the same place', apart(picture, [quarter, 0], picture, [2 * quarter, 0], quarter, height), [1, 6]),
+    !(state.history < 20) && `the size of the window did not change, its history has ${state.history} frames`, !state.sheltered && 'the roof keeps no rain off', !(state.drops > 1000) && `${state.drops} drops fall`,
+  ].filter(Boolean);
+};
+const clustered = (picture, state, levels) => [
+  ...differs('what clusters draw', apart(picture, [0, 0], levels, [0, 0], picture.width, picture.height), [.5, 6]),
+  !state.clustered && `no clusters: ${state.why}`, !(state.draws > 11 && state.clusters > 500) && `${state.draws} models have ${state.clusters} clusters`,
+  !state.hides && `nothing hides behind others: ${state.whyNot}`, !state.sheltered && 'nothing keeps the rain off',
+  'browser' in state && !state.skipped && 'no frame did without a second look',
+].filter(Boolean);
 const wrong = {
+  clusters: clustered, targets: besides,
   panes: beside([['at 400 m', 146, 102, 122], ['at 1500 m', 240, 102, 122], ['at 5000 m', 334, 102, 122]]), 'wet-panes': wetPlate, strike: struck,
   bounce: even, grid: even, patches: even,
   turning: (picture) => { const { dots, share } = marks(picture); return [dots > 9 && `${dots} dots`, !(share > .5) && `the pattern that hides steps is not in it (${share.toFixed(2)})`].filter(Boolean); },
@@ -225,9 +260,9 @@ async function onWindows(players, out, ...names) {
   const waiting = names.length ? names : Object.keys(windows), failed = [], began = Date.now(), end = began + 1500000;
   const draw = async (order) => {
     const [shot, way = ''] = order.split(':'), ways = way.split('+'), name = order.replace(/[^\w.-]/g, '-'), one = ways.includes('one'), traced = ways.includes('traced');
-    const [usual, how, player = 'open-sky'] = windows[shot] ?? cards[shot], changes = ways.filter((each) => each.includes('=')), settings = [...usual.split(' ').filter((each) => !changes.some((change) => change.split('=')[0] === each.split('=')[0])), ...changes].join(' ');
+    const [usual, how, player = 'open-sky'] = windows[shot] ?? cards[shot], settings = change(usual, ways.filter((each) => each.includes('=')));
     const folder = join(out, name), list = join(out, `${name}.txt`), parts = [], began = Date.now();
-    writeFileSync(list, `${name} | ${settings}\n`);
+    writeFileSync(list, `${name} | ${settings}\n${twins[shot] ? `${name}-twin | ${change(settings, [twins[shot]])}\n` : ''}`);
     const code = await new Promise((done, fail) => {
       const child = spawn(resolve(players, `${player}-player`, `kit-check-${player}.exe`), [folder, list, ...((windows[shot] && !ways.includes('card')) || ways.includes('software') ? ['--software'] : []), ...((how || way) && !ways.includes('bare') ? ['--debug'] : []), ...(traced ? ['--trace'] : [])],
                           { windowsHide: true, timeout: Math.max(1000, Math.min(300000, end - Date.now())) });
@@ -241,10 +276,11 @@ async function onWindows(players, out, ...names) {
     for (const line of new Set(output.split('\n').filter((text) => /D3D12 \[\d+\]/.test(text)))) found.push(line.trim());
     if (/^fault /m.test(output)) found.push(...output.split('\n').filter((text) => /^fault |^ {2}(ax|r8|code) /.test(text)).slice(0, 12));
     try {
-      const drawn = PNG.sync.read(readFileSync(join(folder, `${name}.png`))), picture = lookAt(drawn);
-      found.push(...wrong[shot]?.(drawn) ?? []);
-      if ((picture.colours < 1000 && ![even, wetPlate].includes(wrong[shot])) || picture.brightness < 3 || picture.brightness > 95) found.push(`it has ${picture.colours} colours and a brightness of ${picture.brightness}%`);
-    } catch { found.push('it was not drawn'); }
+      const drawn = PNG.sync.read(readFileSync(join(folder, `${name}.png`))), picture = lookAt(drawn), twin = twins[shot] && PNG.sync.read(readFileSync(join(folder, `${name}-twin.png`)));
+      const line = twin && readFileSync(join(folder, 'states.txt'), 'utf8').split('\n').find((each) => each.startsWith(`${name} `));
+      found.push(...wrong[shot]?.(drawn, line && JSON.parse(line.slice(line.indexOf('{'))), twin) ?? []);
+      if ((picture.colours < 1000 && ![even, wetPlate, besides].includes(wrong[shot])) || picture.brightness < 3 || picture.brightness > 95) found.push(`it has ${picture.colours} colours and a brightness of ${picture.brightness}%`);
+    } catch (error) { found.push(`it was not drawn: ${error.message}`); }
     console.log(`${found.length ? 'FAILED' : 'ok'}  sky on Windows, ${name}, ${Math.round((Date.now() - began) / 1000)} s`);
     for (const line of new Set(found)) console.log(`  ${line.slice(0, 1500)}`);
     if (found.length) failed.push(name);
@@ -521,11 +557,15 @@ else if (way === '--web' && rest.length > 2) {
   mkdirSync(out);
   const all = { ...off, ...Object.fromEntries(Object.entries({ ...windows, ...cards }).map(([name, [settings]]) => [name, settings])) };
   const bad = [];
-  for (const name of names) await visit(player, async (page) => {
-    const { state, picture } = await shoot(page, all[name], join(out, `${name}.png`)), found = wrong[name]?.(picture) ?? [];
-    console.log(name, JSON.stringify(state));
-    bad.push(...found.map((text) => `${name}: ${text}`));
-  });
+  for (const name of names) {
+    let twin;
+    if (twins[name]) await visit(player, async (page) => { twin = (await shoot(page, change(all[name], [twins[name]]), join(out, `${name}-twin.png`))).picture; });
+    await visit(player, async (page) => {
+      const { state, picture } = await shoot(page, all[name], join(out, `${name}.png`)), found = wrong[name]?.(picture, { ...state, browser: true }, twin) ?? [];
+      console.log(name, JSON.stringify(state));
+      bad.push(...found.map((text) => `${name}: ${text}`));
+    });
+  }
   assert.equal(bad.length, 0, bad.join(', '));
 } else {
   console.error('Usage: node open-sky.mjs --off <player> <player of the engine before> <new folder> | --web <player> <new folder> <name>... | --light <player> [<name>...] | --deck <player> | --windows <folder of the players> <new folder> [<name>...] | --rooms <folder of the players> <new folder> | --rays <folder of the players> <new folder> [--software]');

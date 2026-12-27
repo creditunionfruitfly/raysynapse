@@ -282,7 +282,13 @@ if(NOT KIT_CHECK_RECORD_INPUTS AND NOT KIT_CHECK_TEMPORAL_CEILING AND NOT KIT_CH
     if(MSVC)
         target_compile_options(kit-check-open-sky PRIVATE /W4 /utf-8)
     endif()
-    if(EMSCRIPTEN)
+    add_dependencies(kit-check-open-sky kit-check-clusters)
+    set_property(TARGET kit-check-open-sky APPEND PROPERTY LINK_DEPENDS "${clusters}/knob.pack")
+    if(NOT EMSCRIPTEN)
+        add_custom_command(TARGET kit-check-open-sky POST_BUILD COMMAND "${CMAKE_COMMAND}" -E make_directory "${skyFolder}/models"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${clusters}/knob.pack" "${skyFolder}/models/knob.pack" VERBATIM)
+    else()
+        target_link_options(kit-check-open-sky PRIVATE "SHELL:--preload-file \"${clusters}/knob.pack@/models/knob.pack\"")
         target_link_options(kit-check-open-sky PRIVATE -sALLOW_MEMORY_GROWTH=1 -sENVIRONMENT=web -sNO_EXIT_RUNTIME=1 -sMODULARIZE=1
             -sEXPORT_ES6=1 --no-entry "-sEXPORTED_RUNTIME_METHODS=UTF8ToString,ccall")
         configure_file(open-sky.html "${skyFolder}/index.html" COPYONLY)

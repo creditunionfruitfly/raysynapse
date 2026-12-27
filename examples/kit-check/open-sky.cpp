@@ -13,6 +13,8 @@
 #include <engine/render/primitives.hpp>
 #include "land.hpp"
 #ifdef KIT_CHECK_OPEN_SKY
+#include <engine/render/weather-sky.hpp>
+#include <engine/stage/stage.hpp>
 #include "../starter/template/skies.hpp"
 #endif
 #include <algorithm>
@@ -59,24 +61,33 @@ struct Settings {
 
 // What the pipeline is built with. Everything else changes from frame to frame.
 constexpr std::array reserved{"width", "height", "samples", "reversed", "scale", "fog", "volumes", "ao", "contact", "probes", "mirrors", "planes",
-                              "lobes", "cutouts", "joint", "motion", "patches", "cascades", "output", "baked", "nosky", "plain", "rare", "alternate", "pages", "targets", "outlines", "yard", "panes", "rooms", "cloth", "seeing", "mountains", "wires", "weather", "card", "rays", "second"};
+                              "lobes", "cutouts", "joint", "motion", "patches", "cascades", "output", "baked", "nosky", "plain", "rare", "alternate", "pages", "targets", "outlines", "yard", "panes", "rooms", "cloth", "seeing", "mountains", "wires", "weather", "card", "rays", "second",
+                              "knobs", "clusters", "track"};
 
 struct Check {
-    fs::path shaders;
+    fs::path shaders, models;
     bool debug = false, software = false, trace = false, landed = false;
     float card = 0, panes = 0;
     render::Scene scene;
     materials::Environment light = materials::bakeEnvironment(64, 32, std::vector<glm::vec3>(64 * 32, {.42f, .48f, .58f}), 32, 64);
     gpu::ReflectionPlane floor{{0, .06f, 6}, {0, 1, 0}, {1, 0, 0}, {5, 5}, .5f};
     std::unique_ptr<gpu::Pipeline> pipeline;
+#ifdef KIT_CHECK_OPEN_SKY
+    std::unique_ptr<stage::Stage> place; // With `knobs`, which come from a file.
+#endif
     std::string made;
     unsigned width = 960, height = 540;
     std::string said;
+    // `targets=1`: two views beside the window, drawn before it, and the HUD lays them over its left half. The first is half as wide
+    // as the window and stands in the same place, so it shows the middle half of the same picture, a quarter further to the left. The
+    // second has a quarter of the width, less than the 256 pixels that clouds of its own need, and looks from elsewhere. `hud=0`:
+    // nobody sees them. `show=1`: the window looks as the second one does.
+    std::array<gpu::RenderTarget, 2> beside{};
 
     bool yard = false, rooms = false, cloth = false, seeing = false, wired = false;
 
-    explicit Check(fs::path programs, bool debugLayer = false, bool processor = false, bool traced = false)
-        : shaders(std::move(programs)), debug(debugLayer), software(processor), trace(traced) { build(); }
+    explicit Check(fs::path programs, fs::path packs, bool debugLayer = false, bool processor = false, bool traced = false)
+        : shaders(std::move(programs)), models(std::move(packs)), debug(debugLayer), software(processor), trace(traced) { build(); }
     void forget() { pipeline.reset(), made.clear(); }
 
     void build() {
@@ -215,6 +226,18 @@ struct Check {
         q.bloomPyramid = s("film") != 0;
 #ifdef KIT_CHECK_OPEN_SKY
         q.weather = s("weather");
+        place.reset();
+        if (const int knobs = int(s("knobs")); knobs > 0) { // `knobs=24`: a knobbly ball of 16,000 triangles in rows of eight, one above the other, behind the scene.
+            std::ifstream file(models / "knob.pack", std::ios::binary);
+            const std::vector<char> bytes(std::istreambuf_iterator<char>(file), {});
+            place = std::make_unique<stage::Stage>();
+            (void)place->spawn(place->load(render::Scene(scene), "Scene"));
+            const auto knob = place->load(std::as_bytes(std::span(bytes)), "Knob");
+            for (int i = 0; i < knobs; ++i)
+                (void)place->spawn(knob, glm::rotate(glm::translate(glm::mat4(1), {-9 + 2.6f * float(i % 8), 1 + 2.2f * float(i / 8), -5}), float(i), {0, 1, 0}));
+            q.virtualGeometry = s("clusters", 1) ? 256 : 0, q.occlusionCulling = true;
+            gpu::clusters::Second::skipped = 0;
+        }
 #endif
         if (s("cascades", 3))
             q.sunCascades = unsigned(s("cascades", 3)), q.sunDistance = landed ? 900.f : 60.f, q.pageSize = 1024;
@@ -228,11 +251,20 @@ struct Check {
         q.indirectSurfaces = s("patches");
         if (s("alternate"))
             q.alternateRaster = gpu::RasterProfile{q.sceneSamples == 4 ? 1u : 4u, q.shadowResolution};
-        pipeline = std::make_unique<gpu::Pipeline>(scene, gpu::Config{.width = width, .height = height, .shaderDirectory = shaders, .canvas = "#view", .debug = debug, .debugShaders = trace, .softwareAdapter = software, .repeatable = true}, q);
+        gpu::Config config{.width = width, .height = height, .shaderDirectory = shaders, .canvas = "#view", .debug = debug, .debugShaders = trace, .softwareAdapter = software, .repeatable = true};
+        config.trackMemory = s("track") != 0;
+#ifdef KIT_CHECK_OPEN_SKY
+        auto& all = place ? place->scene() : scene;
+#else
+        auto& all = scene;
+#endif
+        pipeline = std::make_unique<gpu::Pipeline>(all, config, q);
         if (s("alternate"))
             (void)pipeline->selectRaster(*q.alternateRaster);
         if (s("second")) // A second view from above, with its own tier. It shows nowhere.
             pipeline->setTargets(std::array{gpu::RenderTarget{320, 180}});
+        if (s("targets"))
+            pipeline->setTargets(beside = {{{.width = width / 2, .height = height}, {.width = width / 4, .height = height * 2 / 3}}});
         if (s("patches")) {
             const std::array patches{gpu::IndirectSurface{{-8.9f, 1.5f, -2}, {0, 0, 3}, {0, 1.5f, 0}, glm::vec3(.8f)},
                                      gpu::IndirectSurface{{-6, 0, -2}, {3, 0, 0}, {0, 0, -3}, glm::vec3(.18f)}};
@@ -251,6 +283,12 @@ struct Check {
     // One frame. `k` counts those of the shot. Settings with `-step` move by that much each frame.
     void draw(const Settings& s, int k) {
         prepare(s);
+        // `turn=3 turn-at=5 turn-back=8 to-width=800 to-height=300`: the window gets another size in the fifth frame, its own again
+        // three frames later, and so on, three times in all.
+        const int turns = k < int(s("turn-at")) ? 0 : std::min(int(s("turn")), (k - int(s("turn-at"))) / int(s("turn-back", 8)) + 1);
+        const unsigned wide = unsigned(turns & 1 ? s("to-width") : s("width", 960)), tall = unsigned(turns & 1 ? s("to-height") : s("height", 540));
+        if (wide != width || tall != height)
+            pipeline->resize(width = wide, height = tall);
         const auto now = [&](const char* name, float otherwise = 0) { return s(name, otherwise) + float(k) * s((std::string(name) + "-step").c_str()); };
         gpu::Lighting l;
         l.ambient = glm::vec3(s("ambient"));
@@ -358,8 +396,17 @@ struct Check {
             over("haze-size", e.openSky.air.hazeSize), over("aureole", night.aureole), over("sun-edge", night.sunEdge), over("eyes", night.nightVision);
         }
 #endif
-        if (s("fog"))
+        // `fog-from=3 rain-from=5`: they come in those frames, so what the camera reads of the air grows in play.
+        if (s("fog") && k >= int(s("fog-from")))
             e.fog.extinction = s("fog-density", .02f), e.fog.distance = s("fog-distance", 80);
+#ifdef KIT_CHECK_OPEN_SKY
+        if (s("rain") && k >= int(s("rain-from"))) {
+            e.weather = {.temperature = 12, .humidity = .9f, .precipitation = s("rain"), .wind = {2, 1}, .seconds = 20 + double(k) / 60};
+            e.groundWater = {.wetness = s("wet", 1), .puddles = s("puddles", .4f)};
+            if (s("closed", 1)) // `closed=0`: the clouds stay as the shot has them.
+                e.openSky = render::weatherSky(e.openSky, e.weather, e.groundWater);
+        }
+#endif
         if (s("ao")) { // `ao=2`: with rays.
             e.ambientOcclusion.enabled = true;
             if (s("ao") > 1)
@@ -384,8 +431,9 @@ struct Check {
             e.measurement = gpu::Measurement::exposed;
             e.channel = unsigned(s("channel"));
         }
-        const glm::vec3 eye(now("x"), now("y", 1.7f), now("z", 9));
-        const float yaw = now("yaw"), pitch = now("pitch");
+        const bool elsewhere = s("show") != 0;
+        const glm::vec3 stand(now("x"), now("y", 1.7f), now("z", 9)), other = stand + glm::vec3(9, 2.3f, 2), eye = elsewhere ? other : stand;
+        const float yaw = elsewhere ? -35.f : now("yaw"), pitch = elsewhere ? -4.f : now("pitch");
         render::Perspective camera{eye, toward(pitch, yaw), glm::radians(s("fov", 55)), float(width) / float(height), s("near", .1f), s("far", 1e5f)};
         if (std::abs(pitch) > 80)
             camera.up = glm::normalize(toward(std::abs(pitch) - 90, yaw) * (pitch > 0 ? -1.f : 1.f));
@@ -412,7 +460,32 @@ struct Check {
             pipeline->renderTo(0, above, l, own);
         }
 #endif
-        pipeline->draw(view, l, e);
+        const auto paint = [&](const auto&... policy) {
+            for (unsigned i = 0; i < beside.size() && s("targets"); ++i) {
+                auto look = view;
+                look.width = beside[i].width, look.height = beside[i].height;
+                if (i == 1)
+                    look.camera.eye = other, look.camera.forward = toward(-4, -35);
+                look.camera.aspect = float(look.width) / float(look.height);
+                pipeline->renderTo(i, look, l, e, policy...);
+            }
+            if (s("targets"))
+                pipeline->setHud(s("hud", 1) ? gpu::Hud().target(0, {0, 0, beside[0].width, beside[0].height}).target(1, {0, 0, beside[1].width, beside[1].height}) : gpu::Hud());
+            pipeline->draw(view, l, e, policy...);
+        };
+#ifdef KIT_CHECK_OPEN_SKY
+        if (place) {
+            if (s("rests")) // From that frame on a browser looks for hidden pieces only now and then, as in an open view.
+                gpu::clusters::Second::rest = 3, gpu::clusters::Second::least = k < int(s("rests")) ? -1e30f : 1e30f;
+            place->update(1 / 60.f);
+            (void)place->sync(*pipeline);
+            paint(place->policy());
+        } else {
+            paint();
+        }
+#else
+        paint();
+#endif
 #ifdef KIT_CHECK_OPEN_SKY
         const auto& state = pipeline->openSkyState();
         std::ostringstream text;
@@ -420,7 +493,18 @@ struct Check {
         std::ranges::replace_if(reason, [](unsigned char c) { return c < 32 || c == '"' || c == '\\'; }, ' ');
         text << R"({"tier":)" << int(state.tier) << R"(,"reason":")" << reason << R"(","sun":[)" << state.light.direction.x << ',' << state.light.direction.y << ',' << state.light.direction.z
              << R"(],"light":[)" << state.light.radiance.x << ',' << state.light.radiance.y << ',' << state.light.radiance.z << R"(],"moon":)" << (state.light.moon ? "true" : "false")
-             << R"(,"metered":)" << (pipeline->exposure() ? pipeline->exposure()->metered : 0.f) << R"(,"age":)" << state.lightAge << R"(,"history":)" << pipeline->temporalState().historyFrames << R"(,"bytes":)" << state.bytes << R"(,"bounce":)" << int(pipeline->diffuseLight()) << R"(,"rays":)" << (pipeline->rayShadows().drawn ? "true" : "false") << R"(,"coming":)" << (state.cloudsComing ? "true" : "false") << '}';
+             << R"(,"metered":)" << (pipeline->exposure() ? pipeline->exposure()->metered : 0.f) << R"(,"age":)" << state.lightAge << R"(,"history":)" << pipeline->temporalState().historyFrames << R"(,"bytes":)" << state.bytes << R"(,"bounce":)" << int(pipeline->diffuseLight()) << R"(,"rays":)" << (pipeline->rayShadows().drawn ? "true" : "false") << R"(,"coming":)" << (state.cloudsComing ? "true" : "false");
+        const auto pieces = pipeline->virtualGeometry();
+        const auto hides = pipeline->occlusionCulling();
+        const auto& falls = pipeline->weatherState();
+        text << R"(,"weather":)" << falls.bytes << R"(,"drops":)" << falls.drops << R"(,"sheltered":)" << (falls.sheltered ? "true" : "false") << R"(,"size":[)" << width << ',' << height
+             << R"(],"clustered":)" << (pieces.technique == gpu::GeometryTechnique::clusters ? "true" : "false") << R"(,"why":")" << pieces.reason << R"(","draws":)" << pieces.draws << R"(,"clusters":)" << pieces.clusters
+             << R"(,"hides":)" << (hides.technique == gpu::CullingTechnique::occlusion ? "true" : "false") << R"(,"whyNot":")" << hides.reason << R"(","skipped":)" << gpu::clusters::Second::skipped;
+        if (s("track")) {
+            const auto memory = pipeline->memory();
+            text << R"(,"memory":)" << memory.bytes << R"(,"most":)" << memory.peak;
+        }
+        text << '}';
         said = text.str();
 #else
         said = "{}";
@@ -438,7 +522,7 @@ extern "C" {
 EMSCRIPTEN_KEEPALIVE int drawSky(const char* settings, int frame) {
     try {
         if (!check)
-            check = std::make_unique<Check>("/shaders");
+            check = std::make_unique<Check>("/shaders", "/models");
         check->draw(Settings(settings), frame);
         return 1;
     } catch (const std::exception& e) {
@@ -463,7 +547,8 @@ int main(int argc, char** argv) try {
     const fs::path out(args[0]);
     if (!fs::create_directories(out))
         throw std::runtime_error("Choose a fresh folder");
-    Check check(fs::absolute(argv[0]).parent_path() / "shaders", debug, software, trace);
+    const auto here = fs::absolute(argv[0]).parent_path();
+    Check check(here / "shaders", here / "models", debug, software, trace);
     std::ifstream file(args[1]);
     std::ofstream states(out / "states.txt");
     int failed = 0;
