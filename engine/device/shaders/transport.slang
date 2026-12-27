@@ -726,6 +726,39 @@ void psCutDepth(Varying i
 #endif
 }
 #endif
+#if defined(SHADOW_PAGES) && defined(CENTER_PAGES) && !defined(LOBES)
+#define SUN_AT_SAMPLES 1
+// Where the plane of a triangle lies under the middle of the samples that it covers, for a pixel with four. The centre of
+// the pixel can lie beyond the edge of the triangle, under or over the ground that is there.
+float3 coveredPosition(uint covered,float2 pixel,float3 position,float3 plane) {
+    // Both backends place four samples alike.
+    static const float2 places[4]={float2(-.125,-.375),float2(.375,-.125),float2(-.375,.125),float2(.125,.375)};
+    float2 middle=0.;
+    float many=0.;
+    [unroll] for(uint k=0u;k<4u;++k) {
+        float seen=float((covered>>k)&1u);
+        middle+=seen*places[k];
+        many+=seen;
+    }
+    middle/=max(many,1.);
+    float3 right=float3(frame.vp.x.x,frame.vp.y.x,frame.vp.z.x),up=float3(frame.vp.x.y,frame.vp.y.y,frame.vp.z.y);
+    float3 from,ray;
+    [branch] if(parallelProjection()) {
+        float2 step=middle*float2(2,-2)*frame.screen.zw;
+        from=position+right*(step.x/dot(right,right))+up*(step.y/dot(up,up));
+        ray=cameraZ();
+    } else {
+        float2 ndc=(pixel+middle-.5*frame.screen.xy)*(float2(2,-2)*frame.screen.zw);
+        float3 w=float3(frame.vp.x.w,frame.vp.y.w,frame.vp.z.w);
+        from=frame.eyeTime.xyz;
+        ray=cross(right-ndc.x*w,up-ndc.y*w);
+    }
+    float3 moved=from+ray*(dot(plane,position-from)/dot(plane,ray));
+    // A plane seen from its edge has no such place close by.
+    float3 far=position-frame.eyeTime.xyz,shift=moved-position;
+    return dot(shift,shift)<.01*dot(far,far)?moved:position;
+}
+#endif
 // Depth and stencil go before this program where the depth of alpha tested draws is already there.
 // Then only the front surface is shaded and the discard below cuts nothing new. It stays, because the
 // derivatives at the edge of a triangle depend on it. EARLY_DEPTH marks a host surface shader without
@@ -734,6 +767,9 @@ void psCutDepth(Varying i
 [earlydepthstencil]
 #endif
 Result psScene(Varying i,bool front:SV_IsFrontFace
+#ifdef SUN_AT_SAMPLES
+               ,uint covered:SV_Coverage
+#endif
 #ifdef SAMPLE_CUTOUTS
                ,uint sampleID:SV_SampleIndex
 #endif
@@ -1211,10 +1247,15 @@ Result psScene(Varying i,bool front:SV_IsFrontFace
 #endif
 #ifdef SHADOW_PAGES
 #ifdef CENTER_PAGES
-        if(!holds(PART_RARE) || shadowTable[4]!=0u)
-            open=holds(PART_SUN_PAGES)?pageVisibility(PAGE_SUN,i.position,plane,frame.direction.xyz)
-                                      :fittedSun(i.position,plane,frame.direction.xyz);
-        else
+        if(!holds(PART_RARE) || shadowTable[4]!=0u) {
+            float3 at=i.position;
+#ifdef SUN_AT_SAMPLES
+            // Found here and not at the top, so that a picture without samples keeps nothing in registers for it.
+            [branch] if(frame.scene.x==4. && covered!=15u) at=coveredPosition(covered,cameraPixel,i.position,plane);
+#endif
+            open=holds(PART_SUN_PAGES)?pageVisibility(PAGE_SUN,at,plane,frame.direction.xyz)
+                                      :fittedSun(at,plane,frame.direction.xyz);
+        } else
 #else
         uint sun=shadowTable[4];
         if(!holds(PART_RARE) || sun!=0u) {
