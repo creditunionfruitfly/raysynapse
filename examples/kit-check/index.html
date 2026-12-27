@@ -194,7 +194,7 @@ window.ready = (async () => {
         const text = document.body.appendChild(document.createElement('pre'));
         text.style.cssText = 'position:fixed;inset:0;margin:0;padding:24px;overflow:auto;background:#000;color:#fff;font:15px/1.5 monospace';
         const { vendor, architecture, description } = adapter.info, card = [description, vendor, architecture].filter(Boolean).join(' ');
-        const show = (body) => text.textContent = `What the shadows of lamps cost, in milliseconds of the graphics card, at 1920 x 1080\n${card}\n${navigator.userAgent}\n\n${body}`;
+        const show = (body) => text.textContent = `What the shadows of lamps cost, in milliseconds of the graphics card, at 1920 x 1080\nRows with contact shadows of lamps, and at Medium those with moving things or eight shadows, can stray by 0.05 ms or more. Do not decide from less.\n${card}\n${navigator.userAgent}\n\n${body}`;
         const { lampTimes, lampText } = await import('./lamps.js');
         window.times = lampTimes(mod, gpu, show, query.has('quick')).then((result) => (show(lampText(result) + '\n\nDone. Please copy this page.'), text.textContent),
             (error) => (show(String(error)), Promise.reject(error)));

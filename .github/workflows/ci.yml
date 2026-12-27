@@ -317,7 +317,7 @@ jobs:
           out/toy-town/player/toy-town.exe --help
           test -s out/first-words/player/content/speaker.rig
           ls out/first-words/player/shaders/*.dxil > /dev/null
-          out/first-words/player/first-words.exe --help # Not drawn below: 12 frames took over 10 minutes on this processor, at Low too.
+          out/first-words/player/first-words.exe --help
 
       # Surface shaders that look behind their surface or keep glass, cloth and lacquer, drawn with the processor too.
       - name: Compare surface shaders with Direct3D 12
@@ -339,7 +339,7 @@ jobs:
         shell: bash
         run: |
           "$(find out/failures -name engine-graphics-failure-tests.exe | head -n 1)"
-          node tools/draw-windows.mjs out/drawn out/physics-yard/player/physics-yard.exe:low:debug 'out/physics-yard/player/physics-yard.exe:low:debug:shapes on; layer triangles; memory 5' out/physics-yard/player/physics-yard.exe:high out/toy-town/player/toy-town.exe:high
+          node tools/draw-windows.mjs out/drawn out/physics-yard/player/physics-yard.exe:low:debug 'out/physics-yard/player/physics-yard.exe:low:debug:shapes on; layer triangles; memory 5' out/physics-yard/player/physics-yard.exe:high out/toy-town/player/toy-town.exe:high out/first-words/player/first-words.exe:low:debug out/first-words/player/first-words.exe:high
 
       - name: Keep the pictures of Windows
         if: always() && matrix.player == 'windows'

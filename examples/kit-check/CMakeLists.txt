@@ -27,7 +27,7 @@ add_subdirectory("${kitEngine}" renderer)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     add_compile_options(-Werror=reorder-init-list)
 endif()
-option(KIT_CHECK_SKY "Give the programs of kit-check the open sky and weather, for compile.mjs" OFF)
+option(KIT_CHECK_SKY "Give the programs of kit-check the open sky and weather, for compile.mjs and --receiver" OFF)
 option(KIT_CHECK_COST "Add kit-check --cost, which times materialVertex with D3D12 timestamps" OFF)
 option(KIT_CHECK_OUTPUT_HISTORY "Force output-sized history in kit-check --temporal" OFF)
 option(KIT_CHECK_TEMPORAL_EFFECTS "Exercise 67% temporal views in --exposure and --options" OFF)
@@ -128,6 +128,7 @@ engine_stage_material(kit-check NAME kept_behind SOURCE kept-behind.slang VERTEX
 if(KIT_CHECK_SKY)
     engine_stage_open_sky(kit-check)
     engine_stage_weather(kit-check)
+    target_compile_definitions(kit-check PRIVATE KIT_CHECK_SKY=1) # Two more setups of --receiver.
     set(own "${RAYSYNAPSE_ROOT}/packages/raysynapse/test-shaders") # Two more that keep their lobes, as a game writes them.
     engine_stage_material(kit-check NAME frost SOURCE "${own}/frost.slang" LOBES)
     engine_stage_material(kit-check NAME wall SOURCE "${own}/wall.slang" VERTEX LOBES)

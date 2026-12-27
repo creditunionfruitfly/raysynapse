@@ -2275,6 +2275,7 @@ fn gone(p: vec3<f32>) -> f32 {
             uniforms.reserved[2].w = float(viewHeight);
         }
         uniforms.direction.w = float(packet.shadeOffset);
+        uniforms.scene.x = float(camera.samples);
         if (packet.patchOffset)
             uniforms.bounce.w = -float(packet.patchOffset);
         if (packet.diffuseOffset)

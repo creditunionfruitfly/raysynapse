@@ -32,6 +32,8 @@ Notable changes to the RaySynapse developer preview are recorded here.
 - On Windows a game goes on when the [graphics card has no memory](docs/graphics-failures.md#go-on-after-a-frame-without-memory) for one frame. That frame still throws, and the error now names what was missing. Before, a refusal for a new body, a painted picture, a fire, fog, clouds or rain meant that no later frame could draw.
 - A game in the browser could stop with a memory error when the browser refused one of its shaders. It now goes on. This goes for C++ games and for the TypeScript package.
 - When the graphics driver refuses a shader in a browser, the game now [says which one](docs/graphics-failures.md#when-it-fails) and goes on, with a fuller shader or without its surfaces. `Pipeline::programState()` and `renderer.stats.programs` tell your game.
+- With four samples, sun shadows left dark specks at the edges of triangles on hills and other curved ground. Nearly all of them are gone.
+- A build on Windows failed with "The system cannot execute the specified program" when a game had several hundred shader programs, as one with many materials under a sky has. They are now copied a hundred at a time.
 - In a browser the shadows of dense models from [virtual geometry](docs/virtual-geometry.md) were too coarse in the first frame that drew them. They now begin with the detail of every other frame.
 - Shape keys now count as motion for [bodies posed on the graphics card](docs/stage.md#pose-crowds-on-the-gpu). The renderer used to see only the joints move. In our test scene the picture that is smoothed over frames comes a little closer to the one without smoothing.
 

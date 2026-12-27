@@ -29,6 +29,7 @@ namespace fs = std::filesystem;
 constexpr unsigned width = 960, height = 540;
 
 enum class Sun { cascades, pages, map };
+enum class Air { none, sky, weather }; // Quality::openSky, and Quality::weather over wet ground with it.
 struct Setup {
     const char* name;
     Sun sun;
@@ -38,6 +39,7 @@ struct Setup {
     // A setup that must draw the same bytes: contact shadows that are reserved and off, or that a
     // sun without shadow pages cannot have on Direct3D 12.
     const char* same = nullptr;
+    Air air = Air::none; // Only the speck views: the others measure the plain light of the host.
 };
 using enum gpu::PageFilter;
 constexpr std::array setups{
@@ -54,6 +56,10 @@ constexpr std::array setups{
     Setup{"map-contact-1x", Sun::map, soft, 1, true},
 #else
     Setup{"map-contact-1x", Sun::map, soft, 1, true, "map-1x"},
+#endif
+#ifdef KIT_CHECK_SKY // Camera programs of their own.
+    Setup{"cascades-sky-4x", Sun::cascades, soft, 4, false, nullptr, Air::sky},
+    Setup{"cascades-weather-4x", Sun::cascades, soft, 4, false, nullptr, Air::weather},
 #endif
 };
 // Sun elevations in degrees for the speck views and for the contact views.
@@ -104,13 +110,15 @@ struct Frame {
         return text;
     }
 };
-inline std::vector<Frame> frames() {
+inline std::vector<Frame> frames(const Setup& setup) {
     std::vector<Frame> list;
     for (auto f : {sheet, saddle})
         for (float e : elevations)
             for (unsigned s = 0; s <= steps; ++s)
                 for (auto k : {on, off})
                     list.push_back({f, e, s, k});
+    if (setup.air != Air::none)
+        return list;
     for (auto f : {cubeFlat, cubeSheet, wall, post})
         for (float e : contactElevations)
             for (auto k : {on, off, ambient})
@@ -246,6 +254,8 @@ struct Check {
                              .photometric = true};
         quality.pageFilter = setup.filter;
         quality.contactShadows = setup.contact || setup.same;
+        quality.openSky = setup.air != Air::none;
+        quality.weather = quality.outputPass = setup.air == Air::weather;
         if (setup.sun == Sun::cascades) {
             quality.shadowPages = cascades;
             quality.pageSize = cascadePage;
@@ -322,7 +332,7 @@ struct Check {
     }
 
     void draw(unsigned index) {
-        const auto list = frames();
+        const auto list = frames(setup);
         const auto& f = list.at(index);
         const auto show = shown(f.fixture);
         for (unsigned i = 0; i < nodes.size(); ++i)
@@ -338,6 +348,12 @@ struct Check {
                              .indirect = 0, .feedback = 0, .reflections = 0, .samples = 1};
         effects.shadows = f.kind != off;
         effects.contactShadows.enabled = setup.contact;
+        if (setup.air != Air::none) {
+            effects.openSky.tier = render::SkyTier::medium;
+            effects.openSky.sun = toSun(f.elevation);
+        }
+        if (setup.air == Air::weather)
+            effects.groundWater.wetness = .7f;
         // The contact views use a point sun: the penumbra of the sun's disc lightens the middle
         // of a 5 cm cube's shadow a few texels from it, which is not the receiver's doing.
         if (f.fixture > saddle)
@@ -408,7 +424,7 @@ struct Check {
             json += std::string(i ? "," : "") + "\"" + setups[i].name + "\"";
         json += "],\"sun\":\"" + std::string(setup.sun == Sun::cascades ? "cascades" : setup.sun == Sun::pages ? "pages" : "map") +
                 "\",\"samples\":" + std::to_string(setup.samples) +
-                (setup.same ? ",\"same\":\"" + std::string(setup.same) + "\"" : std::string()) + ",\"width\":" + std::to_string(width) +
+                (setup.same ? ",\"same\":\"" + std::string(setup.same) + "\"" : std::string()) + (setup.air != Air::none ? ",\"air\":true" : "") + ",\"width\":" + std::to_string(width) +
                 ",\"height\":" + std::to_string(height);
         char text[256];
         std::snprintf(text, sizeof text,
@@ -427,7 +443,7 @@ struct Check {
             json += std::string(i ? "," : "") + "{\"angle\":" + std::to_string(panelAngles[i]) + ",\"centre\":" + vec(panels[i].centre) +
                     ",\"x\":" + vec(panels[i].x) + ",\"z\":" + vec(panels[i].z) + ",\"half\":" + vec(panels[i].half) + "}";
         json += "],\"frames\":[";
-        const auto list = frames();
+        const auto list = frames(setup);
         for (unsigned i = 0; i < list.size(); ++i) {
             const auto& f = list[i];
             const auto c = camera(f);
@@ -444,9 +460,9 @@ struct Check {
 #ifndef __EMSCRIPTEN__
 // kit-check <new folder> --receiver: every setup's frames and receiver-<setup>.json.
 inline int run(const fs::path& root, const fs::path& out, bool debug) {
-    const auto list = frames();
     for (unsigned s = 0; s < setups.size(); ++s) {
         Check check(root, s, debug);
+        const auto list = frames(setups[s]);
         std::ofstream(out / ("receiver-" + std::string(setups[s].name) + ".json")) << check.describe();
         std::cout << "receiver " << setups[s].name << ' ' << check.pipeline->adapter() << '\n';
         for (unsigned i = 0; i < list.size(); ++i) {
