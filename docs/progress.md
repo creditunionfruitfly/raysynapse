@@ -2,6 +2,27 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Clouds that look the same at every start
+
+27 December 2026 · [Open sky](open-sky.md) · Direct3D 12 and Chromium WebGPU on an RTX 4090
+
+**Outcome.** On Windows two starts of a game now draw the same clouds. Before, one of two noises was made, and clouds far away differed by a few codes. Nothing changes in a browser.
+
+**What was wrong.** Clouds take their detail from a noise that is made once at the start, in levels that halve down to a single texel. A small level is one group of 4 × 4 × 4 threads, and the level of two texels is narrower than that. Rows 2 and 3 of a slice landed on rows 0 and 1 of the next slice, where other threads wrote other values. Which of them came last decided the noise. Now a thread outside the level writes nothing. The other passes that place rows in a buffer already did so.
+
+| | Starts | Wrong rows | Right rows | No clouds within ten frames |
+|---|---:|---:|---:|---:|
+| Direct3D 12 before | 44 | 29 | 15 | 0 |
+| Direct3D 12 now | 44 | 0 | 43 | 1 |
+| Browser before | 20 | 0 | 20 | 0 |
+| Browser now | 20 | 0 | 20 | 0 |
+
+The right rows are those of the repaired program. On Windows they were the rarer ones. In the browser each start was a new browser, and every level had the same bytes before and after.
+
+**Stored pictures may differ.** At 480 × 270, up to 5,280 of 129,600 pixels change by at most 9 codes in the first picture with clouds. Ten frames later it is 13 pixels by one code, once 212. The changed pixels lie in single clouds far away and cannot be seen side by side. At 1280 × 720 there is no number: that player starts its clouds at another moment in every run, and old against new stays within what the new one differs from itself.
+
+**The test.** `tools/sky-noise.test.mjs` takes the size of a group, the number of groups and the place of each write from the sources and counts who writes each texel. Without the repair it finds two writers in the level of two texels.
+
 ## Release alpha 12
 
 27 December 2026 · Adoption P0.1 · [v0.1.0-alpha.12](https://github.com/georgevibing/raysynapse/releases/tag/v0.1.0-alpha.12) · [Release checklist](releases.md#maintain-a-release)
