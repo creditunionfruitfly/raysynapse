@@ -483,6 +483,12 @@ jobs:
       - name: Compare the types, the options, the presets and the model importer with the engine
         run: node --test "packages/raysynapse/*.test.mjs"
 
+      - name: Send long messages of a browser through the bridge to WebAssembly
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          RAYSYNAPSE_REQUIRE_EMSDK=1 node --test tools/long-messages.test.mjs
+
       - name: Build the package
         shell: bash
         run: |

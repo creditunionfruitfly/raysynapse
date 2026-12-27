@@ -29,6 +29,7 @@ Notable changes to the RaySynapse developer preview are recorded here.
 
 ### Fixed
 
+- A game in the browser could stop with a memory error when the browser refused one of its shaders. It now goes on. This goes for C++ games and for the TypeScript package.
 - In a browser the shadows of dense models from [virtual geometry](docs/virtual-geometry.md) were too coarse in the first frame that drew them. They now begin with the detail of every other frame.
 - Shape keys now count as motion for [bodies posed on the graphics card](docs/stage.md#pose-crowds-on-the-gpu). The renderer used to see only the joints move. In our test scene the picture that is smoothed over frames comes a little closer to the one without smoothing.
 
