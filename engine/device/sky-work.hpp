@@ -31,7 +31,7 @@ struct SkyWork {
     bool fixed = false; // The other half of that atlas came from the game, so it stays 1.
 
     void plan(unsigned slot, const render::OpenSky& sky, const render::Perspective& camera, const Inputs& in) {
-        now = track.step(slot, sky, camera, in.size, in.jitter, in.gain, in.cut);
+        now = track.step(slot, sky, camera, in.size, in.jitter, in.gain, in.cut, clouds.leaves());
         stars = skyStarCount(now.frame, sky.tier);
         if (fixed)
             stored = 1;

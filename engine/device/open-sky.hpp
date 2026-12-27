@@ -374,12 +374,14 @@ class SkyTrack {
     explicit SkyTrack(unsigned slots = 1) : views(slots) {}
     // The light belongs to the window. A target lights the scene only while no window draws.
     [[nodiscard]] bool drives(unsigned slot) const { return slot == 0 || slot == owner || idle > 4 * views.size(); }
+    // `cloudy`: the picture has clouds that the game took away. The light follows until the last one is gone.
     Step step(unsigned slot, const render::OpenSky& s, const render::Perspective& camera, glm::uvec2 screen, glm::vec2 jitter, float gain,
-              bool cut) {
+              bool cut, bool cloudy = false) {
         Step out;
         auto& view = views.at(slot);
         const auto basis = fogBasis(camera);
         auto key = skyKey(s, camera.eye.y);
+        key.clouds |= cloudy;
         out.frame = key.light;
         out.air = !tables || !sameAir(out.frame, air);
         if (out.air) {

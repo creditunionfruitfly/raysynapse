@@ -492,7 +492,7 @@ void Pipeline::prepareDiffuse(Packet& packet, const Lighting& lighting, const Ef
     cloudsMoved = heaven == cloudsSeen && !activeSky.cloudsComing && !walked ? cloudsMoved - (cloudsMoved > 0) : 60;
     cloudsSeen = heaven;
     const bool appeared = std::exchange(cloudsLate, activeSky.cloudsComing) && !activeSky.cloudsComing;
-    const bool drifting = cloudsMoved && heaven.enabled() && (heaven.clouds.any() || heaven.highClouds.any());
+    const bool drifting = cloudsMoved && heaven.enabled() && (heaven.clouds.any() || heaven.highClouds.any() || cloudsShown);
     if (effects.diffuseLight == DiffuseLight::probes) {
         // One field serves every view. It follows the window, and without one the largest target.
         // Another target takes over when that one has not been drawn for a while.

@@ -464,7 +464,7 @@ void clearing() {
         SkyWork work;
         work.track = SkyTrack(1), work.clouds = CloudWork(1);
         int seen = 0;
-        bool even = true, gone = false, back = false;
+        bool even = true, gone = false, back = false, light = false;
         float share = 0;
         for (int frame = 0; frame < 1200; ++frame) {
             const bool now = frame == 200;
@@ -480,12 +480,14 @@ void clearing() {
             if (frame < 200)
                 continue;
             seen += clouds.on, back |= gone && clouds.on, gone |= !clouds.on;
+            light |= gone && work.now.shine.whole; // Mirrors and walls would keep the clouds without it.
             even &= !clouds.on || clouds.over.spot.w - share < .006f;
             share = clouds.on ? clouds.over.spot.w : 0;
             expect(!clouds.coming, called + "a clear sky waits for no clouds");
         }
         expect(cut ? seen == 0 : seen > 240 && seen < 600, called + "clouds are seen for " + std::to_string(seen) + " more frames");
         expect(even && gone && !back, called + "they leave evenly and stay away");
+        expect(light, called + "the light of the sky is worked out again without them");
         expect(std::ranges::none_of(work.clouds.items, [](const SkyItem& i) { return i.wanted(); }), called + "their memory is given back");
     }
 }

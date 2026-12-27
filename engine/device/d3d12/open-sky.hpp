@@ -154,6 +154,8 @@ class OpenSkyPass {
     // This view has clouds of its own, which over() draws after its surfaces.
     [[nodiscard]] bool marched() const { return work.clouds.marched; }
     [[nodiscard]] float carried() const { return work.clouds.carried(); }
+    // Clouds are in the picture, also those that the game took away a moment ago.
+    [[nodiscard]] bool cloudy() const { return work.clouds.on; }
     // Clouds are wanted, and what draws them is still on its way.
     [[nodiscard]] bool waits() const { return work.clouds.coming || work.clouds.grows; }
     [[nodiscard]] bool arrives(unsigned slot) const { return work.clouds.arrives(slot); }

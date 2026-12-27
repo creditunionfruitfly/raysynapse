@@ -118,20 +118,6 @@ jobs:
               --state rendering.weather.reason= --state rendering.weather.sheltered=true --state rendering.bounceLight=probes out/windows/player/playtest.exe:high:debug || failed=1
           done
           exit $failed
-      - name: Look for the dark patches on the robot
-        if: always()
-        shell: bash
-        continue-on-error: true
-        run: |
-          # Frame 120 at high has some with hard edges. Medium draws without rays and without reflections, low without
-          # light that bounces as well, and the last game is high without light that bounces.
-          cd "$RUNNER_TEMP/rainy-game"
-          draw() { node "$GITHUB_WORKSPACE/tools/draw-windows.mjs" "$GITHUB_WORKSPACE/out/drawn/game/$1" --frames $2 --size 480x270 "${@:3}" || true; }
-          player=out/windows/player/playtest.exe
-          draw patches 120 $player:medium:debug $player:low:debug
-          draw patches-240 240 $player:high:debug
-          sed -i 's/inline constexpr bool bounceLight = true;/inline constexpr bool bounceLight = false;/' raster.hpp
-          ./dev build --windows --timeout 1500 && draw patches-no-bounce 120 $player:high:debug
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
