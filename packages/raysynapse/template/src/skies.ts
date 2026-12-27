@@ -157,7 +157,8 @@ export function show(renderer: Renderer, { sky, weather = {}, ground = {}, stops
 
 /** Go from one sky to another. Call it in each frame of the change, with `t` from 0 to 1 over 20 seconds or more. */
 export function blend(renderer: Renderer, from: Sky, to: Sky, t: number, tier: SkyTier = 'medium'): void {
-  // Rain waits for its clouds and stops before they are gone. The sky itself makes clouds go over evenly, so their share has no ease.
+  // Rain begins a little after the middle of the change and stops before its clouds are gone. The sky itself makes clouds
+  // go over evenly, so their share has no ease.
   const more = (to.weather?.precipitation ?? 0) - (from.weather?.precipitation ?? 0), part = (start: number, end: number): number => min(1, max(0, (t - start) / (end - start)));
   const sky = more > 0 ? part(0, 0.85) : more < 0 ? part(0.15, 1) : part(0, 1), fall = smooth(more > 0 ? part(0.55, 1) : more < 0 ? part(0, 0.45) : part(0, 1));
   const mix = (a: number, b: number): number => a + (b - a) * sky;

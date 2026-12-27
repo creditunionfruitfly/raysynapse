@@ -40,7 +40,7 @@ test('a sky replaces the one before it, and only a night is lifted', () => {
   assert.deepEqual([sky.tier, sky.moonlight, sky.stars, sky.look.nightLight, renderer.effects.exposure.compensation], ['high', times, 6 * times, 3 * times, 0]);
 });
 
-test('rain waits for its clouds and stops before they are gone, as in skies.hpp', () => {
+test('rain begins after the middle of a change and stops before its clouds are gone, as in skies.hpp', () => {
   const smooth = (x) => x * x * (3 - 2 * x), calls = [];
   const renderer = { effects: { exposure: {}, openSky: { sun: [0, 1, 0], moonlight: 1, stars: 1, look: { nightLight: 1 } } }, blendSky: (...given) => calls.push(given) };
   const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-12, `${a} and ${b}`);
