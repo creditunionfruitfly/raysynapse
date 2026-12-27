@@ -86,6 +86,21 @@ One more run of the player before this work had a graphics card that ran slower,
 
 **What it costs.** Adding up what a model may need happens once, in the frame that places it, on both players. For a model of 1.7 million triangles it takes 3.3 to 5.1 ms on Direct3D 12 and 7.8 to 8.8 ms in a browser, three runs each. That is 2 to 3% and 5 to 8% of the time that it takes to read the pack from the disk, or in a browser from memory, and to load it. So it stays there.
 
+**Direct3D 12** always looks twice, but it leaves out the steps for a second start as well. Main at `51aa4ee1` beside this work, two runs each in turns, median on the graphics card in ms:
+
+| | Before | After |
+|---|---:|---:|
+| Town, street | 1.28, 1.29 | 1.26, 1.27 |
+| Town, roofs | 1.65, 1.65 | 1.62, 1.63 |
+| Town, close | 1.10, 1.08 | 1.04, 1.05 |
+| Open field, street | 1.07, 1.08 | 1.04, 1.04 |
+| Open field, roofs | 1.47, 1.48 | 1.44, 1.44 |
+| Open field, close | 0.99, 0.99 | 0.95, 0.96 |
+| 24 animated models near the camera | 1.23, 1.24 | 1.17, 1.17 |
+| Turn to a wall with 150 models behind it | 0.73, 0.73 | 0.71, 0.71 |
+
+Detail levels keep their times to 0.01 ms. A turn to 24 animated models does not get a longer frame. In 24 turns with each player the longest took 2.63 ms on the graphics card before and 2.48 after, and 5.16 and 5.18 on the processor, median. The slowest single one was 3.25 and 3.53 on the card, 11.4 and 10.5 on the processor.
+
 **Checks.** `kit-check --clusters` opens three doors in three frames and brings the camera round from the side in eight, once with every look and three times with a browser that looks in two of three frames. One of the three pictures comes from a frame that did not look. At the doors all must be the same byte for byte. The way round may differ by 1 of 255: two runs of it with every look do so in some 50 pixels. Three more shots go from the open to a wall, one by a cut, one by a turn to models with clusters behind it and one by a turn to models without, and count the frames that did not look there. A build without these rules has 4, 6 and 3 such frames and fails all three. With hidden pieces held back and no second look the doors stray by up to 146 of 255 in 2 to 8% of the picture, and the way round by up to 126, so those fail too. The tests of the lists take 2,240 random views of 40 random models and compare what they take with what the processor expects. Two shots of the browser do not repeat to the byte, before this work and after it. `late-2` has two states that lie up to 15 of 255 apart in some 2,400 pixels, probably by how many frames pass until the browser has compiled. `cutaway` strays by up to 17 of 255 in some hundred pixels between two runs of one player.
 
 ## Dense scans at half a pixel of error, timed again
