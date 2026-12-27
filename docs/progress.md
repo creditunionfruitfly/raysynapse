@@ -2,6 +2,40 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Fewer specks with four samples
+
+27 December 2026 · [Sun shadows](sun-shadows.md), [how it works](engineering/how-it-works.md#sun-shadows) · Direct3D 12 and Chromium WebGPU on an RTX 4090 · Rendering S1b
+
+**Outcome.** With four samples in a pixel, sun cascades leave 3 dark specks on curved ground where they left 154. The limit of 0 is still not met.
+
+**What was wrong.** At the edge of a triangle a pixel is shaded once, for its middle, though the triangle may cover only a corner of it. The plane of the triangle has then run on past its edge, under the ground beside it, and that ground shaded it. Now such a pixel looks the sun up at the middle of the samples that it covers.
+
+`kit-check --receiver`, specks over all 88 views:
+
+| Cascades with four samples | Before | Direct3D 12 | WebGPU |
+|---|---:|---:|---:|
+| Soft | 154 | 3 | 3 |
+| Compact | 154 | 6 | 6 |
+| Hard | 154 | 6 | 6 |
+| Soft with contact shadows | 154 | 3 | 3 |
+
+Nested shadow pages with four samples go from 70,981 specks to 10,685, with every filter. With one sample a pixel all 1,740 pictures are the same as before, byte for byte. The check now fails above 12 specks at four samples, and the renderer before this change does not pass it.
+
+**Cost.** The scene pass in ms with four samples at 1920 × 1080, Direct3D 12, the middle of ten alternating rounds:
+
+| | Before | Now | |
+|---|---:|---:|---:|
+| Yard with eight spots | 0.290 | 0.293 | +1.0% |
+| The same, the spots with shadows and contact shadows | 0.540 | 0.550 | +1.9% |
+| Hills, 115,200 triangles | 0.207 | 0.213 | +2.9% |
+| Hills, 1,843,200 triangles | 0.657 | 0.679 | +3.3% |
+
+**The hills take more than 2% longer,** the amount from which this change had to be agreed first. They are nothing but curved ground, so far more of their pixels lie at the edge of a triangle than in a game. It was accepted all the same: a player sees the specks and does not see 0.02 ms. With one sample a pixel the four scenes stay within 0.004 ms of before, as far apart as the same programs timed twice.
+
+In the browser the whole frame of the yard with lamp shadows takes 1.139 ms in place of 1.131 (+0.8%), and the hills with 115,200 triangles 0.271 in place of 0.263 (+2.9%). That is the middle of six alternating rounds.
+
+**What is left.** Materials with [lobes](surfaces.md) and the shadows of lamps still look at the middle of the pixel. Steep ground under a high sun is [parked](roadmap.md#parked-issues).
+
 ## Leave out empty steps of virtual geometry in a browser
 
 27 December 2026 · [Virtual geometry](virtual-geometry.md) · Chromium WebGPU · 1920 × 1080 · RTX 4090

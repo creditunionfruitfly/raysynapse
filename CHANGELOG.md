@@ -25,6 +25,7 @@ Notable changes to the RaySynapse developer preview are recorded here.
 
 ### Fixed
 
+- With four samples, sun shadows left dark specks at the edges of triangles on hills and other curved ground. Nearly all of them are gone.
 - In a browser the shadows of dense models from [virtual geometry](docs/virtual-geometry.md) were too coarse in the first frame that drew them. They now begin with the detail of every other frame.
 - Shape keys now count as motion for [bodies posed on the graphics card](docs/stage.md#pose-crowds-on-the-gpu). The renderer used to see only the joints move. In our test scene the picture that is smoothed over frames comes a little closer to the one without smoothing.
 

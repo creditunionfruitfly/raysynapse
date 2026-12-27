@@ -2249,6 +2249,7 @@ struct Pipeline::Impl {
         // Which program draws a surface, with and without its lobes.
         const detail::LobeRoute route = effects.disableLobes ? detail::LobeRoute{} : detail::LobeRoute{lobeProgram, lobedHosts};
         frame.direction.w = float(packet.shadeOffset);
+        frame.scene.x = float(raster->profile.sceneSamples);
         if (packet.patchOffset)
             frame.bounce.w = -float(packet.patchOffset);
         if (packet.diffuseOffset)

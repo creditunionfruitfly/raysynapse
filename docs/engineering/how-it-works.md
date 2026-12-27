@@ -52,7 +52,9 @@ The pipeline picks the readers: `anywhere` while a planar mirror is drawn, becau
 
 **The overhead sun.** The light's axes come from the sun direction. When the sun passes within about 2.6° of straight up the axes turn by 90° and every cascade is drawn again once. Any continuous choice of axes has such a point somewhere.
 
-**Counts.** With the soft filter 6 specks remain against zero, and 11 with the others.
+**Four samples.** A pixel at the edge of a triangle is shaded once, for its middle, though the triangle may cover only a corner of it. There the plane of the triangle has already run under or over the ground that is really in the middle. So a pixel that is not covered whole asks for the sun at the middle of the samples that it does cover, on the same plane. Pictures with one sample skip that. Materials with [lobes](../surfaces.md) and the shadows of lamps still ask at the middle of the pixel.
+
+**Counts.** With the soft filter 6 specks remain against zero, and 11 with the others. With four samples it is 3, 6, 6, 3 for soft, compact, hard and soft with contact shadows.
 
 ### What stands still
 

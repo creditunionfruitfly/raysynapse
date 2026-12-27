@@ -39,7 +39,8 @@ struct alignas(16) Constants {
     glm::vec4 contact{}; // Contact shadows: first word, width of the view, strength of the sun's, height with those of lamps.
     glm::vec4 contactLamps{-1}, contactStrengths{0}; // The lamps that have them, by their place in the list.
     glm::vec4 rays{0}; // Whether rays shade the sun, whether they shade those lamps, whether the maps still count too.
-    glm::vec4 spare[4]{};
+    glm::vec4 scene{1, 0, 0, 0}; // Samples in a pixel of the scene.
+    glm::vec4 spare[3]{};
 };
 static_assert(sizeof(Constants) == 1024 && sizeof(Constants) % 256 == 0 &&
               offsetof(Constants, screen) == 352 && offsetof(Constants, finishTone) == 512 &&
