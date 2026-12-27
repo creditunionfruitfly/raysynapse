@@ -98,7 +98,7 @@ lab-test: ## Run the native particle replay without a GPU
 	$(call ctest,lab-test)
 
 ##@ Windows players. make start builds and opens them
-.PHONY: game crossing orbit district sound-walk physics-yard toy-town hills fires coal relay viewer viewer-capture station relay-models
+.PHONY: game crossing orbit district sound-walk physics-yard toy-town first-words hills fires coal relay viewer viewer-capture station relay-models
 game: station ## Pack Night Line and build the native game into BUILD/game/player
 	$(call build,game,examples/game,"-DSTATION_PACK:FILEPATH=$(station_pack)")
 	$(call ctest,game)
@@ -112,6 +112,8 @@ orbit: ## Build Tidal Relay for D3D12 and test its spawn and collision rules
 
 district: ## Build the District level for D3D12: streamed blocks, a GPU-posed crowd and a live screen
 	$(call build,district,examples/district)
+first-words: ## Build First Words for D3D12: a woman walks up and speaks to you
+	$(call build,first-words,examples/first-words)
 sound-walk: ## Build Sound Walk for D3D12: a yard that uses the whole sound module
 	$(call build,sound-walk,examples/sound-walk)
 physics-yard: ## Build Physics Yard for D3D12: a yard that uses the whole physics module
@@ -146,7 +148,7 @@ relay-models: ## Generate Relay's editable Blender keys and compile both rigs
 	node examples/relay/build.mjs "$(BUILD)/relay-models"
 
 ##@ Browser players. Activate Emscripten first, or use make start
-.PHONY: game-web crossing-web orbit-web district-web sound-walk-web physics-yard-web toy-town-web hills-web fires-web coal-web relay-web viewer-web starter-web particle-lab-web kit-check-web site
+.PHONY: game-web crossing-web orbit-web district-web sound-walk-web physics-yard-web toy-town-web first-words-web hills-web fires-web coal-web relay-web viewer-web starter-web particle-lab-web kit-check-web site
 game-web: station ## Pack Night Line and build the WebGPU game into BUILD/game-web/player
 	$(call build,game-web,examples/game,"-DSTATION_PACK:FILEPATH=$(station_pack)",emcmake)
 
@@ -158,6 +160,8 @@ orbit-web: ## Build Tidal Relay for WebGPU
 
 district-web: ## Build the District level for WebGPU
 	$(call build,district-web,examples/district,,emcmake)
+first-words-web: ## Build First Words for WebGPU
+	$(call build,first-words-web,examples/first-words,,emcmake)
 sound-walk-web: ## Build Sound Walk for WebGPU
 	$(call build,sound-walk-web,examples/sound-walk,,emcmake)
 physics-yard-web: ## Build Physics Yard for WebGPU
@@ -195,7 +199,7 @@ particle-lab-web: ## Build the particle editor with Emscripten and Slang
 kit-check-web: ## Build the renderer's checks for WebGPU. ./dev lamps opens the times of lamp shadows
 	$(call build,kit-check-web,examples/kit-check,,emcmake)
 
-site: coal-web particle-lab-web game-web orbit-web viewer-web starter-web district-web sound-walk-web physics-yard-web toy-town-web ## Build the WebGPU games, Studio, flights and searchable documentation
+site: coal-web particle-lab-web game-web orbit-web viewer-web starter-web district-web sound-walk-web physics-yard-web toy-town-web first-words-web ## Build the WebGPU games, Studio, flights and searchable documentation
 	$(call build,worlds-web,examples/worlds,,emcmake)
 	node website/build.mjs
 	node --test website/site.test.mjs

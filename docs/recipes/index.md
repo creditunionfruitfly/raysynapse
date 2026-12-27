@@ -16,6 +16,9 @@ To build and run all of them yourself, use `node --test --test-name-pattern="all
 - [play-and-blend-clips](play-and-blend-clips.md) — Crossfade named clips and advance animation.
 - [animation-graph](animation-graph.md) — Drive blend spaces, transitions, triggers and look-at with `Graph` + `Animator`.
 - [attach-to-hand](attach-to-hand.md) — Attach a prop to an animated skeleton joint.
+- [living-face](living-face.md) — Let a character blink, look at the player and smile.
+- [talk-to-the-player](talk-to-the-player.md) — Let the mouth follow a line of dialogue.
+- [swing-a-ponytail](swing-a-ponytail.md) — Let hair and straps swing behind the body.
 - [drop-and-hear](drop-and-hear.md) — Drop crates and play the sound of what hit what.
 - [walk-the-level](walk-the-level.md) — Walk, jump and crouch through a level that is solid.
 - [fall-and-rise](fall-and-rise.md) — Flinch from a blow, fall as a ragdoll and get up again.

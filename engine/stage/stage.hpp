@@ -8,9 +8,11 @@
 // This layer is optional. It only fills a render::Scene and describes edits, so the same
 // can be done by hand. See docs/stage.md.
 
+#include "../animation/face.hpp"
 #include "../animation/import.hpp"
 #include "../animation/limbs.hpp"
 #include "../animation/skinning.hpp"
+#include "../animation/swing.hpp"
 #include "images.hpp"
 #include "../assets/pack.hpp"
 #include "../render/bindings.hpp"
@@ -28,6 +30,7 @@
 #include <concepts>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -260,8 +263,12 @@ class Stage {
         };
         std::vector<Repaint> repaints;            // Textures given later with retexture().
         std::vector<render::SkinWeights> weights; // With GPU skinning.
-        bool shapes = false;                      // Some shape key moves vertices.
+        bool shapes = false;                      // Some shape key moves vertices,
+        std::vector<render::SkinRun> shapeRuns;   // namely these.
         std::vector<animation::Limb> limbs;       // Capsules of fitBodyShade().
+        // Swinging parts of the last swing() and what they keep out of. Its copies mostly wear the same.
+        std::vector<animation::SwingPart> swingParts;
+        std::shared_ptr<const animation::SwingSetup> swing;
     };
     struct Look {
         glm::vec3 tint{1};
@@ -277,6 +284,9 @@ class Stage {
         Range vertices, indices, draws;
         float restExtent = 1; // GPU only. Largest absolute rest coordinate, at least one.
         bool rested = false; // Time passed while it was hidden, so its last pose is old.
+        bool jumped = true;  // It is new or was put somewhere else.
+        std::shared_ptr<animation::Finish> own; // Of finish(), before the face and what swings.
+        std::unique_ptr<animation::Finish> face, swing;
         std::uint32_t actor = none; // With GPU skinning.
         std::vector<float> shaped;  // Shape key weights its rest vertices were made with.
         bool levelled = false;           // Its triangles end with the simpler versions.
@@ -343,6 +353,7 @@ class Stage {
     };
     std::vector<Shows> shows;
     mutable detail::ImageLevels images_; // The policy notes what the views need.
+    mutable std::vector<render::ErrorScale> viewed; // By FrameView::picture, as each was drawn last.
     // The version each scene draw had last in the window. A render target has a memory of its own from the first time it
     // draws, so a model that it shows from far away stays as it is in the window. Shadow pages use neither, whichever
     // picture draws first: each measures by its own texels and remembers nothing.
@@ -723,12 +734,14 @@ class Stage {
             if (restart)
                 stamps[id] = ++stamp;
         }
-        if (thing.pose)
+        if (thing.pose) {
+            thing.pose->jumped |= restart;
             for (auto id = thing.pose->draws.first; id < thing.pose->draws.first + thing.pose->draws.count; ++id) {
                 worlds[id] = thing.at;
                 if (restart)
                     stamps[id] = ++stamp;
             }
+        }
     }
     static void checkPlace(const glm::mat4& at) {
         const float d = glm::determinant(glm::mat3(at));
@@ -783,12 +796,26 @@ class Stage {
     }
     // Reverse the triangles of an animated copy in place, after its transform changed side.
     void turnOver(Pose& pose) {
+        pose.jumped = true;
         for (std::uint32_t i = 0; i + 2 < pose.indices.count; i += 3)
             std::swap(scene_.indices[pose.indices.first + i + 1], scene_.indices[pose.indices.first + i + 2]);
         editIndices.push_back(pose.indices);
     }
     static bool finite(const glm::vec3& value) {
         return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+    }
+    // How large the views of the last frame showed what stands there. Everything is near before the first one.
+    [[nodiscard]] float pixelsPerMetre(const Thing& thing) const {
+        if (viewed.empty())
+            return std::numeric_limits<float>::infinity();
+        const auto& draw = scene_.draws[thing.pose->draws.first];
+        const glm::vec3 half = .5f * (draw.maximum - draw.minimum);
+        const glm::dvec3 centre(thing.at * glm::vec4(draw.minimum + half, 1));
+        const double radius = double(glm::length(half)) * render::ErrorScale::stretch(thing.at);
+        double most = 0;
+        for (const auto& view : viewed)
+            most = std::max(most, view.pixels(centre, radius));
+        return float(most);
     }
     // How far the joints stretch the mesh, for the errors of its simpler versions.
     void stretched(const Pose& pose, std::span<const glm::mat4> palette) {
@@ -837,9 +864,12 @@ class Stage {
     bool skinOnDevice(const Asset& asset, Pose& pose) {
         const auto weights = pose.player.weights();
         const bool changed = asset.shapes && !std::ranges::equal(weights, pose.shaped);
-        if (changed && !animation::morphRest(*asset.rig, pose.player, scratch))
+        if (changed && !animation::morphRest(*asset.rig, pose.player, scratch, asset.shapeRuns))
             return false;
-        const float reach = changed ? extent(scratch) : pose.restExtent;
+        float reach = pose.restExtent;
+        if (changed)
+            for (const auto& run : asset.shapeRuns)
+                reach = std::max(reach, extent(std::span(scratch).subspan(run.first, run.count)));
         const auto commit = [&](std::span<glm::mat4> out) {
             if (!pose.player.writePalette(out))
                 return false;
@@ -852,7 +882,7 @@ class Stage {
                         return false;
             if (changed) {
                 try {
-                    if (!gpu_->reshape(pose.actor, scratch))
+                    if (!gpu_->reshape(pose.actor, scratch, asset.shapeRuns))
                         return false;
                 } catch (const std::invalid_argument&) {
                     return false; // Non-finite rest attributes. reshape has not written anything.
@@ -1121,7 +1151,8 @@ class Stage {
             next.simplerTriangles = std::move(source.levelIndices); // Every copy pays for its own, see spawn().
             if (gpu_)
                 next.weights = animation::skinWeights(*next.rig);
-            next.shapes = std::ranges::any_of(next.rig->morphs, [](const auto& m) { return !m.deltas.empty(); });
+            next.shapeRuns = animation::morphRuns(*next.rig);
+            next.shapes = !next.shapeRuns.empty();
         } else {
             next.vertices = {takeFixedVertices(std::uint32_t(source.vertices.size())),
                              std::uint32_t(source.vertices.size())};
@@ -1928,6 +1959,69 @@ class Stage {
         auto* thing = find(object);
         return thing && thing->pose ? &thing->pose->player : nullptr;
     }
+    // The face of an animated copy: expressions, blinks, gaze and speech over whatever its clips do. The first call
+    // gives it one, set up from the names in its model or as you say, and from then on it blinks. Null for a copy
+    // without joints. The address stays valid until the copy is removed or another setup replaces it. See
+    // docs/faces.md.
+    [[nodiscard]] animation::Face* face(Object object) {
+        auto* thing = find(object);
+        if (!thing || !thing->pose)
+            return nullptr;
+        if (!thing->pose->face)
+            thing->pose->face = std::make_unique<animation::Face>(*assets[thing->model].rig);
+        return static_cast<animation::Face*>(thing->pose->face.get());
+    }
+    animation::Face* face(Object object, animation::FaceSetup setup) {
+        auto* thing = find(object);
+        if (!thing || !thing->pose)
+            return nullptr;
+        thing->pose->face = std::make_unique<animation::Face>(*assets[thing->model].rig, std::move(setup));
+        return static_cast<animation::Face*>(thing->pose->face.get());
+    }
+    // The parts of an animated copy that swing behind it, such as hair, ears or a strap. Name the first joint of each.
+    // They keep out of the body, which takes some milliseconds to fit for the first copy of a model. Without parts it
+    // takes what the model file sets up, as VRM avatars do. An empty list stops them. Null for a copy without joints.
+    // Throws std::invalid_argument for a joint that does not exist. See docs/swinging-parts.md.
+    animation::Swing* swing(Object object, std::span<const animation::SwingPart> parts) {
+        auto* thing = find(object);
+        if (!thing || !thing->pose)
+            return nullptr;
+        auto& asset = assets[thing->model];
+        if (!asset.swing || !std::ranges::equal(asset.swingParts, parts)) {
+            const bool collides = std::ranges::any_of(parts, [](const auto& part) { return part.collides; });
+            const auto body = collides ? animation::fitLimbs(*asset.rig, animation::bodyTriangles(*asset.rig, asset.triangles, parts))
+                                       : std::vector<animation::Limb>{};
+            asset.swing = std::make_shared<const animation::SwingSetup>(animation::makeSwing(*asset.rig, parts, body));
+            asset.swingParts.assign(parts.begin(), parts.end());
+        }
+        return swing(object, *asset.swing);
+    }
+    animation::Swing* swing(Object object, std::initializer_list<animation::SwingPart> parts) {
+        return swing(object, std::span(parts.begin(), parts.size()));
+    }
+    // The same with chains and bodies of your own.
+    animation::Swing* swing(Object object, const animation::SwingSetup& setup) {
+        auto* thing = find(object);
+        if (!thing || !thing->pose)
+            return nullptr;
+        thing->pose->swing = std::make_unique<animation::Swing>(*assets[thing->model].rig, setup);
+        return static_cast<animation::Swing*>(thing->pose->swing.get());
+    }
+    [[nodiscard]] animation::Swing* swing(Object object) {
+        auto* thing = find(object);
+        if (!thing || !thing->pose)
+            return nullptr;
+        return thing->pose->swing ? static_cast<animation::Swing*>(thing->pose->swing.get()) : swing(object, assets[thing->model].rig->swing);
+    }
+    // Your own last touch to every pose of an animated copy, after its clips and before its face, what swings and the
+    // picture. The copy shares it with you. Null takes it off. False for a copy without joints.
+    bool finish(Object object, std::shared_ptr<animation::Finish> touch) {
+        auto* thing = find(object);
+        if (!thing || !thing->pose)
+            return false;
+        thing->pose->own = std::move(touch);
+        return true;
+    }
     // Skeleton and clips of an animated model, for building an animation::Graph. Null for
     // other models. The address stays valid until the model is unloaded or replaced by a reload.
     [[nodiscard]] const animation::Rig* rig(Model model) const {
@@ -2142,6 +2236,15 @@ class Stage {
                 pose.rested = true;
                 continue;
             }
+            if (pose.own || pose.face || pose.swing) {
+                const animation::Finish::Frame frame{.at = thing.at,
+                                                     .seconds = seconds,
+                                                     .jumped = std::exchange(pose.jumped, false) || pose.rested,
+                                                     .pixels = pixelsPerMetre(thing)};
+                for (auto* touch : {pose.own.get(), pose.face.get(), pose.swing.get()})
+                    if (touch)
+                        touch->apply(pose.player, frame);
+            }
             if (!(gpu_ ? skinOnDevice(asset, pose) : skin(pose, pose.rested))) {
                 fail(UpdateError::invalidPose);
                 continue;
@@ -2308,8 +2411,14 @@ inline void Policy::begin(const render::FrameView& frame, const render::Frustum&
     frustum = view;
     picture = frame.picture;
     auto& beside = stage->drawnBeside;
-    if (std::exchange(stage->besideSet, frame.pictureSet) != frame.pictureSet)
+    auto& viewed = stage->viewed;
+    if (std::exchange(stage->besideSet, frame.pictureSet) != frame.pictureSet) {
         beside.clear(); // Those targets are gone. A new one in the same place starts without what they drew.
+        viewed.clear();
+    }
+    if (viewed.size() <= picture)
+        viewed.resize(picture + 1);
+    viewed[picture] = scale;
     if (beside.size() < picture)
         beside.resize(picture);
     if (picture)

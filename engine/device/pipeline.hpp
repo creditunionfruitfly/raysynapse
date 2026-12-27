@@ -20,6 +20,7 @@
 #include "fog.hpp"
 #include "pictures.hpp"
 #include "pose-need.hpp"
+#include "../render/ray-versions.hpp"
 #include "reflections.hpp"
 #include "raster-rules.hpp"
 #include <cmath>
@@ -1079,6 +1080,9 @@ class Pipeline final {
         clusters::Store* store = nullptr; // Null when this frame draws detail levels alone.
         clusters::Store* feed = nullptr;  // Pages wait there for a frame, whether or not this one draws clusters.
         render::SkinNeed pose; // Quality::skinning: the vertices that this frame reads.
+        // Quality::rayShadows: the animated draws that rays meet, and the version of each. See detail::rayDraw.
+        std::vector<unsigned> rayBodies;
+        std::vector<std::uint8_t> rayLevels;
         struct Body { // A draw with DrawStyle::joints.
             unsigned draw;
             std::span<const glm::mat4> joints;
@@ -1177,6 +1181,8 @@ class Pipeline final {
     detail::BakedDraws bakedDraws; // For Quality::virtualGeometry.
     const render::Skinning* skinningSetup{}; // Quality::skinning, to compare with Scene::poser.
     detail::PoseNeed poseNeed;
+    render::RayVersions rayVersions; // Quality::rayShadows: what trees of animated meshes hold.
+    std::vector<render::RayVersions::Caster> rayCasters;
     bool stripWidths = false, solidWidths = false, radialWidths = false;
     size_t thinVertices{}; // The static width stream and draw classification are uploaded together.
     std::vector<std::array<unsigned, 4>> thinRanges;
@@ -1319,9 +1325,10 @@ class Pipeline final {
     std::vector<CullingView> cullingViews; // The window and then each target.
     const char* cullingWaits(); // Why its programs cannot draw yet, or what memory it waits for, or null.
     void prepareHidden(Packet&, const Effects&);
-    void preparePose(Packet&, const Lighting&, const Effects&);
+    void preparePose(Packet&, const Effects&);
     const char* posesAll(const Packet&, const Effects&) const; // What reads the vertices of every body, or null.
     const char* posesCasters(const Packet&, const Lighting&, const Effects&) const; // The same for bodies that cast shadows.
+    void chooseRays(Packet&, const Lighting&, const Effects&);
     bool raysReady() const; // Whether the next view may trace shadows: the card can, and has the memory.
     std::span<const unsigned> cullingCounts(unsigned slot) const; // See hidden::Count.
     std::uint64_t cullingBytes() const;
@@ -1639,8 +1646,11 @@ class Pipeline final {
                 if (output.store)
                     prepareGeometryPages(output, lighting, effects);
             }
+#ifndef __EMSCRIPTEN__ // No browser can trace.
+            chooseRays(output, lighting, effects);
+#endif
             if (skinningSetup)
-                preparePose(output, lighting, effects);
+                preparePose(output, effects);
             render::Zone recording("Record commands");
             const bool submitted = submit(packet, lighting, effects, stats);
             recording.end();

@@ -1,0 +1,24 @@
+// Only a program that calls Mixer::mouth needs this file, so only such a program gets it from the library. Before
+// main() it says that speech is worth listening to. In a browser it also brings the module that reads mouths.
+#include "hear.hpp"
+#include "sound.hpp"
+
+namespace engine::sound {
+namespace {
+#ifdef __EMSCRIPTEN__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wc++26-extensions"
+constexpr unsigned char module[]{
+#embed ENGINE_SOUND_MOUTH
+};
+#pragma clang diagnostic pop
+[[maybe_unused]] const bool here = (speaking = {true, module}, true);
+#else
+[[maybe_unused]] const bool here = (speaking.wanted = true);
+#endif
+} // namespace
+
+std::array<float, 15> Mixer::mouth(Voice voice) {
+    return lips(voice);
+}
+} // namespace engine::sound

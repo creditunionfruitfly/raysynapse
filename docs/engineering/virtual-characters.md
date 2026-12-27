@@ -459,7 +459,7 @@ The passes above showed that posing was the largest part of a frame with many bo
 | Draws of the view that do not come from clusters, see-through draws, mirrors, outlines | The version that they draw |
 | Shadow map, changed shadow pages | The versions of the casters that do not [come from clusters](#shadows-from-clusters) |
 | Rays, live light that traces them, `Scene::thin`, `Finish::layers`, render targets, an actor whose shape changed | Every vertex of every body |
-| [Ray-traced shadows](../ray-traced-shadows.md) | Every vertex of each body that casts, in view or not |
+| [Ray-traced shadows](../ray-traced-shadows.md) | The version that the rays meet, of each body that casts, in view or not |
 | Contact shadows, light points, fog, body shade, the blur of skin | Nothing. They read depth or joints |
 | Picking and bounce light on the processor | Nothing. They have their own pose |
 
@@ -641,11 +641,11 @@ Still models had the same fault before this work, and more than first frames cha
 
 **Bounce light.** With `DiffuseLight::enhanced` the picture differs from the one before as little as that differs from itself, up to 6 of 255 in single pixels. With `probes` only the bodies and their shadows change.
 
-**Who gains.** Medium, and High on a card that cannot trace. High on a card that traces poses every body for the rays, and Low has no shadow pages.
+**Who gains.** Medium, and High on a card that cannot trace. High on a card that traces poses triangles of every body for the rays, and Low has no shadow pages.
 
 ### Traced shadows of a crowd
 
-[Rays](../ray-traced-shadows.md) meet the whole mesh of a body, whatever draws it. So `Pipeline::preparePose` asks for every vertex of each body that casts, as soon as rays draw in a view. [Thirty drivers](../progress.md#draw-animated-models-from-clusters) then take 5.2 ms more with clusters and 4.6 more with simpler versions than with the shadow maps. About 4 ms of that lie where the scene draws, with the trees and the rays. The rest is the pose of every vertex. A frame with `Effects::rayShadows.enabled` off looks at no body and refits no tree. `Quality::movingShadows` spares only the maps and changes nothing here.
+[Rays](../ray-traced-shadows.md) meet triangles of a body, whatever draws it. When this was written they met the whole mesh, and `Pipeline::preparePose` asked for every vertex of each body that casts. [Thirty drivers](../progress.md#draw-animated-models-from-clusters) then took 5.2 ms more with clusters and 4.6 more with simpler versions than with the shadow maps. About 4 ms of that lay where the scene draws, with the trees and the rays. The rest was the pose of every vertex. Now a body further away has [the tree of a simpler version](../progress.md#simpler-trees-for-bodies-in-traced-shadows), and only that version is posed for the rays. A frame with `Effects::rayShadows.enabled` off looks at no body and refits no tree. `Quality::movingShadows` spares only the maps and changes nothing here.
 
 **The shadow follows in the same frame.** In `rays-leap` and `rays-shadow` of [bodies.mjs](../../examples/kit-check/bodies.mjs) a body takes another pose in the last frame alone. Where only its shadow is in view the picture is that of every triangle, byte for byte. Without the line in `preparePose` the shadow keeps the old pose there: 2.06% of the blocks differ, by up to 24 of 255, with clusters and with simpler versions. With the body in view it is 6.39%, by up to 55.
 

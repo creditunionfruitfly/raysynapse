@@ -94,6 +94,9 @@ The bytes are not kept. Copies of a static model share one mesh and draw in one 
 | `shareClips(model, library, travelScale)` | Lets a model play the clips of another one [with the same skeleton](playback.md#one-library-of-clips-for-many-characters) |
 | `fitBodyShade(model, most)`, `bodyShade(eye, distance)` | Wraps a model in capsules, then gives those of its visible copies for [shade under characters](body-shade.md) |
 | `player(object)` | The copy's `animation::Player`, for [layers, aiming and reaching](../engine/animation/README.md#control-playback) |
+| `face(object)` | The copy's [face](faces.md): expressions, blinks, gaze and speech. Null without joints |
+| `swing(object, parts)` | Lets [hair, ears and straps](swinging-parts.md) of the copy swing |
+| `finish(object, work)` | Your own `animation::Finish`, which changes the pose after the clips and before the face and what swings. `nullptr` takes it away |
 | `visible(object)` | Whether the copy is shown (`show` is true and `opacity > 0`). False for stale or foreign handles |
 | `modelOf(object)`, `modelName(model)`, `clipName(model, clip)` | A copy's model handle, a loaded model's name or a clip name. Empty on stale or foreign handles |
 | `objects()` | A snapshot of every live object (`Stage::ObjectInfo`: handles, model name, transform, visibility, clip and driven state) in slot order |

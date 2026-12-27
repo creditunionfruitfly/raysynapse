@@ -8,6 +8,7 @@ import { join } from 'node:path';
 export const pages = [
   ['renderer', 'Renderer, support and errors', 'raysynapse', ['renderer', 'support', 'errors', 'options'], ['Budget', 'LightGrid', 'ViewSettings', 'Output', 'Quality']],
   ['objects', 'Models, copies, lamps and materials', 'raysynapse', ['objects', 'images', 'surfaces', 'pose', 'math'], ['LightSettings', 'Material', 'MaterialLobes', 'IndirectSurface', 'ReflectionPlane']],
+  ['characters', 'Faces, speech and swinging parts', 'raysynapse', ['living'], ['FaceSetup', 'Blinking', 'Gaze', 'GazeRange', 'SwingPart']],
   ['light', 'Sun, sky, exposure, fog and shadows', 'raysynapse', ['sky'], ['Lighting', 'Exposure', 'Fog', 'FogVolume', 'ContactShadows', 'AmbientOcclusion', 'BodyShade']],
   ['effects', 'Effects and the finished picture', 'raysynapse', [], ['Effects', 'Finish', 'Outline', 'Cutaway', 'ScreenReflections']],
   ['cameras', 'Cameras and film shots', 'raysynapse', ['camera', 'cameras'], ['Lens', 'CameraState', 'Body', 'Orbit', 'Offer', 'Comfort', 'CameraKey', 'FilmShot']],

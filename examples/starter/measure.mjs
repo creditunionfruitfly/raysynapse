@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import {
   MAX_KEPT_RUNS, acquireProjectLock, buildPlayer, defaultShotTarget, fitJsonBudget, markAutoRunDir, pruneRunDirs,
   runDoctor, runWindowsPlayer, setupProblemsFor,
+  TIME_LIMIT,
 } from './agent.mjs';
 import { runWebMeasure } from './browser.mjs';
 import { ProblemError, boundProblems, makeProblem, problemFromError, writeLogFile } from './errors.mjs';
@@ -121,7 +122,7 @@ export async function runMeasure(project, context, options = {}) {
   const runs = options.runs ?? DEFAULT_RUNS, tolerance = options.tolerance ?? DEFAULT_TOLERANCE;
   const locale = options.locale || process.env.RAYSYNAPSE_LOCALE || 'en-US';
   const outDir = options.out ? resolve(process.cwd(), options.out) : resolve(projectDir, 'out/measure', `${target}-${Date.now()}-${process.pid}`);
-  const limit = options.timeout ?? 600, deadline = Date.now() + limit * 1000, remaining = () => Math.max(1000, deadline - Date.now());
+  const limit = options.timeout ?? TIME_LIMIT, deadline = Date.now() + limit * 1000, remaining = () => Math.max(1000, deadline - Date.now());
   const base = { command: 'measure', project: projectDir, target, outDir, timeoutSeconds: limit };
   const stop = (stage, problems, more = {}) => fitJsonBudget({ ok: false, ...base, stage, adapter: '', dropped: 0, ...more, problems });
 

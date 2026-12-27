@@ -107,7 +107,7 @@ pipeline.edit({.indices = {&indices, 1}, .draws = {&draws, 1}});
 - **`remove`** frees the number, vertices and palette rows. Hide or reuse its draws yourself.
 - **`follow`** takes the tail's new place after you moved it. `add` calls it. Call it yourself before `Pipeline::edit` when the tail moved and no actor was added.
 - **`restart`** forgets one actor's earlier pose. Use it when an actor jumps to another place.
-- **`reshape`** replaces one actor's rest vertices. For shape keys, apply the player's weights with `animation::morphRest(rig, player, vertices)`, then write the palette.
+- **`reshape`** replaces one actor's rest vertices. For shape keys, apply the player's weights with `animation::morphRest(rig, player, vertices)`, then write the palette. Give both `animation::morphRuns(rig)` to send only what shape keys can move.
 - **`scene.poser = &skinning`** makes a pipeline or forward Device created without this setup throw instead of drawing the rest pose. The stage sets it.
 
 ### Skip actors nobody sees
@@ -119,7 +119,7 @@ Tell the setup which actors no draw shows, such as levels of detail that are not
 (void)skinning.show(actor);        // Before its draws appear again.
 ```
 
-A hidden actor keeps its number and may still take poses. Its first frame back has no motion, so it needs no `restart`.
+A hidden actor keeps its number. Its first frame back has no motion, so it needs no `restart`.
 
 ### Behavior and compatibility
 

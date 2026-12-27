@@ -338,6 +338,31 @@ renderer.start((seconds) => sounds.update(seconds));
 
 Recorded sounds are better for wind, water and voices.
 
+## Say a line to the player
+
+She turns to the player, says the line, and smiles when it is over. The words are shown as long as they are heard.
+
+```ts
+import { createSounds, groups } from 'raysynapse/sound';
+
+const sounds = await createSounds(), speaker = renderer.spawn(await renderer.load('/speaker.glb'));
+await sounds.load('welcome', '/sounds/welcome.mp3');
+speaker.play('Idle');
+const words = document.body.appendChild(Object.assign(document.createElement('p'), { style: 'position:fixed;bottom:8%;width:100%;text-align:center;color:white' }));
+
+const voice = sounds.play('welcome', { at: speaker.position, group: groups.speech });
+let smiled = false;
+renderer.start((seconds) => {
+  const face = speaker.face, speaks = sounds.playing(voice);
+  words.textContent = speaks ? 'Welcome! The gate is open today.' : '';
+  face.look(renderer.camera.position).mouth(sounds.mouth(voice));
+  if (!speaks && !smiled) smiled = true, face.set('mouthSmile', 0.6, 0.5);
+  sounds.listen(renderer.camera), sounds.update(seconds);
+});
+```
+
+A clean recording without music gives the best lips. Mix music in the game instead.
+
 ## Shake, freeze and flash on a hit
 
 ```ts

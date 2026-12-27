@@ -259,6 +259,7 @@ Note: The mixing core and its commands are in `engine/sound/core.hpp`.
 - `bool move(Voice voice, const glm::vec3& at, const glm::vec3& facing)`
 - `bool playing(Voice voice) const` — Also while it is paused, delayed or loading.
 - `float volume(Group group) const`
+- `std::array<float, 15> mouth(Voice voice)` — The mouth of whoever says this, as it is heard now: how much of each of 15 shapes, from 0 to 1, in the order of animation::MOUTH_SHAPES. Give it to a face every frame: face->mouth(sounds.mouth(voice)).
 - `Group group(std::string_view name, Group parent = groups::effects)` — A group of your own, for example group("engines").
 - `bool duck(Group group, Group under, const Duck& how = {})` — Turn `group` down while `under` is heard: duck(groups::music, groups::speech).
 - `bool hold(Group group, float level)` — Keep the peaks of a group below a level, however much plays in it: hold(guns, decibels(-6)).
@@ -312,8 +313,16 @@ Note: The mixing core and its commands are in `engine/sound/core.hpp`.
 - `bool streamed = false` — It is read while it plays.
 - `const char* format = ""`
 
+### `engine::sound::Spoken` — Mouth shapes of a part of a file, from step `first` on. A step is Mouth::STEP seconds and has Mouth::SHAPES bytes, of which 255 is fully in that shape.
+- `std::uint32_t sound = 0`
+- `std::uint32_t version = 0`
+- `std::uint32_t first = 0`
+- `std::vector<std::uint8_t> shapes{}`
+
 ### `engine::sound::Backend`
 - `virtual void load(std::uint32_t sound, std::uint32_t version, Source file) = 0` — Read a file in the background.
+- `virtual void hear(std::uint32_t /*sound*/, std::uint32_t /*version*/)` — Find the mouth shapes in a file that was read, in the background.
+- `virtual void spoken(std::vector<Spoken>& /*parts*/)` — What it found since the last call.
 - `virtual void send(std::vector<std::uint32_t>& words) = 0` — Commands of core.hpp. Leaves what did not fit.
 - `virtual std::uint32_t live() const = 0` — Not zero while a mixer runs, and another number for each new one. While it is zero only drops are sent.
 - `virtual void poll(std::vector<Loaded>& loaded, std::vector<core::Event>& events, core::Snapshot& snapshot) = 0`

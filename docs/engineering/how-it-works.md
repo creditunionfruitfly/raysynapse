@@ -89,6 +89,9 @@ The passes run between the depth of a view and its colour, where contact shadows
 - **Round bodies made of flat triangles.** Near the edge of light a triangle can be turned away from a lamp that the round shape still sees. A ray from its surface would hit the body at once, and the triangle would show as a hard dark patch. Such a pixel sends its ray from just inside the body, and the ray may pass the back of a face as long as it is less than a pixel deep. The colour pass then fades the light where the smooth normal turns away too. The limit in pixels fits small and large bodies alike and keeps light from coming through walls. This is the [shadow terminator problem](https://doi.org/10.1145/3306307.3328172).
 - **One tree for each mesh.** All copies of a wall share it. The card builds the trees from the vertices it already has, up to half a million triangles a frame, and packs each one as soon as its final size is known. A tree over all objects is built again only when something moved.
 - **Bodies** have a tree each, which follows the pose. A tree that only follows gets slower with time, so one of them is built afresh each frame.
+- **Simpler trees further away.** The tree of a body holds the simplest of its [versions](../lod.md#animated-models-on-a-stage) that is off by at most a pixel, on the body and wherever its shadow falls in the view. A low sun can lay the shadow of a distant body at the feet of the camera. So the choice follows the light for as long as it stays in the picture, and behind a lamp the error grows on the way.
+- **Every triangle close by.** Light that nearly runs along a surface shows an error of a pixel as a line many pixels long. So a body keeps all its triangles where a metre covers more than 215 pixels. That is 4.1 m from a camera with a field of view of 63 degrees at 1080p, and further out in a narrower or finer picture. [How that number was found](shadows.md#simpler-trees-for-bodies).
+- **When a tree changes.** It takes a simpler version only at three quarters of either limit, so a small step back and forth changes nothing. The new tree is built in the frame that chose it, in the memory of the old one, which has room for the whole mesh from the start. A frame builds at most half a million triangles that way. The trees that are off by the most come first, and simpler ones wait for all finer ones. A tree that waits still follows the pose. After a cut, or a jump of the camera that the renderer takes for one, every body has a tree that is fine enough at once.
 - **Two sets of camera programs.** The code that reads rays costs time in every pixel even when no ray was sent, because a graphics card plans its registers for the longest way through a program. So on Windows it is only in programs whose names start with `rays-`. `engine_stage_ray_shadows` builds one for each camera with shadow pages, also for those with probe light, baked light, occlusion or a shader of the game. A pipeline loads them only when it reserves rays on a card that can trace. [What that saves](../progress.md#ray-traced-shadows-cost-only-the-games-that-have-them).
 - **Whose shade it is.** A pixel of the colour pass takes the answer of the rays when its own depth is the one they looked from. Two pixels of the slope and one part in 10,000 of the depth value may lie between. So glass that lies on a table takes the shade of the table. Calculated, not measured: with a near plane of 0.1 m the second part alone reaches 5 cm in front of a surface at 7 m from the camera and 90 cm at 30 m. With `Quality::reversedDepth` it stays below a centimetre at both. Contact shadows follow the same rule.
 - **Holes.** Only objects with a cutoff stop a ray to read their texture. A scene without them uses programs that never ask.
@@ -866,6 +869,60 @@ node examples/model-viewer/review/reload.mjs --player out/ticket/web --stage exa
 **Several UV maps.** After selecting the intended map, check its colour and normal detail on both sides of a fold.
 
 **Surface reconstruction** in the ticket runs on the CPU after skinning and before upload.
+
+## Faces that live
+
+Guide: [Faces that live](../faces.md).
+
+**Where it stands in a frame.** A [Player](../../engine/animation/animation.hpp) samples a clip or shows the pose of a graph. Then the last touches run in a fixed order: the game's own `Finish`, the face, and what swings. Each edits the local joints and shape weights through `Player::amend`, which works out the joints once at the end. So a face knows where the head ended up, and hair follows a head that turned to look.
+
+**Finding the parts.** `findFace` compares names without case, spaces and separators, and reads a side from `left`, `right`, `.L` or `_R`. It knows the 52 names of ARKit, the 15 visemes, the names of VRM 0 and 1 and those of common character exporters. VRM notes in the rig come first, because the file is certain. The front of the face is square to the line between the two eyes, and snaps to an axis of the model when it is close to one.
+
+**Expressions** are added to the weights that the clip has. While a value goes to another it follows a smooth curve from what shows now, so a change halfway does not jump. An expression can hold back blinks, gaze and speech in part, as in the VRM format.
+
+**Gaze.** Eyes jump and heads glide. An eye reaches its target in 20 to 80 ms, longer for a wider angle, and rests there for about a third of a second to some seconds. It wanders by a few millimetres on the target, more so between two eyes and a mouth. The head takes the share of the angle that is beyond the reach of the eyes alone, through a critically damped spring that keeps its speed when the target moves. The eyes make up for what the head has not turned yet, so the look stays on the target. A target further round than `Gaze::lost` lets go.
+
+**Blinks** fall fast and rise slowly, and come after random pauses around the average. A wide jump of the eyes is likely to bring one, as in people. Lids follow an eye that looks down where the model has shapes for that.
+
+**The upload.** [`morphRuns`](../../engine/animation/skinning.hpp) lists the stretches of vertices that any shape key can move, with gaps below 64 vertices joined. `Skinning::reshape` then sends those alone, and keeps the box around the others.
+
+**Tests.** [living-tests.cpp](../../engine/animation/living-tests.cpp) checks names, sides, limits, timing at several frame rates and that nothing is allocated. The stage tests run the same on both skinning paths.
+
+## Speech
+
+Guide: [Speech](../speech.md).
+
+**Hearing.** [`MouthReader`](../../engine/sound/mouth.cpp) turns any sample rate into 16 kHz and measures 100 times a second how loud 28 bands from 80 to 7,200 Hz are, spaced as the ear hears them. It compares them with the loudest the voice was lately, so the volume of a recording falls out.
+
+**A small network.** Two layers look for patterns over a few neighbouring bands and moments, the same at every height, because a small head sounds like a big one, only higher. Five more layers look back, together over a little more than a second. The result is a share for each of the 15 usual mouth shapes, 50 times a second, blended with the ones beside it against flicker. A shape needs 114 ms of sound after its moment. The table has 29 kB, and 100 seconds of speech take 0.2 to 0.4 seconds on one core.
+
+**Where the numbers come from.** The network learned from LibriSpeech and from Common Voice recordings in ten languages, whose sounds are marked in time by open alignments, with echo, music and the noise of real places mixed in. A phoneme in those marks says which shape the mouth has. No text goes in, so it hears sounds and not words. [The scripts and their sources](../../tools/mouth/README.md) make a new table.
+
+**Only where it is used.** The reader and its table are linked by [`speak.cpp`](../../engine/sound/speak.cpp), which a program gets only when it calls `Mixer::mouth`. For the browser it holds a second small module, which the worker starts when the first file is listened to. In any other program speech is not listened to.
+
+**Beside the game.** A sound in the speech group is read when it is loaded, in quarters of a second on the thread or worker that decodes files. That is some three hundred times faster than it plays, so a line can start at once. Any other sound is read once somebody asks for its mouth. At most 16 voices are followed at once. [`hear.hpp`](../../engine/sound/hear.hpp) keeps one byte for each shape.
+
+**In time.** `Mixer::mouth` knows which sample is at the speakers: the place of the voice in the mix, less the delay of the output times the pitch. It looks 50 ms ahead of that, because lips move before the sound and the face takes about 20 ms to follow. It blends between two steps.
+
+**On the face.** [`Face::mouth`](../../engine/animation/face.cpp) turns the 15 shapes into the ARKit keys, the five vowels of a VRM avatar, a single key for an open mouth or a jaw joint, whichever the model has. A shape comes in 22 ms and goes in 45 ms, so a closed lip between two vowels is not lost. An expression can take part of the mouth away from speech.
+
+**Tests.** [mouth-tests.cpp](../../engine/sound/mouth-tests.cpp) speaks with a synthetic throat: vowels at three pitches, closed lips, silence, hum, hiss, every sample rate, broken input and the exact shapes on every platform. [tests.cpp](../../engine/sound/tests.cpp) checks the timing through pauses, changes of pitch and long files.
+
+## Hair and straps that swing
+
+Guide: [Hair and straps that swing](../swinging-parts.md).
+
+**The model.** A part is a chain of links that keep their length. The state of a link is the place of its end in the world and its speed. Each step adds gravity, wind and drag, pulls toward the modelled shape, keeps the length, and moves the end out of the capsules. The joints then turn from where their link was modelled to where it is.
+
+**All links at once.** The first version moved one link after another. Each correction added speed to the next one, so hair hung differently at 30 and at 144 pictures a second. The lengths are now solved together as one tridiagonal system, twice for each step, and the same motion at 30 to 480 pictures a second ends within a few millimetres.
+
+**Rest is the modelled shape.** Gravity would pull a modelled curl straight. The chain therefore carries a support at each link, just what holds the modelled shape up against gravity when the character stands. It turns with the base, so hair that is swung aside still falls. VRM says that gravity bends the shape from the start, so its chains have no support.
+
+**Bodies.** `fitLimbs` measures capsules from the triangles that no part moves. A pair of link and capsule that touches in the rest pose keeps only the distance it has there. Otherwise a ponytail would jump off the head at the start.
+
+**VRM numbers.** That format gives forces in metres a frame. Stiffness becomes 60 × `stiffness` ÷ 9.81 times the weight, gravity 60 × `gravityPower` ÷ 9.81, and drag stays the same number for a 60th of a second.
+
+**Jumps.** A teleport, a new copy and a copy that was hidden start again from the pose. A base that moves faster than a body can takes the part along as it hangs.
 
 ## Skinning
 

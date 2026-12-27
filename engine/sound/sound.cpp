@@ -1,4 +1,5 @@
 #include "sound.hpp"
+#include "hear.hpp"
 #include "../render/input-file.hpp"
 
 #include <algorithm>
@@ -13,6 +14,7 @@
 #include <utility>
 
 namespace engine::sound {
+constinit Speaking speaking;
 namespace {
 using core::Op;
 
@@ -169,6 +171,7 @@ struct Mixer::Impl {
         double began = 0; // The clock at play().
         float waited = 0; // Seconds it waited for its file.
         bool placed = false;
+        bool watched = false; // The mixer reports where it is, for mouth().
         glm::vec3 at{0}, facing{0, 0, -1}, last{0}, velocity{0}; // Metres, and metres a second.
         Space space;
         core::Place heard; // As it was sent last.
@@ -205,6 +208,8 @@ struct Mixer::Impl {
         std::uint64_t bytes = 0;
         std::uint32_t frames = 0;
         bool used = false, ready = false, leaving = false;
+        bool speech = false, heard = false; // Its mouth shapes are wanted, and were asked for.
+        std::vector<std::uint8_t> mouth{};  // Those that were found so far, 15 bytes a step.
     };
 
     std::uint64_t owner = nextOwner();
@@ -227,6 +232,7 @@ struct Mixer::Impl {
     std::vector<Mix> mixes;
     std::vector<std::uint32_t> words, drops; // Drops reach a mixer that waits too.
     std::vector<Loaded> loaded;
+    std::vector<Spoken> spoken;
     std::vector<core::Event> events;
     core::Snapshot snapshot;
     std::vector<Problem> problems;
@@ -382,6 +388,8 @@ struct Mixer::Impl {
             c.heard = hear(index);
             core::put(words, Op::place, c.heard);
         }
+        if (c.watched || slots[c.slot].speech || (speaking.wanted && speaks(c.start.group)))
+            listenTo(index);
     }
 
     // The echo at the ears.
@@ -665,7 +673,7 @@ struct Mixer::Impl {
         spare.pop_back();
         auto& c = copies[index];
         c.version = std::max(1u, c.version + 1);
-        c.used = true, c.leaving = false, c.age = 0, c.began = clock, c.waited = 0;
+        c.used = true, c.leaving = c.watched = false, c.age = 0, c.began = clock, c.waited = 0;
         c.file = sound.slot, c.name = name, c.slot = f->slot, c.samples = f->samples, c.order = ++order;
         c.volume = clean(options.volume, 0, LOUDEST, 1), c.pitch = clean(options.pitch, 1.f / 16, 8, 1), c.treble = options.treble;
         c.louder = c.higher = 1;
@@ -1044,7 +1052,28 @@ struct Mixer::Impl {
             core::put(drops, Op::drop, core::Drop{c.slot, s.version});
     }
 
+    // Find the mouth shapes of a copy, now or when its file is there, and have its place reported.
+    void listenTo(std::uint32_t index) {
+        auto& c = copies[index];
+        auto& s = slots[c.slot];
+        s.speech = c.watched = true;
+        if (s.ready && !s.leaving && !std::exchange(s.heard, true))
+            backend->hear(c.slot, s.version);
+        core::put(words, Op::watch, core::Watch{index, c.version});
+    }
+    [[nodiscard]] bool speaks(std::uint32_t group) const {
+        for (; group; group = buses[group].parent)
+            if (group == groups::speech.index)
+                return true;
+        return false;
+    }
+
     void collect() {
+        spoken.clear();
+        backend->spoken(spoken);
+        for (const auto& part : spoken) // They come in order, and after the news that the file is ready.
+            if (part.sound < slots.size() && slots[part.sound].version == part.version && slots[part.sound].mouth.size() == std::size_t(part.first) * Mouth::SHAPES)
+                slots[part.sound].mouth.insert(slots[part.sound].mouth.end(), part.shapes.begin(), part.shapes.end());
         loaded.clear();
         events.clear();
         backend->poll(loaded, events, snapshot);
@@ -1081,6 +1110,8 @@ struct Mixer::Impl {
                 continue;
             }
             s.ready = true, s.bytes = l.bytes, s.frames = l.frames;
+            if (s.speech && !std::exchange(s.heard, true))
+                backend->hear(l.sound, l.version);
             bytes += l.bytes;
             if (s.leaving) // Unloaded while it was read.
                 core::put(drops, Op::drop, core::Drop{l.sound, s.version});
@@ -1434,6 +1465,43 @@ void Mixer::volume(Group group, float volume, float seconds) {
     bus.volume = clean(volume, 0, LOUDEST, 1);
     core::put(impl->words, Op::group, core::Group{group.index, bus.parent, bus.volume, clean(seconds, 0, LONGEST, 0)});
     impl->flush();
+}
+std::array<float, 15> Mixer::lips(Voice voice) {
+    static_assert(Mouth::SHAPES == 15);
+    auto& m = *impl;
+    std::array<float, 15> shut{1};
+    const auto* c = m.find(voice);
+    if (!c)
+        return shut;
+    const auto& s = m.slots[c->slot];
+    if (!c->watched)
+        m.listenTo(voice.slot), m.flush();
+    if (s.mouth.empty() || c->start.held || m.held(c->start.group) || c->start.delay > 0)
+        return shut;
+    // Where the speakers are in the file. Without a mixer that runs, for example before the first click on a page,
+    // the time that passed since play().
+    constexpr double AHEAD = .05; // A mouth moves before it is heard, and Face takes a moment to follow.
+    double at = double(c->start.from) + c->age;
+    if (m.backend->live()) {
+        const auto w = std::ranges::find_if(m.snapshot.watched, [&](const auto& o) { return o.voice == voice.slot && o.version == voice.version; });
+        if (w == std::end(m.snapshot.watched)) { // It has just started, or others took its place and one of them has ended.
+            if (std::ranges::any_of(m.snapshot.watched, [](const auto& o) { return o.voice == UINT32_MAX; }))
+                m.listenTo(voice.slot);
+            return shut;
+        }
+        if (m.snapshot.resting)
+            return shut;
+        at = double(w->frame) / core::RATE - double(m.backend->state().latency) * double(c->start.pitch);
+    }
+    at = (at + AHEAD) / double(Mouth::STEP); // The first shape is that of time 0.
+    const auto steps = s.mouth.size() / Mouth::SHAPES;
+    if (at >= double(steps) || at < 0)
+        return shut;
+    const auto first = std::size_t(at), next = std::min(first + 1, steps - 1);
+    const float f = float(at - double(first));
+    for (std::size_t i = 0; i < shut.size(); ++i)
+        shut[i] = glm::mix(float(s.mouth[first * Mouth::SHAPES + i]), float(s.mouth[next * Mouth::SHAPES + i]), f) / 255;
+    return shut;
 }
 float Mixer::volume(Group group) const {
     return group.index < impl->buses.size() ? impl->buses[group.index].volume : 0;

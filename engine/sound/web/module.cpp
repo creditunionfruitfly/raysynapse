@@ -2,6 +2,7 @@
 // thread of the browser and one in a worker that reads files. The game is a third module and holds neither.
 #include "../core.hpp"
 #include "../decode.hpp"
+#include "../hear.hpp"
 
 #include <array>
 #include <cstdlib>
@@ -28,6 +29,9 @@ std::vector<std::byte> file;
 std::unique_ptr<Track> track;
 std::vector<std::int16_t> pieces;
 std::uint32_t words14[14];
+Mono single;
+std::vector<float> singles;
+std::uint32_t part[3];
 } // namespace
 
 // The audio thread.
@@ -120,6 +124,15 @@ EXPORT("about") std::uint32_t* aboutFile() {
                                 pcm.head, std::uint32_t(track->bytes())};
     std::copy_n(now, 14, words14);
     return words14;
+}
+// The next part of the file that was read, as one channel for the mouth reader. Three words: how many samples, where
+// they are, and whether there are more.
+EXPORT("mono") const std::uint32_t* mono() {
+    part[2] = single.step(*track, singles);
+    part[0] = std::uint32_t(singles.size()), part[1] = std::uint32_t(std::uintptr_t(singles.data()));
+    if (!part[2])
+        single = {};
+    return part;
 }
 EXPORT("piece") std::int16_t* piece(std::uint32_t copy, std::uint32_t frame, std::uint32_t loop) {
     pieces.resize(core::PIECE * 2);

@@ -36,6 +36,9 @@ async function play(name, code, steps, more = {}, own = null) {
     if (path === '/recipe.js') return { text: code };
     if (own && path === '/shaders.json') return { file: own };
     if (path === '/robot.glb') return { file: join(import.meta.dirname, '../../examples/starter/template/models/robot.glb') };
+    // A person with a face, and a line for her.
+    if (path === '/speaker.glb') return { file: join(import.meta.dirname, '../../examples/first-words/speaker.glb') };
+    if (path === '/sounds/welcome.mp3') return { file: join(import.meta.dirname, '../../examples/first-words/voice/nobody.mp3') };
     if (path.startsWith('/lib/')) return { file: join(resolve(RAYSYNAPSE_PACKAGE, 'dist'), path.slice(5)) };
     return /^\/[a-z]+$/.test(path) ? { text: stripTypeScriptTypes(readFileSync(join(src, path + '.ts'), 'utf8')), type: 'text/javascript' } : null;
   });

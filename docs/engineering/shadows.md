@@ -120,6 +120,35 @@ At night Unreal traces all six lamps and ours four. The limits above stay as the
 
 The reference picture of our own starts its rays in the same places as the pass, so it cannot show an error in where they start. Unreal's traced pictures are the check for that. The limits for memory and for edits are our own choice. Unreal was not measured there.
 
+### Simpler trees for bodies
+
+Thirty animated bodies of 210,000 triangles each cost 4 to 5 ms with rays, for their pose, their trees and the rays. The plan is a tree of a [simpler version](../lod.md#animated-models-on-a-stage) for a body whose shadow does not show the difference. A first trial had compared [three ways](#tried-and-left-out). These limits were frozen after it, on 26 December 2026, before the choice of versions and the border below were built.
+
+| | Limit |
+|---|---|
+| Time, 30 drivers from 3 to 30 m, sun 30 degrees high from the side, 1920 × 1080 on an RTX 4090 | At most 4.41 ms for the whole frame, from 5.88. With the sun 10 degrees high behind the bodies, and with the first body 4 m away, not slower than before |
+| Beside every triangle, `rays`, `rays-leap` and `rays-shadow` of [bodies.mjs](../../examples/kit-check/bodies.mjs) | At most 1% of the blocks of 8 by 8 pixels differ by more than 2 codes, none by more than 16 |
+| A walk from 1.2 to 8 m under a low sun | No block jumps by more than 16 codes when a version changes |
+| Changes | A new pose is in the trees in the same frame. No body is ever without its shadow. After a cut no shadow is coarser than its version should be. That one frame may take longer |
+| Many changes at once without a cut | At most 1 ms more in the worst frame |
+| Memory | No more in any frame |
+| Rays off, no body with a simpler tree, nothing animated | The same bytes, at most 1% more time |
+| A body close by, feet on the floor, a hand on a wall | The dark line of contact at most one pixel thinner |
+| Light that nearly runs along a body | The second limit, and no dark specks that every triangle does not show |
+
+**The first limit of a pixel was not enough close by.** The blocks held, yet thin lines of light showed on bodies in low sun. There a pixel of error moves the end of a shadow by many pixels along the surface. We counted groups of more than 3 connected pixels that are lighter than with every triangle by more than 12 codes:
+
+| Model | Shots with a group | Furthest | Largest group |
+|---|---:|---:|---|
+| An arm and a leg that bend | 20 of 96 | 2.5 m | 77 pixels, up to 38 codes |
+| A driver, under a strap on the shoulder | 48 of 256 | 3.0 m | 16 pixels, up to 57 codes |
+| A driver on the walk | 4 of 52 | 3.0 m | 9 pixels, 24 codes |
+| A cape | 1 of 18 | 3.8 m | 5 pixels, 21 codes. Every triangle shows the same line, a few pixels shorter |
+| A trunk | 1 of 16 | 6.0 m | 4 pixels, 15 codes |
+| A star, crowds and single bodies | 0 | | |
+
+So a body keeps every triangle where a metre covers more than 215 pixels, 4.1 m with the camera of this test. That is a third further than the last line on the driver. The trunk is an exception and not a rule: its 4 pixels at 6.0 m, near 930, 660 in the picture, could not be found by anyone who looked for them. The count stays as it is, and [the shots behind that border](../progress.md#simpler-trees-for-bodies-in-traced-shadows) have no group.
+
 ## Tried and left out
 
 - **A shadowing term for bumps**, after [Chiang, Li and Burley](https://doi.org/10.1145/3306307.3328172) (2019). It removed the stripes in one close-up, and made every frame darker than Unreal. With that term and five simpler ones, pixels too dark rose from 0.54% to between 0.73 and 0.89% over eight frames.
@@ -132,4 +161,37 @@ The reference picture of our own starts its rays in the same places as the pass,
 - **A closer look at what lies beside a pixel.** The pass takes the direction of a surface from the closer neighbour on each side. On a rod as thin as a pixel both lie on the wall behind it, and one reading in the test came out 14% too dark. Asking whether two more pixels go on in the same line repaired that and drew dark specks on every cobblestone and wall seen at a flat angle. It also took 0.2 ms at night.
 - **Its first ray first.** Looking for that way out before anything else took 2.5 ms in the street by day, because the ray had to pass every triangle on its way. Asking first what lies beyond takes 0.4 ms, since the body itself stops nearly every such ray.
 - **Contact shadows from pixels at an edge.** The published code lets them cast unless a game asks otherwise. On hills their crests drew 669 dots. They cast nothing now, and the film beside Unreal kept its gain.
+- **Simpler trees that a ray may leave once more.** A simpler version lies up to a pixel beside the surface that the camera sees, so a ray can start inside it. We let a ray that hits its own body within a pixel go on from there, in a loop. It cost 1.8 ms and not 1.23 for the rays of thirty drivers. It protects from nothing that we could find, it takes away real shadow of contact, and the same thin lines of light stay. Each pair gives the share of blocks of 8 by 8 pixels that are off by more than 2 codes, and the largest:
+
+  | Beside every triangle | Without the loop | With it |
+  |---|---|---|
+  | Sheets, sun behind them 45 degrees high | 0%, 0.3 | 0.012%, 6.5 |
+  | The same, 20 degrees | 0%, 0.7 | 0%, 0.9 |
+  | Sheets, mirrored | 0%, 0.6 | 0.012%, 6.2 |
+  | Sheets, sun in front | 0%, 0.2 | 0.015%, 2.4 |
+  | Crowd, sun from the side | 0%, 1.1 | 0.009%, 4.5 |
+  | Crowd, sun towards the camera | 0%, 0.4 | 0%, 1.0 |
+  | Crowd, 4 m | 0%, 0.6 | 0.046%, 5.7 |
+  | A driver in grazing light, 256 shots | 0.006%, 5.5 | 0.059%, 12.0 |
+  | Sheets in grazing light | 0.003%, 2.1 | 0.256%, 11.5 |
+  | Limbs that bend, 96 shots | 0.034%, 8.6 | 0.034%, 9.9 |
+  | A trunk, 16 shots | 0.003%, 2.4 | 0.006%, 3.5 |
+  | A star | 0.2 | 0.2 |
+  | Walk from 1.2 to 8 m, 26 changes, largest jump | 0.63 | 3.66 |
+
+- **Rays for the nearest bodies only.** The rest would keep their shadow maps. That is fast, but a low sun lays the shadow of a distant body into the foreground, and there it turned hard where rays draw it soft. Thirty drivers, whole frame in ms, and the pixels that differ from rays for all by more than 8 codes:
+
+  | | Sun from the side | Sun towards the camera | First body 4 m away | Pixels |
+  |---|---:|---:|---:|---|
+  | Shadow maps only | 1.55 | 1.58 | 1.84 | |
+  | Rays for all, every triangle | 5.88 | 6.30 | 7.07 | |
+  | Rays for the 8 nearest | 3.71 | 3.97 | 4.84 | 2,945, 12,534 and 5,884 |
+  | Rays for the 15 nearest | 4.55 | 4.79 | 5.24 | 2,850, 9,969 and 4,781 |
+  | Rays for all, simpler trees | 4.73 | 5.37 | 6.27 | 5, 1 and 3 |
+  | The same, and a smaller pose | 3.77 | 4.72 | 5.67 | |
+
+  ![A low sun behind a crowd, the shadow of a distant body on the ground, enlarged below. Left: rays for all, a soft shadow. Middle: rays for the 8 nearest, a hard shadow from the map. Right: rays for the 15 nearest, the hard edge of the map over the soft one](../crowd-shadows.png)
+
+  The maps held every body here, and the darker of both wins, so the hard shadow also covers the soft one of a body that rays draw. Taking traced bodies out of the maps wasn't measured. A body that comes nearer would also turn from hard to soft while someone walks.
+- **New trees for the nearest bodies first.** After a jump of the camera without a cut thirty bodies need finer trees, and a frame builds half a million triangles. The tree that is off the most now comes first. We put the bodies close to the camera before all others, and lines of light showed in 4 of 24 frames instead of 1, up to 10 pixels long instead of 7. Each of those bodies needs its whole mesh of 206,000 triangles, so two of them use up a frame, and all others keep the coarse trees of 20 m. More triangles in a frame would be the next thing to try. The first frame is 2.2 ms shorter than with every triangle, so there is room. We have not tried it.
 - **Ray code that is there and never runs.** Behind a branch it still took 2 to 5% of the scene pass, and keeping fewer values alive around it changed nothing. It is [in programs of its own](../progress.md#ray-traced-shadows-cost-only-the-games-that-have-them) now.

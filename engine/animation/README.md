@@ -4,6 +4,8 @@ Enable `ENGINE_BUILD_ANIMATION` to link `engine::animation`. A [Player](animatio
 
 For actors managed by Stage, check [pose failures and recovery](../../docs/stage-recovery.md) after each update. A rejected copy keeps its previous complete pose. Scratch storage and the commit step belong to Stage. Direct skinning callers still own any partial output on failure.
 
+[face.hpp](face.hpp) moves a [face](../../docs/faces.md) over any pose and [swing.hpp](swing.hpp) lets [hair and straps](../../docs/swinging-parts.md) follow it. Both are a `Finish`: call `apply` after the clip, the graph and IK, and before the skin.
+
 For states, blend spaces, transitions, layers, markers, root motion and IK, include [graph.hpp](graph.hpp). See [Drive a character with an animation graph](../../docs/animation-graph.md). `Player::drive` shows the pose it computes, and `advance` then keeps that pose until the next `play`, `seek` or `resumeFrom`.
 
 Call [skinRange](skin-range.hpp) instead of `actor.skin` to record only the actor's vertex range for the device upload. See [Skinned vertex ranges](../../docs/skin-ranges.md) and [Skinning](../../docs/skinning.md) for the device path.
@@ -115,6 +117,8 @@ Wrote out/hero.rig
 A file that is not glTF becomes a GLB in memory first, in [convert.mjs](../assets/convert.mjs), so everything below holds for it too. FBX, OBJ and OpenEXR files need the readers in `packages/readers` of a checkout.
 
 The rig also gets [simpler versions](../../docs/lod.md#animated-models-on-a-stage) of the triangles, and clusters that follow the joints for a detailed model. `--no-virtual-geometry` leaves the clusters out and `--no-detail-levels` both. They are optional chunks of the scene pack inside the rig, so an older reader still draws the model. They need version 2 of the format. A stage uses the versions by itself. Your own loop gets them from `ReadOptions::detail`, with draws, vertices and indices that count from those of the actor. Skin weights are then rounded to parts of 2,047.
+
+A model without clips becomes a still. A `.vrm` avatar, and a model with a skin and shape keys, keep their joints anyway, for [faces](../../docs/faces.md) and [parts that swing](../../docs/swinging-parts.md). `--animated` keeps any skeleton.
 
 From a script, call `importModel(input, output)` and print `report(name, result)`, or `failure(name, error)` after a refusal. The result has `draws`, `clips`, the material names in `materials`, the notes in `dropped`, `leftOut` and `frozen` when the animation could not be used and the model was imported as a still.
 

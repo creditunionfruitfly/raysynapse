@@ -45,7 +45,9 @@ function defaultText(kind, value, enumName) {
     if (/^-?[\d.]+(e-?\d+)?$/.test(clean)) return String(Number(clean));
     if (/^(true|false)$/.test(clean)) return clean;
     if (/infinity\(\)$/.test(clean)) return 'Infinity';
-    if (clean === 'std::numbers::pi_v<float>') return 'Math.PI';
+    if (clean === 'std::numbers::pi_v<float>' || clean === 'glm::pi<float>()') return 'Math.PI';
+    const degrees = clean.match(/^glm::radians\(([\d.]+?)\.?f\)$/);
+    if (degrees) return String(Number((Number(degrees[1]) * Math.PI / 180).toFixed(4)));
     const shift = clean.match(/^(\d+)u?l?l?\s*<<\s*(\d+)$/);
     return shift ? String(Number(shift[1]) * 2 ** Number(shift[2])) : '';
   };

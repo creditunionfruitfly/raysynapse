@@ -40,10 +40,10 @@ function start(): Promise<Worker | null> {
 export const folderOf = (base: string | URL | undefined): string | undefined => (base === undefined ? undefined : new URL(base, location.href).href.replace(/\/?$/, '/'));
 
 /** Turn the bytes of a model file into the pack that the engine loads, or with `level` into a level file. @internal */
-export async function importModel(bytes: Uint8Array, name: string, address: string | null, base: string | URL | undefined, files: readonly File[], signal?: AbortSignal, level = false): Promise<Imported> {
+export async function importModel(bytes: Uint8Array, name: string, address: string | null, base: string | URL | undefined, files: readonly File[], signal?: AbortSignal, { level = false, animated = false } = {}): Promise<Imported> {
   const json = /^(?:\xef\xbb\xbf)?\s*\{/.test(String.fromCharCode(...bytes.subarray(0, 64)));
   const glb = json ? await toGlb(bytes, name, address, files, signal) : bytes;
-  const from = { base: folderOf(base), address: address === null ? undefined : new URL(address, location.href).href, files: files.map((file) => [file.name, file] as const), level };
+  const from = { base: folderOf(base), address: address === null ? undefined : new URL(address, location.href).href, files: files.map((file) => [file.name, file] as const), level, animated };
   const helper = await start();
   if (helper) {
     const id = ++next, answer = new Promise<Answer>((done) => waiting.set(id, done));
