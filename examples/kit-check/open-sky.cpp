@@ -18,6 +18,7 @@
 #include "../starter/template/skies.hpp"
 #endif
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -564,13 +565,17 @@ int main(int argc, char** argv) try {
             const int frames = int(settings("frames", 24));
             // What draws clouds is made in the background. The rays take turns from the first frame with clouds on, so
             // pictures of two computers compare however long that takes.
+            const auto began = std::chrono::steady_clock::now();
             do
                 check.draw(settings, 0);
             while (check.pipeline->openSkyState().cloudsComing);
+            const auto ready = std::chrono::steady_clock::now();
             for (int k = 0; k < frames; ++k)
                 check.draw(settings, k);
             check.pipeline->capture(out / (name + ".png"));
             states << name << ' ' << check.said << std::endl;
+            const auto seconds = [](auto time) { return std::to_string(std::chrono::round<std::chrono::seconds>(time).count()); };
+            std::cout << name << ": " << seconds(ready - began) << " s until its sky was there, " << seconds(std::chrono::steady_clock::now() - ready) << " s for " << frames << " frames\n";
         } catch (const std::exception& e) {
             ++failed;
             std::cerr << name << ": " << e.what() << '\n';

@@ -18,7 +18,7 @@ Brightness of a target, of 255, and of a window with the same camera.
 | Horizon in rain, less than 256 pixels wide | 87 | 107 | 108 |
 
 - **Haze in a target** read the light of the sky without the exposure in which the window had made it.
-- **A portrait before the window** found no light of the sky, so its shade was black. Until a window draws, the target now makes the light. In a browser its first picture has no clouds, and `cloudsComing` says so.
+- **A portrait before the window** found no light of the sky, so its shade was black. Until a window draws, the target now makes the light. Its first picture has no clouds yet, and `cloudsComing` says so.
 - **Rain in small pictures** fell twice, once in the picture of the whole sky and once in the air.
 - **Probes** hurry when the first clouds come. A target that was drawn before the window took that message, and the window stayed up to 21 codes too bright under a roof for a second.
 
@@ -26,7 +26,9 @@ Brightness of a target, of 255, and of a window with the same camera.
 
 **Ten new sizes in play,** 640 × 360 and 1280 × 720 in turn, with clouds and rain, each beside a window that kept its size. No frame was black. Clouds were there in the frame of the change, a little coarser, and like those of the steady window after ten frames. The memory was the same to the byte at each of the five visits to a size: 77.7 and 84.3 MB for the sky, 126.6 and 164.5 MB for everything. Before the first change the sky took 75.4 MB at the smaller size. Four pictures that all views share stay as large as the largest view, 3.4 bytes for each pixel that the window loses. Another tier gives them back. They do not shrink at once, because that replaces memory in the middle of a frame.
 
-**New shots of the kit check.** `clusters` turns the camera past models that are drawn in clusters and hidden behind others. `targets` has two targets, probes and a roof, with haze, rain and another window size in play. The engine before these repairs fails `targets`.
+**New shots of the kit check.** `clusters` turns the camera past models that are drawn in clusters and hidden behind others. `targets` has two targets, probes and a roof, with haze, rain and another window size in play. The engine before these repairs fails `targets`. Longer ones, `same-clusters` and `same-targets`, are drawn a second time without clusters or without targets and must look the same.
+
+**Direct3D 12** drew the longer ones right on a processor, without a card, and its debug layer had nothing to say. They took 85 and 150 seconds, so the CI draws the short ones. Their times there are not known yet.
 
 **A flaw of a scene.** In the kit check's scene with four balls, a plate lies 6 cm above a single sheet of 400 km. At 640 × 360 the sheet comes through the plate in some frames, in a window that keeps its size and without any sky too. The depth of so large a sheet is not exact enough. The yard, whose land has many pieces, stands still.
 
