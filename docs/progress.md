@@ -716,6 +716,15 @@ So the limit is known: this adapter, lobes and shadow pages together. `Pipeline`
 
 What goes wrong inside the adapter is open. The compiled program has no undefined value in its logic and no loop without an end. On an RTX 4090 `--debug-shaders` reports nothing in two frames at Low and at High (`469a800b`), which says nothing about numbers or about reads outside a table that is bound by its address alone, such as the lights. 64 KB of room behind every upload buffer changes nothing. In 2 of 6 runs a handler for faults saw code that the adapter had made read a table far outside, at entry −8 in one of them. That is lamp −1 of the light table, which `localLights` would ask for only where no lamp is left. Our loop ends before that read, but the adapter works on several pixels at once and may do it for one that has already left. Version 1.0.23 of the adapter from Microsoft's package crashes in its own file after 3 to 5 seconds, before the surfaces draw. This points to the adapter and does not prove it.
 
+**A second fault of the same adapter.** With the lobes left out, First Words at High lost the device once in the shadow rays, while CI drew six programs at once. The same step repeated, 9.5 GB of memory free at the least:
+
+| Room behind upload buffers | First Words at High, alone or beside one other | With all six programs |
+|---|---|---|
+| None | 5 of 5 right | 3 of 4 right, 1 lost the device in the shadow rays |
+| 64 KB | 5 of 5 right | 4 of 4 right |
+
+The counts alone would not decide it. The address does: the program read `157a8aa31f0`, which is `fff0` behind `157a8a93200`, so register 4095 of a block of constants. The block began 512 bytes into its page, and 512 bytes is the step between the blocks of ray shadow constants. That buffer has 26,112 bytes, so the read went past its end and failed only when nothing else lay there. The lights of the ray-traced shadows are an array read at an index that the shader works out, and the raindrops had met the same. `Context::buffer` now leaves 64 KB behind every upload buffer on this adapter alone. CI then drew First Words at Low and High, Physics Yard and Toy Town ([run 52075238876](https://github.com/georgevibing/raysynapse/actions/runs/52075238876)).
+
 **A crash found late.** The animation tests ran on a Mac only. On Windows `face()` crashed for a model without ARKit's mouth shapes, because Visual Studio gives a lambda its own copy of a `constexpr` local and two iterators then came from different copies. It was on `main` for a few hours and in no release. The tests of faces, swinging parts, graphs, skinning and packs now run on Windows and Linux for every push. Those of faces, swinging parts and the stage also passed with the address sanitizer of Visual Studio.
 
 **Download of other games.** The mouth reader first sat in the audio module of every browser game with sound. The Last Coal grew by it and passed its limit of 576 KiB. The reader is a module of its own now, 40 kB compressed, and only a program that calls `Mixer::mouth` carries it. The Last Coal is at 558 kB.

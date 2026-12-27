@@ -30,6 +30,7 @@ Notable changes to the RaySynapse developer preview are recorded here.
 ### Fixed
 
 - With `--software`, which draws on Windows without a graphics card, a game with skin, glass, cloth, hair or car paint could hang or draw them broken. They now [draw as plain surfaces](docs/surfaces.md#limits) there, and the log and `Pipeline::plainLobes()` say so. Graphics cards were never affected.
+- With `--software`, ray-traced shadows could now and then end a game on Windows. The processor reads behind the end of small buffers, and there is now room for that. Graphics cards were never affected.
 - A game in the browser could stop with a memory error when the browser refused one of its shaders. It now goes on. This goes for C++ games and for the TypeScript package.
 - When the graphics driver refuses a shader in a browser, the game now [says which one](docs/graphics-failures.md#when-it-fails) and goes on, with a fuller shader or without its surfaces. `Pipeline::programState()` and `renderer.stats.programs` tell your game.
 - With four samples, sun shadows left dark specks at the edges of triangles on hills and other curved ground. Nearly all of them are gone.
