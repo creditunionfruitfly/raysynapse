@@ -25,13 +25,6 @@ constexpr float OWN = .85f;
 // step. So WIDE times the reach is enough half width for the shadow to be whole out to the reach.
 constexpr uint32_t WIDE_MAPS = 2;
 constexpr float WIDE_FADE = .9f, WIDE = 1.25f;
-// Positions keep 24 bits, so a pixel far from the origin is no longer where its map has it, and the plane that the
-// filter takes from neighbouring pixels tilts. Eight to sixteen steps of rounding cover both: 3 cm at 32 km.
-constexpr float ROUNDING = 0x1p-20f;
-// A fitted sun map takes only the piece of a large box in its column, while no triangle is longer than this along an
-// axis of its draw, in metres. Land in pieces of this size stayed clean as far as 100 km from the origin. One quad of
-// 400 km got stripes under a sun at 10 degrees and less, so a draw with a longer triangle counts with its whole box.
-constexpr float LONGEST = 6250;
 
 // One array, one live table, a staging table per frame and one 256-byte
 // draw constant per layer per frame. Excludes SDK allocator alignment.
@@ -49,7 +42,7 @@ struct Options {
     bool directional = false, point = false; // Existing directional and legacy point light.
     uint32_t divisions = 2, cascades = 2;
     bool cache = true, allPages = false;
-    // Least receiver offset in metres. Far from the origin it grows with the camera's distance, by ROUNDING.
+    // Least receiver offset in metres. It is never less than a millionth of the camera's distance from the origin.
     float bias = .0005f;
     float pointRadius = .01f; // Legacy point emitter radius for soft shadows only.
     // Finest to coarsest. Zero inherits divisions. This leaves local
@@ -178,7 +171,8 @@ struct State {
     std::span<const MeshLevel> levels{};
     uint32_t levelShift = 0;
     float levelError = 0;
-    // Maps draw it with other triangles than Scene has: from clusters, or moved by a shader. See LONGEST.
+    // Maps draw it with other triangles than Scene has: from clusters, or moved by a shader. Then a fitted sun map
+    // takes the depth of its whole box.
     bool otherTriangles = false;
 };
 
@@ -266,6 +260,13 @@ namespace detail {
 // texels and the view-depth plane. They stay zero for the nested cascades and local lights.
 constexpr uint32_t HEADER = 8, SOURCE = 12, FACE = 20, SUN = lights::MAX_LIGHTS, POINT = SUN + 1;
 constexpr uint32_t SPOT = 1, CUBE = 2, DIRECTIONAL = 3;
+// Positions keep 24 bits, so a pixel far from the origin is no longer where its map has it, and the plane that the
+// filter takes from neighbouring pixels tilts. Eight to sixteen steps of rounding cover both: 3 cm at 32 km.
+constexpr float ROUNDING = 0x1p-20f;
+// A fitted sun map takes only the piece of a large box in its column, while no triangle is longer than this along an
+// axis of its draw, in metres. Land in pieces of this size stayed clean as far as 100 km from the origin. One quad of
+// 400 km got stripes under a sun at 10 degrees and less, so a draw with a longer triangle counts with its whole box.
+constexpr float LONGEST = 6250;
 
 struct Projection {
     glm::mat4 matrix;
@@ -1124,7 +1125,7 @@ inline void Set::build(uint32_t count, uint32_t pageSize, const Options& options
     changes.clear();
     selection = {};
     const auto viewer = camera ? camera->eye : glm::vec3(view.eyeTime);
-    header(divisions, std::max(options.bias, glm::length(viewer) * ROUNDING), sources.size());
+    header(divisions, std::max(options.bias, glm::length(viewer) * detail::ROUNDING), sources.size());
     if (options.directional) {
         if (!finite(toSun) || !(glm::length(toSun) > 1.e-6f) || !finite(focus) ||
             !(extent >= .001f && std::isfinite(extent)))

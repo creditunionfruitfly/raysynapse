@@ -103,7 +103,7 @@ Far shadows cost less than 0.1 ms a frame on an RTX 4090, [on both players](prog
 - **Edges show steps** of one texel where a caster touches the surface it shades, such as a post on the ground. Bodies with a skeleton, [skin](skin.md) and [cloth with sheen](surfaces.md) get a soft edge there. [Contact shadows](contact-shadows.md) draw a sharp one.
 - **The sun's width follows the single map.** Soft edges use `Effects::penumbra` divided by the pipeline's `shadowResolution`, even when only the pages are read. If you make that map smaller, scale `penumbra` with it, as `raster::frame` in the starter does.
 - **Without `sunDistance` shadow pages cover the whole scene.** On wide land a texel is then metres wide.
-- **Very large or high land in one model** leaves a gap between a foot and its shadow. Cut it into models up to 6 km wide, or keep every triangle below that and leave out detail levels. Stay near the origin and move the world: shadows start 3 cm later at 32 km and 10 cm at 100 km.
+- **Very large or high land in one model** leaves a gap between a foot and its shadow. Cut it into models up to 6 km wide. Stay near the origin and move the world: shadows start 3 cm later at 32 km and 10 cm at 100 km.
 - **The cascades fit the camera, not the content.** A far plane closer than `sunDistance` ends them.
 - **An orthographic view gets one cascade** whatever `cascades` says.
 - **A sun that crosses straight overhead** makes the edge steps jump once. Keep a time-of-day sun 3° off the zenith.

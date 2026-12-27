@@ -21,8 +21,6 @@ Note: Internal shadow scheduler types (`Set`, `State`, `Update`) remain in `engi
 - `constexpr uint32_t engine::render::shadows::WIDE_MAPS = 2` — Options::sunReach takes this many maps. Each follows the camera in steps of a sixteenth of its width and stays while the camera is within three quarters of a step.
 - `constexpr float engine::render::shadows::WIDE_FADE = .9f`
 - `constexpr float engine::render::shadows::WIDE = 1.25f`
-- `constexpr float engine::render::shadows::ROUNDING = 0x1p-20f` — Positions keep 24 bits, so a pixel far from the origin is no longer where its map has it, and the plane that the filter takes from neighbouring pixels tilts.
-- `constexpr float engine::render::shadows::LONGEST = 6250` — A fitted sun map takes only the piece of a large box in its column, while no triangle is longer than this along an axis of its draw, in metres. One quad of 400 km got stripes under a sun at 10 degrees and less, so a draw with a longer triangle counts with its whole box.
 - `constexpr uint64_t engine::render::shadows::residentBytes(uint32_t count, uint32_t size, uint32_t inFlight = 3)` — One array, one live table, a staging table per frame and one 256-byte draw constant per layer per frame.
 - `inline std::array<float, MAX_FITTED> engine::render::shadows::sunSplits(uint32_t count, float nearClip, float distance, float blend)` — View depths in metres where fitted cascades 0..count-1 end.
 - `inline Slice engine::render::shadows::sunSlice(const Perspective& camera, float from, float to)`
