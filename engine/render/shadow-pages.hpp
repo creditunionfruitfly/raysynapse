@@ -1092,6 +1092,11 @@ inline void Set::build(uint32_t count, uint32_t pageSize, const Options& options
             const auto fit = [&](glm::vec3 center, float radius, bool wide) {
                 const float step = 2 * radius / float(table[3]);
                 const glm::vec3 middle(glm::dot(x, center), glm::dot(y, center), glm::dot(toSun, center));
+                // The column of the map with its guard band, around the place where fitted() puts it. Then a
+                // move by less than a texel changes no depth.
+                const float column = radius + float(GUARD + 1) * step;
+                const auto place = glm::round(middle / step) * step;
+                const auto foot = x * place.x + y * place.y + toSun * place.z, spread = column * (ax + ay);
                 // Every caster in the column toward the sun, including those outside the view,
                 // and every receiver in the column away from it, so no receiver inside the
                 // square leaves the cascade by depth.
@@ -1109,10 +1114,24 @@ inline void Set::build(uint32_t count, uint32_t pageSize, const Options& options
                     if (std::abs(at.x - middle.x) > half.x + radius + step ||
                         std::abs(at.y - middle.y) > half.y + radius + step)
                         continue;
+                    float over = at.z + half.z - middle.z, under = middle.z - (at.z - half.z);
+                    if (!(caster && over > top) && !(receiver && under > low))
+                        continue;
+                    if (std::abs(at.x - middle.x) + half.x > column || std::abs(at.y - middle.y) + half.y > column) {
+                        // Land goes on for kilometres outside the column. Each pair of faces of a box ends every
+                        // line along the sun, so the nearest end over the column holds for what is in it.
+                        const auto from = obj.bounds.center - foot, reach = h + spread;
+                        for (int axis = 0; axis < 3; ++axis)
+                            if (az[axis] > 1.e-6f) {
+                                const float along = toSun[axis] < 0 ? -from[axis] : from[axis];
+                                over = std::min(over, (reach[axis] + along) / az[axis]);
+                                under = std::min(under, (reach[axis] - along) / az[axis]);
+                            }
+                    }
                     if (caster)
-                        top = std::max(top, at.z + half.z - middle.z);
+                        top = std::max(top, over);
                     if (receiver)
-                        low = std::max(low, middle.z - (at.z - half.z));
+                        low = std::max(low, under);
                 }
                 // A quarter of the span spare on each side keeps every bound clear of the
                 // depth blend band. Powers of two, so a moving caster rarely rescales depth.

@@ -33,6 +33,7 @@ Notable changes to the RaySynapse developer preview are recorded here.
 - When the graphics driver refuses a shader in a browser, the game now [says which one](docs/graphics-failures.md#when-it-fails) and goes on, with a fuller shader or without its surfaces. `Pipeline::programState()` and `renderer.stats.programs` tell your game.
 - In a browser the shadows of dense models from [virtual geometry](docs/virtual-geometry.md) were too coarse in the first frame that drew them. They now begin with the detail of every other frame.
 - Shape keys now count as motion for [bodies posed on the graphics card](docs/stage.md#pose-crowds-on-the-gpu). The renderer used to see only the joints move. In our test scene the picture that is smoothed over frames comes a little closer to the one without smoothing.
+- [Sun shadows](docs/sun-shadows.md) begin at the foot of a thing again when the land under it is one very wide model. On land 400 km wide the shadow of a post began 70 cm behind it, and sun came through the roof of a closed room.
 
 ## [0.1.0-alpha.11](https://github.com/georgevibing/raysynapse/releases/tag/v0.1.0-alpha.11) · 2026-12-26
 

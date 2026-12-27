@@ -1,5 +1,6 @@
 #include "shadow-pages.hpp"
 #include <chrono>
+#include <glm/gtc/matrix_transform.hpp>
 #include <iostream>
 #include <map>
 #include <random>
@@ -957,6 +958,160 @@ void fittedReach() {
     (void)ends;
 }
 
+// Metres between the nearest and the farthest depth of a map.
+float span(const glm::mat4& face) {
+    return 1 / glm::length(vec3(face[0][2], face[1][2], face[2][2]));
+}
+
+// A post on flat land that is one draw, `land` metres wide. Two wide maps follow the cascades.
+Fitted landScene(float land, float elevation) {
+    Fitted f;
+    f.scene = {};
+    f.instances.clear();
+    f.states.clear();
+    f.scene.materials.emplace_back();
+    f.add({-land / 2, -.1f, -land / 2}, {land / 2, 0, land / 2});
+    f.add({2.5f, 0, -4}, {2.7f, 4, -3.8f});
+    const float up = glm::radians(elevation);
+    f.sun = glm::normalize(vec3(std::cos(up) * .37f, std::sin(up), std::cos(up) * .93f));
+    f.options.sunReach = 400;
+    return f;
+}
+
+// Land out to the horizon must not stretch the depth of a map: only the piece in its column casts and receives there.
+// The shader lets light through for 2e-6 of that depth, so the shadow of a post would start a metre behind its foot.
+void fittedLand() {
+    for (const float height : {0.f, 30.f}) // A lens, then a parallel view.
+        for (const float elevation : {60.f, 35.f, 10.f}) {
+            auto f = landScene(400000, elevation);
+            f.camera.orthoHeight = height;
+            f.build();
+            const auto table = f.set.words();
+            require(table[table[4] + 1] == (height > 0 ? 3u : 6u), "Wrong count of sun maps");
+            for (uint32_t i = 0; i < table[table[4] + 1]; ++i) {
+                // Half a texel is allowed anyway.
+                const float half = std::bit_cast<float>(table[table[4] + detail::SOURCE + i * table[7] + 17]) * .5f / float(f.size - 2 * GUARD);
+                require(span(f.face(i)) * 2.e-6f < half,
+                        ("Sun map " + std::to_string(i) + " is " + std::to_string(span(f.face(i))) + " m deep").c_str());
+            }
+        }
+    // What lies outside every map changes nothing.
+    for (const float elevation : {35.f, 3.f}) {
+        auto wide = landScene(400000, elevation), narrow = landScene(40000, elevation);
+        wide.build(), narrow.build();
+        for (uint32_t i = 0; i < 6; ++i)
+            require(wide.face(i) == narrow.face(i), "Land beyond a sun map changed it");
+    }
+    // A camera that climbs by less than a texel keeps its maps, though the land gets farther from their middle.
+    auto f = landScene(400000, 20);
+    const auto places = [&] {
+        const auto x = detail::right(-f.sun), y = glm::cross(x, -f.sun);
+        const auto ends = sunSplits(4, f.camera.nearClip, 150, f.options.sunSplit);
+        std::array<vec3, 4> at;
+        for (uint32_t i = 0; i < 4; ++i) {
+            const auto slice = sunSlice(f.camera, i ? ends[i - 1] : f.camera.nearClip, ends[i]);
+            const float step = 2 * slice.radius * 1.02f / float(f.size - 2 * GUARD);
+            at[i] = glm::round(vec3(glm::dot(x, slice.center), glm::dot(y, slice.center), glm::dot(f.sun, slice.center)) / step);
+        }
+        return at;
+    };
+    f.build();
+    auto place = places();
+    uint32_t kept = 0, moved = 0;
+    for (int i = 1; i < 4000; ++i) {
+        std::array<glm::mat4, 4> before;
+        for (uint32_t c = 0; c < 4; ++c)
+            before[c] = f.face(c);
+        f.camera.eye += vec3(.0031f, .0029f, -.0033f);
+        f.camera.forward = glm::normalize(vec3(.2f, -.08f + .0002f * std::sin(float(i) * .03f), -1));
+        f.build();
+        const auto now = places();
+        for (uint32_t c = 0; c < 4; ++c) {
+            const bool still = now[c] == place[c];
+            require(!still || f.face(c) == before[c], "A cascade changed its depth on the spot");
+            ++(still ? kept : moved);
+        }
+        place = now;
+    }
+    require(kept > 1000 && moved > 1000, ("This walk shows nothing: " + std::to_string(kept) + " kept, " + std::to_string(moved) + " moved").c_str());
+}
+
+// No part of a caster or a receiver in the column of a map may lie outside its depth. Random boxes under random suns,
+// from a pebble to a mountain, some of them turned, and random lines along the sun through each map and its guard band:
+// both ends of the piece of a line that lies in a box have to be in the map.
+void fittedColumn() {
+    std::mt19937 random(7);
+    const auto any = [&](float low, float high) { return std::uniform_real_distribution<float>(low, high)(random); };
+    uint32_t inside = 0, past = 0, edges = 0;
+    for (int round = 0; round < 3000; ++round) {
+        Fitted f;
+        f.scene = {};
+        f.instances.clear();
+        f.states.clear();
+        f.scene.materials.emplace_back();
+        f.size = 512;
+        const float up = glm::radians(round % 3 ? any(1, 89) : any(.5f, 6)), around = any(0, 6.28f), yaw = any(0, 6.28f);
+        f.sun = glm::normalize(vec3(std::cos(up) * std::sin(around), std::sin(up), std::cos(up) * std::cos(around)));
+        f.camera.eye = {round % 4 ? 0.f : any(-20000, 20000), any(1, 30), 0};
+        f.camera.forward = glm::normalize(vec3(std::sin(yaw), any(-.5f, .3f), -std::cos(yaw)));
+        f.camera.orthoHeight = round % 5 ? 0.f : 40.f;
+        f.options.sunReach = 400;
+        std::array<vec3, 3> half{};
+        for (uint32_t i = 0; i < 3; ++i) {
+            const auto length = [&] { return std::exp(any(std::log(.05f), std::log(i == 1 ? 20.f : 200000.f))); };
+            half[i] = {length(), i ? length() : any(.01f, 1), length()};
+            // The middle, a side, an edge or a corner of the box near the camera.
+            const vec3 side(std::round(any(-1.5f, 1.5f)), std::round(any(-1.5f, 1.5f)), std::round(any(-1.5f, 1.5f)));
+            const vec3 at = f.camera.eye + side * half[i] + std::exp(any(0, 6)) * vec3(any(-1, 1), any(-.3f, .3f), any(-1, 1));
+            const auto id = f.add(-half[i], half[i]);
+            if (i == 2)
+                f.instances[id].world = glm::rotate(glm::mat4(1), any(0, 3), glm::normalize(vec3(any(-1, 1), 1, any(-1, 1))));
+            f.instances[id].world[3] = glm::vec4(at, 1);
+        }
+        f.build();
+        const engine::render::Frustum camera(f.view.viewProjection);
+        const auto table = f.set.words();
+        const uint32_t faces = table[table[4] + 1];
+        for (uint32_t face = 0; face < faces; ++face) {
+            const glm::dmat4 map(f.face(face)), back = glm::inverse(map);
+            const double guard = double(f.size) / double(f.size - 2 * GUARD);
+            for (uint32_t i = 0; i < 3; ++i) {
+                const auto box = engine::render::worldBounds(-half[i], half[i], f.instances[i].world);
+                // A cascade holds the depth of what the view shows, a wide map that of everything.
+                const bool receives = face + WIDE_MAPS >= faces || camera.intersects(box);
+                const auto at = glm::abs(glm::dvec2(map * glm::dvec4(box.center, 1)));
+                const auto reach = glm::dvec2(glm::abs(glm::dvec3(map[0])) * double(box.half.x) + glm::abs(glm::dvec3(map[1])) * double(box.half.y) +
+                                              glm::abs(glm::dvec3(map[2])) * double(box.half.z));
+                // One that touches the guard band alone is not asked for: the filter has no weight there.
+                if (at.x - reach.x > 1 || at.y - reach.y > 1)
+                    continue;
+                const auto local = glm::inverse(glm::dmat4(f.instances[i].world)) * back;
+                const glm::dvec3 along(local[2]);
+                bool hit = false;
+                for (int line = 0; line < 24; ++line) {
+                    const auto across = [&](int bit) { return guard * (line < 4 ? (line & bit ? 1. : -1.) : double(any(-1, 1))); };
+                    const glm::dvec3 from(local * glm::dvec4(across(1), across(2), 0, 1));
+                    const auto a = (-glm::dvec3(half[i]) - from) / along, b = (glm::dvec3(half[i]) - from) / along;
+                    const auto near = glm::min(a, b), far = glm::max(a, b);
+                    const double enter = std::max({near.x, near.y, near.z}), leave = std::min({far.x, far.y, far.z});
+                    if (enter > leave)
+                        continue;
+                    hit = true;
+                    require(leave <= 1 && (enter >= 0 || !receives),
+                            ("Sun map " + std::to_string(face) + " cut off a box in round " + std::to_string(round)).c_str());
+                }
+                if (!hit)
+                    continue;
+                const bool within = at.x + reach.x < 1 && at.y + reach.y < 1, covers = reach.x - at.x > 1 && reach.y - at.y > 1;
+                ++(within ? inside : covers ? past : edges);
+            }
+        }
+    }
+    require(inside > 500 && past > 1000 && edges > 1000,
+            ("Too few boxes of a kind: " + std::to_string(inside) + " in a map, " + std::to_string(past) + " around it, " +
+             std::to_string(edges) + " on its edge").c_str());
+}
+
 void fittedErrors() {
     const auto with = [](auto change) {
         return [change] {
@@ -1244,7 +1399,6 @@ void fittedReaders() {
                 drawn += f.set.stats().draws;
                 whole += all.set.stats().draws;
                 const auto faces = f.set.words()[f.set.words()[4] + 1];
-                const auto ground = [&](vec3 p) { return readers == Readers::view || p.y >= -.1f; };
                 const auto side = glm::normalize(glm::cross(f.camera.forward, f.camera.up)), up = glm::cross(side, f.camera.forward);
                 const auto lens = f.camera.halfExtent();
                 for (int sample = 0; sample < 240; ++sample) {
@@ -1258,7 +1412,8 @@ void fittedReaders() {
                     vec3 p = f.camera.eye + f.camera.forward * depth + side * (at.x * lens.x * scale) + up * (at.y * lens.y * scale);
                     if (sample % 2 && p.y < 0 && !f.camera.orthographic())
                         p = f.camera.eye + (p - f.camera.eye) * (f.camera.eye.y / (f.camera.eye.y - p.y));
-                    if (!ground(p))
+                    // Nobody sees a point under the land, and a cascade ends with the land in its column.
+                    if (p.y < -.1f)
                         continue;
                     const auto chosen = pick(f, p, faces);
                     if (chosen.index < 0)
@@ -1777,6 +1932,8 @@ int main(int argc, char** argv) try {
     fittedCoverage();
     fittedSnapping();
     fittedReach();
+    fittedLand();
+    fittedColumn();
     fittedErrors();
     fittedSeams();
     fittedCost();
