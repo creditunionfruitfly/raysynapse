@@ -1,19 +1,22 @@
-# Pull only the MIT interface headers. The proprietary plugin and NGX runtime are
-# never downloaded or copied by the build. See README.md for the opt-in workflow.
+# Fetch only fixed-hash MIT interfaces when no offline folder was supplied.
+# Runtime DLLs are game-owned and are never downloaded by this build.
 set(SL_VERSION "v2.14.16")
+set(ENGINE_STREAMLINE_INTERFACE_DIR "" CACHE PATH "Local Streamline 2.14.16 interface root")
 set(SL_ROOT "${CMAKE_CURRENT_BINARY_DIR}/streamline-${SL_VERSION}")
-file(MAKE_DIRECTORY "${SL_ROOT}/include")
 
 function(streamline_header path checksum)
     set(file "${SL_ROOT}/${path}")
     if(ENGINE_STREAMLINE_INTERFACE_DIR)
-        # A supplied offline cache must match the pinned files. Never repair it online.
-        file(SHA256 "${ENGINE_STREAMLINE_INTERFACE_DIR}/${path}" actual)
+        set(supplied "${ENGINE_STREAMLINE_INTERFACE_DIR}/${path}")
+        if(NOT EXISTS "${supplied}")
+            message(FATAL_ERROR "Missing pinned Streamline interface ${path}")
+        endif()
+        file(SHA256 "${supplied}" actual)
         if(NOT actual STREQUAL checksum)
             message(FATAL_ERROR "Unexpected hash for cached Streamline ${path}")
         endif()
-        configure_file("${ENGINE_STREAMLINE_INTERFACE_DIR}/${path}" "${file}" COPYONLY)
-        return()
+        configure_file("${supplied}" "${file}" COPYONLY)
+        return() # Never repair a supplied folder online.
     endif()
     if(EXISTS "${file}")
         file(SHA256 "${file}" actual)
@@ -21,9 +24,11 @@ function(streamline_header path checksum)
             return()
         endif()
     endif()
+    get_filename_component(folder "${file}" DIRECTORY)
+    file(MAKE_DIRECTORY "${folder}")
     file(DOWNLOAD
         "https://raw.githubusercontent.com/NVIDIA-RTX/Streamline/${SL_VERSION}/${path}"
-        "${file}" EXPECTED_HASH "SHA256=${checksum}" TLS_VERIFY ON)
+        "${file}" EXPECTED_HASH "SHA256=${checksum}" TLS_VERIFY ON TIMEOUT 20 INACTIVITY_TIMEOUT 10)
 endfunction()
 
 streamline_header(include/sl_appidentity.h 1337385ac9867d66fa6beb34c750e79aaf25a74a156a47e83f24937299dade87)
@@ -43,6 +48,7 @@ if(NOT notice_dir)
     set(notice_dir "${CMAKE_BINARY_DIR}")
 endif()
 configure_file("${SL_ROOT}/license.txt" "${notice_dir}/licenses/streamline.txt" COPYONLY)
+set_property(TARGET engine-upscale APPEND PROPERTY ENGINE_UPSCALE_NOTICES "${notice_dir}/licenses/streamline.txt")
 target_include_directories(engine-upscale SYSTEM PRIVATE "${SL_ROOT}/include")
 target_compile_definitions(engine-upscale PRIVATE ENGINE_ENABLE_STREAMLINE)
 target_link_libraries(engine-upscale PRIVATE wintrust crypt32)

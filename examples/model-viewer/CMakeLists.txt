@@ -62,8 +62,10 @@ target_link_libraries(model-viewer PRIVATE engine::device engine::assets engine:
 add_dependencies(model-viewer model-viewer-example-pack)
 set_property(TARGET model-viewer APPEND PROPERTY LINK_DEPENDS "${example_pack}")
 engine_stage_pipeline(model-viewer)
+engine_stage_output(model-viewer)
 engine_stage_photometric(model-viewer)
 engine_stage_lobes(model-viewer) # Glass, cloth and brushed metal in a dropped glTF.
+engine_stage_upscaling(model-viewer) # After the camera variants used by every profile.
 
 if(EMSCRIPTEN)
     set_target_properties(model-viewer PROPERTIES
@@ -212,7 +214,7 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME pose-controls COMMAND pose-oracle --self-test)
     add_test(NAME pose-ribbon COMMAND pose-oracle "${ribbon}")
-    foreach(suite IN ITEMS optics scene-fx clip lens-reference quality-plan shot-track import-camera)
+    foreach(suite IN ITEMS optics scene-fx clip lens-reference quality-plan shot-track import-camera upscaling)
         add_executable(${suite}-tests ${suite}-tests.cpp)
         target_link_libraries(${suite}-tests PRIVATE engine::render)
         if(EMSCRIPTEN)

@@ -39,6 +39,22 @@ Follow the [working starter loop](../examples/starter/template/main.cpp) for the
 
 ## Which features work together
 
+[Upscaling](upscaling.md) is a separate, optional request through `Quality::upscale`. It never stacks its history with the saved temporal reconstruction. The [technique matrix](features.md#upscaling-techniques) shows what runs on each device.
+
+| Upscaling combination | What draws and what to read |
+|---|---|
+| Photometric raster, perspective, temporal sampling, output pass | Built-in FSR on both backends. Stage `engine_stage_upscaling` after the camera and output groups. |
+| Four scene samples | Active upscaling asks for one. Retain the saved four-sample profile when a legal pair exists; otherwise even prepared Off can use one. Compare `requestedSamples` with `sceneSamples`. |
+| Surfaces, skin, morphs, sky, clouds, weather, glass, smoke, fire and particles | Built-in FSR. Supply previous poses and signal cuts. A topology change restarts history. Clouds need a scene at least 256 pixels wide. |
+| Reflections, mirrors, bloom, exposure, focus and motion blur | Built-in FSR. `coverageBloom` selects existing reconstruction. |
+| Marked thin geometry | Built-in FSR. Compact focus blur, motion blur, local bloom or unmarked caps on a marked solid select existing reconstruction. |
+| Orthographic, disabled jitter, single sampling, inspection, full tracing, custom resolve or fields | Use a compatible temporal or spatial path; a native-only combination reports that need. Existing construction exclusions still apply. |
+| HDR, exposure and HUD | Reconstruction returns linear HDR; the existing display transform and HUD follow it. Their existing output requirements still apply. |
+| Targets and edits | C++ targets have independent requests, histories and exposure. Replacement invalidates their old states; skipped targets reset on reuse. TypeScript has one canvas per renderer. Read state after the relevant completed draw. |
+| Omitted option / prepared Off | Omitted does no upscaling preparation. Present Off prepares menu changes and restores the saved profile, subject to the sample-pair limit above. |
+
+`upscaleState()` returns copied state without GPU synchronization. A setter rejects a bad enum or unprepared request before changing it; a bad target index throws `out_of_range`. Hardware, file and memory refusals select fallback or keep a completed image. `heldLastPicture` means active dimensions describe that retained image. A tool that draws only after an edit must keep drawing while `preparing` or `heldLastPicture` is true; stop after a bounded wait and offer recovery, as the [guide](upscaling.md#offer-it-in-a-menu) shows. See the [compiled recovery recipe](recipes/upscaling.md).
+
 For an already prepared `Quality::lobes` pipeline (`pipeline.hasLobes()`), set `effects.disableLobes = true` to use plain stock materials and their solid shadows without copying the scene. The allocation remains. Reset history at the switch. On an unprepared pipeline leave the flag false. The starter applies this on Low.?
 
 | If you need | Choose | Watch for |
@@ -177,6 +193,7 @@ This table covers photometric raster. Ray tracing and non-photometric paths are 
 | `Quality::reflectionTechnique` | Choose automatic or force the shared screen trace | — |
 | `Quality::temporalHistory` | Limit opted-in temporal views to output-size history | — |
 | `Quality::temporalScale` | Requires `Quality::photometric`. Use a photometric raster camera | `Quality::tracing`, `Quality::resolve`, `Quality::field` |
+| `Quality::upscale` | Prepare optional upscaling; state reports the active fallback | — |
 | `Quality::resolve` | Requires `Quality::photometric`. Stage engine_stage_resolve for the primary view | `Quality::field`, `Quality::tracing`, `Quality::atmosphere`, `Quality::alternateRaster`, `Quality::outputPass`, `Quality::temporalScale`, `Pipeline::setTargets`, `Quality::outlineSamples`, `Quality::debugDraw` |
 | `Quality::field` | Requires `Quality::photometric`. Stage engine_stage_field or engine_stage_field_graph for the primary view | `Quality::resolve`, `Quality::tracing`, `Quality::atmosphere`, `Quality::alternateRaster`, `Quality::outputPass`, `Quality::temporalScale`, `Pipeline::setTargets`, `Quality::outlineSamples`, `Quality::debugDraw` |
 | `Quality::diffuseGrid` | Requires `Quality::photometric`. Use a photometric raster camera | `Quality::indirectSurfaces`, `Quality::tracing`, `Quality::bakedLight` |

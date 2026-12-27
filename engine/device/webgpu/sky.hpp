@@ -37,7 +37,26 @@ class SkyPass {
         const BindGroupDescriptor bound{.label = "Sky picture", .layout = maps, .entryCount = 1, .entries = &entry};
         group = gpu.CreateBindGroup(&bound);
         const std::array groups{scene, maps};
-        const PipelineLayoutDescriptor layout{.bindGroupLayoutCount = groups.size(), .bindGroupLayouts = groups.data()};
+        createPipeline(gpu, vs, ps, groups.data(), groups.size(), samples);
+    }
+    // Reuses the scene bind group's atmosphere atlas and sampler; no second group or image.
+    void createAtmosphere(const Device& gpu, const wgpu::ShaderModule& vs, const wgpu::ShaderModule& ps,
+                          const wgpu::BindGroupLayout& scene) {
+        if (!pipeline) createPipeline(gpu, vs, ps, &scene, 1, 1);
+    }
+    [[nodiscard]] bool ready() const { return bool(pipeline); }
+    // After the opaque draws, with the scene's group set. Later draws bind their own maps again.
+    void draw(const wgpu::RenderPassEncoder& pass, bool reversed) const {
+        pass.SetPipeline(pipeline);
+        if (group) pass.SetBindGroup(1, group);
+        pass.Draw(3, 1, reversed ? 3 : 0);
+    }
+
+  private:
+    void createPipeline(const Device& gpu, const wgpu::ShaderModule& vs, const wgpu::ShaderModule& ps,
+                        const wgpu::BindGroupLayout* groups, std::size_t count, unsigned samples) {
+        using namespace wgpu;
+        const PipelineLayoutDescriptor layout{.bindGroupLayoutCount = count, .bindGroupLayouts = groups};
         std::array<ColorTargetState, 2> colors{};
         colors[0].format = colors[1].format = TextureFormat::RGBA16Float;
         const FragmentState fragment{.module = ps, .entryPoint = "psSky", .targetCount = colors.size(),
@@ -54,15 +73,6 @@ class SkyPass {
                                             .fragment = &fragment};
         pipeline = gpu.CreateRenderPipeline(&desc);
     }
-    [[nodiscard]] bool ready() const { return bool(pipeline); }
-    // After the opaque draws, with the scene's group set. Later draws bind their own maps again.
-    void draw(const wgpu::RenderPassEncoder& pass, bool reversed) const {
-        pass.SetPipeline(pipeline);
-        pass.SetBindGroup(1, group);
-        pass.Draw(3, 1, reversed ? 3 : 0);
-    }
-
-  private:
     wgpu::BindGroup group;
     wgpu::RenderPipeline pipeline;
 };

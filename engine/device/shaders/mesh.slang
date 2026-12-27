@@ -318,9 +318,17 @@ Surface readSurface(float2 uv,float4 color,float3 normal,float4 tangent,bool fro
     float4 maps=orm.SampleGrad(wrap,uv,du,dv);
     float3 m=normalMap.SampleGrad(wrap,uv,du,dv).xyz*2-1;
 #else
+#ifdef UPSCALE_CAMERA
+    // Camera-only opt-in recipe. The planner supplies log2(render/output)-1;
+    // shadows and light captures keep their original texture footprint.
+    s.base=albedo.SampleBias(wrap,uv,frame.spare[0].x)*color*a.base;
+    float4 maps=orm.SampleBias(wrap,uv,frame.spare[0].x);
+    float3 m=normalMap.SampleBias(wrap,uv,frame.spare[0].x).xyz*2-1;
+#else
     s.base=albedo.Sample(wrap,uv)*color*a.base;
     float4 maps=orm.Sample(wrap,uv);
     float3 m=normalMap.Sample(wrap,uv).xyz*2-1;
+#endif
 #ifdef PHOTOMETRIC
     // Resolve near-Nyquist normal detail before selecting the GGX lobe.
     // Take derivatives in uniform flow. The far mips already carry variance.

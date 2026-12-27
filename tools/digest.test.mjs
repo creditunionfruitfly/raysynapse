@@ -116,6 +116,45 @@ test('API digest is up to date and within every line budget', () => {
   assert(animMd.includes('attachment('), 'animation.md must cover joint attachment()');
 });
 
+test('adjacent overloads share a row without losing signatures, comments or platform tags', (t) => {
+  const scratch = temporary(t);
+  copyHeadersAndDigest(scratch);
+  const header = join(scratch, 'engine/device/output.hpp');
+  writeFileSync(header, readFileSync(header, 'utf8') + `
+namespace engine::gpu {
+struct DigestOverloads {
+    // Copies the values in metres; throws std::invalid_argument before changing state.
+    void sample(const std::vector<float>& values, unsigned first = 0) const;
+#ifndef __EMSCRIPTEN__
+    // Waits for the GPU and borrows values until return.
+    void sample(unsigned values) const;
+#endif
+    // Every call below returns false for a stale handle.
+    bool sample(float value);
+    void other();
+    // Seconds since the previous call; zero holds.
+    bool sample(double value);
+};
+}
+`);
+  const { files, modules } = renderDigest(scratch);
+  const page = files.get('pipeline.md');
+  const block = page.slice(page.indexOf('### `engine::gpu::DigestOverloads`')).split('\n');
+  const first = block.find((line) => line.includes('sample(const std::vector<float>&'));
+  assert(first.includes('`void sample(const std::vector<float>& values, unsigned first = 0) const`'));
+  assert(first.includes('metres') && first.includes('std::invalid_argument'));
+  assert(first.includes('`void sample(unsigned values) const` *(Windows only)*'));
+  assert(first.includes('Waits for the GPU') && first.includes('borrows values until return'));
+  assert(!first.includes('bool sample(float value)') && !first.includes('bool sample(double value)'));
+  assert(block.includes('*Note: Every call below returns false for a stale handle.*'));
+  assert(block.includes('- `bool sample(float value)`'));
+  assert(block.includes('- `void other()`'));
+  assert(block.some((line) => line.startsWith('- `bool sample(double value)`') && line.includes('Seconds')));
+  const symbols = collectSymbols(modules).signatures.filter((item) => item.qualifiedName.startsWith('engine::gpu::DigestOverloads::'));
+  assert.equal(symbols.length, 5, 'render grouping must not combine extracted declarations');
+  for (const item of symbols) assert(signatureMatchesRawHeader(readFileSync(header, 'utf8'), item));
+});
+
 test('I1: digest preserves units, throws, limits and lifetimes for five named declarations (with negative controls)', (t) => {
   const readMod = (name) => readFileSync(join(root, 'docs/api', `${name}.md`), 'utf8');
 
@@ -215,7 +254,14 @@ test('negative control: renaming a public function or adding a new declaration f
   assert.equal(stale2.ok, false, 'adding a new public method must fail staleness check');
   assert(stale2.files.get('pipeline.md').includes('void setAmbientOcclusion(float strength)'), 'digest must auto-discover added declaration');
   writeDigest(scratch2);
-  assert.equal(checkDigest(scratch2).ok, true);
+  const regenerated = checkDigest(scratch2);
+  assert.deepEqual(regenerated.diffs, [], 'regeneration fixes staleness even when a new API exceeds its page budget');
+  const expectedLines = checkDigest(root).stats.moduleLines['pipeline.md'] + 1;
+  assert.equal(regenerated.stats.moduleLines['pipeline.md'], expectedLines);
+  assert.equal(regenerated.ok, expectedLines <= BUDGETS.moduleMaxLines);
+  if (expectedLines > BUDGETS.moduleMaxLines)
+    assert(regenerated.stats.violations.some((message) => message.includes('pipeline.md')),
+      'adding a method to a full page must still fail the unchanged budget');
 });
 
 test('I2 + m-a: ALL extracted digest signatures match raw header declarations verbatim (with dropped-default and ref-to-value negative controls)', () => {

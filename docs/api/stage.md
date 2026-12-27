@@ -106,19 +106,15 @@ Headers: `engine/stage/stage.hpp`, `engine/stage/level.hpp`
 
 ### `engine::stage::Stage`
 - `explicit Stage(Budget budget = {}, Skin skin = Skin::cpu)`
-- `render::Scene& scene() noexcept` — Create devices from this scene.
-- `const render::Scene& scene() const noexcept`
+- `render::Scene& scene() noexcept` — Create devices from this scene.; `const render::Scene& scene() const noexcept`
 - `Policy policy() const noexcept`
-- `void detail(float pixels)` — Far away, draw the simpler versions the importer made of a static model. The surface moves by at most `pixels` on screen, one by default. A shadow page picks its own version by the size of its texels, with the same number. Zero always draws every triangle.
-- `float detail() const noexcept`
+- `void detail(float pixels)` — Far away, draw the simpler versions the importer made of a static model. The surface moves by at most `pixels` on screen, one by default. A shadow page picks its own version by the size of its texels, with the same number. Zero always draws every triangle.; `float detail() const noexcept`
 - `const render::Skinning* skinning() const noexcept` — With Skin::gpu, give this to Quality::skinning of every device that draws the scene. Null with Skin::cpu.
-- `const Budget& budget() const noexcept`
-- `void budget(const Budget& next) noexcept`
+- `const Budget& budget() const noexcept`; `void budget(const Budget& next) noexcept`
 - `render::CompressionSupport textureSupport() const noexcept`
 - `void setTextureSupport(render::CompressionSupport support) noexcept`
 - `void reserve(std::uint64_t vertexBytes, std::uint32_t draws = 0)` — Make room now for models without a skeleton that are loaded later. While animated copies are on the stage, a model that needs more room than is spare has every one of their vertices moved up first, and with a crowd that is a long frame. Call this before the crowd comes, with the most vertex bytes and parts such models hold at one time. Past a budget it throws Full and changes nothing.
-- `Model load(std::span<const std::byte> pack, std::string name = {}, std::shared_ptr<render::clusters::Source> pages = {})` — Take a model the build compiled: a scene pack, or a rigged pack with a skeleton and clips. The bytes are not kept. A file that cannot be read or does not fit a budget throws and leaves the stage as it was. A model that was imported with --stream also needs its other file, from assets::openPages().
-- `Model load(render::Scene&& mesh, std::string name = {})` — Take a mesh made in code, for example with render::MeshBuilder. It must not deform.
+- `Model load(std::span<const std::byte> pack, std::string name = {}, std::shared_ptr<render::clusters::Source> pages = {})` — Take a model the build compiled: a scene pack, or a rigged pack with a skeleton and clips. The bytes are not kept. A file that cannot be read or does not fit a budget throws and leaves the stage as it was. A model that was imported with --stream also needs its other file, from assets::openPages().; `Model load(render::Scene&& mesh, std::string name = {})` — Take a mesh made in code, for example with render::MeshBuilder. It must not deform.
 - `bool unload(Model model)` — Remove a model, every copy of it and what they stored. Returns false for a model that is already gone.
 - `Object spawn(Model model, const glm::mat4& at = glm::mat4(1))` — Add a copy of a model.
 *Note: Every call below returns false, and does nothing, for an object that was removed.*
@@ -142,8 +138,7 @@ Headers: `engine/stage/stage.hpp`, `engine/stage/level.hpp`
 - `bool weathers(Object object, bool takes)` — Whether rain wets it and snow lies on it with gpu::Effects::weather. True by default.
 - `bool parameters(Object object, std::optional<glm::vec4> numbers)` — The four numbers that a surface shader of yours reads, for this copy alone, such as how far it has dissolved. Every copy starts with Material::parameters, and std::nullopt goes back to them.
 - `bool opacity(Object object, float value)` — 1 is solid and 0 is hidden.
-- `bool show(Object object, bool visible)`
-- `bool show(Object object, std::uint32_t part, bool visible)` — Hide or show one part of a copy of a static model, in the order of the model's draws, for example a terrain chunk that is not drawn. False for a copy that is gone, an animated copy or a part it does not have.
+- `bool show(Object object, bool visible)`; `bool show(Object object, std::uint32_t part, bool visible)` — Hide or show one part of a copy of a static model, in the order of the model's draws, for example a terrain chunk that is not drawn. False for a copy that is gone, an animated copy or a part it does not have.
 - `bool reshape(Model model, std::uint32_t first, std::span<const render::Vertex> vertices)` — Write new vertices into a static model in place, for geometry the game rebuilds during play, such as terrain chunks. Costs 64 bytes a vertex in the next sync. False for a model that is gone. Throws std::invalid_argument for an animated model, a range outside the model or a vertex that is not finite, before anything changes.
 - `std::span<render::Material> materials(Model model)` — The materials of a model, shared by all its copies.
 - `render::Material* material(Model model, std::string_view name)`
@@ -157,23 +152,17 @@ Headers: `engine/stage/stage.hpp`, `engine/stage/level.hpp`
 - `std::vector<animation::Limb> limbs(Model model, unsigned most = 15) const` — The capsules alone, for a ragdoll or another shape that follows the joints.
 - `std::span<const render::shade::Capsule> bodyShade(glm::vec3 eye, float distance = 40)` — The capsules of every visible copy of a fitted model within `distance` metres of the eye, as last posed. At most 64 copies, nearest first. Give them to Pipeline::setBodyShade after update(). The view stays valid until the next call.
 - `double duration(Model model, int clip) const` — Seconds.
-- `bool play(Object object, int clip, bool loop = true, float fadeSeconds = .2f)`
-- `bool play(Object object, std::string_view name, bool loop = true, float fadeSeconds = .2f)`
+- `bool play(Object object, int clip, bool loop = true, float fadeSeconds = .2f)`; `bool play(Object object, std::string_view name, bool loop = true, float fadeSeconds = .2f)`
 - `animation::Player* player(Object object)` — The player of an animated copy, for layers, aiming and reaching. Null for others.
-- `animation::Face* face(Object object)` — The face of an animated copy: expressions, blinks, gaze and speech over whatever its clips do. Null for a copy without joints. The address stays valid until the copy is removed or another setup replaces it.
-- `animation::Face* face(Object object, animation::FaceSetup setup)`
-- `animation::Swing* swing(Object object, std::span<const animation::SwingPart> parts)` — The parts of an animated copy that swing behind it, such as hair, ears or a strap. Null for a copy without joints. Throws std::invalid_argument for a joint that does not exist.
-- `animation::Swing* swing(Object object, std::initializer_list<animation::SwingPart> parts)`
-- `animation::Swing* swing(Object object, const animation::SwingSetup& setup)` — The same with chains and bodies of your own.
-- `animation::Swing* swing(Object object)`
+- `animation::Face* face(Object object)` — The face of an animated copy: expressions, blinks, gaze and speech over whatever its clips do. Null for a copy without joints. The address stays valid until the copy is removed or another setup replaces it.; `animation::Face* face(Object object, animation::FaceSetup setup)`
+- `animation::Swing* swing(Object object, std::span<const animation::SwingPart> parts)` — The parts of an animated copy that swing behind it, such as hair, ears or a strap. Null for a copy without joints. Throws std::invalid_argument for a joint that does not exist.; `animation::Swing* swing(Object object, std::initializer_list<animation::SwingPart> parts)`; `animation::Swing* swing(Object object, const animation::SwingSetup& setup)` — The same with chains and bodies of your own.; `animation::Swing* swing(Object object)`
 - `bool finish(Object object, std::shared_ptr<animation::Finish> touch)` — Your own last touch to every pose of an animated copy, after its clips and before its face, what swings and the picture. Null takes it off. False for a copy without joints.
 - `const animation::Rig* rig(Model model) const` — Skeleton and clips of an animated model, for building an animation::Graph. Null for other models. The address stays valid until the model is unloaded or replaced by a reload.
 - `bool animated(Model model) const`
 - `bool bounds(Model model, int clip, double seconds, glm::vec3& minimum, glm::vec3& maximum) const` — Bounds of an animated model at one moment of a clip, in its own space. False for other models and clips.
 - `template <std::invocable<glm::vec3, glm::vec3, glm::vec3, std::uint32_t> Face> bool faces(Model model, Face&& face) const` — Calls face(a, b, c, material) for each triangle of a static model, in its own space and counterclockwise from the front. False for an animated model.
 - `bool bounds(Model model, glm::vec3& minimum, glm::vec3& maximum) const` — Bounds of the model in its own space, for placing and sizing it.
-- `std::optional<Hit> pick(const render::Ray& ray)` — The nearest shown copy that a ray meets, tested against its triangles, for example with Perspective::ray for a click. Empty when the ray meets nothing. Throws std::invalid_argument unless the ray is finite with a unit direction and a positive reach. Changes nothing.
-- `template <std::predicate<Object> Among> std::optional<Hit> pick(const render::Ray& ray, Among&& among)` — The same among the copies for which `among(object)` is true.
+- `std::optional<Hit> pick(const render::Ray& ray)` — The nearest shown copy that a ray meets, tested against its triangles, for example with Perspective::ray for a click. Empty when the ray meets nothing. Throws std::invalid_argument unless the ray is finite with a unit direction and a positive reach. Changes nothing.; `template <std::predicate<Object> Among> std::optional<Hit> pick(const render::Ray& ray, Among&& among)` — The same among the copies for which `among(object)` is true.
 - `UpdateReport update(float seconds)` — Advance every animated copy and pose its vertices. Call once a frame before sync. Invalid time rejects the whole step.
 - `std::uint64_t pendingEditBytes()` — Bulk bytes in the next sync, including each GPU spawn's rest and influence data. Excludes GPU alignment, buffer growth and per-frame posing (including shape edits).
 - `template <class Device> auto sync(Device& device) -> std::optional<decltype(device.edit(render::SceneEdit{}))>` — Tell the device that draws this scene what changed since the last sync. Call it before drawing. If the device refuses the edit it throws, and the same edit is offered again next time.
@@ -286,8 +275,7 @@ Headers: `engine/stage/stage.hpp`, `engine/stage/level.hpp`
 - `glm::vec3 light{0}`
 
 ### `engine::stage::Level` — A level on a stage. The level holds a copy of its file, model packs included, until it is destroyed.
-- `Level() = default`
-- `explicit Level(LevelFile file)` — Takes the decoded file and converts its lights. Throws std::invalid_argument that names a light the renderer cannot draw.
+- `Level() = default`; `explicit Level(LevelFile file)` — Takes the decoded file and converts its lights. Throws std::invalid_argument that names a light the renderer cannot draw.
 - `bool build(Stage& stage, std::uint32_t models = UINT32_MAX)` — Load the level's models and spawn every placement, at most `models` models and all their copies in one call, so a large level can arrive over several frames. A load or spawn that throws, for example stage::Full, takes everything this level had added off the stage again before the exception passes on.
 - `bool built() const noexcept`
 - `std::uint32_t clear(Stage& stage)` — Take the level's models and every copy of them off the stage.

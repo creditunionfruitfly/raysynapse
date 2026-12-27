@@ -8,7 +8,7 @@ import { Native, preload } from './native.js';
 import { readImage, type Pixels } from './images.js';
 import { Lights, Model, SceneObject, type Light, type SpawnOptions } from './objects.js';
 import { enums, type BodyShade, type Budget, type Effects, type IndirectSurface, type LightGrid, type Lighting, type LightSettings, type Material, type Output, type Quality, type ReflectionPlane, type Structs, type ViewSettings } from './options.gen.js';
-import { assign, makeView, snapshot } from './options.js';
+import { assign, makeView, replace, snapshot } from './options.js';
 import { bouncesWith, daylight, effectsOf, levels, look, reserved, wideMaps } from './presets.js';
 import { Profiler, readMemory, type MemoryReport } from './profiler.js';
 import { forget, register } from './registry.js';
@@ -84,6 +84,8 @@ export interface RendererStats {
   readonly shadows: Structs['ShadowStats'] | null;
   readonly bodyShade: Structs['BodyShadeStats'] | null;
   readonly temporal: Structs['TemporalState'] | null;
+  /** Requested and active upscaling, including the support of every technique before the first frame. */
+  readonly upscale: Structs['UpscaleState'];
   readonly reflections: Structs['ReflectionState'] | null;
   readonly lightPoints: Structs['LightPointState'] | null;
   readonly outlines: Structs['OutlineState'] | null;
@@ -705,6 +707,22 @@ export class Renderer {
 
   /** The level that draws now. */
   get quality(): Level { return this.#level; }
+  /**
+   * Change upscaling between frames. Prepare it with `pipeline: { upscale: { mode: 'off' } }`
+   * when creating the renderer. Omitted fields use the C++ defaults. Invalid options leave the
+   * current request unchanged. Hardware refusals choose a fallback reported by upscaleState().
+   */
+  setUpscale(settings: Input<Structs['Upscale']>): void {
+    this.#alive();
+    const native = this.#native;
+    replace(makeView(native, 'Upscale', () => native.run('root', 'upscale'), 'Upscale'), settings);
+    native.attempt('option', 'setUpscale');
+  }
+  /** Owned snapshot of the last completed picture and current request; never waits for the GPU. */
+  upscaleState(): Structs['UpscaleState'] {
+    this.#alive();
+    return snapshot(this.#native, 'UpscaleState', this.#native.run('state', 'upscale'));
+  }
   /** Change the level while the game runs. `'auto'` starts from the level for this device again. */
   setQuality(level: Level | 'auto'): void {
     this.#alive();
@@ -846,7 +864,7 @@ export class Renderer {
     return Object.freeze({
       quality: this.#level, width: this.#width, height: this.#height, memory: native.memory.HEAPU8.byteLength,
       scene: state('StageStats', 'stage')!, lights: state('LightStats', 'lights'), shadows: state('ShadowStats', 'shadows'), bodyShade: state('BodyShadeStats', 'bodyShade'),
-      temporal: state('TemporalState', 'temporal'), reflections: state('ReflectionState', 'reflections'), lightPoints: state('LightPointState', 'lightPoints'),
+      temporal: state('TemporalState', 'temporal'), upscale: this.upscaleState(), reflections: state('ReflectionState', 'reflections'), lightPoints: state('LightPointState', 'lightPoints'),
       outlines: state('OutlineState', 'outlines'), fires: state('VolumeState', 'volumes'), openSky: state('OpenSkyState', 'openSky'), weather: state('WeatherState', 'weather'), geometry: state('GeometryState', 'geometry'), images: state('ImageState', 'images'), culling: state('CullingState', 'culling'), output: state('OutputState', 'output'), exposure: state('ExposureReading', 'exposure'), storage: state('RasterStorage', 'storage'), textures: state('TextureStats', 'textures'), programs: state('ProgramState', 'programs'),
       indirectLight: Object.freeze({ technique: native.run('diffuseTechnique'), limited: native.run('diffuseLimited'), bytes: native.run('diffuseBytes') }),
       scatter: native.run('scatterMode') as RendererStats['scatter'],

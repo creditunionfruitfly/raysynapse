@@ -51,6 +51,7 @@ RS_OPTION(Quality, reflectionPlanes, !q.reflectionPlanes.empty(), "Copy bounded 
 RS_OPTION(Quality, reflectionTechnique, q.reflectionTechnique != ReflectionTechnique::automatic, "Choose automatic or force the shared screen trace")
 RS_OPTION(Quality, temporalHistory, q.temporalHistory == TemporalHistory::output, "Limit opted-in temporal views to output-size history")
 RS_OPTION(Quality, temporalScale, q.temporalScale != TemporalScale::off, "Shared temporal resolve at native, 67% or 50% per axis")
+RS_OPTION(Quality, upscale, q.upscale.has_value(), "Prepare optional upscaling; state reports the active fallback")
 RS_OPTION(Quality, resolve, q.resolve != nullptr, "Stage a custom pixel program")
 RS_OPTION(Quality, field, q.field.enabled(), "Stage a field step or graph and its pixel program")
 RS_OPTION(Quality, diffuseGrid, q.diffuseGrid, "Stage engine_stage_diffuse_grid last")

@@ -181,6 +181,16 @@ class OpenSkyPass final : public OpenSkyPart {
     [[nodiscard]] bool arrives(unsigned slot) const override { return work.clouds.arrives(slot); }
     [[nodiscard]] std::string fault() const override { return waits() ? graph.fault() : std::string(); }
     [[nodiscard]] unsigned age() const override { return work.track.age(); }
+    [[nodiscard]] CloudInputs cloudInputs() const override {
+        const auto& c = work.clouds;
+        CloudInputs in;
+        if (!c.on || !c.own || c.high == gpu::detail::CLOUD_NOTHING) return in;
+        in.active = true; in.sky = frames; in.high = &c.highConstants; in.used = glm::vec2(c.over.used);
+        const std::array<std::uint32_t, CloudInputs::count> ids{c.high, gpu::detail::HIGH_AIR, gpu::detail::HIGH_FIBRES,
+            gpu::detail::HIGH_CELLS, gpu::detail::HIGH_WIDE, gpu::detail::HIGH_OPTICS};
+        for (unsigned i = 0; i != ids.size(); ++i) in.images[i] = graph.view(ids[i]);
+        return in;
+    }
     void release(unsigned slot) override {
         work.track.release(slot);
         work.clouds.release(slot);

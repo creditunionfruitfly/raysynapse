@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { ALLOWED_FILES, createViewerServer, DEFAULT_PORT, HOST, parsePort } from './serve.mjs';
 
@@ -28,15 +28,19 @@ function createFixture(t, { optional = true } = {}) {
     'styles.css': Buffer.from('canvas { display: block; }\n'),
     'studio.mjs': Buffer.from('export const studio = true;\n'),
     'quality.mjs': Buffer.from('export const quality = true;\n'),
+    'upscaling.mjs': Buffer.from('export const upscaling = true;\n'),
     'import-report.mjs': Buffer.from('export const describe = true;\n'),
     'camera.mjs': Buffer.from('export const camera = true;\n'),
   };
   if (optional) {
+    files['upscaling/shaders.json'] = Buffer.from('{"files":{}}');
+    files['upscaling/NOTICE.txt'] = Buffer.from('MIT licence notice\n');
     files['viewer.data'] = Buffer.from([0x53, 0x43, 0x45, 0x4e, 0x45, 0x30, 0x30, 0x31]);
     files['favicon.svg'] = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>\n');
   }
 
   for (const [name, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(playerDir, name)), { recursive: true });
     writeFileSync(join(playerDir, name), content);
   }
   return { workspace, playerDir, files };
@@ -97,7 +101,7 @@ test('parsePort accepts defaults, 0 and valid TCP ports while rejecting invalid 
 test('allowlists every file the web build stages into the player folder', () => {
   // CMakeLists.txt copies all of web/, the shared model report and the Basis transcoder.
   const staged = [...readdirSync(resolve(import.meta.dirname, 'web')), 'model-report.mjs',
-    'basis_transcoder.js', 'basis_transcoder.wasm', 'viewer.js', 'viewer.wasm', 'viewer.data'];
+    'basis_transcoder.js', 'basis_transcoder.wasm', 'viewer.js', 'viewer.wasm', 'viewer.data', 'upscaling/shaders.json', 'upscaling/NOTICE.txt'];
   for (const name of staged) assert.ok(Object.hasOwn(ALLOWED_FILES, name), `serve.mjs does not serve ${name}`);
 });
 

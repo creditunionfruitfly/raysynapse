@@ -40,8 +40,7 @@ Headers: `engine/text/fonts.hpp`, `engine/text/hud.hpp`, `engine/text/shaping.hp
 - `void shape(std::unique_ptr<Shaper> with)` — Join, stack and order letters as each script needs, with text::shaper() of engine::shaping.
 - `bool has(Id font, char32_t character) const` — Includes fallbacks.
 - `bool beginFrame()` — Call once per frame before building any HUD. Returns true after starting an empty sheet, which happens when the current one is nearly full.
-- `Layout layout(Id font, std::string_view utf8, const Style& style = {})` — UTF-8.
-- `Layout layout(Id font, std::u8string_view utf8, const Style& style = {})`
+- `Layout layout(Id font, std::string_view utf8, const Style& style = {})` — UTF-8.; `Layout layout(Id font, std::u8string_view utf8, const Style& style = {})`
 - `glm::vec2 measure(Id font, std::string_view utf8, const Style& style = {})` — Same result as layout().size without rasterizing.
 - `const std::shared_ptr<const render::GlyphSheet>& sheet() const noexcept`
 

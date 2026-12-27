@@ -60,6 +60,23 @@ struct DisplayTarget {
     wgpu::TextureView view, albedo; // unorm for the resolve and HUD, sRGB for scene materials
     ViewImages scene;
 
+    // A profile replacement borrows the displayed picture until its new scene
+    // images are accepted. Retiring that candidate must leave the picture live.
+    void retire(const Device& gpu, bool picture) const {
+        if (picture) gpu.retire(texture);
+        scene.retire(gpu);
+        gpu.retire(scene.depth.texture);
+        for (const auto& field : scene.temporal.fields) gpu.retire(field);
+        if (scene.colour) gpu.retire(scene.colour->distance.texture);
+        const auto& r = scene.reflect;
+        for (const auto& image : {r.pyramid, r.depthRange, r.result, r.radiance.texture,
+                                 r.motion.texture, r.depth.texture, r.mirror.pyramid, r.mirror.depthRange,
+                                 r.history[0], r.history[1]})
+            gpu.retire(image);
+        gpu.retire(r.tiles);
+        gpu.retire(r.args);
+    }
+
     // Submitted work keeps its storage until it completes. Call only once no
     // bind group that can still be submitted refers to these images.
     void destroy() const {

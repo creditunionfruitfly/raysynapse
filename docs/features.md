@@ -18,6 +18,17 @@ F5 restores Auto on Windows. Use the quality menu in the browser. All three use 
 
 **What does High cost?** At 1920 × 1080 on an RTX 4090, [Meridian](../examples/meridian/README.md#compare-the-tiers) took 2.35 ms median through submission on Windows and 2.4 ms in Chromium. First draws took 68 and 55 ms. The level uses 94 m reach. A new game's cost depends on its content. Individual GPU figures below are indicative D3D12 measurements at 1672 × 941 on that card. Workloads differ, so do not sum them.
 
+## Upscaling techniques
+
+[Upscaling](upscaling.md) uses `Quality::upscale`, `Pipeline::setUpscale` and `upscaleState`. It is experimental and absent by default. The table shows what draws on each device. See the [limits and remaining checks](engineering/upscaling.md).
+
+| Technique | Windows D3D12 | Browser WebGPU | What draws elsewhere |
+|---|---|---|---|
+| Built-in FSR 3.1.6 | Yes, except the [listed combinations](upscaling.md#limits) | Yes, except the same combinations; narrow storage when enabled, wide otherwise | Existing temporal reconstruction, then history-free enlargement or the last completed picture |
+| Existing temporal reconstruction | Yes | Yes | Spatial enlargement where compatible, or the last completed picture |
+
+Choose Native, Quality, Balanced, Performance or Ultra Performance independently of the technique. Off restores the saved settings. Active upscaling uses one scene sample; actual dimensions, sample count and refusal reasons remain readable. Speed on a PC graphics card is not measured yet; see the [measurement list](engineering/upscaling.md#measurements-still-needed).
+
 ## Choose a capability
 
 All means active on each starter tier. Opt-in needs an edit or explicit input. Experimental has outstanding checks or requires a specialised host. A supported backend can still have an unresolved image limit. The group of features below covers the public raster validator. Use [pair restrictions](#pair-restrictions) for the exact option names.
@@ -40,6 +51,7 @@ All means active on each starter tier. Opt-in needs an edit or explicit input. E
 | [Trace shadows with rays](ray-traced-shadows.md) | Rays, or shadow maps with contact shadows | Shadow maps with contact shadows | High | `Quality::rayShadows`, `Effects::rayShadows` | The sun and up to four lamps with a shadow map. About 30 bytes a triangle of the different meshes and 12 a pixel. Read rayShadows(). |
 | [See under roofs](cutaways.md) | Yes | Yes | Opt-in | `Effects::cutaways` | A soft hole in marked objects around up to four places. No memory. Shadows and mirrors keep the whole roof. DrawStyle::cutaway marks what may open. |
 | [Smooth motion while walking](lighting-motion.md) | Yes | Yes | All | `Effects::feedback` | Use Sampling::temporal. History per view. Thin lines flash and 46 frozen results remain unmet. |
+| [Rebuild a smaller scene](upscaling.md) | Built-in FSR, otherwise existing reconstruction | Built-in FSR, otherwise existing reconstruction | Experimental | `Quality::upscale` | Absent by default. Present Off prepares menu edits; read upscaleState for dimensions, samples and fallback. Speed on a PC graphics card is not measured yet. |
 | [Fill air with light](fog.md) | Yes | Yes | Opt-in | `Quality::fogTile`, `Quality::fogSlices`, `Effects::fog` | Tile 16 adds 0.05 ms, tile 8 adds 0.11 ms. Beam edges soften in pans. |
 | [Burn a fire and let it smoke](volumes.md) | Yes | Yes | Opt-in | `Quality::volumes`, `Quality::volumeCells`, `Quality::volumeTechnique`, `Pipeline::setVolumes` | About 1 ms for one fire that fills the view, 30 MB each at the default cells. A weaker device draws fewer cells. No fire in mirrored views. |
 | [Shade creases](ambient-occlusion.md) | Yes | Yes | Opt-in | `Quality::ambientOcclusion`, `Effects::ambientOcclusion` | Medium 0.82–0.85 ms with the camera at every pixel. Belongs to the frame on screen at light points. Views that need every pixel are one frame late and trail behind close moving objects. Traced adds contact shadows to probe light from light points, one frame late, and draws as High without probes. |
@@ -197,6 +209,7 @@ The renderer checks both construction and draw state. This list uses the same di
 | `Quality::reflectionTechnique` | Choose automatic or force the shared screen trace | — |
 | `Quality::temporalHistory` | Limit opted-in temporal views to output-size history | — |
 | `Quality::temporalScale` | Requires `Quality::photometric`. Use a photometric raster camera | `Quality::tracing`, `Quality::resolve`, `Quality::field` |
+| `Quality::upscale` | Prepare optional upscaling; state reports the active fallback | — |
 | `Quality::resolve` | Requires `Quality::photometric`. Stage engine_stage_resolve for the primary view | `Quality::field`, `Quality::tracing`, `Quality::atmosphere`, `Quality::alternateRaster`, `Quality::outputPass`, `Quality::temporalScale`, `Pipeline::setTargets`, `Quality::outlineSamples`, `Quality::debugDraw` |
 | `Quality::field` | Requires `Quality::photometric`. Stage engine_stage_field or engine_stage_field_graph for the primary view | `Quality::resolve`, `Quality::tracing`, `Quality::atmosphere`, `Quality::alternateRaster`, `Quality::outputPass`, `Quality::temporalScale`, `Pipeline::setTargets`, `Quality::outlineSamples`, `Quality::debugDraw` |
 | `Quality::diffuseGrid` | Requires `Quality::photometric`. Use a photometric raster camera | `Quality::indirectSurfaces`, `Quality::tracing`, `Quality::bakedLight` |

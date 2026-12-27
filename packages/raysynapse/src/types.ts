@@ -20,7 +20,7 @@ export type Input<T> = {
     : T[K] extends Vector4Tuple ? Vec4
     : T[K] extends Vector3Tuple | null ? Vec3 | null
     : T[K] extends readonly (infer Item)[] ? readonly Input<Item>[]
-    : T[K] extends object ? Input<T[K]>
+    : NonNullable<T[K]> extends object ? Input<NonNullable<T[K]>> | Extract<T[K], null>
     : T[K];
 };
 

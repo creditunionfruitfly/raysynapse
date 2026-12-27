@@ -546,13 +546,31 @@
         "rendering": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["cascades", "autoExposure", "ambientOcclusion", "contactShadows", "contactLamps", "rayShadows", "rayShadowsReason", "screenReflections", "reflectionTechnique", "reflectionPlane", "reflectionProbe", "roughFallback", "movingMirror", "glassFallback", "plainLobes", "scatterMode", "focusBlur", "bounceLight", "geometry", "geometryReason", "culling", "cullingReason", "receiverHistory", "splitCoverage", "solidFallback", "radialCoverage", "recovering", "historyFrames", "fog", "openSky", "openSkyReason", "cloudsComing", "weather", "textureFormats", "images", "temporal", "temporalCoverage", "internalSize", "imageBytes"],
+          "required": ["cascades", "upscale", "autoExposure", "ambientOcclusion", "contactShadows", "contactLamps", "rayShadows", "rayShadowsReason", "screenReflections", "reflectionTechnique", "reflectionPlane", "reflectionProbe", "roughFallback", "movingMirror", "glassFallback", "plainLobes", "scatterMode", "focusBlur", "bounceLight", "geometry", "geometryReason", "culling", "cullingReason", "receiverHistory", "splitCoverage", "solidFallback", "radialCoverage", "recovering", "historyFrames", "fog", "openSky", "openSkyReason", "cloudsComing", "weather", "textureFormats", "images", "temporal", "temporalCoverage", "internalSize", "imageBytes"],
           "oneOf": [
             { "properties": { "reflectionTechnique": { "const": "planar" }, "reflectionPlane": { "type": "integer" } } },
             { "properties": { "reflectionTechnique": { "enum": ["off", "screen"] }, "reflectionPlane": { "type": "null" } } }
           ],
           "properties": {
             "cascades": { "type": "integer", "minimum": 0 },
+            "upscale": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Requested mode and technique, actual technique and fallback reason in player-facing words. Zero dimensions before the first completed view",
+              "required": ["active", "reason", "detail", "mode", "technique", "width", "height", "outputWidth", "outputHeight", "heldLastPicture"],
+              "properties": {
+                "active": { "type": "string" },
+                "reason": { "type": "string" },
+                "detail": { "type": "string" },
+                "mode": { "type": "string" },
+                "technique": { "type": "string" },
+                "width": { "type": "integer", "minimum": 0 },
+                "height": { "type": "integer", "minimum": 0 },
+                "outputWidth": { "type": "integer", "minimum": 0 },
+                "outputHeight": { "type": "integer", "minimum": 0 },
+                "heldLastPicture": { "type": "boolean" }
+              }
+            },
             "autoExposure": { "type": "boolean" },
             "ambientOcclusion": { "type": "boolean" },
             "contactShadows": { "type": "boolean", "description": "True when the last view drew the fine shadows of the sun or of lamps where things touch. On at Medium and High of an unchanged game" },

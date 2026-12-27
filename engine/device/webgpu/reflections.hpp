@@ -35,6 +35,7 @@ struct ReflectionImages : ReflectionLevels {
     wgpu::BindGroup dispatch;
     wgpu::TextureView reflected;
     std::array<wgpu::BindGroup, 2> trace, combined;
+    wgpu::TextureView surface, position, upscaleHistory;
     unsigned frontRow = 0;
     std::uint64_t extraBytes = 0;
     ReflectionLevels mirror;
@@ -216,8 +217,6 @@ class ReflectionPass {
                                     .size = engine::gpu::detail::reflectionTiles(width, height)};
         r.tiles = gpu.CreateBuffer(&list);
         prepare(r, r.tiles, width, height, history[0].view, history[1].view);
-        const auto all = r.pyramid.CreateView();
-        const auto bounds = r.depthRange.CreateView();
         std::array<TextureView, 2> resolved;
         if (mirror && (filterMirror || resolve)) {
             const auto size = engine::gpu::detail::mirrorExtent(width, height);
@@ -241,8 +240,8 @@ class ReflectionPass {
                 prepare(r.mirror, r.tiles, size.x, size.y, mirror, {}, packed ? surface : TextureView{});
             }
         }
-        const auto filtered = r.mirror.pyramid ? r.mirror.pyramid.CreateView() : all;
-        const auto distance = r.mirror.depthRange ? r.mirror.depthRange.CreateView() : bounds;
+        r.surface = surface;
+        r.position = position;
         const TextureDescriptor result{.label = "Reflection result", .usage = TextureUsage::StorageBinding | TextureUsage::TextureBinding,
                                        .dimension = TextureDimension::e2D, .size = {width, height, 1}, .format = HDR};
         const BufferDescriptor args{.label = "Trace dispatch", .usage = BufferUsage::Storage | BufferUsage::Indirect,
@@ -253,21 +252,27 @@ class ReflectionPass {
         r.dispatch = gpu.CreateBindGroup(&groupArgs);
         r.result = gpu.CreateTexture(&result);
         r.reflected = r.result.CreateView();
-        for (unsigned i = 0; i < 2; ++i) {
-            // The first pass reads colour and axial depth from the same history.
-            const auto& input = resolved[i] ? resolved[i] : mirror ? mirror : resolve ? history[0].view : surface;
-            std::array entries{bind(0, surface), bind(1, position), bind(2, history[1 - i].view), bind(3, all),
-                                     bind(4, uniform), bind(5, clamp), bind(6, r.reflected), bind(7, bounds),
-                                     bind(8, input), bind(9, filtered), bind(10, distance), bind(11, r.tiles)};
-            const BindGroupDescriptor group{.layout = traceLayout, .entryCount = entries.size(), .entries = entries.data()};
-            r.trace[i] = gpu.CreateBindGroup(&group);
-            if (packed) {
-                entries[0] = bind(0, mirror);
-                entries[1] = bind(1, motion);
-                r.combined[i] = gpu.CreateBindGroup(&group);
-            }
-        }
+        bindTrace(r, history[0].view, history[1].view, mirror, motion, packed);
         return r;
+    }
+
+    // Rebind only at provider/size edits. The sharp result is read before this
+    // frame overwrites it; the ordinary pair is restored when FSR stops.
+    void history(ReflectionImages& r, const wgpu::TextureView& a, const wgpu::TextureView& b,
+                 bool upscaled) const {
+        using namespace wgpu;
+        if (!r.result) return;
+        const TextureViewDescriptor one{.baseMipLevel = 0, .mipLevelCount = 1};
+        const auto color = r.pyramid.CreateView(&one), depth = r.depthRange.CreateView(&one);
+        const std::array sources{a, b};
+        for (unsigned i = 0; i != 2; ++i) {
+            const std::array firstInputs{bind(0, sources[i]), bind(1, color), bind(2, sources[i]), bind(3, depth), bind(4, r.tiles)};
+            const BindGroupDescriptor firstGroup{.layout = layout, .entryCount = firstInputs.size(), .entries = firstInputs.data()};
+            r.first[i] = gpu.CreateBindGroup(&firstGroup);
+        }
+        bindTrace(r, a, b, r.radiance.view, r.motion.view, r.frontRow != 0);
+        r.upscaleHistory = upscaled ? a : TextureView{};
+        r.source = {};
     }
 
     // A scaled scene only writes the active viewport in the output-sized attachments.
@@ -315,6 +320,29 @@ class ReflectionPass {
     }
 
   private:
+    void bindTrace(ReflectionImages& r, const wgpu::TextureView& a, const wgpu::TextureView& b,
+                   const wgpu::TextureView& mirror, const wgpu::TextureView& motion, bool packed) const {
+        using namespace wgpu;
+        const auto all = r.pyramid.CreateView(), bounds = r.depthRange.CreateView();
+        const auto filtered = r.mirror.pyramid ? r.mirror.pyramid.CreateView() : all;
+        const auto distance = r.mirror.depthRange ? r.mirror.depthRange.CreateView() : bounds;
+        const std::array sources{a, b};
+        for (unsigned i = 0; i != 2; ++i) {
+            // The first pass reads colour and axial depth from the same history.
+            const auto input = r.history[i] ? r.history[i].CreateView()
+                               : mirror ? mirror : resolve ? a : r.surface;
+            std::array entries{bind(0, r.surface), bind(1, r.position), bind(2, sources[1 - i]), bind(3, all),
+                               bind(4, uniform), bind(5, clamp), bind(6, r.reflected), bind(7, bounds),
+                               bind(8, input), bind(9, filtered), bind(10, distance), bind(11, r.tiles)};
+            const BindGroupDescriptor group{.layout = traceLayout, .entryCount = entries.size(), .entries = entries.data()};
+            r.trace[i] = gpu.CreateBindGroup(&group);
+            if (packed) {
+                entries[0] = bind(0, mirror);
+                entries[1] = bind(1, motion);
+                r.combined[i] = gpu.CreateBindGroup(&group);
+            }
+        }
+    }
     wgpu::Buffer uniform, camera;
     wgpu::Sampler clamp;
     Device gpu;

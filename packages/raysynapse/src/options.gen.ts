@@ -59,6 +59,26 @@ export type TemporalHistory = 'automatic' | 'output' | 'surface';
 /** Shared photometric raster resolve. */
 export type TemporalScale = 'off' | 'native' | 'percent67' | 'percent50';
 export type TemporalTechnique = 'single' | 'stock' | 'shared' | 'supersampled';
+/**
+ * Actual renderer. fsr31Runtime is AMD's analytical program; fsr31 is the portable Slang port.
+ * stock is the saved stock resolve; single is history-free spatial enlargement at the reported
+ * dimensions.
+ */
+export type UpscaleActive = 'off' | 'dlss' | 'fsr4' | 'fsr31Runtime' | 'fsr31' | 'temporal' | 'stock' | 'single';
+/**
+ * Built-in FSR storage formats. Narrow needs texture-formats-tier1 on WebGPU; wide uses core
+ * storage formats. none means no portable FSR allocation.
+ */
+export type UpscaleFormatTier = 'none' | 'narrow' | 'wide';
+/** Render resolution per axis: output / 1, 1.5, 1.7, 2 or 3, rounded down. */
+export type UpscaleMode = 'off' | 'native' | 'quality' | 'balanced' | 'performance' | 'ultraPerformance';
+/** A capability refusal or a frame's fallback reason. */
+export type UpscaleReason = 'none' | 'notPrepared' | 'notBuilt' | 'backendUnavailable' | 'filesMissing' | 'signatureRejected' | 'versionRejected' | 'identityMissing' | 'startupTooLate' | 'driverUnsupported' | 'hardwareUnsupported' | 'providerUnknown' | 'providerSelected' | 'viewLimit' | 'sessionMismatch' | 'noPresentChain' | 'programMissing' | 'limits' | 'viewSizeUnsupported' | 'memoryBudget' | 'memoryRefused' | 'evaluationFailed' | 'deviceLost' | 'projectionUnsupported' | 'jitterDisabled' | 'samplingUnsupported' | 'combinationUnsupported' | 'thinForegroundUnsupported' | 'requiresNativeSize' | 'inspection' | 'historyUnavailable';
+/**
+ * Automatic tries DLSS, AMD's runtime, built-in FSR, existing temporal resolve, then spatial
+ * enlargement.
+ */
+export type UpscaleTechnique = 'automatic' | 'dlss' | 'fsrRuntime' | 'fsr' | 'temporal';
 export type VolumeShape = 'capsule' | 'cylinder' | 'box';
 export type VolumeTechnique = 'off' | 'reduced' | 'full';
 
@@ -280,6 +300,14 @@ export interface Quality {
    * @defaultValue 'off'
    */
   temporalScale: TemporalScale;
+  /**
+   * Optional temporal upscaling. ViewInput dimensions remain output pixels. Native is full-size
+   * temporal AA. Windows reports FSR notPrepared and uses reconstruction; its history-free fallback
+   * currently requires output size or holds a completed image.
+   * @defaultValue null
+   */
+  get upscale(): Upscale | null;
+  set upscale(value: Input<Upscale> | null);
   /**
    * output limits storage, surface also integrates coverage on stationary views.
    * @defaultValue 'automatic'
@@ -3012,6 +3040,118 @@ export interface TemporalState {
   readonly historyFrames: number;
 }
 
+/**
+ * Copied settings for one view. The containing optional is absent by default: no programs, queries
+ * or GPU resources are prepared. Pipeline setters reject invalid enums before changing the
+ * request, naming Upscale.mode or Upscale.technique in std::invalid_argument. Stage
+ * engine_stage_upscaling for the optional programs; this header prepares nothing.
+ */
+export interface Upscale {
+  /** @defaultValue 'off' */
+  mode: UpscaleMode;
+  /** @defaultValue 'automatic' */
+  technique: UpscaleTechnique;
+}
+
+/**
+ * One queried mode, indexed by UpscaleMode (including off) in availability.modes. Dimensions are
+ * pixels. estimatedBytes includes provider/bridge resources when known, zero means unreported.
+ */
+export interface UpscaleModeSupport {
+  /** @defaultValue false */
+  readonly available: boolean;
+  /** @defaultValue 'notPrepared' */
+  readonly reason: UpscaleReason;
+  /** @defaultValue 0 */
+  readonly width: number;
+  /** @defaultValue 0 */
+  readonly height: number;
+  /** @defaultValue 0 */
+  readonly estimatedBytes: number;
+}
+
+/** Owned snapshot, valid after a later query or resize. */
+export interface UpscaleAvailability {
+  /** @defaultValue false */
+  readonly available: boolean;
+  /** @defaultValue 'notPrepared' */
+  readonly reason: UpscaleReason;
+  readonly detail: string;
+  readonly providerVersion: string;
+  /** @defaultValue 'off' */
+  readonly provider: UpscaleActive;
+  readonly modes: readonly UpscaleModeSupport[];
+}
+
+export interface UpscaleSupport {
+  readonly dlss: UpscaleAvailability;
+  readonly fsrRuntime: UpscaleAvailability;
+  readonly fsr: UpscaleAvailability;
+  readonly temporal: UpscaleAvailability;
+}
+
+/**
+ * Owned value for the last completed draw of one view, never a borrowed GPU object. Before the
+ * first completed draw active is off and dimensions are zero. Each target generation has its own
+ * state/history/exposure; replacing targets invalidates removed target states.
+ */
+export interface UpscaleState {
+  readonly requested: Readonly<Upscale>;
+  /** @defaultValue 'off' */
+  readonly active: UpscaleActive;
+  /** @defaultValue 'none' */
+  readonly reason: UpscaleReason;
+  readonly detail: string;
+  readonly support: UpscaleSupport;
+  /**
+   * Actual scene viewport, in pixels.
+   * @defaultValue 0
+   */
+  readonly width: number;
+  /** @defaultValue 0 */
+  readonly height: number;
+  /**
+   * Reconstructed picture before HUD.
+   * @defaultValue 0
+   */
+  readonly outputWidth: number;
+  /** @defaultValue 0 */
+  readonly outputHeight: number;
+  /** @defaultValue 0 */
+  readonly sceneSamples: number;
+  /** @defaultValue 0 */
+  readonly requestedSamples: number;
+  /** @defaultValue 'none' */
+  readonly formatTier: UpscaleFormatTier;
+  /**
+   * Successfully submitted frames since reset.
+   * @defaultValue 0
+   */
+  readonly historyFrames: number;
+  /**
+   * Last completed draw started a fresh history.
+   * @defaultValue false
+   */
+  readonly reset: boolean;
+  /**
+   * A replacement is not ready to draw yet.
+   * @defaultValue false
+   */
+  readonly preparing: boolean;
+  /**
+   * A completed picture was retained during a change.
+   * @defaultValue false
+   */
+  readonly heldLastPicture: boolean;
+  /**
+   * Accounted live allocations; includes retiring ones.
+   * @defaultValue 0
+   */
+  readonly gpuBytes: number;
+  /** Exact queried version, or built-in algorithm version. */
+  readonly providerVersion: string;
+}
+
 export interface ReflectionState {
   /** @defaultValue 'off' */
   readonly technique: ReflectionTechnique;
@@ -3517,6 +3657,11 @@ export interface Structs {
   ShadowStats: ShadowStats;
   BodyShadeStats: BodyShadeStats;
   TemporalState: TemporalState;
+  Upscale: Upscale;
+  UpscaleModeSupport: UpscaleModeSupport;
+  UpscaleAvailability: UpscaleAvailability;
+  UpscaleSupport: UpscaleSupport;
+  UpscaleState: UpscaleState;
   ReflectionState: ReflectionState;
   OpenSkyState: OpenSkyState;
   SkyLight: SkyLight;
@@ -3535,7 +3680,7 @@ export interface Structs {
   TextureStats: TextureStats;
 }
 
-export type Kind = 'bool' | 'flag' | 'i32' | 'u32' | 'u64' | 'f32' | 'f64' | 'vec2' | 'vec3' | 'vec4' | 'string' | 'enum' | 'struct' | 'list' | 'point' | 'view' | 'vector' | 'u16' | 'enum8' | 'quat' | 'dvec2' | 'shader';
+export type Kind = 'bool' | 'flag' | 'i32' | 'u32' | 'u64' | 'f32' | 'f64' | 'vec2' | 'vec3' | 'vec4' | 'string' | 'enum' | 'struct' | 'list' | 'point' | 'view' | 'vector' | 'optional' | 'u16' | 'enum8' | 'quat' | 'dvec2' | 'shader';
 /** Name, kind and, for an enum, a struct or a list, what it is of. A readonly field ends with true. */
 export type FieldRow = readonly [name: string, kind: Kind, of?: string | undefined, readonly?: boolean];
 
@@ -3563,6 +3708,11 @@ export const enums: Readonly<Record<string, readonly (readonly [name: string, va
   TemporalHistory: [['automatic', 0], ['output', 1], ['surface', 2]],
   TemporalScale: [['off', 0], ['native', 1], ['percent67', 2], ['percent50', 3]],
   TemporalTechnique: [['single', 0], ['stock', 1], ['shared', 2], ['supersampled', 3]],
+  UpscaleActive: [['off', 0], ['dlss', 1], ['fsr4', 2], ['fsr31Runtime', 3], ['fsr31', 4], ['temporal', 5], ['stock', 6], ['single', 7]],
+  UpscaleFormatTier: [['none', 0], ['narrow', 1], ['wide', 2]],
+  UpscaleMode: [['off', 0], ['native', 1], ['quality', 2], ['balanced', 3], ['performance', 4], ['ultraPerformance', 5]],
+  UpscaleReason: [['none', 0], ['notPrepared', 1], ['notBuilt', 2], ['backendUnavailable', 3], ['filesMissing', 4], ['signatureRejected', 5], ['versionRejected', 6], ['identityMissing', 7], ['startupTooLate', 8], ['driverUnsupported', 9], ['hardwareUnsupported', 10], ['providerUnknown', 11], ['providerSelected', 12], ['viewLimit', 13], ['sessionMismatch', 14], ['noPresentChain', 15], ['programMissing', 16], ['limits', 17], ['viewSizeUnsupported', 18], ['memoryBudget', 19], ['memoryRefused', 20], ['evaluationFailed', 21], ['deviceLost', 22], ['projectionUnsupported', 23], ['jitterDisabled', 24], ['samplingUnsupported', 25], ['combinationUnsupported', 26], ['thinForegroundUnsupported', 27], ['requiresNativeSize', 28], ['inspection', 29], ['historyUnavailable', 30]],
+  UpscaleTechnique: [['automatic', 0], ['dlss', 1], ['fsrRuntime', 2], ['fsr', 3], ['temporal', 4]],
   VolumeShape: [['capsule', 0], ['cylinder', 1], ['box', 2]],
   VolumeTechnique: [['off', 0], ['reduced', 1], ['full', 2]],
 };
@@ -3609,6 +3759,7 @@ export const structs: readonly (readonly [name: keyof Structs, fields: readonly 
     ['diffuseGrid', 'bool'],
     ['diffuseDraws', 'u32'],
     ['temporalScale', 'enum', 'TemporalScale'],
+    ['upscale', 'optional', 'Upscale'],
     ['temporalHistory', 'enum', 'TemporalHistory'],
     ['reflectionTechnique', 'enum', 'ReflectionTechnique'],
   ]],
@@ -4291,6 +4442,51 @@ export const structs: readonly (readonly [name: keyof Structs, fields: readonly 
     ['solidFallback', 'bool'],
     ['radialCoverage', 'bool'],
     ['historyFrames', 'u32'],
+  ]],
+  ['Upscale', [
+    ['mode', 'enum', 'UpscaleMode'],
+    ['technique', 'enum', 'UpscaleTechnique'],
+  ]],
+  ['UpscaleModeSupport', [
+    ['available', 'bool'],
+    ['reason', 'enum', 'UpscaleReason'],
+    ['width', 'u32'],
+    ['height', 'u32'],
+    ['estimatedBytes', 'u64'],
+  ]],
+  ['UpscaleAvailability', [
+    ['available', 'bool'],
+    ['reason', 'enum', 'UpscaleReason'],
+    ['detail', 'string'],
+    ['providerVersion', 'string'],
+    ['provider', 'enum', 'UpscaleActive'],
+    ['modes', 'list', 'UpscaleModeSupport'],
+  ]],
+  ['UpscaleSupport', [
+    ['dlss', 'struct', 'UpscaleAvailability'],
+    ['fsrRuntime', 'struct', 'UpscaleAvailability'],
+    ['fsr', 'struct', 'UpscaleAvailability'],
+    ['temporal', 'struct', 'UpscaleAvailability'],
+  ]],
+  ['UpscaleState', [
+    ['requested', 'struct', 'Upscale'],
+    ['active', 'enum', 'UpscaleActive'],
+    ['reason', 'enum', 'UpscaleReason'],
+    ['detail', 'string'],
+    ['support', 'struct', 'UpscaleSupport'],
+    ['width', 'u32'],
+    ['height', 'u32'],
+    ['outputWidth', 'u32'],
+    ['outputHeight', 'u32'],
+    ['sceneSamples', 'u32'],
+    ['requestedSamples', 'u32'],
+    ['formatTier', 'enum', 'UpscaleFormatTier'],
+    ['historyFrames', 'u64'],
+    ['reset', 'bool'],
+    ['preparing', 'bool'],
+    ['heldLastPicture', 'bool'],
+    ['gpuBytes', 'u64'],
+    ['providerVersion', 'string'],
   ]],
   ['ReflectionState', [
     ['technique', 'enum', 'ReflectionTechnique'],

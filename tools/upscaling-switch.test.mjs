@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: MIT
+// Portable source contracts for asynchronous upscaling preparation and live switches.
+// Browser GPU timing and shown-picture measurements remain separate in switch.mjs.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import test from 'node:test';
+
+const root = resolve(import.meta.dirname, '..');
+const read = (file) => readFileSync(resolve(root, file), 'utf8');
+const clean = (source) => source.replace(/\/\*[^]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+
+function body(source, signature) {
+  const start = source.indexOf(signature);
+  assert.ok(start >= 0, `missing ${signature}`);
+  const open = source.indexOf('{', start);
+  let depth = 1;
+  for (let i = open + 1; i < source.length; ++i) {
+    if (source[i] === '{') ++depth;
+    if (source[i] === '}' && --depth === 0) return source.slice(open + 1, i);
+  }
+  assert.fail(`unclosed ${signature}`);
+}
+
+const blockingCreate = /\bCreate(?:Compute|Render)Pipeline\s*\(/;
+
+function assertNoBlockingUpscaling(files) {
+  for (const name of ['upscaling.cpp', 'upscale-part.cpp', 'upscale-load.cpp', 'upscale-async.hpp']) {
+    assert.doesNotMatch(files[name], blockingCreate, `${name}: blocking pipeline create call remains`);
+  }
+  assert.match(files['upscaling.cpp'], /UpscaleAsync::addCompute\(/,
+    'FSR compute programs must use async compilation on the shared queue');
+  assert.match(files['upscale-part.cpp'], /UpscaleAsync::addCompute\(/,
+    'bridge compute programs must use async compilation on the shared queue');
+  assert.match(files['upscale-part.cpp'], /UpscaleAsync::addRender\(/,
+    'bridge render programs must use async compilation on the shared queue');
+  assert.doesNotMatch(files['upscale-part.cpp'], /programs\.add\(/,
+    'bridge programs must not call blocking ComputePrograms::add');
+  const startCamera = body(files['scene-pass.cpp'], 'const Prepared* ScenePass::startCamera(');
+  const prepareCameras = body(files['scene-pass.cpp'], 'ScenePass::UpscaleCameraStatus ScenePass::prepareUpscaleCameras(');
+  const cameraReady = body(files['scene-pass.cpp'], 'bool ScenePass::cameraReady(');
+  for (const [label, text] of [['startCamera', startCamera], ['prepareUpscaleCameras', prepareCameras], ['cameraReady', cameraReady]]) {
+    assert.doesNotMatch(text, blockingCreate, `${label}: upscaling cameras must not call blocking create`);
+  }
+  assert.match(startCamera, /pipeline\(biasedRecipe\.program\(recipe\.parts\),\s*recipe\.transparent,\s*recipe\.bothSides,\s*recipe\.lines,\s*false\)/,
+    'upscaling cameras must not be counted as blocking first-picture shaders');
+  const single = body(files['scene-pass.cpp'], 'Prepared ScenePass::single(');
+  assert.match(single, /if \(!optional\) result\.state->now = \[make\]/,
+    'upscaling cameras must never fall back to synchronous compilation');
+}
+
+test('no blocking create call remains for browser upscaling (with negative controls)', () => {
+  const files = {
+    'upscaling.cpp': clean(read('engine/device/webgpu/upscaling.cpp')),
+    'upscale-part.cpp': clean(read('engine/device/webgpu/upscale-part.cpp')),
+    'upscale-load.cpp': clean(read('engine/device/webgpu/upscale-load.cpp')),
+    'upscale-async.hpp': clean(read('engine/device/webgpu/upscale-async.hpp')),
+    'scene-pass.cpp': clean(read('engine/device/webgpu/scene-pass.cpp')),
+  };
+  assertNoBlockingUpscaling(files);
+
+  // Negative controls: any blocking create call or counted camera must fail.
+  assert.throws(() => assertNoBlockingUpscaling({
+    ...files,
+    'upscaling.cpp': files['upscaling.cpp'] + '\nvoid bad() { gpu.CreateComputePipeline(&d); }',
+  }), /blocking pipeline create/);
+  assert.throws(() => assertNoBlockingUpscaling({
+    ...files,
+    'upscale-part.cpp': files['upscale-part.cpp'] + '\nvoid bad() { programs.add(composeProgram, "x", m, composeKind, "main"); }',
+  }), /must not call blocking ComputePrograms::add/);
+  assert.throws(() => assertNoBlockingUpscaling({
+    ...files,
+    'upscale-part.cpp': files['upscale-part.cpp'] + '\nvoid bad() { device.CreateRenderPipeline(&d); }',
+  }), /blocking pipeline create/);
+  assert.throws(() => assertNoBlockingUpscaling({
+    ...files,
+    'scene-pass.cpp': files['scene-pass.cpp'].replace(
+      'recipe.bothSides, recipe.lines, false)',
+      'recipe.bothSides, recipe.lines, true)'),
+  }), /must not be counted/);
+});
+
+test('shared async queue limits concurrency to two and yields to first-picture shaders', () => {
+  const queue = clean(read('engine/device/webgpu/program-queue.hpp'));
+  const own = clean(read('engine/device/webgpu/own.hpp'));
+  const pass = clean(read('engine/device/webgpu/scene-pass.cpp'));
+  assert.match(queue, /!paused && running < 2/);
+  assert.match(queue, /void pause\(\)/);
+  assert.match(queue, /void resume\(\)/);
+  assert.match(queue, /void cancel\(\)/);
+  assert.match(own, /list->programs\.cancel\(\)/);
+  assert.match(pass, /if \(counted && --\*pending == 0 && compiler\)\s*compiler->resume\(\)/);
+  assert.match(pass, /if \(compiler\) compiler->pause\(\)/);
+  assert.match(pass, /else if \(!counted && compiler\)\s*compiler->add\(/);
+});
+
+test('browser starts FSR, bridge and scene camera preparation while off without allocating FSR images', () => {
+  const part = clean(read('engine/device/webgpu/upscale-part.cpp'));
+  const transport = clean(read('engine/device/webgpu/transport.cpp'));
+  const pass = clean(read('engine/device/webgpu/scene-pass.cpp'));
+
+  const init = body(part, 'void initialize()');
+  assert.match(init, /prepareFsr\(\)/, 'BridgePrograms::initialize starts FSR programs too');
+  const makeImages = body(part, 'void makeImages()');
+  assert.match(makeImages, /if \(!requested\b/, 'prepared-off never allocates FSR images');
+  assert.match(makeImages, /if \(!shared->fsrReady\) return;/, 'images wait until FSR programs are ready');
+  assert.match(makeImages, /fsr->prepare\(next->render, next->output\)/);
+  assert.match(makeImages, /fsr->bindInputs\(/);
+
+  const prepareUpscale = body(transport, 'upscaling::Choice Pipeline::prepareUpscale(');
+  assert.match(prepareUpscale, /if \(view\.part\) \{[\s\S]*if \(!off \|\| p\.drawn\) view\.part->progress\(budget\)/);
+  assert.match(transport, /submission\.submitted\(\);\s*drawn = true;/, 'prepared Off starts after the first picture, a requested mode at once');
+  assert.match(prepareUpscale, /status\.groupReady && view\.refused == UpscaleReason::none && p\.prepareUpscaleCamera/);
+  assert.match(prepareUpscale, /upscaling::choosePending\(/);
+
+  const prepareCameras = body(pass, 'ScenePass::UpscaleCameraStatus ScenePass::prepareUpscaleCameras(');
+  assert.match(prepareCameras, /state && state->upscalePrewarm[\s\S]*startCamera\(state, false\)/);
+});
+
+test('refused browser upscaling programs name the program in their diagnostic', () => {
+  const fsr = clean(read('engine/device/webgpu/upscaling.cpp'));
+  const part = clean(read('engine/device/webgpu/upscale-part.cpp'));
+  const async = clean(read('engine/device/webgpu/upscale-async.hpp'));
+  const pass = clean(read('engine/device/webgpu/scene-pass.cpp'));
+  assert.match(async, /g\.fault\.assign\(e->name\)/);
+  assert.match(fsr, /"FSR program refused: " \+ async->fault/);
+  assert.match(part, /"Upscale bridge program refused: " \+ async->fault/);
+  assert.match(pass, /if \(\(refused \|\| optional\) && !state->pipeline\)/);
+  assert.match(pass, /"The graphics driver refused " \+ shader\.name/);
+  assert.match(pass, /"The graphics driver refused " \+ name \+ ": "/);
+});
+
+test('Direct3D 12 creates FSR and bridge programs at Pipeline construction, never at a switch', () => {
+  const transport = clean(read('engine/device/d3d12/transport.cpp'));
+  const sharedTransport = clean(read('engine/device/transport.cpp'));
+  const part = clean(read('engine/device/d3d12/upscale-part.cpp'));
+  const graph = clean(read('engine/device/d3d12/upscaling.cpp'));
+  assert.match(transport, /initializeUpscale\(quality/);
+  assert.match(body(sharedTransport, 'void Pipeline::initializeUpscale('), /prepareUpscale\(UINT32_MAX/);
+  assert.match(body(transport, 'upscaling::Choice Pipeline::prepareUpscale('), /p\.upscaleShared = d3d12::makeUpscale\(/);
+  const shared = body(part, 'Shared(Context& gpu');
+  assert.match(shared, /fsr = Fsr31::preparePrograms\(gpu, directory\)/);
+  assert.match(shared, /composeProgram = build\(/);
+  assert.doesNotMatch(body(part, 'void prepare('), /\b(?:build|preparePrograms|CreateComputePipelineState|CreateGraphicsPipelineState)\s*\(/);
+  assert.match(body(graph, 'Programs(Context& c'), /p\.pipeline = build\(context/);
+});
+
+// Quality to Performance while FSR draws: the accepted size keeps its histories and inputs until the
+// images around it are ready too, then both change in one frame.
+function replacesTogether(fsr, part) {
+  const preparation = body(fsr, 'Preparation preparation(bool accept');
+  for (const taken of ['set = std::move(candidate)', 'bindings = std::move(candidateBindings);\n            } else']) {
+    const at = preparation.indexOf(taken);
+    assert.ok(at > 0, taken);
+    assert.ok(preparation.lastIndexOf('if (!accept) return', at) > preparation.lastIndexOf('state.state == Preparation::State::ready', at),
+      'a replacement must not be taken over before the caller accepts it');
+  }
+  assert.match(body(fsr, 'void bindInputs('), /preparation\(false\)/, 'binding inputs must not take a replacement over');
+  assert.match(body(fsr, 'Ticket encode('), /set && bindings && \(candidate \|\| candidateBindings\)/, 'the accepted size must draw meanwhile');
+  assert.match(body(part, 'void advance() {\n        if (fatal) return;'), /fsr->preparation\(bridgeState == State::ready\)/,
+    'the images of the bridge decide when FSR changes');
+}
+test('a new size takes over with its images in one frame, and the old size draws until then', () => {
+  const fsr = clean(read('engine/device/webgpu/upscaling.cpp')), part = clean(read('engine/device/webgpu/upscale-part.cpp'));
+  replacesTogether(fsr, part);
+  assert.throws(() => replacesTogether(fsr, part.replace('preparation(bridgeState == State::ready)', 'preparation()')), /images of the bridge/);
+  assert.throws(() => replacesTogether(fsr.replaceAll('if (!accept) return', 'if (false) return'), part), /before the caller accepts/);
+});
+
+test('the queue keeps what a program may write: a reflection snapshot leaves the fourth channel alone', () => {
+  const queue = clean(read('engine/device/webgpu/upscale-async.hpp')), part = clean(read('engine/device/webgpu/upscale-part.cpp'));
+  assert.match(queue, /\.writes = target\.writeMask/);
+  assert.match(queue, /target\.writeMask = static_cast<WGPUColorWriteMask>\(e->writes\)/);
+  assert.match(part, /reflectedColor\{[^}]*writeMask = wgpu::ColorWriteMask::Red \| wgpu::ColorWriteMask::Green \| wgpu::ColorWriteMask::Blue\}/);
+  assert.match(part, /addRender\(async, reflectionSnapshotProgram,[^;]*reflectedColor\)/);
+});
+
+test('Off leaves the ordinary history to the view until another technique gave it up', () => {
+  const web = body(clean(read('engine/device/webgpu/transport.cpp')), 'upscaling::Choice Pipeline::prepareUpscale(');
+  const native = body(clean(read('engine/device/d3d12/transport.cpp')), 'upscaling::Choice Pipeline::prepareUpscale(');
+  // A history that does not fit, at 6K for example, must not hold back a picture that draws without it.
+  assert.match(web, /needsDetail = off \? !images\.history\[0\]\.texture && p\.detailBytes\([^;]*Impl::windowBudget\) != 0/);
+  assert.match(native, /needsDetail = off \?[^;]*!p\.stockImage\(slot, 0\) &&\s*detail::temporalBytes\([^;]*\) != 0/);
+});
+
+test('only the software check of Windows asks for one sample, and its assertions know it', () => {
+  const host = clean(read('examples/kit-check/upscaling/diagnostic.cpp'));
+  assert.match(host, /unsigned sceneSamples\(int mode\) \{\s*#ifndef __EMSCRIPTEN__\s*if\(nativeSoftware\) return 1;\s*#endif\s*return mode == -2 \? 1 : 4;\s*\}/);
+  assert.match(host, /\.sceneSamples=sceneSamples\(mode\)/);
+  const runner = read('examples/kit-check/upscaling/diagnostic-native.mjs');
+  assert.match(runner, /const samples=software\?1:4;/);
+  assert.equal(runner.match(/checks\.active\(row,mode,name,samples\)/g)?.length, 2);
+  assert.match(runner, /frameCount,samples\)\)/);
+  assert.match(runner, /checks\.targetSettled\(row,2,targetBox\.width,samples\)/);
+  assert.match(host, /#ifndef __EMSCRIPTEN__\s*if\(nativeSoftware\) world->stage\.detail\(0\);\s*#endif/);
+});

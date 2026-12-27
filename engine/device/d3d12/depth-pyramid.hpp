@@ -34,8 +34,19 @@ class DepthPyramid {
         };
         reduce = program("-reduce"), first[0] = program("");
         if (four)
-            first[1] = program("4");
+            prepareSamples(context, directory, 4);
         heap.create(*context.gpu.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, SLOTS * FRAME_COUNT);
+    }
+    // An optional raster profile may first ask for four samples during play.
+    // Keep the existing root, descriptors and pyramid history while adding it.
+    void prepareSamples(Context& context, const std::filesystem::path& directory, UINT samples) {
+        if (first[samples > 1])
+            return;
+        const Shader code(directory / (samples > 1 ? "depth-pyramid4.dxil" : "depth-pyramid.dxil"));
+        D3D12_COMPUTE_PIPELINE_STATE_DESC compute{};
+        compute.pRootSignature = root.Get();
+        compute.CS = code.code();
+        first[samples > 1] = build(context, compute, "Create a depth pyramid");
     }
     [[nodiscard]] bool ready() const { return root != nullptr; }
     [[nodiscard]] UINT64 bytes() const {

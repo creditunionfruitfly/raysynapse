@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import test from 'node:test';
+
+const root = resolve(import.meta.dirname, '../../..');
+const read = file => readFileSync(resolve(root, 'engine/device', file), 'utf8');
+const clean = source => source.replace(/\/\*[^]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+function body(source, signature) {
+  const start = source.indexOf(signature);
+  assert.ok(start >= 0, signature);
+  const open = source.indexOf('{', start);
+  let depth = 1;
+  for (let i = open + 1; i < source.length; ++i) {
+    if (source[i] === '{') ++depth;
+    if (source[i] === '}' && --depth === 0) return source.slice(open + 1, i);
+  }
+  assert.fail(`Unclosed ${signature}`);
+}
+function safeAcquisition(record) {
+  const acquire = record.indexOf('const auto surfaceImage = acquire()');
+  const use = record.indexOf('output = surfaceImage.CreateView()', acquire);
+  assert.ok(acquire >= 0 && use > acquire);
+  assert.ok(record.lastIndexOf('cameraPending()') < acquire);
+  assert.ok(record.lastIndexOf('status().spatialReady') < acquire);
+  assert.doesNotMatch(record.slice(use), /return false/);
+}
+test('browser holds acquire the canvas only after every refusal point', () => {
+  const record = body(clean(read('webgpu/transport.cpp')), 'bool record(');
+  safeAcquisition(record);
+  assert.throws(() => safeAcquisition(record.replace('output = surfaceImage.CreateView()',
+    'output = surfaceImage.CreateView(); if (cameraPending()) return false')), /cameraPending|return false/);
+});
+// What a frame renews for later ones, such as the light of the sky, is noted as done while it is recorded.
+// A frame that waits for its programs has to hand that work over, or a sky that stands still stays dark.
+function keepsWork(record) {
+  const begun = record.indexOf('auto encoder = gpu.CreateCommandEncoder()'), shown = record.indexOf('output = surfaceImage.CreateView()', begun);
+  assert.ok(begun >= 0 && shown > begun);
+  const recording = record.slice(begun, shown), given = body(recording, 'const auto sendUnseen = [&]');
+  assert.match(given, /encoder\.Finish\(\)[\s\S]*queue\.Submit\(1, &begun\)[\s\S]*return false;/);
+  assert.doesNotMatch(recording.replace(given, ''), /return false/);
+  assert.match(recording, /cameraPending\(\)\)\s*return sendUnseen\(\)/);
+}
+test('a browser frame that waits hands over what it renewed for later frames', () => {
+  const record = body(clean(read('webgpu/transport.cpp')), 'bool record(');
+  keepsWork(record);
+  assert.throws(() => keepsWork(record.replace('return sendUnseen()', 'return false')), /return false/);
+  assert.match(body(clean(read('d3d12/transport.cpp')), 'void giveUp(const Unsent& frame)'), /openSky\.lost\(/);
+});
+test('nonphotometric requests cannot prepare providers or temporal resolve', () => {
+  for (const backend of ['webgpu', 'd3d12']) {
+    const source = clean(read(`${backend}/transport.cpp`));
+    const prepare = body(source, 'upscaling::Choice Pipeline::prepareUpscale(');
+    const guard = body(prepare, 'if (!photometric)');
+    assert.match(guard, /input\.photometric = false/);
+    assert.match(guard, /choiceDetail/);
+    assert.match(guard, /return choice/);
+    assert.doesNotMatch(guard, /makeUpscale|createUpscale|prepareSpatial/);
+    assert.match(source, /quality\.temporalScale != TemporalScale::off \|\| \(quality\.photometric && quality\.upscale/);
+  }
+});

@@ -52,6 +52,7 @@ class Prepared {
     explicit operator bool() const { return bool(state); }
     // The browser has finished it. Reading it now does not hold the page.
     [[nodiscard]] bool ready() const { return state && state->pipeline && (!collects || collects->pipeline || collects->sleeps()); }
+    [[nodiscard]] bool sleeping() const { return state && state->sleeps(); }
     // The driver does not take it, and nothing stands in for it. What it shades cannot draw.
     [[nodiscard]] bool refused(bool collecting = false) const {
         const auto& of = collecting ? collects : state;
@@ -93,8 +94,11 @@ class Prepared {
         std::string refused;                     // Why the driver takes no such program, once it said so.
         std::shared_ptr<const Recipe> recipe;    // How it was made, for ScenePass::layered.
         std::map<unsigned, std::shared_ptr<Prepared>> layers; // By their parts.
+        std::shared_ptr<Prepared> upscale; // Optional camera-only mip bias; absent unless explicitly prepared.
         std::weak_ptr<Doze> doze; // That holds this, and the ScenePass holds that.
         bool wanted = false;
+        bool upscalePrewarm = false;
+        bool upscaleDemanded = false;
         [[nodiscard]] bool sleeps() const {
             const auto of = doze.lock();
             return of && !of->awake;
@@ -152,9 +156,18 @@ class Versions {
         const auto* version = ready(parts, drawn, soon);
         return version ? *version : whole();
     }
+    template <class Ready>
+    const Sides& pick(unsigned parts, Drawn drawn, unsigned soon, Ready&& usable) {
+        const auto* version = ready(parts, drawn, soon, usable);
+        return version ? *version : whole();
+    }
     // The version, or null while the browser compiles it. It holds the drawn sides alone. The light of a bolt is over
     // before anybody misses it, so without that version the one for the frames around it draws.
     const Sides* ready(unsigned parts, Drawn drawn, unsigned soon = 0) {
+        return ready(parts, drawn, soon, [this](const Prepared& program) { return wait || program.ready(); });
+    }
+    template <class Ready>
+    const Sides* ready(unsigned parts, Drawn drawn, unsigned soon, Ready&& usable) {
         auto& version = made[parts];
         const Drawn missing{drawn[0] && !version.made[0], drawn[1] && !version.made[1]};
         if (missing[0] || missing[1]) {
@@ -165,12 +178,15 @@ class Versions {
                     version.made[side] = true;
                 }
         }
-        const auto done = [&](unsigned side) { return !drawn[side] || version.sides[side].ready(); };
-        const bool here = wait || (done(0) && done(1));
+        const auto done = [&](unsigned side) { return !drawn[side] || usable(version.sides[side]); };
+        // A custom readiness rule may start an asynchronous variant. Ask both
+        // drawn sides even while the first one is still being prepared.
+        const bool first = done(0), second = done(1);
+        const bool here = first && second;
         if (here && (soon & ~parts))
-            (void)ready(parts | soon, drawn);
+            (void)ready(parts | soon, drawn, 0, usable);
         if (!here && (parts & gpu::detail::PART_FLASH))
-            return ready(parts & ~gpu::detail::PART_FLASH, drawn);
+            return ready(parts & ~gpu::detail::PART_FLASH, drawn, 0, usable);
         return here ? &version.sides : nullptr;
     }
 
@@ -216,6 +232,7 @@ struct Program {
     bool bakedLight = false; // Reads the Scene::baked stream, before the widths of thin draws.
     bool marks = false;      // Writes the stencil reference beside its depth, for OutlinePass.
     bool collects = false;   // Finds its corners by itself. See ScenePass::Collected.
+    bool upscaleBlend = false; // Optional blended camera writes reactive/coverage in target 2.
 };
 
 wgpu::BindGroupLayoutEntry uniform(unsigned id, wgpu::ShaderStage stage);
@@ -236,6 +253,9 @@ class ScenePass {
     };
     // Render pipelines the browser has not finished compiling.
     unsigned compiling() const { return *pending; }
+    // Collect only the normal startup programs of an inactive raster profile.
+    // Their owned recipes sleep until the profile is requested.
+    void deferRasterPrograms(std::vector<Prepared>* into) { rasterPrograms = into; }
     // What the driver did not take.
     gpu::ProgramState programs() const;
     gpu::TextureStats textureStats() const noexcept {
@@ -342,6 +362,25 @@ class ScenePass {
     // The sides that these draws use: one-sided, two-sided.
     std::array<bool, 2> sidesOf(std::span<const unsigned> ids) const;
     bool onlyCounted = false; // Quality::fixedMaterials. pipelines() starts nothing else by itself.
+    enum class UpscaleCameraStatus { pending, ready, failed };
+    // Call before creating camera pipelines, only for present Quality::upscale.
+    // Once the separate group has loaded, prewarm the scene's used cameras on
+    // the shared async queue without delaying the first picture.
+    void enableUpscaleCameras();
+    [[nodiscard]] bool hasUpscaleCameras() const { return bool(upscaleCameras); }
+    void setUpscalePrewarm(bool enabled) { if (upscaleCameras) upscaleCameras->prewarm = enabled; }
+    [[nodiscard]] UpscaleCameraStatus prepareUpscaleCameras(const std::filesystem::path& directory, std::string& error) const;
+    // Retry a failed preparation only after an explicit request/size edit.
+    // Pending or ready programs are untouched; steady frames never call this.
+    void retryUpscaleCameras();
+    void beginUpscaleCamera(bool active);
+    // Mirrors ordinary Prepared readiness; starts only the requested biased
+    // version. Versions keeps its existing whole-program fallback rule.
+    [[nodiscard]] bool cameraReady(const Prepared& program) const;
+    [[nodiscard]] bool cameraPending() const;
+    // Inline camera fragment stages use the same path as staged camera files.
+    void upscaleCameraSource(const wgpu::ShaderModule& source, std::string text);
+    bool upscaleCamera = false;
 
     // Quality::virtualGeometry: what the graphics card collected for one draw list. Some draws stand for others,
     // see gpu::clusters::Lists. Their programs find the corners in group 3.
@@ -402,6 +441,25 @@ class ScenePass {
     wgpu::Limits limits; // The device's.
 
   private:
+    struct UpscaleCameras {
+        struct Checks {
+            unsigned pending = 0;
+            std::string failure;
+        };
+        std::vector<std::weak_ptr<Prepared::State>> programs;
+        std::array<std::unordered_map<WGPUShaderModule, wgpu::ShaderModule>, 2> modules;
+        std::unordered_map<WGPUShaderModule, std::string> sources;
+        std::filesystem::path directory;
+        std::shared_ptr<Checks> checks = std::make_shared<Checks>();
+        bool creating = false;
+        bool urgent = false;
+        bool prewarm = true;
+        bool prewarmed = false;
+        bool pendingFrame = false;
+        Prepared unavailable;
+        std::string failure;
+    };
+    std::unique_ptr<UpscaleCameras> upscaleCameras;
     struct Twin {
         wgpu::ShaderModule plain, vertex; // Of a vertex stage.
     };
@@ -420,8 +478,13 @@ class ScenePass {
     void drawOwn(const wgpu::RenderPassEncoder& pass, std::span<const unsigned> ids, const Sides& pipelineSet, const Prepared* wire,
                  gpu::FrameStats::Pass* stats, bool lobed, std::span<const render::Draw> ranges, const wgpu::Buffer* split) const;
     const Prepared& layered(const Prepared& program) const;
+    static std::string_view cameraRefused(const Prepared& chosen) noexcept;
+    void trackUpscale(const std::shared_ptr<Prepared::State>& state) const;
+    const Prepared* startCamera(const std::shared_ptr<Prepared::State>& state, bool urgent) const;
+    const Prepared& cameraProgram(const Prepared& program) const;
     Prepared single(const Program& program, bool blend, bool bothSides, bool lines, bool counted, const Prepared* after, bool begin) const;
     std::shared_ptr<unsigned> pending = std::make_shared<unsigned>(0);
+    std::vector<Prepared>* rasterPrograms = nullptr; // Constructor scope only; no borrowed caller data.
     std::shared_ptr<Refusals> refusals = std::make_shared<Refusals>();
     // Programs that wait until nothing counted is on its way. One of them compiles at a time.
     struct Idle {

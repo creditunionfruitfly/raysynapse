@@ -26,6 +26,8 @@ export interface Source {
   readView(at: number): string;
   writeString(at: number, value: string): void;
   defaultsOf(index: number): number;
+  /** Optional structs use C++ accessors rather than assuming a library-specific layout. */
+  readonly optional?: { value(index: number, at: number): number; set(index: number, at: number, present: boolean): number };
   /** For a table where C++ has a number and the page a name, such as that of a material. */
   names?: { numberOf(of: string, name: unknown, path: string): number; nameOf(of: string, number: number): string };
   /** For a table with lists of any length. `resize` fills a list with defaults and returns its first entry. */
@@ -86,6 +88,11 @@ function read(view: View, field: Field): unknown {
       return native.layout.enums[field.of]!.find((entry) => entry[1] === value)?.[0] ?? fail('internal', `${view.path}.${field.name} holds the unknown value ${value}`);
     }
     case 'struct': return child(view, field.name, field.of, field.at);
+    case 'optional': {
+      const address = (): number => native.optional!.value(native.layout.get(field.of)!.index, view.address() + field.at);
+      if (!address()) return null;
+      return viewOf(native, field.of, () => address() || fail('option', `${view.path}.${field.name} is absent`), `${view.path}.${field.name}`, view.changed);
+    }
     default: {
       const count = field.count === FULL ? field.max : memory.HEAPU32[(view.address() + field.count) >> 2]!, size = native.layout.get(field.of)!.size;
       return Object.freeze(Array.from({ length: count }, (_, i) => child(view, `${field.name}[${i}]`, field.of, field.at + i * size)));
@@ -156,6 +163,14 @@ function write(view: View, field: Field, value: unknown): void {
     case 'enum': memory.HEAPU32[at >> 2] = numberOf(native, field.of, value, name); break;
     case 'enum8': memory.HEAPU8[at] = numberOf(native, field.of, value, name); break;
     case 'struct': replace(child(view, field.name, field.of, field.at), value); break;
+    case 'optional': {
+      if (value !== null && (typeof value !== 'object' || Array.isArray(value))) fail('option', `${name} takes an object or null, not ${show(value)}`);
+      // Copy a view before resetting its backing optional.
+      const input = value === null ? null : { ...(value as object) };
+      const atValue = native.optional!.set(native.layout.get(field.of)!.index, at, input !== null);
+      if (input !== null) assign(viewOf(native, field.of, () => atValue, name), input);
+      break;
+    }
     case 'vector': fill(native, field.of, at, value, name); break;
     default: {
       if (!Array.isArray(value)) fail('option', `${name} takes a list`);
@@ -281,7 +296,17 @@ export const snapshot = <K extends keyof Structs>(native: Source, name: K, addre
 /** @internal The same for a struct of any table. */
 export function copyOf(native: Source, name: string, address: number): object {
   const view = views.get(viewOf(native, name, () => address, name))!, out: Record<string, unknown> = {};
-  for (const field of view.struct.fields.values()) out[field.name] = field.kind === 'struct' ? copyOf(native, field.of, address + field.at) : read(view, field);
+  for (const field of view.struct.fields.values()) {
+    const at = address + field.at;
+    if (field.kind === 'struct') out[field.name] = copyOf(native, field.of, at);
+    else if (field.kind === 'optional') {
+      const value = native.optional!.value(native.layout.get(field.of)!.index, at);
+      out[field.name] = value ? copyOf(native, field.of, value) : null;
+    } else if (field.kind === 'list') {
+      const count = field.count === FULL ? field.max : native.memory.HEAPU32[(address + field.count) >> 2]!, size = native.layout.get(field.of)!.size;
+      out[field.name] = Object.freeze(Array.from({ length: count }, (_, i) => copyOf(native, field.of, at + i * size)));
+    } else out[field.name] = read(view, field);
+  }
   return Object.freeze(out);
 }
 

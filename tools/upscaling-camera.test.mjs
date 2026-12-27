@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: MIT
+// CPU/compiler only. No browser, GPU, network or downloaded compiler.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import test from 'node:test';
+import { plainLoops, withoutIndents } from '../engine/device/plain-loops.mjs';
+
+const root = resolve(import.meta.dirname, '..');
+const compiler = process.env.SLANGC ?? join(root, 'out/tools/slang-2026.24/bin', process.platform === 'win32' ? 'slangc.exe' : 'slangc');
+const base = 'a98f8249'; // The last version without the option. An absent one must equal it.
+const folder = join(root, 'out/upscaling-camera-contracts');
+const skip = !existsSync(compiler) ? 'Set SLANGC to the local compiler; nothing is downloaded'
+  : !existsSync(join(root, '.git')) ? 'The pinned base source is available only in a checkout' : false;
+
+function run(command, args, timeout = 20000) {
+  const result = spawnSync(command, args, { cwd: root, encoding: 'utf8', timeout, maxBuffer: 16 * 1024 * 1024 });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, `${command} ${args.join(' ')}\n${result.stdout}${result.stderr}`);
+  return result;
+}
+function bindings(code) {
+  const slots = [...code.matchAll(/@binding\((\d+)\)\s*@group\((\d+)\)/g)]
+    .map(([, binding, group]) => `${group}:${binding}`).sort();
+  assert.ok(slots.length, 'the emitted camera has resource bindings');
+  return slots;
+}
+
+test('absent camera WGSL equals the base; optional cameras apply bias with the same bindings', { skip, timeout: 290000 }, () => {
+  const started = Date.now(), pinned = join(folder, 'base');
+  mkdirSync(folder, { recursive: true });
+  // Compile the actual base includes, not a reconstruction that removes the
+  // new #ifdef. Copies and compiled outputs stay under out/.
+  const paths = run('git', ['ls-tree', '-r', '--name-only', base, '--', 'engine/device/shaders', 'engine/materials', 'engine/render'])
+    .stdout.trim().split('\n').filter(path => /\.(?:slang|inl)$/.test(path));
+  assert.ok(paths.includes('engine/device/shaders/transport.slang'));
+  for (const path of paths) {
+    const file = join(pinned, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, run('git', ['show', `${base}:${path}`]).stdout);
+  }
+  const rows = [
+    { name: 'scene', entry: 'psScene', flags: [] },
+    { name: 'pages', entry: 'psScene', flags: ['SHADOW_PAGES', 'CENTER_PAGES'] },
+    { name: 'baked', entry: 'psScene', flags: ['SHADOW_PAGES', 'CENTER_PAGES', 'BAKED_LIGHT'] },
+    { name: 'grid', entry: 'psScene', flags: ['SHADOW_PAGES', 'CENTER_PAGES', 'DIFFUSE_GRID'] },
+    { name: 'cut', entry: 'psCutDepth', flags: ['SHADOW_PAGES', 'CENTER_PAGES', 'CUT_DEPTH'] },
+  ];
+  const compile = (source, row, kind) => {
+    const file = join(folder, `${row.name}-${kind}.wgsl`);
+    const args = [join(source, 'engine/device/shaders/transport.slang'), '-stage', 'fragment', '-entry', row.entry,
+      '-target', 'wgsl', '-matrix-layout-column-major', '-O2', '-DWEB=1', '-DPHOTOMETRIC=1',
+      ...row.flags.map(flag => `-D${flag}=1`), ...(kind === 'biased' ? ['-DUPSCALE_CAMERA=1'] : []),
+      '-I', join(source, 'engine'), '-o', file];
+    const result = run(compiler, args, Math.max(1, 280000 - (Date.now() - started)));
+    assert.doesNotMatch(result.stderr, /warning\[/i, `${row.name}/${kind}: compiler warning`);
+    const code = withoutIndents(plainLoops(readFileSync(file, 'utf8')));
+    writeFileSync(file, code);
+    return code;
+  };
+  for (const row of rows) {
+    const before = compile(pinned, row, 'base'), current = compile(root, row, 'ordinary'), biased = compile(root, row, 'biased');
+    assert.equal(current, before, `${row.name}: absent-option emitted text differs from ${base}`);
+    assert.deepEqual(bindings(biased), bindings(current), `${row.name}: the bias changes resource slots`);
+    assert.doesNotMatch(current, /textureSampleBias\(/, `${row.name}: ordinary camera acquired bias`);
+    assert.ok([...biased.matchAll(/textureSampleBias\(/g)].length >= (row.entry === 'psScene' ? 3 : 1),
+      `${row.name}: all ordinary material maps use camera mip bias`);
+    assert.match(biased, /spare(?:_\d+)?\s*\[\s*(?:[iu]32\()?0(?:u)?\)?\s*\]\s*\.x/, `${row.name}: bias comes from the planner's existing uniform slot`);
+  }
+});

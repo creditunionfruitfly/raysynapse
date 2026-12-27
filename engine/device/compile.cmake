@@ -28,6 +28,26 @@ function(engine_shader output directory name source entry stage)
             -I "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../.." ${options} -o "${file}"
         ${finish}
         DEPENDS ${deps} ${loops} ${ENGINE_SHADER_DEPENDS} VERBATIM)
+    # Optional camera sampling for temporal upscalers. Store recipes only; an
+    # absent option neither compiles nor downloads a changed camera program.
+    # One-sample cameras retain their ordinary output unless the blended
+    # variant explicitly asks for reactive/coverage masks.
+    if((entry STREQUAL "psScene" OR entry STREQUAL "psCutDepth") AND "-DPHOTOMETRIC=1" IN_LIST ARGN)
+        set(upscale TRUE)
+        foreach(option IN ITEMS UPSCALE_CAMERA UPSCALE_BLEND RAY SURFACE_ONLY SAMPLE_CUTOUTS JOINT_FILTER)
+            if("-D${option}=1" IN_LIST ARGN)
+                set(upscale FALSE)
+            endif()
+        endforeach()
+        if(upscale)
+            set_property(GLOBAL PROPERTY "ENGINE_UPSCALE_${file}" "${name};${source};${entry};${stage};${ARGN}")
+            set_property(GLOBAL PROPERTY "ENGINE_UPSCALE_DEPS_${file}" "${ENGINE_SHADER_DEPENDS}")
+            if(entry STREQUAL "psScene" AND NOT "-DSCATTER=1" IN_LIST ARGN)
+                set_property(GLOBAL PROPERTY "ENGINE_UPSCALE_BLEND_${file}" "${name};${source};${entry};${stage};${ARGN}")
+                set_property(GLOBAL PROPERTY "ENGINE_UPSCALE_BLEND_DEPS_${file}" "${ENGINE_SHADER_DEPENDS}")
+            endif()
+        endif()
+    endif()
     # Remember the exact camera recipe, including host shader includes. Only an
     # explicitly staged target will build and package its grid variants.
     if(entry STREQUAL "psScene" AND "-DPHOTOMETRIC=1" IN_LIST ARGN AND NOT "-DBARE_CAMERA=1" IN_LIST ARGN AND
@@ -41,6 +61,7 @@ function(engine_shader output directory name source entry stage)
     # stages them read rays. See engine_stage_ray_shadows. The bare program of a stock camera comes along.
     if(NOT EMSCRIPTEN AND entry STREQUAL "psScene" AND "-DPHOTOMETRIC=1" IN_LIST ARGN AND "-DCENTER_PAGES=1" IN_LIST ARGN AND
        NOT "-DBARE_CAMERA=1" IN_LIST ARGN AND NOT "-DSURFACE_ONLY=1" IN_LIST ARGN AND NOT "-DRAY_SHADOWS=1" IN_LIST ARGN AND
+       NOT "-DUPSCALE_CAMERA=1" IN_LIST ARGN AND
        NOT "-DSKY=1" IN_LIST ARGN AND NOT "-DWEATHER=1" IN_LIST ARGN) # These come last, for the cameras with rays too.
         set_property(GLOBAL PROPERTY "ENGINE_RAYS_${file}" "${name};${source};${entry};${stage};${ARGN}")
         set_property(GLOBAL PROPERTY "ENGINE_RAYS_DEPS_${file}" "${ENGINE_SHADER_DEPENDS}")
@@ -87,7 +108,7 @@ function(engine_shader output directory name source entry stage)
     # sun casts a shadow. The browser leaves the same code out with a pipeline constant.
     if(NOT EMSCRIPTEN AND entry STREQUAL "psScene" AND "-DCENTER_PAGES=1" IN_LIST ARGN)
         set(extra ${ARGN})
-        list(FILTER extra INCLUDE REGEX "^-D(MATERIAL|LOBES|SAMPLE_CUTOUTS|BARE_CAMERA|SURFACE_ONLY|SKY|WEATHER)=1$")
+        list(FILTER extra INCLUDE REGEX "^-D(MATERIAL|LOBES|SAMPLE_CUTOUTS|BARE_CAMERA|SURFACE_ONLY|SKY|WEATHER|UPSCALE_CAMERA|UPSCALE_BLEND)=1$")
         if(NOT extra)
             engine_shader(bare "${directory}" "bare-${name}" "${source}" "${entry}" "${stage}" ${ARGN} -DBARE_CAMERA=1)
             list(APPEND file "${bare}")

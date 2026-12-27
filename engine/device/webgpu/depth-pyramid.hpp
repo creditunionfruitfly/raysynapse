@@ -45,8 +45,42 @@ class DepthPyramid {
         gpu.GetQueue().WriteBuffer(levels, 0, numbers.data(), numbers.size() * 4);
         eyes.resize(SLOTS);
     }
+    // A prepared alternate raster profile needs only a new first-depth kernel.
+    // Keep the reduction program, view buffers and currently usable sample
+    // kernel alive while the browser prepares the other one in the background.
+    [[nodiscard]] bool add(const ComputePrograms::Load& load, unsigned samples, bool later) {
+        using namespace wgpu;
+        if (!programs.arrived())
+            return false;
+        auto& next = first[samples > 1];
+        if (next.program)
+            return true;
+        if (!next.kind.layout) {
+            additionalSamples = samples;
+            additional.begin(gpu, later);
+            const auto compute = ShaderStage::Compute;
+            next.kind = additional.kind(
+                {uniform(0, compute),
+                 {.binding = 1, .visibility = compute, .buffer = {.type = BufferBindingType::Storage}},
+                 {.binding = 2, .visibility = compute,
+                  .texture = {.sampleType = TextureSampleType::UnfilterableFloat, .multisampled = samples > 1}}});
+            additional.add(next.program, "Depth pyramid", load(samples > 1 ? "depth-pyramid4" : "depth-pyramid"),
+                           next.kind, "depthPyramid");
+        }
+        return additional.arrived();
+    }
+    [[nodiscard]] std::string additionFault() const { return additional.fault(); }
+    // A changed request may retry a rejected optional kernel. Its failed
+    // layout is independent of the sample kernel that still draws the view.
+    void retryAddition() {
+        if (additional.fault().empty())
+            return;
+        first[additionalSamples > 1] = {};
+        additional.begin(gpu, false);
+        additionalSamples = 0;
+    }
     [[nodiscard]] bool ready() const { return !eyes.empty(); }
-    [[nodiscard]] bool arrived() { return programs.arrived(); }
+    [[nodiscard]] bool arrived() { return programs.arrived() && additional.arrived(); }
     [[nodiscard]] std::uint64_t bytes() const {
         std::uint64_t all = 0;
         for (const auto& eye : eyes)
@@ -119,6 +153,8 @@ class DepthPyramid {
     };
     Device gpu;
     ComputePrograms programs;
+    ComputePrograms additional; // Only the sample kernel first requested by a later raster switch.
+    unsigned additionalSamples = 0;
     ComputeKind covers;
     wgpu::ComputePipeline reduce;
     std::array<Look, 2> first; // One sample, then four.

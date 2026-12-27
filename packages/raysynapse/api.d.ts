@@ -2596,6 +2596,8 @@ export interface RendererStats {
     readonly shadows: Structs['ShadowStats'] | null;
     readonly bodyShade: Structs['BodyShadeStats'] | null;
     readonly temporal: Structs['TemporalState'] | null;
+    /** Requested and active upscaling, including the support of every technique before the first frame. */
+    readonly upscale: Structs['UpscaleState'];
     readonly reflections: Structs['ReflectionState'] | null;
     readonly lightPoints: Structs['LightPointState'] | null;
     readonly outlines: Structs['OutlineState'] | null;
@@ -2838,6 +2840,14 @@ export declare class Renderer {
     }): void;
     /** The level that draws now. */
     get quality(): Level;
+    /**
+     * Change upscaling between frames. Prepare it with `pipeline: { upscale: { mode: 'off' } }`
+     * when creating the renderer. Omitted fields use the C++ defaults. Invalid options leave the
+     * current request unchanged. Hardware refusals choose a fallback reported by upscaleState().
+     */
+    setUpscale(settings: Input<Structs['Upscale']>): void;
+    /** Owned snapshot of the last completed picture and current request; never waits for the GPU. */
+    upscaleState(): Structs['UpscaleState'];
     /** Change the level while the game runs. `'auto'` starts from the level for this device again. */
     setQuality(level: Level | 'auto'): void;
     /** Change how far sun shadows reach. A field that is left out follows the quality level. */
@@ -3539,7 +3549,7 @@ export type Vec4 = Vector4Tuple | {
 export type Quat = Vec4;
 /** Some fields of an options struct. A field that is left out keeps its default. */
 export type Input<T> = {
-    -readonly [K in keyof T]?: T[K] extends Vector2Tuple ? Vec2 : T[K] extends Vector3Tuple ? Vec3 : T[K] extends Vector4Tuple ? Vec4 : T[K] extends Vector3Tuple | null ? Vec3 | null : T[K] extends readonly (infer Item)[] ? readonly Input<Item>[] : T[K] extends object ? Input<T[K]> : T[K];
+    -readonly [K in keyof T]?: T[K] extends Vector2Tuple ? Vec2 : T[K] extends Vector3Tuple ? Vec3 : T[K] extends Vector4Tuple ? Vec4 : T[K] extends Vector3Tuple | null ? Vec3 | null : T[K] extends readonly (infer Item)[] ? readonly Input<Item>[] : NonNullable<T[K]> extends object ? Input<NonNullable<T[K]>> | Extract<T[K], null> : T[K];
 };
 /** A quality level, from the fastest to the best looking. */
 export type Level = 'low' | 'medium' | 'high';

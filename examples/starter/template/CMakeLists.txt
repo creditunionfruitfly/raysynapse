@@ -49,6 +49,9 @@ set(GAME_STREAM_MODELS OFF)
 # shape keys on a skeleton keep it anyway.
 set(GAME_KEEP_SKELETONS OFF)
 
+# Optional upscaling menus. OFF keeps the existing renderer and shader payload unchanged.
+option(GAME_UPSCALING "Prepare the upscaling mode and technique menus" OFF)
+
 set(GAME_TEXTURES "fast" CACHE STRING "Texture packing mode: fast or compressed")
 if(NOT GAME_TEXTURES STREQUAL "fast" AND NOT GAME_TEXTURES STREQUAL "compressed")
     message(FATAL_ERROR "Unknown GAME_TEXTURES=\"${GAME_TEXTURES}\". Use fast or compressed.")
@@ -121,6 +124,9 @@ if(WIN32)
 endif()
 engine_stage_pipeline(game)
 engine_stage_output(game)
+if(GAME_UPSCALING)
+    target_compile_definitions(game PRIVATE GAME_UPSCALING=1)
+endif()
 engine_stage_bloom(game) # Quality::bloomPyramid on Medium and High (raster.hpp).
 engine_stage_focus(game) # Quality::focusBlur, for a camera with a lens.stop.
 engine_stage_photometric(game)
@@ -157,6 +163,10 @@ engine_stage_material(game NAME wobble SOURCE shaders/wobble.slang VERTEX)
 # Bounce light at Medium and High (bounceLight in raster.hpp). It has to see every surface shader, so it runs
 # at the end of this file, wherever you add yours.
 cmake_language(DEFER CALL engine_stage_diffuse_grid game)
+if(GAME_UPSCALING)
+    # Read the complete camera/material list after the deferred grid variants above.
+    cmake_language(DEFER CALL engine_stage_upscaling game)
+endif()
 
 if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/game.json")
     message(FATAL_ERROR "game.json is missing. It names the player model and its actions. README.md shows an example.")

@@ -291,8 +291,11 @@ void Pipeline::prepareMirror(Packet& packet, const ScreenReflections& settings) 
         packet.view.reset || packet.mirrorDraws.empty() || !packet.transparent.empty())
         return;
     const glm::uvec2 scene(packet.temporal.width, packet.temporal.height);
+    const auto mirrorCap = detail::mirrorExtent(packet.upscale.output.width, packet.upscale.output.height);
     const bool reduced = packet.temporal.scale == TemporalScale::percent67 ||
-                         packet.temporal.scale == TemporalScale::percent50;
+                         packet.temporal.scale == TemporalScale::percent50 ||
+                         (packet.upscalePrepared && packet.upscale.active == UpscaleActive::fsr31 &&
+                          scene.x <= mirrorCap.x && scene.y <= mirrorCap.y);
     const auto dense = reduced ? scene : detail::mirrorExtent(scene.x, scene.y);
     const auto physical = packet.view.viewProjection;
     auto flip = glm::mat4(1);
@@ -333,7 +336,7 @@ void Pipeline::initShadows(const render::Scene& scene, const Quality& quality) {
     customResolve = quality.resolve != nullptr;
     render::checkPoser(scene, quality.skinning);
     preparedOptions = detail::rasterOptions(quality);
-    reconstruction = quality.temporalScale != TemporalScale::off;
+    reconstruction = quality.temporalScale != TemporalScale::off || (quality.photometric && quality.upscale.has_value());
     activeViews = {quality.temporalScale, quality.temporalHistory, quality.screenReflections};
     skinningSetup = quality.skinning;
     bakedLight = quality.bakedLight;
@@ -895,10 +898,8 @@ RasterStorage Pipeline::rasterStorage() const noexcept {
     };
     charge(activeRaster, true, true);
     if (spareRaster)
-        charge(*spareRaster, spareRaster->sceneSamples != activeRaster.sceneSamples,
+        charge(*spareRaster, !upscaleInitial && spareRaster->sceneSamples != activeRaster.sceneSamples,
                spareRaster->shadowResolution != activeRaster.shadowResolution);
-    if (reconstruction || !planes.empty() || preparedOptions.active[unsigned(detail::Option::Quality_scatterBlur)])
-        chargeViewStorage(out);
     if (activeViews.screenReflections)
         out.window += detail::reflectionBytes(width, height);
     if (!planes.empty() && mirrorAvailable(UINT32_MAX))
@@ -911,18 +912,23 @@ RasterStorage Pipeline::rasterStorage() const noexcept {
         if (!planes.empty() && mirrorAvailable(unsigned(&target - targets.data())))
             out.targets += detail::mirrorBytes(target.width, target.height, activeRaster.sceneSamples, reconstruction);
     }
+    if (reconstruction || !planes.empty() || preparedOptions.active[unsigned(detail::Option::Quality_scatterBlur)])
+        chargeViewStorage(out);
     return out;
 }
 
 bool Pipeline::selectRaster(RasterProfile profile) {
     if (batch || preparing)
         throw std::logic_error("Change the raster profile between frames");
-    if (activeRaster == profile)
+    if (activeRaster == profile) {
+        if (upscaleInitial) upscaleOffRaster = profile;
         return true;
+    }
     if (spareRaster != profile)
         return false;
-    switchRaster();
+    if (!switchRaster()) return false;
     std::swap(activeRaster, *spareRaster);
+    if (upscaleInitial) upscaleOffRaster = profile;
     reset();
     return true;
 }
@@ -953,6 +959,121 @@ void Pipeline::selectRaster(RasterProfile profile, unsigned cascades, float dist
     (void)selectRaster(profile);
 }
 
+void Pipeline::initializeUpscale(const Quality& quality, bool sceneReaders) {
+    upscaleInitial = quality.upscale;
+    upscaleSceneReaders = sceneReaders;
+    upscaleClouds = quality.openSky;
+    upscaleOffRaster = upscalePreparedOffRaster;
+    upscaleNativeProfile = activeViews;
+    if (!upscaleInitial)
+        return;
+    direct.upscale = std::make_unique<upscaling::View>();
+    auto& view = *direct.upscale;
+    view.requested = view.state.requested = *upscaleInitial;
+    view.state.requestedSamples = upscaleRequestedSamples;
+    upscaling::PlanInput input;
+    input.request = photometric ? Upscale{} : *upscaleInitial; // Query the complete menu without creating active histories.
+    input.photometric = photometric;
+    input.compositeSnapshot = hasLobes() || !lobedHosts.empty() || upscaleSceneReaders || volumePlan.capacity() || activeViews.screenReflections || upscaleClouds;
+    input.output = {width, height};
+    input.requestedSamples = upscaleRequestedSamples;
+    input.offSamples = activeRaster.sceneSamples;
+    (void)prepareUpscale(UINT32_MAX, input, view.state);
+}
+void Pipeline::setUpscale(Upscale request) {
+    upscaling::validate(request);
+    if (batch || preparing)
+        throw std::logic_error("Pipeline::setUpscale must run between frames");
+    if (!direct.upscale)
+        throw std::invalid_argument("Pipeline::setUpscale requires Quality::upscale and engine_stage_upscaling at construction");
+    auto& view = *direct.upscale;
+    if (view.requested == request)
+        return;
+    view.requested = view.state.requested = request;
+    view.reset = true;
+}
+void Pipeline::setUpscale(unsigned target, Upscale request) {
+    upscaling::validate(request);
+    if (target >= views.size())
+        throw std::out_of_range("Pipeline::setUpscale target is out of range");
+    if (batch || preparing)
+        throw std::logic_error("Pipeline::setUpscale must run between frames");
+    auto* view = views[target]->history.upscale.get();
+    if (!view)
+        throw std::invalid_argument("Pipeline::setUpscale requires Quality::upscale and engine_stage_upscaling at construction");
+    if (view->requested == request)
+        return;
+    view->requested = view->state.requested = request;
+    view->reset = true;
+}
+UpscaleState Pipeline::upscaleState() const {
+    return direct.upscale ? direct.upscale->state : UpscaleState{};
+}
+UpscaleState Pipeline::upscaleState(unsigned target) const {
+    if (target >= views.size())
+        throw std::out_of_range("Pipeline::upscaleState target is out of range");
+    const auto& view = views[target]->history.upscale;
+    return view ? view->state : UpscaleState{};
+}
+upscaling::PlanInput Pipeline::upscaleInput(const render::ViewInput& view, const Effects& effects, const FieldFrame& field,
+                                           const upscaling::View& up, unsigned w, unsigned h) const {
+    upscaling::PlanInput input;
+    input.request = up.requested;
+    input.photometric = photometric;
+    input.output = {w, h};
+    input.requestedSamples = upscaleRequestedSamples;
+    input.offSamples = activeRaster.sceneSamples;
+    input.jitterEnabled = view.jitter;
+    input.temporalSampling = view.sampling == render::Sampling::temporal;
+    input.compositeSnapshot = hasLobes() || !lobedHosts.empty() || upscaleSceneReaders || volumePlan.capacity() || activeViews.screenReflections || upscaleClouds;
+    // These combinations keep the existing renderer until each has its own path.
+    // Colour grading/display encoding remain supported on the plain finish.
+    if (activeRaster.sceneSamples != 1 && (!spareRaster || spareRaster->sceneSamples != 1)) {
+        input.allowSuperResolution = false;
+        input.requiresNativeSize = true;
+        input.combinationReason = UpscaleReason::combinationUnsupported;
+    } else if (!photometric || tracing() || customResolve || fieldProgram.enabled() || !field.inputs.empty() || effects.resolve.enabled) {
+        input.allowSuperResolution = false;
+        input.requiresNativeSize = true;
+    } else if (view.camera.orthographic()) {
+        input.allowSuperResolution = false;
+        input.combinationReason = UpscaleReason::projectionUnsupported;
+    } else if (effects.finish.debug || effects.measurement != Measurement::none) {
+        input.allowSuperResolution = false;
+        input.requiresNativeSize = true;
+        input.combinationReason = UpscaleReason::inspection;
+    } else if (effects.openSky.enabled() &&
+               (effects.openSky.clouds.any() || effects.openSky.highClouds.any() || cloudsShown > 0) &&
+               upscaling::renderSize({w, h}, up.requested.mode).width < 256) {
+        input.allowSuperResolution = false;
+        input.combinationDetail = "Open sky clouds below 256 render pixels use the shared whole-sky picture without per-view cloud masks; this view keeps its existing renderer. Increase the render size for FSR.";
+    }
+    const bool foreground = stripWidths || solidWidths;
+    const bool localBloom = effects.finish.bloom > 0 && effects.finish.bloomFilter == BloomFilter::local;
+    const bool compactBlur = (!focusReserved && effects.finish.defocus > 0) || effects.finish.shutter > 0;
+    input.spatialNeedsDepth = foreground || (focusReserved && detail::defocuses(effects)) || outlineSamples || effects.debugDraw || activeViews.screenReflections || weatherReserved || atmosphereHeight > 0;
+    // Marked thin foreground with lens effects, capped solids and coverage
+    // bloom keep their stock fallbacks.
+    if (solidWidths) {
+        input.allowSuperResolution = false;
+        input.requiresNativeSize = true;
+        input.combinationReason = UpscaleReason::thinForegroundUnsupported;
+        input.combinationDetail = "Marked thin solids with unmarked caps need the native-size stock depth test to keep their cap and shaft together";
+    } else if (foreground && (compactBlur || localBloom)) {
+        input.allowSuperResolution = false;
+        input.combinationDetail = "Compact focus blur, motion blur and local bloom with marked thin foreground need the stock resolve";
+    } else if (localBloom && effects.finish.coverageBloom) {
+        input.allowSuperResolution = false;
+        input.combinationDetail = "Coverage bloom needs per-sample coverage, while the FSR result carries physical depth; disable coverageBloom to use FSR";
+    }
+    input.allowTemporal = photometric && !tracing() && !customResolve && !fieldProgram.enabled();
+    const bool compatible = input.allowTemporal && !(solidWidths && !stripWidths) &&
+                            !(activeViews.screenReflections && !planes.empty() && (stripWidths || solidWidths || hasLobes()));
+    for (auto& path : input.temporal)
+        path = {reconstruction, compatible, true, compatible ? UpscaleReason::none : UpscaleReason::combinationUnsupported};
+    return input;
+}
+
 void Pipeline::selectViews(const ViewProfile& profile) {
     if (batch || preparing)
         throw std::logic_error("Select views between frames");
@@ -967,15 +1088,18 @@ void Pipeline::selectViews(const ViewProfile& profile) {
         return;
     configureViews(profile);
     activeViews = profile;
+    upscaleNativeProfile = profile;
     reset();
 }
 
 void Pipeline::reset() {
     renderer.reset();
     direct.exposureFresh = true;
+    if (direct.upscale) direct.upscale->reset = true;
     for (auto& view : views) {
         view->renderer.reset();
         view->history.exposureFresh = true;
+        if (view->history.upscale) view->history.upscale->reset = true;
     }
 }
 
@@ -1034,7 +1158,11 @@ void Pipeline::setTargets(std::span<const RenderTarget> list) {
     if (std::ranges::equal(list, targets))
         return;
     if (!list.empty()) {
-        preparedOptions.call(detail::Option::Pipeline_setTargets);
+        auto options = preparedOptions;
+        // Optional upscaling prepares the camera and target attachments together.
+        // All other target restrictions still apply.
+        if (upscaleInitial) options[detail::Option::Quality_alternateRaster] = false;
+        options.call(detail::Option::Pipeline_setTargets);
         if (!photometric || tracing())
             throw std::invalid_argument("Pipeline::setTargets needs Quality::photometric with Tracing::raster");
     }
@@ -1043,20 +1171,75 @@ void Pipeline::setTargets(std::span<const RenderTarget> list) {
     next.reserve(list.size());
     for (size_t i = 0; i < list.size(); ++i)
         next.emplace_back(std::make_unique<View>(*shadowScene, shadowSet != nullptr || weatherReserved, renderer.output().motion));
-    for (auto& view : next)
+    for (auto& view : next) {
         reserveMirror(view->renderer.output(), shadowScene->draws.size());
+        if (upscaleInitial) {
+            view->history.upscale = std::make_unique<upscaling::View>();
+            auto& up = *view->history.upscale;
+            up.requested = up.state.requested = *upscaleInitial;
+            up.state.requestedSamples = upscaleRequestedSamples;
+        }
+    }
+#ifdef __EMSCRIPTEN__
     configureTargets(list);
+#else
+    const bool retirePair = upscaleInitial && !list.empty() && spareRaster;
+    const bool switchPair = retirePair && activeRaster.sceneSamples != 1 && spareRaster->sceneSamples == 1 && switchRaster();
+    if (switchPair) {
+        std::swap(activeRaster, *spareRaster);
+    }
+    try {
+        configureTargets(list);
+    } catch (...) {
+        if (switchPair && switchRaster()) {
+            std::swap(activeRaster, *spareRaster);
+        }
+        throw;
+    }
+    if (retirePair) {
+        spareRaster.reset();
+        upscaleOffRaster = activeRaster;
+        preparedOptions[detail::Option::Quality_alternateRaster] = false;
+        reset();
+    }
+#endif
     targets.swap(specs);
     views.swap(next);
     ++targetSet;
     batch.configure(targets.size());
+#ifndef __EMSCRIPTEN__
+    if (upscaleInitial) {
+        for (unsigned i = 0; i < views.size(); ++i) {
+            auto& view = views[i]->history.upscale;
+            upscaling::PlanInput input;
+            input.request = photometric ? Upscale{} : view->requested;
+            input.photometric = photometric;
+            input.compositeSnapshot = hasLobes() || !lobedHosts.empty() || upscaleSceneReaders || volumePlan.capacity() || activeViews.screenReflections || upscaleClouds;
+            input.output = {targets[i].width, targets[i].height};
+            input.requestedSamples = upscaleRequestedSamples;
+            input.offSamples = activeRaster.sceneSamples;
+            (void)prepareUpscale(i, input, view->state);
+        }
+    }
+#endif
+}
+
+bool Pipeline::holdWindow(uint32_t shown) {
+    if (!batch.holds(shown))
+        return false;
+    if (direct.upscale)
+        upscaling::abandoned(*direct.upscale);
+    endBatch();
+    return true;
 }
 
 void Pipeline::endBatch() {
     const auto drawn = batch.end();
     for (size_t i = 0; i < views.size(); ++i)
-        if (!(drawn >> i & 1))
+        if (!(drawn >> i & 1)) {
             views[i]->renderer.reset();
+            if (views[i]->history.upscale) views[i]->history.upscale->skipped = true;
+        }
 }
 
 void Pipeline::setHud(const Hud& hud) {
@@ -1068,6 +1251,12 @@ void Pipeline::setHud(const Hud& hud) {
 }
 
 void Pipeline::present(const Hud& hud, glm::vec4 clear) {
+#ifdef __EMSCRIPTEN__
+    if (upscaleInitial && !prepareTargetFrame())
+        return;
+#endif
+    if (holdWindow(detail::Batch::shown(hud.quads())))
+        return;
     // With no view drawn the window shows the clear colour and the HUD: a loading screen.
     if (!batch && (!photometric || tracing() || !mapState.empty() || bendSize))
         throw std::logic_error("A present without views needs photometric raster with fixed maps and no compute "
@@ -1595,8 +1784,31 @@ void validatePages(unsigned count, unsigned size, bool directionalRefinement,
         throw std::invalid_argument("Enable Quality::directionalRefinement when creating the pipeline");
     render::shadows::validate(count, size, options);
 }
-Quality& prepareQuality(Quality& quality) {
+Quality& prepareQuality(Quality& quality, bool rasterPair) {
     resolveCascades(quality);
+    if (quality.upscale) {
+        upscaling::validate(*quality.upscale);
+        // A caller's pair remains theirs, including two four-sample profiles.
+        // Only an empty spare can reserve the single-sample upscaling path.
+        if (quality.photometric && quality.sceneSamples == 4 && !quality.alternateRaster) {
+            auto paired = quality;
+            paired.alternateRaster = RasterProfile{1, quality.shadowResolution};
+            if (rasterPair) {
+                try {
+                    validateQuality(paired); // The same complete pair rules as an explicit alternate.
+                    quality.alternateRaster = paired.alternateRaster;
+                } catch (const std::invalid_argument&) {
+                }
+            }
+            if (!quality.alternateRaster) {
+                // Unsupported pairs retain the documented one-sample fallback.
+                // Scene::thin also disallows a pair. The normal validation below
+                // still rejects unrelated bad settings.
+                quality.sceneSamples = 1;
+                quality.sampleCutouts = quality.separateCoverage = quality.jointFiltering = quality.differentialMotion = false;
+            }
+        }
+    }
     validateQuality(quality);
     if (quality.sunCascades) {
         const auto sun = render::shadows::Options::sun(quality.sunCascades, quality.sunDistance, quality.sunReach);
@@ -1604,6 +1816,17 @@ Quality& prepareQuality(Quality& quality) {
         (void)render::shadows::requirePages(quality.shadowPages, sun, {});
     }
     return quality;
+}
+RasterProfile startRaster(Quality& quality) {
+    const RasterProfile off{quality.sceneSamples, quality.shadowResolution};
+    if (quality.photometric && quality.upscale && quality.upscale->mode != UpscaleMode::off && quality.sceneSamples != 1 &&
+        quality.alternateRaster && quality.alternateRaster->sceneSamples == 1) {
+        const auto first = *quality.alternateRaster;
+        quality.alternateRaster = off;
+        quality.sceneSamples = first.sceneSamples;
+        quality.shadowResolution = first.shadowResolution;
+    }
+    return off;
 }
 // Validate the full borrowed descriptions before allocating device resources.
 static void validateImage(const ResolveTexture& image) {
@@ -1681,6 +1904,7 @@ Constants customResolve(Constants frame, const ResolveFrame& request, glm::vec3 
     return frame;
 }
 void validateQuality(const Quality& quality) {
+    if (quality.upscale) upscaling::validate(*quality.upscale);
     const auto f = quality.field;
     if (f.inputs || f.states || f.graph) {
         if (!f.inputs || !f.states || f.inputs > FieldProgram::maxRecords ||

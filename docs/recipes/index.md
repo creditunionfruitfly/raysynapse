@@ -74,6 +74,7 @@ To build and run all of them yourself, use `node --test --test-name-pattern="all
 - [cutscene](cutscene.md) — Play film shots with a cut and focus, then glide back to the player.
 - [film-from-blender](film-from-blender.md) — Play the cameras that move in the Blender level.
 - [change-quality-slow-device](change-quality-slow-device.md) — Select prepared settings when `host::preset` changes.
+- [upscaling](upscaling.md) — Prepare a mode menu, report the active technique and recover from a bad setting.
 - [loading-state](loading-state.md) — Stream packs with `assets::Stream` and wait for WebGPU shader compilation.
 - [tune-while-playing](tune-while-playing.md) — Change values in the running game and keep them in a file.
 - [find-slow-frames](find-slow-frames.md) — Record the game and save a timeline of every frame.

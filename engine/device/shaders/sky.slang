@@ -4,12 +4,23 @@
 // surface very far away. A reversed depth buffer has its far plane at 0.
 #include "types.slang"
 #include "constants.slang"
+#ifdef UPSCALE_ATMOSPHERE
+#include "atmosphere.slang"
+#endif
 #ifdef WEB
 [[vk::binding(2,0)]] SamplerState wrap;
+#ifdef UPSCALE_ATMOSPHERE
+[[vk::binding(11,0)]] Texture2D<float4> atmosphereAtlas;
+#else
 [[vk::binding(0,1)]] Texture2D<float4> skyPicture;
+#endif
 #else
 SamplerState wrap : register(s0);
+#ifdef UPSCALE_ATMOSPHERE
+Texture2D<float4> atmosphereAtlas : register(t4,space1);
+#else
 Texture2D<float4> skyPicture : register(t1);
+#endif
 // SV_VertexID starts at 0 on Direct3D 12 whatever the first vertex is.
 struct Sky { uint reversed; };
 ConstantBuffer<Sky> sky : register(b1);
@@ -48,6 +59,11 @@ struct SkyResult {
 };
 SkyResult psSky(SkyVarying i) {
     float3 d=normalize(i.direction);
+#ifdef UPSCALE_ATMOSPHERE
+    // The existing atlas stores unexposed radiance. Match the scene attachment,
+    // leaving the common compose pass to undo only its storage scale.
+    float3 light=atmosphereSky(atmosphereAtlas,wrap,i.position.xy)*(frame.reserved[1].x*frame.reserved[1].w);
+#else
     float width,height,levels;
     skyPicture.GetDimensions(0,width,height,levels);
     // One level for the angle a pixel covers. The step of longitude at the seam plays no part.
@@ -56,6 +72,7 @@ SkyResult psSky(SkyVarying i) {
     float2 uv=float2(.5+atan2(d.z,d.x)/(2.*SKY_PI),acos(clamp(d.y,-1.,1.))/SKY_PI);
     uv.y=clamp(uv.y,.5/height,1.-.5/height);
     float3 light=skyPicture.SampleLevel(wrap,uv,level).rgb*(frame.reserved[0].w*frame.reserved[1].x*frame.reserved[1].w);
+#endif
     SkyResult o;
     // The capture for a mirrored view keeps the distance in alpha. See transport.slang.
     o.hdr=float4(min(light,65000.),frame.occlusion.y==-2.?SKY_DEPTH:1.);

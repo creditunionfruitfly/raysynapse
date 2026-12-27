@@ -77,8 +77,7 @@ Note: Low-level uniform packing (`Uniforms`, `HudQuad`) remains in `engine/devic
 - `render::CompressionSupport compressionSupport() const`
 - `render::Texture prepareTexture(const render::Texture& image) const`
 - `unsigned compiling() const noexcept` — Render pipelines the browser is still compiling in the background. Zero on Windows, where they are ready when the constructor returns. Drawing while this is not zero is correct, and compiles what the frame needs at that moment, which can hold the page for a second. To avoid that, skip drawing until it is zero.
-- `void resize(unsigned width, unsigned height)`
-- `void resize(unsigned width, unsigned height, glm::vec4 offscreenClear)` — Replace the hint when changing extent.
+- `void resize(unsigned width, unsigned height)`; `void resize(unsigned width, unsigned height, glm::vec4 offscreenClear)` — Replace the hint when changing extent.
 - `void setMaterialMaps(std::span<const MaterialMap> overrides)` — Render-thread operation between draws.
 - `void render(const render::FramePacket<>& packet, const Lighting& lighting = {})`
 - `void setTargets(std::span<const RenderTarget> targets)` — Optional multi-view display. Requires materialMaps off. Reallocates (and on D3D12 waits for the GPU) only when the set changes. Empty releases all. Feeds keep their contents across frames until the set changes. After renderTo(), call present() before setTargets() or render(). Both throw otherwise.

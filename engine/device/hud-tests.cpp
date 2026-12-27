@@ -358,6 +358,23 @@ void frames() {
     check(batch.end() == 0, "a frame without targets restarts all of them");
     batch.require(1u << 0);
 
+    // A view that is still being prepared holds the window. One that nobody draws stays a mistake.
+    batch.configure(2);
+    check(!batch.holds(0) && !batch.holds(1), "nothing waits before renderTo");
+    batch.wait(0);
+    check(batch.holds(1) && !batch.holds(2) && !batch.holds(3), "only the target that was asked for may wait");
+    rejects<std::logic_error>([&] { batch.require(1u << 1); }, "a forgotten target is reported");
+    batch.add(1);
+    check(batch.holds(3), "one of two is on its way");
+    check(batch.end() == 2u && !batch.holds(1), "waiting ends with the frame");
+    batch.wait(0);
+    batch.add(0);
+    check(!batch.holds(3), "its first picture ends the wait");
+    (void)batch.end();
+    batch.wait(0);
+    check(!batch.holds(1), "a target with a picture never holds the window");
+    (void)batch.end();
+
     // Another set has no pictures, and a smaller one no longer has the target.
     batch.configure(1);
     rejects<std::logic_error>([&] { batch.require(1); }, "a new set starts without pictures");

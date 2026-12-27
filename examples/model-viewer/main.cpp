@@ -55,6 +55,29 @@ EMSCRIPTEN_KEEPALIVE int rs_reload_clip(int staged, int varnish) {
 }
 EMSCRIPTEN_KEEPALIVE unsigned rs_recoveries() { return webViewer().recoveryCount(); }
 EMSCRIPTEN_KEEPALIVE int rs_has_scene() { return webViewer().hasScene(); }
+EMSCRIPTEN_KEEPALIVE int rs_set_upscale(unsigned mode, unsigned technique) {
+    g_fallbackError.clear();
+    return webViewer().setUpscale({engine::gpu::UpscaleMode(mode), engine::gpu::UpscaleTechnique(technique)});
+}
+EMSCRIPTEN_KEEPALIVE unsigned rs_upscale_choice(unsigned field) {
+    const auto request = webViewer().upscaleState().requested;
+    return field ? unsigned(request.technique) : unsigned(request.mode);
+}
+EMSCRIPTEN_KEEPALIVE unsigned rs_upscale_info(unsigned field) {
+    const auto state = webViewer().upscaleState();
+    switch (field) {
+    case 0: return webViewer().upscaleEligible();
+    case 1: return state.preparing;
+    case 2: return state.heldLastPicture;
+    case 3: return host::upscaling::techniqueMask(state.support);
+    default: return 0;
+    }
+}
+EMSCRIPTEN_KEEPALIVE const char* rs_upscale_status() {
+    static std::string text;
+    text = host::upscaling::summary(webViewer().upscaleState());
+    return text.c_str();
+}
 
 EMSCRIPTEN_KEEPALIVE float rs_view(int field) {
     // Reset returns to the newly authored orbit even if reload kept the live camera.
@@ -237,7 +260,7 @@ EMSCRIPTEN_KEEPALIVE int rs_quality_info(int field) {
         case 3: return static_cast<int>(plan.extent.width);
         case 4: return static_cast<int>(plan.extent.height);
         case 5: return static_cast<int>(plan.shadowResolution);
-        case 6: return static_cast<int>(plan.sceneSamples);
+        case 6: return static_cast<int>(viewer.sceneSamples());
         case 7: return viewer.qualityCapabilities().photometric4x ? 1 : 0;
         case 8: return plan.stage ? 1 : 0;
         default: return -1;
@@ -277,6 +300,7 @@ EMSCRIPTEN_KEEPALIVE const char* rs_quality_reason() {
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -347,7 +371,7 @@ struct StudioControlState {
     return label.empty() ? L"(unnamed)" : label;
 }
 
-[[nodiscard]] std::string formatQualitySummary(const model_viewer::QualityPlan& plan) {
+[[nodiscard]] std::string formatQualitySummary(const model_viewer::QualityPlan& plan, unsigned samples = 0) {
     if (!plan.runnable()) {
         return std::format("{} unavailable ({})", model_viewer::qualityPresetName(plan.requested),
                            model_viewer::qualityFallbackReason(plan.reason));
@@ -357,7 +381,8 @@ struct StudioControlState {
             ? std::string(model_viewer::qualityPresetName(*plan.effective))
             : std::format("{}->{}", model_viewer::qualityPresetName(plan.requested),
                           model_viewer::qualityPresetName(*plan.effective));
-    const char* samplingLabel = plan.stage ? "4x stage" : (plan.photometric ? "4x photometric" : "1x raster");
+    const auto samplingLabel = std::to_string(samples ? samples : plan.sceneSamples) +
+                              (plan.stage ? "x stage" : plan.photometric ? "x photometric" : "x raster");
     std::string summary = std::format("{} {}x{} {} S{}", presetLabel, plan.extent.width, plan.extent.height,
                                       samplingLabel, plan.shadowResolution);
     if (plan.fallback()) {
@@ -664,6 +689,15 @@ class NativeWindow {
                                  nullptr, nullptr, wc.hInstance, this);
         if (!handle)
             throw std::runtime_error("Cannot create viewer window");
+        const auto menu = CreateMenu();
+        upscaleModes = CreatePopupMenu();
+        upscaleTechniques = CreatePopupMenu();
+        for (unsigned i = 0; i < host::upscaling::modes.size(); ++i)
+            AppendMenuW(upscaleModes, MF_STRING, 300 + i, widenAscii(host::upscaling::modes[i]).c_str());
+        AppendMenuW(upscaleTechniques, MF_STRING, 310, L"Automatic");
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(upscaleModes), L"Upscaling mode");
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(upscaleTechniques), L"Upscaling technique");
+        SetMenu(handle, menu);
     }
 
     ~NativeWindow() {
@@ -729,6 +763,17 @@ class NativeWindow {
             }
 
             // Run outside windowProc. Keep the old scene and playback clock on refusal.
+            if (const auto command = std::exchange(upscaleCommand, 0u)) {
+                auto request = viewer->upscaleState().requested;
+                if (command < 306) request.mode = engine::gpu::UpscaleMode(command - 300);
+                else if (command >= 310) request.technique = engine::gpu::UpscaleTechnique(command - 310);
+                if (!viewer->setUpscale(request)) {
+                    std::cerr << viewer->error() << '\n';
+                    qualityNotice = widenAscii(viewer->upscaleMessage());
+                }
+                else qualityNotice.clear();
+                updateTitle();
+            }
             if (reloadRequested && reloadSource) {
                 reloadRequested = false;
                 const auto before = Clock::now();
@@ -804,8 +849,11 @@ class NativeWindow {
                 updateTitle();
             }
             const model_viewer::RenderExtent activeExtent{viewer->width(), viewer->height()};
-            if (activeExtent != lastTitleExtent) {
+            const auto upscaleText = host::upscaling::summary(viewer->upscaleState());
+            if (activeExtent != lastTitleExtent || upscaleText != lastUpscale ||
+                host::upscaling::techniqueMask(viewer->upscaleState().support) != upscaleTechniqueMask) {
                 lastTitleExtent = activeExtent;
+                lastUpscale = upscaleText;
                 updateTitle();
             }
         }
@@ -830,6 +878,10 @@ class NativeWindow {
     std::wstring qualityNotice;
     std::wstring reloadNotice;
     bool resizeFailed = false;
+    HMENU upscaleModes = nullptr, upscaleTechniques = nullptr;
+    unsigned upscaleCommand = 0;
+    std::string lastUpscale;
+    mutable unsigned upscaleTechniqueMask = 0;
 
     void selectLiveQuality(model_viewer::QualityPreset preset) {
         if (!viewer)
@@ -860,7 +912,21 @@ class NativeWindow {
             status += std::format(L"  |  {}  |  Cyan 0, green 2, yellow 4, red 6, magenta 8+, grey no chain  |  0 clear",
                                   debugModeLabelW(studioState.debug));
         }
-        status += L"  |  " + widenAscii(formatQualitySummary(viewer->qualityPlan()));
+        status += L"  |  " + widenAscii(formatQualitySummary(viewer->qualityPlan(), viewer->sceneSamples()));
+        const auto upscale = viewer->upscaleState();
+        status += L"  |  " + widenAscii(viewer->upscaleEligible() ? host::upscaling::summary(upscale) : viewer->upscaleMessage());
+        const auto mask = host::upscaling::techniqueMask(upscale.support);
+        if (mask != upscaleTechniqueMask) {
+            while (GetMenuItemCount(upscaleTechniques) > 0) DeleteMenu(upscaleTechniques, 0, MF_BYPOSITION);
+            for (unsigned i = 0; i < host::upscaling::techniques.size(); ++i)
+                if (mask & (1u << i)) AppendMenuW(upscaleTechniques, MF_STRING, 310 + i,
+                                               widenAscii(host::upscaling::techniques[i]).c_str());
+            upscaleTechniqueMask = mask;
+        }
+        for (unsigned i = 1; i < host::upscaling::modes.size(); ++i)
+            EnableMenuItem(upscaleModes, 300 + i, MF_BYCOMMAND | (viewer->upscaleEligible() ? MF_ENABLED : MF_GRAYED));
+        CheckMenuRadioItem(upscaleModes, 300, 305, 300 + unsigned(upscale.requested.mode), MF_BYCOMMAND);
+        CheckMenuRadioItem(upscaleTechniques, 310, 314, 310 + unsigned(upscale.requested.technique), MF_BYCOMMAND);
         if (!qualityNotice.empty()) {
             status += L"  |  " + qualityNotice;
         }
@@ -1207,6 +1273,12 @@ class NativeWindow {
             return DefWindowProcW(hwnd, msg, wParam, lParam);
 
         switch (msg) {
+        case WM_COMMAND:
+            if ((LOWORD(wParam) >= 300 && LOWORD(wParam) < 306) || (LOWORD(wParam) >= 310 && LOWORD(wParam) < 315)) {
+                self->upscaleCommand = LOWORD(wParam);
+                return 0;
+            }
+            break;
         case WM_CLOSE:
             self->done = true;
             return 0;

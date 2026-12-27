@@ -1,5 +1,6 @@
 #pragma once
 #include "host/hud.hpp"
+#include "host/upscaling.hpp"
 #include "looks.hpp"
 
 #include <engine/device/pipeline.hpp>
@@ -92,6 +93,9 @@ inline unsigned sunMap() {
 inline engine::gpu::Quality quality(const engine::materials::Environment& sky) {
     engine::gpu::Quality q{.shadowResolution = level().shadowMap, .photometric = true, .environment = &sky};
     q.outputPass = true; // Keep key 5 even without automatic exposure.
+#ifdef GAME_UPSCALING
+    q.upscale = engine::gpu::Upscale{}; // Prepared, off; the player's menu chooses the mode.
+#endif
     q.focusBlur = true;  // Takes nothing until a camera has a lens.stop. See docs/game-optics.md.
     q.temporalScale = level().detail;
     q.temporalHistory = level().history;
@@ -286,7 +290,12 @@ struct Controls {
     }
     void reload(std::unique_ptr<engine::gpu::Pipeline>& pipeline, host::World& world, const engine::gpu::Config& config,
                 const engine::materials::Environment& sky) {
-        host::restartRenderer(pipeline, world, config, [&] { return prepared(sky, world.stage.scene()); });
+        const auto upscale = pipeline->upscaleState().requested;
+        host::restartRenderer(pipeline, world, config, [&] {
+            auto q = prepared(sky, world.stage.scene());
+            if (q.upscale) q.upscale = upscale;
+            return q;
+        });
         output.configured = nullptr;
         select(*pipeline);
     }

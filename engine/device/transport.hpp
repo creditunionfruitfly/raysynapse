@@ -85,8 +85,8 @@ inline Constants mirrorConstants(Constants frame, const Mirror& m, const Reflect
 
 inline void mirrorTrace(ReflectionConstants& c, const Mirror& m, const Constants& frame, float strength) {
     const auto& p = m.plane;
-    // A temporal camera with reconstruction supplies a resolved mirror.
-    if (frame.finishBloom.w >= 4 && c.currentForward.w > 0)
+    // A temporal camera with reconstruction or super-resolution supplies a resolved mirror.
+    if ((frame.finishBloom.w >= 4 || frame.spare[0].y > 0) && c.currentForward.w > 0)
         c.currentForward.w = 2;
     if (m.moving)
         c.currentForward.w = 3;
@@ -125,7 +125,10 @@ const char* geometryObstacle(const Quality& quality, const render::Scene& scene,
 // What keeps Quality::occlusionCulling from drawing, or null.
 const char* cullingObstacle(const Quality& quality, const render::Scene& scene, const std::filesystem::path& shaders);
 // Both backends run this before Impl creates a context, a surface or a queue.
-Quality& prepareQuality(Quality& quality);
+Quality& prepareQuality(Quality& quality, bool rasterPair = true);
+// After prepareQuality, save the effective off profile and put an initial-on
+// single-sample profile first. No device work and no replacement of the pair.
+RasterProfile startRaster(Quality& quality);
 // Called after validating the requested profile, before allocating backend resources.
 // Leave required mode strict. Automatic reserves root pages even for omnidirectional lights.
 inline void resolveShadowFallback(Quality& q, bool queries) {
@@ -633,7 +636,7 @@ struct ThinDraws {
                     (!quality.skinning && enabled.size() >= scene.deform.firstDraw))
                     throw std::invalid_argument("Scene::thin needs a rigid, opaque standard material on each enabled draw");
             }
-            const bool solid = use && quality.sceneSamples == 1 && quality.temporalScale != TemporalScale::off &&
+            const bool solid = use && quality.sceneSamples == 1 && (quality.temporalScale != TemporalScale::off || quality.upscale.has_value()) &&
                                !stripAxes(scene, draw);
             // Keep a mixed cap and shaft together in the camera depth test.
             // A completely marked rigid draw has no unmarked cap to split.

@@ -1,0 +1,147 @@
+// Source contracts for the native finish integration. Windows compilation and
+// GPU validation are required separately; these checks establish neither.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+const source = readFileSync(new URL('./transport.cpp', import.meta.url), 'utf8');
+const bridge = readFileSync(new URL('./upscale-part.cpp', import.meta.url), 'utf8');
+const pipeline = readFileSync(new URL('../pipeline.hpp', import.meta.url), 'utf8');
+const focus = readFileSync(new URL('./focus.hpp', import.meta.url), 'utf8');
+const output = readFileSync(new URL('./output.hpp', import.meta.url), 'utf8');
+const record = source.slice(source.indexOf('bool record(const Packet&'), source.indexOf('\nPipeline::Pipeline('));
+const prepare = source.slice(source.indexOf('upscaling::Choice Pipeline::prepareUpscale('), source.indexOf('bool Pipeline::switchRaster()'));
+
+function body(text, signature) {
+    const start = text.indexOf(signature);
+    assert.ok(start >= 0, signature);
+    const open = text.indexOf('{', start);
+    let depth = 1;
+    for (let at = open + 1; at < text.length; ++at) {
+        if (text[at] === '{') ++depth;
+        else if (text[at] === '}' && --depth === 0) return text.slice(open + 1, at);
+    }
+    assert.fail(`Unclosed ${signature}`);
+}
+
+function depthConsumers(text) {
+    assert.match(text, /focus\.prepare\([^;]+fsr \? \*upPart->result\(\) : \*surface\(/);
+    assert.match(text, /auto& feedback = fsr \? \*upPart->result\(\)/);
+    const encoded = text.indexOf('unsent.upscaleTicket = upPart->encode(');
+    const readable = text.indexOf('transition(list, feedback, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, READ);');
+    const restored = text.indexOf('transition(list, feedback, READ, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);');
+    assert.ok(encoded >= 0 && encoded < readable && readable < restored, 'sharp result must enter and leave pixel-read state');
+    for (const consumer of ['falling.drops(', 'focus.record(', 'outlines.finish(', 'debugShapes.draw(']) {
+        const at = text.indexOf(consumer);
+        assert.ok(readable < at && at < restored, `${consumer} must be inside the sharp depth state bracket`);
+    }
+    assert.ok(text.indexOf('mapping.record(') < text.indexOf('outlines.finish('), 'outlines must follow output mapping');
+    assert.ok(text.indexOf('debugShapes.draw(') < text.indexOf('overlay->pass.draw('), 'HUD must follow debug drawing');
+}
+
+test('native finish consumers read the sharp physical depth with balanced resource states', () => {
+    assert.match(bridge, /finish\(list, images->heap[^;]+;\s*transition\(list, \*images->result.Get\(\), pixel, compute\);/);
+    depthConsumers(record);
+    assert.throws(() => depthConsumers(record.replace(
+        'transition(list, feedback, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, READ);', '')));
+    assert.throws(() => depthConsumers(record.replace(
+        'fsr ? *upPart->result() : *surface(*raster, HISTORY0 + historyWrite, offscreen).Get()',
+        '*surface(*raster, HISTORY0 + historyWrite, offscreen).Get()')));
+});
+
+function foreground(text) {
+    assert.match(text, /!thin.features.empty\(\) && packet.temporal.scale == TemporalScale::off && !fsr/);
+    assert.match(text, /!thin.features.empty\(\) && \(packet.temporal.scale != TemporalScale::off \|\| fsr\)/);
+    assert.match(text, /foregroundFrame.finishBloom.w \+= 4.f/);
+    assert.match(text, /foregroundFrame.reserved\[2\].z = float\(viewWidth\)/);
+    assert.match(text, /foregroundFrame.reserved\[2\].w = float\(viewHeight\)/);
+    assert.match(text, /foregroundFrame.reserved\[3\].w = !thin.radialCoverage && !effects.continuousLighting \? -1.f : -2.f/);
+    assert.match(text, /foregroundFrame.spare\[0\].x = 0/);
+    assert.match(text, /upscaleForeground \? slot.begin\(context, std::array\{frame, post\(\), foreground\(\)\}, packet.instances\)/);
+    assert.match(text, /const auto instances = upscaleForeground \? base \+ 3 \* sizeof\(frame\) : resolveBase \+ sizeof\(frame\)/);
+    assert.match(text, /SetGraphicsRootConstantBufferView\(FRAME, base \+ 2 \* sizeof\(frame\)\)/);
+    assert.match(text, /SetGraphicsRootDescriptorTable\(1, upscale->foreground->table.gpu\(0\)\)/);
+    const composite = text.slice(text.indexOf('"Thin foreground"'), text.indexOf('if (raining) {'));
+    assert.match(composite, /DrawInstanced\(3, 1, 0, 0\);\s*if \(fsr\) \{\s*foregroundDrawn = true;\s*list.SetDescriptorHeaps\(1, heaps\);/);
+    assert.ok(!text.includes('SetGraphicsRootShaderResourceView(INSTANCES, resolveBase + sizeof(frame))'), 'all rebinding must respect the private foreground block');
+}
+
+test('native marked foreground is drawn once at output size with private coverage and sharp bindings', () => {
+    foreground(record);
+    assert.throws(() => foreground(record.replace(
+        'packet.temporal.scale == TemporalScale::off && !fsr', 'packet.temporal.scale == TemporalScale::off')));
+    assert.throws(() => foreground(record.replace(
+        'upscaleForeground ? base + 3 * sizeof(frame)', 'upscaleForeground ? base + 2 * sizeof(frame)')));
+});
+
+test('native foreground bindings prepare before recording and keep depth-dependent fallbacks on stock', () => {
+    assert.match(prepare, /view.stockOnly = input.spatialNeedsDepth \|\|/);
+    assert.match(prepare, /const bool needsDetail = off \? activeViews\.temporalScale != TemporalScale::off && !p\.stockImage\(slot, 0\) &&[^:;]*(?:::[^:;]*)*: upscaling::canRestoreTemporal\(input\);/);
+    assert.match(prepare, /view.foreground && !p.context.finished\(view.foreground->lastUse\)/);
+    assert.match(prepare, /next->color = color; next->motion = motion; next->sharp = view.part->result\(\)/);
+    for (const [image, slot] of [['color', 0], ['motion', 1], ['sharp', 2]])
+        assert.ok(prepare.includes(`CreateShaderResourceView(next->${image}.Get(), nullptr, next->table.cpu(${slot}))`));
+    assert.match(prepare, /UpscaleReason::memoryRefused;\s*status.detail = "The graphics card refused thin foreground input descriptors"/);
+    assert.match(prepare, /if \(status.state == d3d12::UpscalePart::Status::State::failed\) \{ view.refused = status.reason; view.fault = status.detail; \}/);
+    assert.ok(!record.includes('foreground->table.create(') && !record.includes('next->table.create('), 'recording cannot allocate foreground descriptors');
+    assert.doesNotMatch(pipeline + record, /upscaleUnsupported|lateStock/,
+        'supported blended, outlined and debug draws cannot override the prepared choice');
+});
+
+function borrowedInputs(text, drawing, focusPass) {
+    assert.match(drawing, /slot.serial = context.submit\(list\);\s*if \(foregroundDrawn\) upscale->foreground->lastUse = slot.serial;/);
+    assert.match(text, /view.foreground && !view.foreground->sharp && p.context.finished\(view.foreground->lastUse\)/);
+    assert.ok(!/view.foreground[^;]+p.viewFence\(slot\)/.test(text), 'fallback submissions cannot advance the foreground retirement fence');
+    assert.match(text, /view.foreground->color.Reset\(\); view.foreground->motion.Reset\(\); view.foreground->sharp.Reset\(\);/);
+    assert.match(text, /p.focus.releaseDepth\(slot, view.part->result\(\)\);/);
+    const releases = [...text.matchAll(/view.part->release\(\);/g)];
+    assert.equal(releases.length, 2);
+    for (const release of releases)
+        assert.match(text.slice(0, release.index), /releaseUpscaleInputs\(\);\s*if \(view.part\)[^;]*(?:\{[^}]*)?$/);
+    assert.match(text, /releaseUpscaleInputs\(\);\s*view.part->prepareSpatial\(/);
+    assert.match(focusPass, /void releaseDepth\(UINT slot, ID3D12Resource\* source\) \{\s*for \(auto& depths : views.at\(slot\).depths\)\s*if \(depths.Get\(\) == source\) depths.Reset\(\);/);
+    assert.match(focusPass, /if \(v.picture\[turn\] \|\| \(resized && v.width\)\)\s*context.drain\(\);/);
+}
+
+test('native borrowed finish inputs release with the provider and retire descriptors at their own last use', () => {
+    borrowedInputs(prepare, record, focus);
+    assert.throws(() => borrowedInputs(prepare.replaceAll('view.foreground->lastUse', 'p.viewFence(slot)'), record, focus));
+    assert.throws(() => borrowedInputs(prepare.replace('p.focus.releaseDepth(slot, view.part->result());', ''), record, focus));
+});
+
+test('native linear finishing borrows the previous GPU exposure without a new state buffer', () => {
+    assert.match(bridge, /table\(finishSources\), descriptor\(D3D12_ROOT_PARAMETER_TYPE_SRV, 4\)/);
+    assert.match(body(bridge, 'void finish(List& list, const Descriptors&'),
+        /if \(linear\)\s*list.SetGraphicsRootShaderResourceView\(3, exposure\);/);
+    assert.match(record, /upPart->encode\([^;]+linear \? mapping.stateFor\(list, outputSlot\) : 0\);/);
+    assert.match(record, /upPart->spatial\([^;]+linear \? mapping.stateFor\(list, outputSlot\) : 0\);/);
+    assert.match(body(output, 'D3D12_GPU_VIRTUAL_ADDRESS stateFor('),
+        /move\(list, \*states.Get\(\), statesState, readable\);\s*return states->GetGPUVirtualAddress\(\) \+ UINT64\(slot\) \* STRIDE;/);
+    // The only buffer of a view holds the constants of the cloud comparison.
+    assert.deepEqual(bridge.match(/[\w>-]+ = context->(?:tryBuffer|buffer)\(\w+/g), ['next->cloudUpload = context->tryBuffer(uploadBytes']);
+});
+
+function finishBeforeDrops(text, drawing) {
+    const encode = body(text, 'Ticket encode(');
+    assert.match(encode, /if \(linear && !exposure\)/);
+    assert.ok(encode.indexOf('fsr->encode(') > 0 &&
+        encode.indexOf('finish(list, images->heap, 3, images->render, images->output, true, frame, target, linear, exposure);') > encode.indexOf('fsr->encode('),
+        'native encode must finish immediately after FSR');
+    assert.doesNotMatch(encode, /CopyResource|tryCreate|tryBuffer|CreateCommittedResource|CreateDescriptorHeap|CreateGraphicsPipelineState|CreateComputePipelineState|make_unique|make_shared|\.create\s*\(/);
+    const encodeAt = drawing.indexOf('unsent.upscaleTicket = upPart->encode(');
+    const resolveAt = drawing.indexOf('TimedPass resolving(list, "Temporal resolve");');
+    const dropsCall = 'falling.drops(context, list, rain, in, feedback, linearTarget, &slot);';
+    const dropsAt = drawing.indexOf(dropsCall);
+    assert.ok(encodeAt > 0 && resolveAt > encodeAt && dropsAt > resolveAt && dropsAt < drawing.indexOf('focus.record(') && dropsAt < drawing.indexOf('mapping.record('),
+        'FSR finish must be encoded before drops on linearTarget, matching temporal resolve');
+    assert.doesNotMatch(drawing, /upPart->finish\(/, 'finish must stay inside encode, not run after drops');
+}
+
+test('native FSR encodes finish before drops on linearTarget, matching temporal resolve', () => {
+    finishBeforeDrops(bridge, record);
+    assert.throws(() => finishBeforeDrops(bridge.replace(
+        'finish(list, images->heap, 3, images->render, images->output, true, frame, target, linear, exposure);', ''), record));
+    assert.throws(() => finishBeforeDrops(bridge, record.replace(
+        'falling.drops(context, list, rain, in, feedback, linearTarget, &slot);',
+        'falling.drops(context, list, rain, in, feedback, rtv(HDR), &slot);')));
+});

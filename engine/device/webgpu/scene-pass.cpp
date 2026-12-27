@@ -290,6 +290,8 @@ RenderPipeline build(const wgpu::Device& gpu, uint32_t maxColorAttachments, cons
         .alpha = {BlendOperation::Add, BlendFactor::One, BlendFactor::Zero}};
     const BlendState invalidate{.color = {BlendOperation::Add, BlendFactor::Zero, BlendFactor::Zero},
                                 .alpha = {BlendOperation::Add, BlendFactor::Zero, BlendFactor::One}};
+    const BlendState masks{.color = {BlendOperation::Max, BlendFactor::One, BlendFactor::One},
+                           .alpha = {BlendOperation::Max, BlendFactor::One, BlendFactor::One}};
     std::array<ColorTargetState, 8> colors{};
     if (program.colors.size() > colors.size() || program.colors.size() > maxColorAttachments)
         throw std::invalid_argument("Too many color attachments");
@@ -311,6 +313,8 @@ RenderPipeline build(const wgpu::Device& gpu, uint32_t maxColorAttachments, cons
             colors[i].blend = &bands;
         if (transparent && i == 1 && program.invalidateMotion)
             colors[i].blend = &invalidate;
+        else if (transparent && program.upscaleBlend && i == 2)
+            colors[i].blend = &masks;
         else if (transparent && i != 0)
             colors[i].writeMask = ColorWriteMask::None;
     }
@@ -399,17 +403,17 @@ struct Recipe {
     unsigned mask;
     bool countLayers, emitterPass, thin, splitCoverage, depthFirst, afterDepth;
     unsigned parts;
-    bool bakedLight, marks, collects, transparent, bothSides, lines;
+    bool bakedLight, marks, collects, upscaleBlend, transparent, bothSides, lines;
     Recipe(const Program& of, bool transparent, bool bothSides, bool lines)
         : layout(of.layout), vertex(of.vertex), fragment(of.fragment), colors(of.colors.begin(), of.colors.end()), vs(of.vs),
           ps(of.ps), fullscreen(of.fullscreen), bias(of.bias), invalidateMotion(of.invalidateMotion), samples(of.samples),
           reversed(of.reversed), mask(of.mask), countLayers(of.countLayers), emitterPass(of.emitterPass), thin(of.thin),
           splitCoverage(of.splitCoverage), depthFirst(of.depthFirst), afterDepth(of.afterDepth), parts(of.parts),
-          bakedLight(of.bakedLight), marks(of.marks), collects(of.collects), transparent(transparent), bothSides(bothSides),
+          bakedLight(of.bakedLight), marks(of.marks), collects(of.collects), upscaleBlend(of.upscaleBlend), transparent(transparent), bothSides(bothSides),
           lines(lines) {}
     [[nodiscard]] Program program(unsigned with) const {
         return {layout, vertex, fragment, colors, vs.c_str(), ps.c_str(), fullscreen, bias, invalidateMotion, samples, reversed, mask,
-                countLayers, emitterPass, thin, splitCoverage, depthFirst, afterDepth, with, bakedLight, marks, collects};
+                countLayers, emitterPass, thin, splitCoverage, depthFirst, afterDepth, with, bakedLight, marks, collects, upscaleBlend};
     }
     // Whether it shades surfaces for the camera. The reflection pass records them for itself.
     [[nodiscard]] bool camera() const {
@@ -418,41 +422,242 @@ struct Recipe {
 };
 
 const Prepared& ScenePass::layered(const Prepared& program) const {
-    if (!layer.parts || !program.state || !program.state->recipe || !program.state->recipe->camera())
-        return program;
-    const auto& recipe = *program.state->recipe;
-    auto& other = program.state->layers[layer.parts];
-    if (!other)
-        other = std::make_shared<Prepared>(pipeline(recipe.program(layer.parts), recipe.transparent, recipe.bothSides, false, false));
-    if (!layer.wait && !other->ready()) {
-        ++layer.missing;
-        return program;
+    const Prepared* selected = &program;
+    if (layer.parts && program.state && program.state->recipe && program.state->recipe->camera()) {
+        const auto& recipe = *program.state->recipe;
+        auto& other = program.state->layers[layer.parts];
+        if (!other)
+            other = std::make_shared<Prepared>(pipeline(recipe.program(layer.parts), recipe.transparent, recipe.bothSides, false, false));
+        if ((!layer.wait || upscaleCamera) && !(upscaleCameras ? cameraReady(*other) : other->ready()))
+            ++layer.missing;
+        else if (!layer.hold)
+            selected = other.get();
     }
-    return layer.hold ? program : *other;
+    if (!upscaleCamera) {
+        if (upscaleCameras && upscaleCameras->prewarmed && !upscaleCameras->directory.empty() &&
+            selected->state && !selected->state->upscale)
+            (void)startCamera(selected->state, false);
+        return *selected;
+    }
+    const auto& biased = cameraProgram(*selected);
+    if (&biased == selected)
+        return *selected;
+    if (cameraReady(*selected))
+        return biased;
+    // Never submit an incomplete camera. The caller abandons this recording,
+    // retaining its last submitted picture while the requested fallback builds.
+    upscaleCameras->pendingFrame = true;
+    return upscaleCameras->unavailable;
+}
+
+void ScenePass::enableUpscaleCameras() {
+    if (!upscaleCameras)
+        upscaleCameras = std::make_unique<UpscaleCameras>();
+}
+void ScenePass::upscaleCameraSource(const ShaderModule& source, std::string text) {
+    if (upscaleCameras)
+        upscaleCameras->sources.emplace(source.Get(), std::move(text));
+}
+void ScenePass::beginUpscaleCamera(bool active) {
+    upscaleCamera = active;
+    if (upscaleCameras) upscaleCameras->pendingFrame = false;
+}
+bool ScenePass::cameraPending() const {
+    return upscaleCamera && upscaleCameras && upscaleCameras->pendingFrame;
+}
+void ScenePass::retryUpscaleCameras() {
+    if (!upscaleCameras || (upscaleCameras->failure.empty() && upscaleCameras->checks->failure.empty()))
+        return;
+    auto& held = *upscaleCameras;
+    for (const auto& weak : held.programs)
+        if (const auto state = weak.lock()) { state->upscale.reset(); state->upscaleDemanded = false; }
+    held.prewarmed = false;
+    for (auto& modules : held.modules) modules.clear();
+    held.failure.clear();
+    held.checks = std::make_shared<UpscaleCameras::Checks>();
+}
+std::string_view ScenePass::cameraRefused(const Prepared& chosen) noexcept {
+    if (!(chosen.refused() || chosen.refused(true) ||
+          (chosen.state->done && !chosen.state->pipeline) ||
+          (chosen.collects && chosen.collects->done && !chosen.collects->pipeline)))
+        return {};
+    if (!chosen.state->refused.empty()) return chosen.state->refused;
+    if (chosen.collects && !chosen.collects->refused.empty()) return chosen.collects->refused;
+    return "The graphics driver refused an upscaling camera program";
+}
+ScenePass::UpscaleCameraStatus ScenePass::prepareUpscaleCameras(const std::filesystem::path& directory,
+                                                               std::string& error) const {
+    if (!upscaleCameras) {
+        error = "Upscaling camera programs were not prepared at construction";
+        return UpscaleCameraStatus::failed;
+    }
+    auto& held = *upscaleCameras;
+    if (held.directory.empty()) held.directory = directory;
+    if (!held.prewarmed) {
+        held.prewarmed = true;
+        const auto count = held.programs.size();
+        for (std::size_t i = 0; i < count; ++i)
+            if (const auto state = held.programs[i].lock(); state && state->upscalePrewarm)
+                (void)startCamera(state, false);
+    }
+    if (held.failure.empty() && !held.checks->failure.empty()) held.failure = held.checks->failure;
+    bool waiting = held.checks->pending != 0;
+    if (held.failure.empty()) {
+        for (const auto& weak : held.programs) {
+            const auto state = weak.lock();
+            if (!state || !state->upscaleDemanded || !state->upscale) continue;
+            const auto& chosen = *state->upscale;
+            if (const auto why = cameraRefused(chosen); !why.empty()) {
+                held.failure = std::string(why);
+                break;
+            }
+            if (!chosen.ready()) waiting = true;
+        }
+    }
+    error = held.failure;
+    if (!error.empty()) return UpscaleCameraStatus::failed;
+    return waiting ? UpscaleCameraStatus::pending : UpscaleCameraStatus::ready;
+}
+void ScenePass::trackUpscale(const std::shared_ptr<Prepared::State>& state) const {
+    upscaleCameras->programs.push_back(state);
+}
+const Prepared& ScenePass::cameraProgram(const Prepared& original) const {
+    const auto* chosen = upscaleCamera ? startCamera(original.state, true) : nullptr;
+    return chosen ? *chosen : original;
+}
+const Prepared* ScenePass::startCamera(const std::shared_ptr<Prepared::State>& original, bool urgent) const {
+    if (!upscaleCameras || !original || !original->recipe)
+        return nullptr;
+    auto& held = *upscaleCameras;
+    const auto& recipe = *original->recipe;
+    const bool inlineCamera = held.sources.contains(recipe.fragment.Get());
+    if (recipe.samples != 1 || recipe.thin || (recipe.emitterPass && !recipe.transparent) ||
+        (!recipe.camera() && !inlineCamera && recipe.ps != "psCutDepth"))
+        return nullptr; // Shadows and a plain depth-only pass sample no biased maps.
+    if (original->upscale) return original->upscale.get();
+    if (!held.failure.empty() || !held.checks->failure.empty() || held.directory.empty()) return &held.unavailable;
+    const auto source = recipe.fragment.Get();
+    auto& modules = held.modules[recipe.transparent ? 1 : 0];
+    auto found = modules.find(source);
+    if (found == modules.end()) {
+        std::string name, text;
+        if (const auto inlineSource = held.sources.find(source); inlineSource != held.sources.end()) {
+            name = "upscale-camera-depth-cutouts";
+            text = inlineSource->second;
+        } else {
+            const auto named = refusals->shaders.find(source);
+            if (named == refusals->shaders.end()) {
+                if (!urgent) return nullptr;
+                held.failure = "Upscaling camera has no staged shader name";
+                return &held.unavailable;
+            }
+            if (!urgent && (named->second.name.contains("coverage-") || named->second.name.contains("joint-ps") ||
+                            named->second.name.starts_with("atmosphere-")))
+                return nullptr;
+            name = std::string(recipe.transparent ? "upscale-camera-blend-" : "upscale-camera-") + named->second.name;
+            try { text = shaderText(held.directory, name.c_str()); }
+            catch (const std::runtime_error& failure) { held.failure = failure.what(); return &held.unavailable; }
+        }
+        for (const auto filter : {ErrorFilter::Internal, ErrorFilter::OutOfMemory, ErrorFilter::Validation})
+            gpu.PushErrorScope(filter);
+        ShaderSourceWGSL wgsl;
+        wgsl.code = std::string_view(text);
+        const ShaderModuleDescriptor desc{.nextInChain = &wgsl, .label = name.c_str()};
+        const auto module = gpu.CreateShaderModule(&desc);
+        for (unsigned scope = 0; scope < 3; ++scope) {
+            ++held.checks->pending;
+            gpu.PopErrorScope(CallbackMode::AllowSpontaneous,
+                [check = held.checks, name](PopErrorScopeStatus status, ErrorType type, StringView why) {
+                    --check->pending;
+                    if ((status != PopErrorScopeStatus::Success || type != ErrorType::NoError) && check->failure.empty())
+                        check->failure = "The graphics driver refused " + name + ": " +
+                                         std::string(std::string_view(why).substr(0, 2000));
+                });
+        }
+        // Close the scopes before allocating cache entries: an allocation
+        // failure must not leave the device's error-scope stack unbalanced.
+        found = modules.emplace(source, module).first;
+        refusals->shaders[module.Get()] = {name, std::hash<std::string>{}(text)};
+    }
+    auto biasedRecipe = recipe;
+    biasedRecipe.fragment = found->second;
+    if (recipe.transparent) {
+        biasedRecipe.colors.push_back(TextureFormat::RG8Unorm);
+        biasedRecipe.upscaleBlend = true;
+        biasedRecipe.invalidateMotion = false; // Every layer keeps the underlying opaque motion.
+    }
+    const bool shortVersion = recipe.camera() && recipe.parts != ~0u &&
+                              recipe.parts != (gpu::detail::PART_ALL | wholeAir);
+    held.creating = true;
+    held.urgent = urgent;
+    try {
+        // Never mark upscaling cameras as counted: they compile on the shared
+        // async queue without delaying the first picture or blocking a frame.
+        original->upscale = std::make_shared<Prepared>(pipeline(biasedRecipe.program(recipe.parts), recipe.transparent,
+            recipe.bothSides, recipe.lines, false));
+        original->upscaleDemanded = !shortVersion;
+        if (!original->upscalePrewarm) trackUpscale(original);
+    } catch (...) {
+        held.creating = held.urgent = false;
+        throw;
+    }
+    held.creating = held.urgent = false;
+    return original->upscale.get();
+}
+bool ScenePass::cameraReady(const Prepared& program) const {
+    if (!upscaleCamera) {
+        program.want();
+        return program.ready();
+    }
+    const auto& chosen = cameraProgram(program);
+    if (!chosen) return false;
+    if (&chosen == &program) {
+        program.want();
+        return program.ready();
+    }
+    if (const auto why = cameraRefused(chosen); !why.empty()) {
+        const auto& recipe = *program.state->recipe;
+        const bool shortVersion = recipe.camera() && recipe.parts != ~0u &&
+                                  recipe.parts != (gpu::detail::PART_ALL | wholeAir);
+        if (!shortVersion) upscaleCameras->failure = std::string(why);
+        return false;
+    }
+    return !upscaleCameras->checks->pending && upscaleCameras->checks->failure.empty() && chosen.ready();
 }
 
 Prepared ScenePass::pipeline(const Program& program, bool transparent, bool bothSides, bool lines,
                              bool counted, const Prepared* after, bool begin) const {
     auto result = single(program, transparent, bothSides, lines, counted, after, begin);
-    if (transparent || lines || program.fullscreen || program.countLayers || program.marks)
-        return result;
-    const auto vertex = std::ranges::find(twins, program.vertex.Get(), [](const Twin& twin) { return twin.plain.Get(); });
-    const auto shape = std::ranges::find(twinLayouts, program.layout.Get(), [](const TwinLayout& twin) { return twin.plain.Get(); });
-    if (vertex == twins.end() || shape == twinLayouts.end())
-        return result;
-    // Both have one pixel stage, so the browser compiles it once.
-    const auto& of = program;
-    const Program other{shape->layout, vertex->vertex, of.fragment, of.colors, of.vs, of.ps, of.fullscreen, of.bias, of.invalidateMotion,
-                        of.samples, of.reversed, of.mask, of.countLayers, of.emitterPass, of.thin, of.splitCoverage, of.depthFirst,
-                        of.afterDepth, of.parts, of.bakedLight, of.marks, true};
-    const bool awake = doze->awake;
-    result.collects = single(other, false, bothSides, false, counted && awake, counted && awake ? &result : nullptr, begin && awake).state;
-    result.collects->doze = doze;
-    if (begin && !awake) {
-        result.collects->wanted = true;
-        doze->wanted.push_back(result.collects);
+    if (!transparent && !lines && !program.fullscreen && !program.countLayers && !program.marks) {
+        const auto vertex = std::ranges::find(twins, program.vertex.Get(), [](const Twin& twin) { return twin.plain.Get(); });
+        const auto shape = std::ranges::find(twinLayouts, program.layout.Get(), [](const TwinLayout& twin) { return twin.plain.Get(); });
+        if (vertex != twins.end() && shape != twinLayouts.end()) {
+            // Both have one pixel stage, so the browser compiles it once.
+            const auto& of = program;
+            const Program other{shape->layout, vertex->vertex, of.fragment, of.colors, of.vs, of.ps, of.fullscreen, of.bias, of.invalidateMotion,
+                                of.samples, of.reversed, of.mask, of.countLayers, of.emitterPass, of.thin, of.splitCoverage, of.depthFirst,
+                                of.afterDepth, of.parts, of.bakedLight, of.marks, true};
+            const bool awake = doze->awake;
+            result.collects = single(other, false, bothSides, false, counted && awake, counted && awake ? &result : nullptr, begin && awake).state;
+            result.collects->doze = doze;
+            if (begin && !awake) {
+                if (rasterPrograms) {
+                    Prepared deferred;
+                    deferred.state = result.collects;
+                    rasterPrograms->push_back(std::move(deferred));
+                } else {
+                    result.collects->wanted = true;
+                    doze->wanted.push_back(result.collects);
+                }
+            }
+            result.blank = shape->blank;
+        }
     }
-    result.blank = shape->blank;
+    if (upscaleCameras && !upscaleCameras->creating && upscaleCameras->prewarm && counted &&
+        program.samples == 1 && !lines && !program.fullscreen && !program.countLayers && !program.marks && result.state) {
+        result.state->upscalePrewarm = true;
+        trackUpscale(result.state);
+    }
     return result;
 }
 
@@ -467,23 +672,35 @@ Prepared ScenePass::single(const Program& program, bool transparent, bool bothSi
         return std::shared_ptr<const Recipe>(std::move(made));
     }();
     result.state->recipe = recipe;
+    const bool rasterDeferred = rasterPrograms && begin;
+    if (rasterDeferred) begin = false;
+    // A short recipe first requested by FSR needs only its biased variant.
+    // Keep the ordinary starter for an eventual off request, without compiling
+    // that unused program now. Construction and the absent path are unchanged.
+    if (upscaleCamera && !upscaleCameras->creating && recipe->camera() && recipe->samples == 1 &&
+        !recipe->thin && (!recipe->emitterPass || recipe->transparent)) {
+        begin = false;
+        counted = false;
+    }
     const auto make = [gpu = gpu, most = limits.maxColorAttachments, recipe](std::function<void(RenderPipeline, bool, std::string_view)> later) {
         return build(gpu, most, recipe->program(recipe->parts), recipe->transparent, recipe->bothSides, recipe->lines, std::move(later));
     };
-    result.state->now = [make] { return make({}); };
+    const bool optional = upscaleCameras && upscaleCameras->creating;
+    if (!optional) result.state->now = [make] { return make({}); };
+    const auto compiler = upscaleCameras ? gpu.programQueue() : std::shared_ptr<ProgramQueue>{};
     // The queue holds this, so it must not hold the queue.
-    const auto finish = [pending = pending, idle = std::weak_ptr(idle), counted](const std::shared_ptr<Prepared::State>& state,
-                                                                                 bool waits) {
-        if (counted)
-            --*pending;
+    const auto finish = [pending = pending, idle = std::weak_ptr(idle), compiler, counted](const std::shared_ptr<Prepared::State>& state,
+                                                                                           bool waits) {
+        if (counted && --*pending == 0 && compiler)
+            compiler->resume();
         state->done = true;
         for (auto& next : std::exchange(state->then, {}))
             next();
-        if (const auto queue = idle.lock()) {
-            if (waits)
-                queue->busy = false;
-            if (!*pending)
-                queue->next();
+        if (waits && compiler)
+            compiler->done();
+        else if (const auto queue = idle.lock()) {
+            if (waits) queue->busy = false;
+            if (!*pending) queue->next();
         }
     };
     // The whole program stands in for a version without some parts. Nothing stands in for the whole one.
@@ -492,8 +709,11 @@ Prepared ScenePass::single(const Program& program, bool transparent, bool bothSi
     const auto known = refusals->shaders.find(shaded);
     const auto shader = known == refusals->shaders.end() ? Refusals::Shader{"a shader of the scene", std::hash<const void*>{}(shaded)} : known->second;
     const Refusals::Key key{shader.text, recipe->parts};
-    const auto run = [make, finish, refusals = refusals, replaced, shader, key](this const auto& self, const std::shared_ptr<Prepared::State>& state,
-                                                                        bool waits) -> void {
+    const auto makeTask = [](const auto& fn, std::shared_ptr<Prepared::State> state) -> std::function<void()> {
+        return [fn, state = std::move(state)] { fn(state, true); };
+    };
+    const auto run = [make, finish, makeTask, refusals = refusals, compiler, replaced, optional, shader, key](
+                         this const auto& self, const std::shared_ptr<Prepared::State>& state, bool waits) -> void {
         if (state->pipeline) // It was needed sooner and made on the spot.
             return finish(state, waits);
         if (replaced) { // The whole ones differ in more than this key.
@@ -503,44 +723,66 @@ Prepared ScenePass::single(const Program& program, bool transparent, bool bothSi
             }
             auto& going = refusals->going[key];
             if (const auto first = going.lock(); first && first != state && !first->done) {
-                first->then.push_back([self, state, waits] { self(state, waits); });
+                if (waits && compiler) compiler->done();
+                first->then.push_back([self, makeTask, state, compiler, waits] {
+                    if (compiler) compiler->add(makeTask(self, state), false);
+                    else self(state, waits);
+                });
                 return;
             }
             going = state;
         }
-        make([finish, refusals, replaced, shader, key, state, waits](RenderPipeline made, bool refused, std::string_view why) {
+        make([finish, refusals, replaced, optional, shader, key, state, waits](
+                 RenderPipeline made, bool refused, std::string_view why) {
             if (!state->pipeline)
                 state->pipeline = std::move(made);
-            if (refused && !state->pipeline) {
-                state->refused = replaced ? "The graphics driver refused a short version of " + shader.name +
-                                                ". A fuller one draws instead: the picture is right, and slower"
-                                          : "The graphics driver refused " + shader.name +
-                                                ", and no fuller one can draw instead. Its surfaces may be missing. The graphics card still works";
-                if (refusals->programs.try_emplace(key, state->refused, replaced).second)
+            if ((refused || optional) && !state->pipeline) {
+                state->refused = optional
+                    ? "The graphics driver refused " + shader.name +
+                          (why.empty() ? "; the ordinary camera draws instead"
+                                       : ": " + std::string(why.substr(0, std::min(why.find('\n'), std::size_t(300)))))
+                    : replaced ? "The graphics driver refused a short version of " + shader.name +
+                                      ". A fuller one draws instead: the picture is right, and slower"
+                               : "The graphics driver refused " + shader.name +
+                                      ", and no fuller one can draw instead. Its surfaces may be missing. The graphics card still works";
+                if (!optional && refusals->programs.try_emplace(key, state->refused, replaced).second)
                     render::writeLog(replaced ? render::LogLevel::warning : render::LogLevel::error, "gpu",
                                      state->refused + ". The driver says: " + std::string(why.substr(0, std::min(why.find('\n'), std::size_t(300)))));
             }
             finish(state, waits);
         });
     };
+    const bool high = optional && (!replaced || upscaleCameras->urgent);
     if (!begin) {
         // The state holds this, so it must not hold the state.
-        result.state->start = [run, pending = pending, idle = std::weak_ptr(idle), weak = std::weak_ptr(result.state)] {
+        result.state->start = [run, makeTask, counted, high, pending = pending, idle = std::weak_ptr(idle), compiler, weak = std::weak_ptr(result.state)] {
             const auto state = weak.lock();
-            const auto queue = idle.lock();
-            if (state && queue && *pending)
-                queue->waiting.push_back([run, state] { run(state, true); });
-            else if (state)
+            if (!state) return;
+            if (counted) {
+                ++*pending;
+                if (compiler) compiler->pause();
                 run(state, false);
+            } else if (compiler) {
+                compiler->add(makeTask(run, state), high);
+            } else if (const auto queue = idle.lock(); queue && *pending) {
+                queue->waiting.push_back(makeTask(run, state));
+            } else {
+                run(state, false);
+            }
         };
+        if (rasterDeferred) rasterPrograms->push_back(result);
         return result;
     }
-    if (counted)
+    if (counted) {
         ++*pending;
+        if (compiler) compiler->pause();
+    }
     if (counted && after && !after->state->done)
         after->state->then.push_back([run, state = result.state] { run(state, false); });
+    else if (!counted && compiler)
+        compiler->add(makeTask(run, result.state), high);
     else if (!counted && *pending)
-        idle->waiting.push_back([run, state = result.state] { run(state, true); });
+        idle->waiting.push_back(makeTask(run, result.state));
     else
         run(result.state, false);
     return result;
@@ -1045,7 +1287,7 @@ void ScenePass::draw(const RenderPassEncoder& pass, std::span<const unsigned> id
     for (const auto id : stand) {
         const auto& m = materials.at(draws[id].material);
         const auto& program = layered(pipelineSet[m.doubleSided ? 1 : 0]);
-        if (program.refused(true))
+        if (!program || program.refused(true))
             continue;
         pass.SetPipeline(program.collecting());
         pass.SetBindGroup(1, m.maps);
@@ -1080,7 +1322,7 @@ void ScenePass::drawOwn(const RenderPassEncoder& pass, std::span<const unsigned>
                 if (lines || active == 2)
                     pass.SetIndexBuffer(lines ? wireIndices : indices, IndexFormat::Uint32);
                 const auto& program = lines ? *wire : layered(pipelineSet[side]);
-                missing = program.refused();
+                missing = !program || program.refused();
                 if (!missing)
                     pass.SetPipeline(program);
                 active = side;

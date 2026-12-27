@@ -2,6 +2,62 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Prepare upscaling before a player enables it
+
+27 December 2026 · [Guide](upscaling.md) · [Preparation and live-switch limits](engineering/upscaling.md#preparation-and-live-switches)
+
+**Problem.** Turning FSR on in the browser stopped the starter for 3,316 ms at Medium and 2,155 ms at Low on an Apple M5 when the driver had not seen the programs before. With known programs it left out four to seven pictures. A switch from one FSR mode to another failed with `FSR inputs are not ready` in the first version of the repair, because the new histories were taken over before the images around them.
+
+**Change.** A present upscaling option builds its programs in the background, also while it is Off, and only after the first picture. The current technique keeps drawing until the next one is complete, and a new size changes in one frame.
+
+**Result.** The longest time without a new picture is 18 ms at Low and Medium and 33 ms at High. Six switches, a cold start and the comparison with a build without upscaling pass their fixed limits; [the table](engineering/upscaling.md#preparation-and-live-switches) has every number.
+
+**Open.** The renderer grew by 2,993 gzip bytes against an own limit of 1,500. Windows switches have not been timed.
+
+## Reduce the browser upscaling download
+
+27 December 2026 · [Upscaling](upscaling.md) · [Download measurements](engineering/upscaling.md#shader-download-size)
+
+**Outcome.** The npm loader fetches the common FSR programs plus the biased versions of only the camera groups already needed by the game. Each biased group stores one changed declaration and reuses the rest from its base and ordinary parent group. The 22-program common group is 12,793 gzip bytes; every optional group together is 30,393, not a per-game download. Previously the combined group was 574,107 gzip bytes, plus 287,268 for the grid.
+
+| Built npm shader selection | Without upscaling | With upscaling | Added bytes |
+|---|---:|---:|---:|
+| Shared C++-style starter Medium settings | 103,990 | 119,246 | 15,256 |
+| TypeScript starter look, Medium | 171,683 | 189,681 | 17,998 |
+| TypeScript starter look, High | 181,202 | 199,200 | 17,998 |
+
+Each fetched JSON file was gzipped separately at level 9 before summing. The same renderer Wasm is fetched on both sides. These npm selections meet the 150,000-byte added-download target; they do not measure a C++ package or pass the separate 45,000-byte feature-code allowance.
+
+**C++ package.** Actual OFF and ON builds of the same cached starter, changing only `GAME_UPSCALING`, produced 3,115,285 and 3,656,869 individually gzipped runtime bytes. The 541,584-byte increase is 26,787 in compiled player files plus a 514,797-byte optional shader group. That package missed the 150,000-byte target. It stores each shared part once since then, and the group is [135,666 bytes](engineering/upscaling.md#c-browser-package) with all cameras that were added later, which meets the target for the shaders.
+
+**Remaining checks.** Measure the growth of the compiled C++ player. Size checks do not establish rendering quality or graphics-card speed.
+
+## Compare browser upscaling with the reference
+
+27 December 2026 · [Upscaling](upscaling.md) · [Comparison record](engineering/upscaling.md#browser-comparison)
+
+**Outcome.** The browser port on an Apple M5 and AMD’s signed 3.1.6 program drew the same 15 recorded sequences, 457 frames. AMD’s program ran on the software adapter of Windows Server 2022. In the six sequences also drawn with AMD’s original shaders, the signed program differed by at most 0.04 colour steps RMS in the worst frame. Against the ideal picture, our error was 0.999–1.002 of AMD’s in the scenes with lines, masks, camera cuts and disocclusion.
+
+**What differed.** The pictures differed by up to 1.63 colour steps RMS in the thin still line. Two causes were found and checked by switching each off: fast driver arithmetic puts the locks for rows exactly on an output row one pixel lower at camera offsets with thirds, and the GPU uses different weights to mix neighbouring pixels from Direct3D’s 8-bit weights. With exact arithmetic and 8-bit weights, the diagnostic thin-line difference fell from 1.03 to 0.017 colour steps RMS and the masks from 0.36 to 0.017, with every pixel in those comparisons within two steps.
+
+**Windows.** Direct3D 12 drew the same sequences on the software adapter. 13 of 15 match AMD's program within 0.023 colour steps RMS. `hairline-pan-ultra-performance` differs by 0.407 there, and `disocclusion-quality` by 0.211 as in the browser.
+
+**In motion.** The owner watched twelve seconds of a moving scene at normal speed, without upscaling above and with FSR Quality below, and saw no difference.
+
+**Still open.** The cause of those two differences. Speed on a PC graphics card is unmeasured.
+
+**Size allowance.** The original 25,000 additional gzip-byte renderer limit was the author’s own number, not a shipped product’s. Repairs to changing targets alone needed 29,459 bytes. The allowance is now 45,000 additional gzip bytes for upscaling with its effects. The first complete comparison adds 56,749 and misses it: the earlier number came from a build that did not link FSR itself. [The record](engineering/upscaling.md#renderer-size-allowance) has both builds.
+
+## Expose upscaling to a game
+
+27 December 2026 · [Guide](upscaling.md) · [Integration record](engineering/upscaling.md)
+
+**Outcome.** C++ and TypeScript games can prepare upscaling without changing their initial picture, choose a mode and technique, and read what actually drew. TypeScript options and state come from the C++ headers. Extra browser shaders load only when the option is present. The starter and viewer use separate mode and technique controls; unavailable techniques are hidden, and the viewer requires Cinematic quality. A tool that draws on demand continues through a pending change, with a limit of 600 frames before reporting that it did not finish.
+
+**Try it.** Turn on `GAME_UPSCALING`, rebuild the starter with `--clean`, then switch Quality, Temporal reconstruction and Off while walking. Read the active technique and sizes beside the controls. Browser packages keep the optional shader group and its notice; an incomplete group leaves the previous package intact.
+
+**Limits.** Both players draw with FSR, except for [a few combinations](upscaling.md#limits). Speed on a PC graphics card, pauses of a switch on Windows and memory at 4K are not measured; [the record](engineering/upscaling.md#measurements-still-needed) lists them. The entries above report download sizes and recorded reference images; they do not establish a speedup or change renderer defaults.
+
 ## A crowd without holes
 
 27 December 2026 · [Virtual geometry](virtual-geometry.md) · Direct3D 12 and Chromium WebGPU on an RTX 4090 · Rendering

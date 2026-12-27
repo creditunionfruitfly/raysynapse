@@ -4,6 +4,8 @@ Keep fine edges steadier while the camera moves. An optional filter remembers fo
 
 ## Turn it on
 
+This guide covers the existing reconstruction. For a separate mode and technique menu, see [upscaling](upscaling.md). Leaving `Quality::upscale` absent keeps the behaviour described here.
+
 **Rebuilt detail is on at Medium and High.** Two values near the end of a row in `raster.hpp` choose it, `Scale::native, History::output` at Medium and `Scale::native, History::automatic` at High. To turn it off, write `Scale::off` in that row. To draw a smaller scene, write `Scale::percent67`. Low keeps the original image filter. The starter uses temporal antialiasing on every tier while you walk.
 
 Medium and High already give you sun cascades, automatic exposure, subtle bloom and temporal antialiasing while walking. The player requests HDR output on a capable display and otherwise uses SDR.
@@ -59,7 +61,7 @@ The smaller viewport reduces scene shading. Shadow maps, resolve, display and HU
 
 Leave `q.temporalHistory` at `TemporalHistory::automatic` to let each player choose at creation and resize. Windows checks local video memory. WebGPU exposes storage limits and no free-memory counter. Both apply a 256 MiB window budget for this pair and check each target against the combined target budget. If the larger grid cannot fit, the player selects `shared`. To force the smaller tier, insert `q.temporalHistory = engine::gpu::TemporalHistory::output;` just before creating the Pipeline. Reduce the output size or target count if the smaller pair also exceeds the budget.
 
-In the [last timed build](progress.md#replay-a-thin-edge) on an RTX 4090 at 1080p with widths and one sample, the larger history at native added 0.21–0.30 ms GPU on Windows and 0.11–0.26 ms in Chromium. Across three games and both sample counts, the smaller tier added up to 0.55 ms, the larger up to 0.42 ms. At four samples in District, 67% could cost more GPU time than native on WebGPU. CPU time rose by up to 0.31 ms over stock.
+Reducing scene size does not always make the whole frame faster. Compare the same camera path with each history setting; the [timing record](progress.md#replay-a-thin-edge) keeps the measured costs and limits.
 
 Create the Pipeline at load. Keep the loading screen up until the first frame completes.
 

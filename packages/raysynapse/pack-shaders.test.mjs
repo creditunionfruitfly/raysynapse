@@ -4,6 +4,9 @@ import test from 'node:test';
 import { cutProgram, declarations, linesOf, packGroup, packPrograms, parts, rename, sameAfterPacking, sameProgram, shortNames, squeeze, tidy, unpackGroup } from './pack-shaders.mjs';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
+import { resolve, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { gzipSync } from 'node:zlib';
 
 const program = (n) => `struct Light_0
 {
@@ -59,11 +62,34 @@ const cut = (text) => declarations(tidy(text));
 const library = () => import('data:text/javascript,' + encodeURIComponent(stripTypeScriptTypes(readFileSync(new URL('src/shaders.ts', import.meta.url), 'utf8'))
   .replace("import { fail } from './errors.js';", 'const fail = (code, message) => { throw Error(message); };')));
 
+test('the built starter downloads at most 150,000 gzip bytes to prepare upscaling', { skip: !process.env.RAYSYNAPSE_PACKAGE && 'Set RAYSYNAPSE_PACKAGE to the built package' }, async (t) => {
+  const dist = resolve(process.env.RAYSYNAPSE_PACKAGE, 'dist');
+  const { groupsFor } = await import(pathToFileURL(join(dist, 'shaders.js')));
+  const { reserved, levels } = await import(pathToFileURL(join(dist, 'presets.js')));
+  // The starter look asks for ambient occlusion and fog. Quality auto can choose either level.
+  for (const level of ['medium', 'high']) {
+    const quality = { ...reserved, diffuseGrid: levels[level].bounceLight, sceneSamples: 1,
+      ambientOcclusion: true, fogTile: level === 'high' ? 8 : 16, screenReflections: level === 'high' };
+    const baseline = groupsFor(quality, true);
+    const prepared = groupsFor({ ...quality, upscale: { mode: 'off' } }, true);
+    assert.ok(baseline.every(group => prepared.includes(group)), 'ordinary camera groups stay available for fallback');
+    const extra = prepared.filter(group => !baseline.includes(group));
+    const bytes = extra.reduce((total, group) => total + gzipSync(readFileSync(join(dist, 'shaders', `${group}.json`)), { level: 9 }).length, 0);
+    assert.ok(extra.includes('upscaling') && extra.includes('upscale-grid-base'), 'measure real optional files');
+    assert.ok(bytes <= 150_000, `${level}: ${bytes} gzip bytes exceeds the starter allowance`);
+    t.diagnostic(`${level}: ${bytes} additional gzip bytes (${extra.join(', ')})`);
+  }
+});
+
 test('the library knows every part of the base programs and asks for it when a setting needs it', async () => {
   const { groupsFor, spare, addresses } = await library(), usual = { shadowPages: 4, temporalScale: 'native', sceneSamples: 1, pageFilter: 'soft', virtualGeometry: 0, occlusionCulling: false };
   assert.deepEqual([...spare].sort(), Object.keys(parts).sort());
   for (const part of spare) assert.ok(part in addresses, part);
   assert.deepEqual(groupsFor(usual, false), ['base']);
+  assert.deepEqual(groupsFor({ ...usual, upscale: null }, false), ['base']);
+  for (const upscale of [{}, { mode: 'off' }, { mode: 'quality', technique: 'fsr' }])
+    assert.deepEqual(groupsFor({ ...usual, upscale }, false), ['base', 'upscaling', 'upscale-base'], 'presence prepares the optional group, even when off');
+  assert.ok(!spare.includes('upscaling'), 'a missing ordinary program must not fetch optional upscaling');
   assert.deepEqual(groupsFor(usual, true), ['base', 'sky']);
   assert.deepEqual(groupsFor({ ...usual, shadowPages: 0 }, false), ['base', 'plain']);
   assert.deepEqual(groupsFor({ ...usual, temporalScale: 'off' }, false), ['base', 'direct']);
@@ -138,4 +164,38 @@ test('a shader that is compiled later shares lines and names with the base group
   assert.equal(out[1][1], 'This or that may be called so.');
   const [, wrong] = [...all.values()], [some] = all.keys();
   assert.throws(() => packPrograms(later, [], new Map([...all, [some, wrong]])), /same short one/);
+});
+
+
+test('biased cameras follow only the ordinary groups selected by the game', async () => {
+  const { groupsFor, addresses } = await library();
+  for (const settings of [
+    {}, { diffuseGrid: true }, { ambientOcclusion: true, pageFilter: 'hard', differentialMotion: true },
+    { diffuseGrid: true, openSky: true, lobes: true, jointFiltering: true, fogTile: 8 },
+  ]) {
+    const ordinary = groupsFor(settings, true, true);
+    const prepared = groupsFor({ ...settings, upscale: { mode: 'off' } }, true, true);
+    assert.deepEqual(prepared.filter((name) => name !== 'upscaling' && !name.startsWith('upscale-')), ordinary);
+    assert.deepEqual(prepared.filter((name) => name.startsWith('upscale-')),
+      ordinary.map((name) => `upscale-${name}`).filter((name) => name in addresses));
+    assert.ok(!ordinary.some((name) => name === 'upscaling' || name.startsWith('upscale-')));
+  }
+});
+
+test('a biased camera shares declarations with base and its ordinary camera without changing its program', async () => {
+  const baseSource = 'struct Light_0 { colour_0: vec4<f32>, };';
+  const ordinarySource = program(3), biasedSource = program(40).replace('1.5e-3f', '2.5e-3f');
+  const sources = [baseSource, ordinarySource, biasedSource], names = shortNames(sources.map(tidy));
+  const base = packPrograms([cutProgram('base.wgsl', baseSource)], [], names);
+  const camera = packPrograms([cutProgram('camera.wgsl', ordinarySource)], linesOf(base), names);
+  const shared = [...linesOf(base), ...linesOf(camera)];
+  const biased = { ...packPrograms([cutProgram('upscale-camera.wgsl', biasedSource)], shared, names), parent: 'plain' };
+  assert.ok(biased.shared.some(([, first]) => first >= linesOf(base).length), 'ordinary camera declarations are referenced');
+  assert.ok(linesOf(biased).length < declarations(tidy(biasedSource)).length);
+  const { unpack } = await library();
+  const restored = unpack(biased, base, camera);
+  assert.deepEqual(restored, unpackGroup(biased, shared));
+  assert.ok(sameAfterPacking(biasedSource, restored[0][1], names));
+  assert.throws(() => unpack(biased, base), /different versions/);
+  assert.throws(() => unpack({ ...biased, shared: [[0, shared.length, 1]] }, base, camera), /different versions/);
 });

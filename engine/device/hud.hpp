@@ -327,11 +327,20 @@ class Batch {
     // A new set has no pictures.
     void configure(size_t targets) noexcept {
         count = targets;
-        used = pictures = 0;
+        used = pictures = waiting = 0;
     }
     void add(unsigned target) noexcept {
         used |= 1u << target;
         pictures |= 1u << target;
+        waiting &= ~(1u << target);
+    }
+    // renderTo was called and drew nothing yet, because programs or memory of the view are still being prepared.
+    void wait(unsigned target) noexcept { waiting |= 1u << target; }
+    // True when the HUD shows a target whose first picture is on its way. The window then keeps its last picture. A
+    // target that nobody draws is a mistake of the caller, which require reports.
+    [[nodiscard]] bool holds(uint32_t shown) const noexcept {
+        const uint32_t missing = shown & ~pictures;
+        return missing != 0 && (missing & ~waiting) == 0;
     }
     explicit operator bool() const noexcept { return used != 0; }
     // One bit for each target that a HUD shows.
@@ -353,11 +362,15 @@ class Batch {
             }
     }
     // The targets that were drawn, one bit each. The others start their history again.
-    uint32_t end() noexcept { return std::exchange(used, 0u); }
+    uint32_t end() noexcept {
+        waiting = 0;
+        return std::exchange(used, 0u);
+    }
 
   private:
     size_t count = 0;
     uint32_t used = 0, pictures = 0; // Drawn in this batch, and at any time.
+    uint32_t waiting = 0;            // Asked for in this batch and not drawn yet.
 };
 
 // textures: hudMode per scene texture. targets: nonzero once rendered.

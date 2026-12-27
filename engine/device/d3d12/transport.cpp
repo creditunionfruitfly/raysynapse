@@ -7,6 +7,7 @@
 #include "field.hpp"
 #include "skinning.hpp"
 #include "pipeline.hpp"
+#include "upscale-camera.hpp"
 #include "rays.hpp"
 #include "diffuse.hpp"
 #include "slot.hpp"
@@ -22,6 +23,7 @@
 #include "open-sky.hpp"
 #include "reflections.hpp"
 #include "targets.hpp"
+#include "upscale-part.hpp"
 #include "ambient-occlusion.hpp"
 #include "clusters.hpp"
 #include "depth-pyramid.hpp"
@@ -244,6 +246,7 @@ D3D12_STATIC_SAMPLER_DESC resolveSampler(UINT slot, ResolveSampler mode) {
 const char* airPrefix(const Quality& quality) { return quality.weather ? "weather-" : quality.openSky ? "sky-" : ""; }
 
 struct TransportStates {
+    std::shared_ptr<UpscaleCameras> upscaleCameras;
     using Sides = std::array<Pipeline, 2>;
     ComPtr<ID3D12RootSignature> mesh, screen;
     ComPtr<ID3D12RootSignature> screenLinear; // screen plus the view's exposure state, last parameter.
@@ -292,6 +295,7 @@ struct TransportStates {
     std::unordered_map<ID3D12PipelineState*, Pipeline> clustered;
     Pipeline build(Context& ctx, const D3D12_GRAPHICS_PIPELINE_STATE_DESC& desc) {
         auto made = d3d12::build(ctx, desc);
+        if (upscaleCameras) upscaleCameras->remember(made, desc);
         if (!twins || desc.BlendState.RenderTarget[0].BlendEnable)
             return made;
         const auto same = [&](const Shader& other) {
@@ -304,7 +308,9 @@ struct TransportStates {
             auto twin = desc;
             twin.VS = other->second.code();
             twin.InputLayout = {};
-            clustered.emplace(made.Get(), d3d12::build(ctx, twin));
+            auto program = d3d12::build(ctx, twin);
+            if (upscaleCameras) upscaleCameras->remember(program, twin);
+            clustered.emplace(made.Get(), std::move(program));
         }
         return made;
     }
@@ -393,6 +399,7 @@ struct TransportStates {
         const bool physical = quality.photometric, pages = quality.shadowPages != 0,
                    sky = quality.atmosphere != nullptr;
         const UINT samples = quality.sceneSamples;
+        if (quality.photometric && quality.upscale && samples == 1) upscaleCameras = std::make_shared<UpscaleCameras>(ctx);
         const bool reflect = physical && !sky && !trace;
         mesh = transportSignature(*ctx.gpu.Get(), physical, pages, sky, quality.lobes, quality.ambientOcclusion || quality.lobes,
                                   &occlusionField, reflect, withClusters ? &clusterRoot : nullptr,
@@ -420,7 +427,9 @@ struct TransportStates {
             const auto file = dir / name;
             if (seen.rays && !std::filesystem::exists(file))
                 throw std::runtime_error("Quality::rayShadows needs " + name + ". Call engine_stage_ray_shadows for the target and build again");
-            return Shader(file);
+            Shader result(file);
+            if (upscaleCameras) upscaleCameras->source(result, file);
+            return result;
         };
         // Ambient occlusion has its own camera programs. The stock ones stay as they are.
         const std::string scene = std::string(quality.indirectSurfaces ? "indirect-" : "") +
@@ -461,10 +470,13 @@ struct TransportStates {
         std::optional<Shader> cut, few, recording;
         if (early) {
             cut.emplace(dir / "cut-depth-ps.dxil"), cutDepth.emplace();
+            if (upscaleCameras) upscaleCameras->source(*cut, dir / "cut-depth-ps.dxil");
             solidDepth.emplace();
             paged.emplace();
-            if (const auto file = dir / seen.name(ordinary + passName + "-ps.dxil", true); std::filesystem::exists(file))
+            if (const auto file = dir / seen.name(ordinary + passName + "-ps.dxil", true); std::filesystem::exists(file)) {
                 few.emplace(file), bare.emplace();
+                if (upscaleCameras) upscaleCameras->source(*few, file);
+            }
             if (const auto file = dir / detail::CameraVariant{seen.air}.name("surface-ps.dxil"); quality.screenReflections && std::filesystem::exists(file))
                 recording.emplace(file), records.emplace();
         }
@@ -498,6 +510,14 @@ struct TransportStates {
                     bare->shaded[side] = build(ctx, shade);
                     shade.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
                     bare->opaque[side] = build(ctx, shade);
+                    if (upscaleCameras) {
+                        upscaleCameras->fallback(bare->opaque[side], paged->opaque[side]);
+                        upscaleCameras->fallback(bare->shaded[side], paged->shaded[side]);
+                        if (withClusters) {
+                            upscaleCameras->fallback(clustered.at(bare->opaque[side].Get()), clustered.at(paged->opaque[side].Get()));
+                            upscaleCameras->fallback(clustered.at(bare->shaded[side].Get()), clustered.at(paged->shaded[side].Get()));
+                        }
+                    }
                 }
                 if (recording) {
                     shade.PS = recording->code();
@@ -516,7 +536,7 @@ struct TransportStates {
                 auto& hdr = support.BlendState.RenderTarget[0];
                 hdr.SrcBlend = D3D12_BLEND_SRC_ALPHA;
                 hdr.DestBlend = hdr.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
-                if (samples == 1 && quality.temporalScale != TemporalScale::off) {
+                if (samples == 1 && (quality.temporalScale != TemporalScale::off || quality.upscale)) {
                     auto& velocity = support.BlendState.RenderTarget[1];
                     velocity = hdr;
                     velocity.SrcBlend = D3D12_BLEND_ONE;
@@ -614,8 +634,10 @@ struct TransportStates {
                 host.layers.emplace();
             // engine_stage_material builds it for a shader that leaves discarding to the cutoff.
             std::optional<Shader> holes;
-            if (const auto file = dir / (detail::materialProgram(name, "cut-depth") + ".dxil"); std::filesystem::exists(file))
+            if (const auto file = dir / (detail::materialProgram(name, "cut-depth") + ".dxil"); std::filesystem::exists(file)) {
                 holes.emplace(file), host.cutDepth.emplace(), host.solidDepth.emplace();
+                if (upscaleCameras) upscaleCameras->source(*holes, file);
+            }
             std::optional<Shader> brief; // Needs a build that staged it. Else the whole program records the surface.
             if (const auto file = dir / detail::CameraVariant{seen.air}.name(detail::materialProgram(name, "surface") + ".dxil");
                 quality.screenReflections && pages && std::filesystem::exists(file))
@@ -781,7 +803,7 @@ struct TransportStates {
         const size_t parameters = field ? 4 : (textures ? 3 : 2);
         std::vector<D3D12_ROOT_PARAMETER> chosen(params.begin(), params.begin() + parameters);
         std::string prefix;
-        if (quality.temporalScale != TemporalScale::off) {
+        if (quality.temporalScale != TemporalScale::off || (quality.photometric && quality.upscale)) {
             historyState = UINT(chosen.size());
             chosen.push_back(descriptor(D3D12_ROOT_PARAMETER_TYPE_SRV, 5));
             chosen.push_back(descriptor(D3D12_ROOT_PARAMETER_TYPE_UAV, 2));
@@ -868,12 +890,18 @@ struct Pipeline::Impl {
     struct WindowImages {
         d3d12::Resource depth;
         std::array<d3d12::Resource, d3d12::COUNT - d3d12::HDR> color;
+        UINT64 stockColorBytes = 0;
     };
     // Keep the display, scene and flight slots common. Each prepared profile
     // has a disjoint descriptor range, even when it shares some images.
     struct Raster {
         RasterProfile profile;
         d3d12::TransportStates states;
+        struct Deferred {
+            Quality quality;
+            bool thin;
+        };
+        std::optional<Deferred> deferred; // Optional upscaling spare: compile only on its first selection.
         WindowImages window;
         std::array<d3d12::Resource, d3d12::HDR> light;
         d3d12::Resource lightDepth;
@@ -1043,7 +1071,7 @@ struct Pipeline::Impl {
     d3d12::FogPass fog;
     d3d12::VolumePass volumes; // Quality::volumes.
     detail::VolumeFrame smoke; // What it does for the view being recorded.
-    d3d12::SkyPass sky; // Quality::sky.
+    d3d12::SkyPass sky, atmosphereSky; // Quality::sky and optional FSR atmosphere sky.
     d3d12::OpenSkyPass openSky; // Quality::openSky.
     d3d12::WeatherPass falling; // Quality::weather.
     std::array<glm::vec3, 4> skyAround{}; // Light from all around in Quality::environment, for drops.
@@ -1055,6 +1083,33 @@ struct Pipeline::Impl {
     };
     WindowReflection windowReflection; // Empty while the profile has no reflections.
     bool mirrors = false, temporalMirror = false;
+    bool upscalePrepared = false; // Optional history allocations may be refused without losing the frame.
+    std::optional<Upscale> rasterRequest;
+    UpscaleReason rasterReason = UpscaleReason::none;
+    std::string rasterFault;
+    struct UpscaleView {
+        struct Foreground {
+            d3d12::Descriptors table;
+            d3d12::Resource color, motion, sharp;
+            UINT64 lastUse = 0;
+        };
+        std::unique_ptr<d3d12::UpscalePart> part;
+        std::unique_ptr<Foreground> foreground;
+        UpscaleSupport support;
+        std::optional<Upscale> request;
+        upscaling::Extent supportSize{};
+        bool supportSnapshot = false;
+        UpscaleReason refused = UpscaleReason::none, stockReason = UpscaleReason::none;
+        std::string fault, stockFault;
+        d3d12::Resource inputColor, inputReflection;
+        ID3D12Resource* reflectionHistory = nullptr; // Borrowed from part; descriptors change only after viewFence.
+        bool stockOnly = false;
+        float gain = 1;
+        std::array<float, 2> jitter{};
+        double seconds = 0;
+    };
+    std::shared_ptr<const d3d12::UpscaleShared> upscaleShared;
+    std::vector<UpscaleView> upscales; // Window, then target generation's slots.
     UINT reflectBase = 0;
     Output request;
     OutputState state;
@@ -1113,6 +1168,8 @@ struct Pipeline::Impl {
                 timer.create(context);
 #endif
         reverse = quality.reversedDepth;
+        upscalePrepared = quality.photometric && quality.upscale.has_value();
+        readableDepth |= upscalePrepared;
         profile = {quality.temporalScale, quality.temporalHistory, quality.screenReflections};
         primary.profile = {quality.sceneSamples, quality.shadowResolution};
         detail::checkBaked(scene, quality.bakedLight);
@@ -1151,7 +1208,7 @@ struct Pipeline::Impl {
             hiding.create(context, config.shaderDirectory);
         if (picks.ready() || hiding.ready()) {
             farthest.create(context, config.shaderDirectory,
-                            quality.sceneSamples == 4 || (quality.alternateRaster && quality.alternateRaster->sceneSamples == 4));
+                            quality.sceneSamples == 4 || (!quality.upscale && quality.alternateRaster && quality.alternateRaster->sceneSamples == 4));
             readableDepth = true;
         }
         primary.states.create(context, config.shaderDirectory, trace, quality, hasThin, clusterStore.has_value());
@@ -1176,7 +1233,7 @@ struct Pipeline::Impl {
             firstMaterial += 2;
             mirrors = !quality.reflectionPlanes.empty() &&
                       quality.reflectionTechnique == ReflectionTechnique::automatic;
-            temporalMirror = mirrors && quality.temporalScale != TemporalScale::off;
+            temporalMirror = mirrors && (quality.temporalScale != TemporalScale::off || (quality.photometric && quality.upscale.has_value()));
             reflect.create(context, config.shaderDirectory, OutputPass::SLOTS, quality.sceneSamples, mirrors,
                            temporalMirror, quality.weather);
         }
@@ -1216,7 +1273,10 @@ struct Pipeline::Impl {
                 other.sceneSamples = alternate->profile.sceneSamples;
                 other.shadowResolution = alternate->profile.shadowResolution;
                 other.alternateRaster.reset();
-                alternate->states.create(context, config.shaderDirectory, false, other, hasThin, clusterStore.has_value());
+                if (quality.upscale)
+                    alternate->deferred = Raster::Deferred{std::move(other), hasThin};
+                else
+                    alternate->states.create(context, config.shaderDirectory, false, other, hasThin, clusterStore.has_value());
             }
         }
         auto bindings = render::bindMaterials(scene);
@@ -1301,7 +1361,7 @@ struct Pipeline::Impl {
                 rayShadows.create(context, config.shaderDirectory);
                 readableDepth = true;
             }
-            if (quality.diffuseGrid && quality.temporalScale != TemporalScale::off)
+            if (quality.diffuseGrid && (quality.temporalScale != TemporalScale::off || quality.upscale))
                 (void)diffuse.prepare(context, shaderDirectory, airName, geometry, scene, skin.firstDraw(), DiffuseLight::shared);
         }
         if (quality.computeBend) {
@@ -1314,7 +1374,7 @@ struct Pipeline::Impl {
             if (quality.skinning->vertices()) // A setup that takes actors later may start empty.
                 (void)skin.bindPose();
             skins.create(context, config.shaderDirectory, *quality.skinning, scene,
-                         quality.temporalScale != TemporalScale::off);
+                         (quality.temporalScale != TemporalScale::off || (quality.photometric && quality.upscale)));
         }
         const UINT profiles = alternate ? 2 : 1;
         rtvs.create(*context.gpu.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
@@ -1523,7 +1583,7 @@ struct Pipeline::Impl {
             std::fprintf(stderr, "%s\n", e.what());
         }
     }
-    d3d12::Resource makeDepth(unsigned w, unsigned h, UINT samples, bool sceneDepth) {
+    d3d12::Resource makeDepth(unsigned w, unsigned h, UINT samples, bool sceneDepth, bool optional = false) {
         using namespace d3d12;
         D3D12_CLEAR_VALUE clear{};
         clear.Format = DEPTH_FORMAT;
@@ -1532,15 +1592,19 @@ struct Pipeline::Impl {
         desc.SampleDesc.Count = samples;
         if (sceneDepth && readableDepth)
             desc.Format = DXGI_FORMAT_R32_TYPELESS;
-        return context.create(desc, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_HEAP_TYPE_DEFAULT, L"Depth", &clear);
+        return optional
+            ? context.tryCreate(desc, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_HEAP_TYPE_DEFAULT, L"Upscale raster depth", &clear)
+            : context.create(desc, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_HEAP_TYPE_DEFAULT, L"Depth", &clear);
     }
-    d3d12::Resource makeColor(unsigned w, unsigned h, UINT samples) {
+    d3d12::Resource makeColor(unsigned w, unsigned h, UINT samples, bool optional = false) {
         using namespace d3d12;
         D3D12_CLEAR_VALUE clear{};
         clear.Format = HDR_FORMAT;
         auto desc = imageDesc(w, h, HDR_FORMAT, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
         desc.SampleDesc.Count = samples;
-        return context.create(desc, READ, D3D12_HEAP_TYPE_DEFAULT, L"Lighting and history", &clear);
+        return optional
+            ? context.tryCreate(desc, READ, D3D12_HEAP_TYPE_DEFAULT, L"Upscale raster lighting and history", &clear)
+            : context.create(desc, READ, D3D12_HEAP_TYPE_DEFAULT, L"Lighting and history", &clear);
     }
     void colorViews(const Raster& set, UINT index) {
         auto* image = surface(set, index, nullptr).Get();
@@ -1566,15 +1630,29 @@ struct Pipeline::Impl {
     }
     void postViews(const Raster& set, const d3d12::Descriptors& table, d3d12::TargetView* offscreen = nullptr) {
         using namespace d3d12;
+        if (!offscreen && !set.window.depth)
+            return; // A lazy inactive profile has no image descriptors to recreate after a scene edit.
         if (colour)
             for (UINT i = 0; i < 2; ++i) // A render target has one depth for both rasters.
                 if (offscreen || i == (&set == &primary ? 0u : 1u))
                     colour->depthView(context, table, offscreen ? offscreen->images[TargetView::DEPTH].Get() : set.window.depth.Get(), i);
+        ID3D12Resource* sharp = nullptr;
+        if (!surface(set, HISTORY0, offscreen))
+            for (const auto& view : upscales)
+                if (view.inputColor.Get() == surface(set, HDR, offscreen).Get() && view.part) {
+                    sharp = view.part->result();
+                    break;
+                }
         for (UINT i = 0; i < 2; ++i) {
             const UINT fields[] = {HDR, MOTION, HISTORY0 + 1 - i};
-            for (UINT slot = 0; slot < 3; ++slot)
-                context.gpu->CreateShaderResourceView(surface(set, fields[slot], offscreen).Get(), nullptr,
+            for (UINT slot = 0; slot < 3; ++slot) {
+                auto* image = slot == 2 && sharp ? sharp : surface(set, fields[slot], offscreen).Get();
+                D3D12_SHADER_RESOURCE_VIEW_DESC none{};
+                none.Format = HDR_FORMAT; none.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+                none.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING; none.Texture2D.MipLevels = 1;
+                context.gpu->CreateShaderResourceView(image, image ? nullptr : &none,
                                                       table.cpu(set.srv + POST_INPUTS + 3 * i + slot));
+            }
         }
         if (auto* image = offscreen ? offscreen->reflection.Get() : windowReflection.result.Get(); reflectBase && image) {
             context.gpu->CreateShaderResourceView(image, nullptr, table.cpu(reflectBase));
@@ -1739,7 +1817,7 @@ struct Pipeline::Impl {
     }
     std::optional<UINT64> localHeadroom() const noexcept {
         DXGI_QUERY_VIDEO_MEMORY_INFO info{};
-        if (FAILED(context.adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info)))
+        if (FAILED(context.adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info)) || !info.Budget)
             return std::nullopt;
         return info.Budget - std::min(info.CurrentUsage, info.Budget);
     }
@@ -1764,16 +1842,27 @@ struct Pipeline::Impl {
         if (size > budget)
             return pair;
         charge = size;
-        pair = historyPair(bytes);
+        pair = historyPair(bytes, upscalePrepared);
+        if (!pair.bytes) {
+            charge = 0;
+            return pair;
+        }
         pair.enhanced = bytes == UINT64(w) * h * 40;
         return pair;
     }
-    d3d12::TemporalPair historyPair(UINT64 bytes) const {
+    d3d12::TemporalPair historyPair(UINT64 bytes, bool optional = false) const {
         d3d12::TemporalPair pair;
         pair.bytes = bytes * 2;
-        for (auto& buffer : pair.data)
-            buffer = context.buffer(bytes, D3D12_RESOURCE_STATE_COMMON, D3D12_HEAP_TYPE_DEFAULT, L"Temporal detail",
-                                    D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        for (auto& buffer : pair.data) {
+            buffer = optional
+                ? context.tryBuffer(bytes, D3D12_RESOURCE_STATE_COMMON, D3D12_HEAP_TYPE_DEFAULT, L"Temporal detail",
+                                    D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)
+                : context.buffer(bytes, D3D12_RESOURCE_STATE_COMMON, D3D12_HEAP_TYPE_DEFAULT, L"Temporal detail",
+                                 D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+            if (!buffer) return {}; // Release a partly prepared pair; the caller records no charge.
+        }
+        const auto desc = pair.data[0]->GetDesc();
+        pair.allocationBytes = 2 * context.gpu->GetResourceAllocationInfo(0, 1, &desc).SizeInBytes;
         return pair;
     }
     WindowReflection reflectWindow(unsigned w, unsigned h) {
@@ -1790,18 +1879,35 @@ struct Pipeline::Impl {
                                 localHeadroom().value_or(targetMemoryLimit), temporalMirror);
         return next;
     }
+    // At a view's edit boundary, after its preceding submission has finished.
+    // Both previous slots alias sharp for SR: tracing finishes before encode
+    // overwrites it. Restoring stock history reinstalls the ordinary pair.
+    void reflectionViews(unsigned slot, unsigned w, unsigned h, ID3D12Resource* sharp = nullptr) {
+        using namespace d3d12;
+        if (!profile.screenReflections)
+            return;
+        auto* const target = slot ? &views->targets.at(slot - 1) : nullptr;
+        const auto& owner = lazyRaster() ? *raster : primary;
+        auto* history0 = sharp ? sharp : surface(owner, HISTORY0, target).Get();
+        auto* history1 = sharp ? sharp : surface(owner, HISTORY1, target).Get();
+        const auto& pyramid = target ? target->pyramid : windowReflection.pyramid;
+        const auto& range = target ? target->depthRange : windowReflection.range;
+        const auto& result = target ? target->reflection : windowReflection.result;
+        if (!history0 || !history1 || !pyramid || !range || !result)
+            return;
+        reflect.views(context, slot, *history0, *history1, *pyramid.Get(), *range.Get(),
+                      *surface(owner, HDR, target).Get(), *surface(owner, MOTION, target).Get(), *result.Get(),
+                      target ? target->mirror : windowReflection.mirror, w, h);
+    }
     // Call with the queue drained.
     void adoptReflection(WindowReflection&& next, unsigned w, unsigned h) {
-        using namespace d3d12;
         windowReflection = std::move(next);
-        const auto& r = windowReflection;
-        if (r.result)
-            reflect.views(context, 0, *primary.window.color[HISTORY0 - HDR].Get(),
-                          *primary.window.color[HISTORY1 - HDR].Get(), *r.pyramid.Get(), *r.range.Get(),
-                          *primary.window.color[0].Get(), *primary.window.color[1].Get(), *r.result.Get(), r.mirror, w, h);
+        reflectionViews(0, w, h);
     }
     // Give prospective targets what the view profile keeps. imageBytes holds the images' charge.
-    void furnish(std::vector<d3d12::TargetView>& next) {
+    // A profile edit passes which existing views still keep stock colour history;
+    // an absent pair also defers detail storage until the off/fallback path asks.
+    void furnish(std::vector<d3d12::TargetView>& next, std::span<const uint8_t> stock = {}) {
         using namespace d3d12;
         if (profile.screenReflections)
             for (auto& view : next) {
@@ -1818,10 +1924,13 @@ struct Pipeline::Impl {
         // the remaining cap and current headroom, before considering larger histories.
         remaining = std::min(remaining, localHeadroom().value_or(remaining));
         if (profile.temporalScale != TemporalScale::off) {
+            const auto keepsStock = [&](std::size_t i) { return stock.empty() || stock[i] != 0; };
             UINT64 pending = 0;
-            for (const auto& view : next)
-                pending += minimumHistory(view.shape.width, view.shape.height);
-            for (auto& view : next) {
+            for (std::size_t i = 0; i != next.size(); ++i)
+                if (keepsStock(i)) pending += minimumHistory(next[i].shape.width, next[i].shape.height);
+            for (std::size_t i = 0; i != next.size(); ++i) {
+                if (!keepsStock(i)) continue;
+                auto& view = next[i];
                 pending -= minimumHistory(view.shape.width, view.shape.height);
                 UINT64 charge = 0;
                 view.temporal = prepareHistory(view.shape.width, view.shape.height,
@@ -1844,11 +1953,8 @@ struct Pipeline::Impl {
         if (!views || !profile.screenReflections)
             return;
         for (UINT i = 0; i < views->targets.size(); ++i) {
-            auto& t = views->targets[i];
-            reflect.views(context, 1 + i, *t.images[TargetView::HISTORY0].Get(),
-                          *t.images[TargetView::HISTORY1].Get(), *t.pyramid.Get(), *t.depthRange.Get(),
-                          *t.images[TargetView::HDR].Get(), *t.images[TargetView::MOTION].Get(),
-                          *t.reflection.Get(), t.mirror, t.shape.width, t.shape.height);
+            const auto& t = views->targets[i];
+            reflectionViews(1 + i, t.shape.width, t.shape.height);
         }
     }
     // Replace what `next` keeps differently. The images and pictures of every view stay. Everything
@@ -1859,7 +1965,11 @@ struct Pipeline::Impl {
         const auto old = std::exchange(profile, next);
         try {
             UINT64 charge = 0;
-            auto history = prepareHistory(width, height, UINT64(256) << 20, charge);
+            // Save the new profile while SR owns this view. Do not silently
+            // reconstruct stock histories that releaseStock() deliberately freed.
+            TemporalPair history;
+            if (!upscalePrepared || (stockImage(0, 0) && stockImage(0, 1)))
+                history = prepareHistory(width, height, UINT64(256) << 20, charge);
             auto reflection = reflectWindow(width, height);
             std::vector<TargetView> parts;
             if (views) {
@@ -1869,18 +1979,30 @@ struct Pipeline::Impl {
                 const auto bytes =
                     checkTargetMemory(context, shapes, primary.profile.sceneSamples, profile.screenReflections);
                 parts.resize(shapes.size());
+                std::vector<uint8_t> stock;
+                if (upscalePrepared) stock.resize(shapes.size());
                 for (size_t i = 0; i < parts.size(); ++i) {
                     parts[i].shape = shapes[i];
                     parts[i].imageBytes = bytes[i];
+                    if (upscalePrepared) {
+                        const auto& images = views->targets[i].images;
+                        stock[i] = images[TargetView::HISTORY0] && images[TargetView::HISTORY1];
+                        for (const UINT image : {TargetView::HISTORY0, TargetView::HISTORY1})
+                            if (!images[image]) {
+                                const auto desc = targetDesc(shapes[i], image, primary.profile.sceneSamples);
+                                const auto absent = context.gpu->GetResourceAllocationInfo(0, 1, &desc).SizeInBytes;
+                                parts[i].imageBytes -= std::min(parts[i].imageBytes, absent);
+                            }
+                    }
                 }
-                furnish(parts);
+                furnish(parts, stock);
             }
             context.drain();
             temporal = std::move(history);
             adoptReflection(std::move(reflection), width, height);
-            postViews(primary, heap);
+            postViews(lazyRaster() ? *raster : primary, heap);
             if (sets && sets->budget.active())
-                postViews(primary, sets->budget.active()->heap);
+                postViews(lazyRaster() ? *raster : primary, sets->budget.active()->heap);
             for (size_t i = 0; i < parts.size(); ++i) {
                 auto& target = views->targets[i];
                 target.temporal = std::move(parts[i].temporal);
@@ -1898,11 +2020,194 @@ struct Pipeline::Impl {
         }
         context.diagnostics();
     }
-    void windowImages(WindowImages& next, unsigned w, unsigned h, UINT samples) {
+    bool lazyRaster() const {
+        return upscalePrepared && alternate && alternate->profile.sceneSamples != primary.profile.sceneSamples;
+    }
+    d3d12::Resource& stockImage(unsigned slot, unsigned index) {
+        return slot ? views->targets.at(slot - 1).images[d3d12::TargetView::HISTORY0 + index]
+                    : raster->window.color[d3d12::HISTORY0 - d3d12::HDR + index];
+    }
+    d3d12::TemporalPair& stockDetail(unsigned slot) {
+        return slot ? views->targets.at(slot - 1).temporal : temporal;
+    }
+    UINT64& stockColorBytes(unsigned slot) {
+        return slot ? views->targets.at(slot - 1).stockColorBytes : raster->window.stockColorBytes;
+    }
+    UINT64 stockBytes(unsigned slot) {
+        return stockColorBytes(slot) + stockDetail(slot).allocationBytes;
+    }
+    UINT64 viewFence(unsigned slot) const {
+        UINT64 serial = 0;
+        if (slot) {
+            for (const auto& flight : views->targets.at(slot - 1).flights) serial = std::max(serial, flight.slot.serial);
+        } else for (const auto& flight : slots) serial = std::max(serial, flight.serial);
+        return serial;
+    }
+    // At an edit boundary only. Do not overwrite descriptors or release a view
+    // still referenced by a submitted list. The display keeps its last picture
+    // while the fence advances; this does not wait on the device.
+    bool releaseStock(unsigned slot) {
+        if (!stockBytes(slot)) return true;
+        if (!context.finished(viewFence(slot))) return false;
+        const auto old = stockBytes(slot);
+        stockImage(slot, 0).Reset(); stockImage(slot, 1).Reset(); stockDetail(slot) = {};
+        stockColorBytes(slot) = 0;
+        if (!slot && alternate && alternate->profile.sceneSamples == primary.profile.sceneSamples) {
+            // A shadow-only alternate borrows these same two images.
+            auto& spare = raster == &primary ? *alternate : primary;
+            for (unsigned i = 0; i != 2; ++i) spare.window.color[d3d12::HISTORY0 - d3d12::HDR + i].Reset();
+            spare.window.stockColorBytes = 0;
+        }
+        if (slot) {
+            auto& target = views->targets.at(slot - 1);
+            target.imageBytes -= std::min(target.imageBytes, old);
+        }
+        return true;
+    }
+    bool restoreStock(unsigned slot, UpscaleView& view, upscaling::Extent size, bool detailNeeded, UINT64 budget) {
         using namespace d3d12;
-        next.depth = makeDepth(w, h, samples, true);
-        for (UINT i = HDR; i < COUNT; ++i)
-            next.color[i - HDR] = makeColor(w, h, i == HDR || i == MOTION ? samples : 1);
+        if (stockImage(slot, 0) && stockImage(slot, 1) && (!detailNeeded || stockDetail(slot).bytes)) return true;
+        if (view.stockReason != UpscaleReason::none && view.stockReason != UpscaleReason::notPrepared) return false;
+        if (!context.finished(viewFence(slot))) { view.stockReason = UpscaleReason::notPrepared; return false; }
+        std::array<Resource, 2> next;
+        TemporalPair pair;
+        UINT64 charge = 0;
+        auto desc = imageDesc(size.width, size.height, HDR_FORMAT, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
+        const auto one = context.gpu->GetResourceAllocationInfo(0, 1, &desc).SizeInBytes;
+        const bool colors = !stockImage(slot, 0) || !stockImage(slot, 1);
+        if (colors) charge = 2 * one;
+        const bool fields = detailNeeded && !stockDetail(slot).bytes;
+        const auto bytes = fields ? detail::temporalBytes(profile.temporalHistory, size.width, size.height,
+            UINT64(1) << 27, std::min(UINT64(256) << 20, budget - std::min(budget, charge))) : 0;
+        if (fields && !bytes) {
+            view.stockReason = UpscaleReason::memoryBudget;
+            view.stockFault = upscaling::budgetDetail("Upscale fallback history", charge + UINT64(size.width) * size.height * 16, budget);
+            return false;
+        }
+        if (fields) {
+            const auto buffer = bufferDesc(bytes, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+            charge += 2 * context.gpu->GetResourceAllocationInfo(0, 1, &buffer).SizeInBytes;
+        }
+        if (charge > budget) {
+            view.stockReason = UpscaleReason::memoryBudget;
+            view.stockFault = upscaling::budgetDetail("Upscale fallback history", charge, budget);
+            return false;
+        }
+        D3D12_CLEAR_VALUE clear{}; clear.Format = HDR_FORMAT;
+        if (colors) for (auto& image : next) {
+            image = context.tryCreate(desc, READ, D3D12_HEAP_TYPE_DEFAULT, L"Upscale fallback history", &clear);
+            if (!image) {
+                view.stockReason = UpscaleReason::memoryRefused;
+                view.stockFault = "The graphics card refused an Upscale fallback history image";
+                return false; // Both candidate images die; no size or descriptor was published.
+            }
+        }
+        if (fields) {
+            pair = historyPair(bytes, true);
+            pair.enhanced = bytes == UINT64(size.width) * size.height * 40;
+            if (!pair.bytes) {
+                view.stockReason = UpscaleReason::memoryRefused;
+                view.stockFault = "The graphics card refused Temporal detail for the upscale fallback";
+                return false;
+            }
+        }
+        if (colors) {
+            for (unsigned i = 0; i != 2; ++i) stockImage(slot, i) = std::move(next[i]);
+            stockColorBytes(slot) = 2 * one;
+        }
+        if (fields) stockDetail(slot) = std::move(pair);
+        if (slot) {
+            auto& target = views->targets.at(slot - 1);
+            target.imageBytes += charge;
+            for (unsigned i = 0; i != 2; ++i)
+                context.gpu->CreateRenderTargetView(stockImage(slot, i).Get(), nullptr, target.rtvs.cpu(TargetView::HISTORY0 + i));
+            postViews(primary, target.heap, &target);
+        } else {
+            for (unsigned i = 0; i != 2; ++i) colorViews(*raster, HISTORY0 + i);
+            if (alternate && alternate->profile.sceneSamples == primary.profile.sceneSamples) {
+                auto& spare = raster == &primary ? *alternate : primary;
+                for (unsigned i = 0; i != 2; ++i) {
+                    spare.window.color[HISTORY0 - HDR + i] = stockImage(0, i);
+                    colorViews(spare, HISTORY0 + i);
+                }
+                spare.window.stockColorBytes = stockColorBytes(0);
+            }
+            postViews(*raster, heap);
+            if (sets && sets->budget.active()) postViews(*raster, sets->budget.active()->heap);
+        }
+        reflectionViews(slot, size.width, size.height);
+        view.stockReason = UpscaleReason::none; view.stockFault.clear();
+        return true;
+    }
+    bool windowImages(WindowImages& next, unsigned w, unsigned h, UINT samples, bool optional = false) {
+        using namespace d3d12;
+        next.stockColorBytes = 0;
+        next.depth = makeDepth(w, h, samples, true, optional);
+        if (!next.depth) {
+            if (optional) rasterFault = "The graphics card refused Upscale raster depth; the previous picture is retained";
+            return false;
+        }
+        for (UINT i = HDR; i < COUNT; ++i) {
+            next.color[i - HDR] = makeColor(w, h, i == HDR || i == MOTION ? samples : 1, optional);
+            if (!next.color[i - HDR]) {
+                if (optional) rasterFault = "The graphics card refused Upscale raster lighting and history; the previous picture is retained";
+                return false;
+            }
+        }
+        const auto history = next.color[HISTORY0 - HDR]->GetDesc();
+        next.stockColorBytes = 2 * context.gpu->GetResourceAllocationInfo(0, 1, &history).SizeInBytes;
+        return true;
+    }
+    // Called between frames. Descriptors change only after every old user has
+    // finished; until the candidate succeeds, the selected profile stays intact.
+    bool switchRaster() {
+        auto* next = raster == &primary ? alternate.get() : &primary;
+        if (!next)
+            return false;
+        if (lazyRaster()) {
+            if (rasterReason != UpscaleReason::none && rasterReason != UpscaleReason::notPrepared)
+                return false;
+            // Only direct window submissions read these attachments. Targets
+            // own their images and must not postpone a window-only switch.
+            if (!context.finished(viewFence(0))) {
+                rasterReason = UpscaleReason::notPrepared;
+                rasterFault = "Waiting for the previous view before replacing raster images";
+                return false;
+            }
+            try {
+                WindowImages images;
+                if (!windowImages(images, width, height, next->profile.sceneSamples, true)) {
+                    rasterReason = UpscaleReason::memoryRefused;
+                    return false;
+                }
+                if (next->deferred) {
+                    d3d12::TransportStates states;
+                    const auto& deferred = *next->deferred;
+                    states.create(context, shaderDirectory, false, deferred.quality, deferred.thin, clusterStore.has_value());
+                    next->states = std::move(states);
+                    next->deferred.reset();
+                }
+                if (farthest.ready())
+                    farthest.prepareSamples(context, shaderDirectory, next->profile.sceneSamples);
+                context.diagnostics();
+                next->window = std::move(images);
+                windowViews(*next);
+                raster->window = {};
+            } catch (const DeviceLost&) { throw; }
+              catch (const std::bad_alloc&) {
+                rasterReason = UpscaleReason::memoryRefused;
+                rasterFault = "The requested raster profile could not allocate its programs";
+                return false;
+            } catch (const std::exception& e) {
+                rasterReason = UpscaleReason::evaluationFailed;
+                rasterFault = e.what();
+                return false;
+            }
+        }
+        raster = next;
+        rasterReason = UpscaleReason::none; rasterFault.clear();
+        write = 0;
+        return true;
     }
     // Grow the shared transmission copy to cover a view. Drains the queue only when it grows.
     void growColour(unsigned w, unsigned h) {
@@ -1932,7 +2237,10 @@ struct Pipeline::Impl {
         // On the dual path, fail a target allocation before touching either
         // live profile. A shadow-only change can share the window images.
         WindowImages first, second;
-        if (alternate) {
+        if (lazyRaster()) {
+            checkExtent(w, h);
+            windowImages(first, w, h, raster->profile.sceneSamples);
+        } else if (alternate) {
             checkExtent(w, h);
             windowImages(first, w, h, primary.profile.sceneSamples);
             if (alternate->profile.sceneSamples == primary.profile.sceneSamples)
@@ -1951,7 +2259,11 @@ struct Pipeline::Impl {
         display.resize(context, rtvs, w, h, &hint);
         temporal = std::move(history);
         rendered = false;
-        if (alternate) {
+        if (lazyRaster()) {
+            primary.window = {};
+            alternate->window = {};
+            raster->window = std::move(first);
+        } else if (alternate) {
             primary.window = std::move(first);
             alternate->window = std::move(second);
             windowViews(*alternate);
@@ -1962,7 +2274,7 @@ struct Pipeline::Impl {
             windowReflection = {}; // Make room first, as for the images above.
             adoptReflection(reflectWindow(w, h), w, h);
         }
-        windowViews(primary);
+        windowViews(lazyRaster() ? *raster : primary);
         growColour(w, h);
         scatter.release(0); // It also reads the old motion image.
         // Display::resize drained the queue before releasing the old targets.
@@ -2188,7 +2500,8 @@ struct Pipeline::Impl {
         if (!views || packet.target >= views->targets.size())
             throw std::invalid_argument("Render target out of range");
         auto& target = views->targets[packet.target];
-        const auto expected = detail::temporalViewport(packet.temporal.scale, target.shape.width, target.shape.height);
+        const auto expected = detail::targetViewport(packet.temporal.scale, target.shape.width, target.shape.height,
+                                                     packet.upscalePrepared, packet.upscale);
         if (packet.view.screen.x != float(expected.width) || packet.view.screen.y != float(expected.height))
             throw std::invalid_argument("Prepare the view at its render target size");
         const auto lightBytes = packet.lightWords.size_bytes();
@@ -2243,6 +2556,8 @@ struct Pipeline::Impl {
         detail::OutputTrack::View exposure; // As it was before this frame.
         UINT flight = 0;                    // Which of the frames of the view.
         d3d12::List* list = nullptr;        // Once it is open.
+        d3d12::UpscalePart* upscale = nullptr;
+        d3d12::UpscalePart::Ticket upscaleTicket{};
         bool opened = false;                // The sky has planned it.
         bool sent = false;
         ~Unsent() {
@@ -2254,6 +2569,9 @@ struct Pipeline::Impl {
     // same, and buffers fall back to COMMON. Painted pictures, skin, clusters, histories of the picture and the field
     // wait for the submission. Pipeline::run starts the view, its shadow pages, the gas and the bounce light again.
     void giveUp(const Unsent& frame) noexcept {
+        if (frame.upscaleTicket.value) {
+            try { frame.upscale->discarded(frame.upscaleTicket); } catch (...) {}
+        }
         if (frame.list)
             (void)frame.list->Close(); // An open list keeps its allocator, so no frame could begin again.
         try {
@@ -2315,10 +2633,20 @@ struct Pipeline::Impl {
         const bool raining = falling.ready() && packet.weather.drops.count > 0;
         const bool linear = mapping.ready() && (raining || automatic || (!offscreen && hdrActive) || pyramid || defocused || detail::sharpens(effects.finish));
         const UINT outputSlot = offscreen ? 1 + packet.target : 0;
+        auto* const upscale = packet.upscalePrepared && outputSlot < upscales.size() ? &upscales[outputSlot] : nullptr;
+        auto* const upPart = upscale ? upscale->part.get() : nullptr;
+        const bool fsr = upPart && packet.upscale.active == UpscaleActive::fsr31;
+        const bool spatial = upPart && !upscale->stockOnly &&
+            packet.upscale.active == UpscaleActive::single && upPart->status().spatialReady;
+        if (states.upscaleCameras) {
+            states.upscaleCameras->begin(fsr);
+            if (fsr && states.upscaleCameras->waiting()) return false;
+        }
         Lighting exposed = lights;
         D3D12_CPU_DESCRIPTOR_HANDLE linearTarget{};
         float historyScale = 1;
         Unsent unsent{*this, outputSlot, track.views[outputSlot]};
+        unsent.upscale = upPart;
         if (mapping.ready()) {
             // Every frame of the view, so the history scale stays current across paths. The reading
             // this frame stores must be here, so scripted runs repeat their pixels.
@@ -2337,7 +2665,7 @@ struct Pipeline::Impl {
             mapping.prepareBloom(context, outputSlot);
         if (defocused)
             focus.prepare(context, outputSlot, historyWrite, mapping.image(outputSlot),
-                          *surface(*raster, HISTORY0 + historyWrite, offscreen).Get(), viewWidth, viewHeight);
+                          fsr ? *upPart->result() : *surface(*raster, HISTORY0 + historyWrite, offscreen).Get(), viewWidth, viewHeight);
         if (packet.outline.active()) {
             outlines.reserve(context, packet.outline.area, {viewWidth, viewHeight}, largestView());
             if (!offscreen && hdrActive)
@@ -2346,6 +2674,10 @@ struct Pipeline::Impl {
         if (packet.debug.active() && !offscreen && hdrActive)
             debugShapes.enableHdr(context);
         auto frame = detail::constants(packet, exposed, effects, resolution, skin.firstDraw());
+        if (fsr) {
+            frame.spare[0].x = packet.upscaleDetailBias;
+            frame.spare[0].y = 1;
+        }
         if (defocused)
             frame.optics.y = 0; // The resolve then draws the motion streaks alone.
         frame.temporal.x = std::min(frame.temporal.x, packet.memory);
@@ -2543,6 +2875,8 @@ struct Pipeline::Impl {
         }
         const bool reflecting = reflect.ready() && profile.screenReflections && effects.reflections > 0 &&
                                 effects.measurement != Measurement::illuminance && !effects.finish.inspectsSurface();
+        const bool reflectionCut = packet.effectCut || (fsr && packet.view.reset);
+        const bool reflectionHistoryValid = reflecting && reflect.source(outputSlot).usable(reflectionCut, {viewWidth, viewHeight});
         if (reflecting)
             detail::enableReflections(frame, effects.screenReflections, packet.mirror.moving);
         const auto technique = packet.diffuseOffset
@@ -2587,10 +2921,24 @@ struct Pipeline::Impl {
             seen = farthest.begin(outputSlot, reverse, frame.vp, packet.view.reset);
         if (culling)
             hiding.begin(outputSlot, packet.hidden, frame.vp, pixels, reverse, seen, farthest.address(outputSlot));
-        auto& list = separateResolve ? slot.begin(context, std::array{frame, post()}, packet.instances)
+        const bool upscaleForeground = fsr && widths;
+        bool foregroundDrawn = false;
+        const auto foreground = [&] {
+            auto foregroundFrame = frame;
+            // Only this output-sized draw uses the thin shader's private coverage packing.
+            foregroundFrame.finishBloom.w += 4.f;
+            foregroundFrame.reserved[2].z = float(viewWidth);
+            foregroundFrame.reserved[2].w = float(viewHeight);
+            foregroundFrame.reserved[3].w = !thin.radialCoverage && !effects.continuousLighting ? -1.f : -2.f;
+            foregroundFrame.spare[0].x = 0;
+            return foregroundFrame;
+        };
+        auto& list = upscaleForeground ? slot.begin(context, std::array{frame, post(), foreground()}, packet.instances)
+                     : separateResolve ? slot.begin(context, std::array{frame, post()}, packet.instances)
                                      : slot.begin(context, frame, packet.instances);
         unsent.list = &list;
         PassTimer::Submission timed(timing, context); // After the wait for this slot, so that its times are there.
+        if (fsr) upPart->beginMasks(list);
         if (offscreen)
             views->failed = true; // Cleared once this view is submitted.
         if (pictures)
@@ -2606,8 +2954,11 @@ struct Pipeline::Impl {
         if (!transfer)
             timer.mark(list, StudioTimestamps::FRAME_START);
 #endif
-        if (opened)
+        if (opened) {
             openSky.encode(context, list, &slot);
+            if (fsr && !upPart->prepareClouds(openSky.cloudInputs()))
+                return false;
+        }
         if (localData) {
             auto& stage = lightStage;
             const auto bytes = lightBytes;
@@ -2722,7 +3073,7 @@ struct Pipeline::Impl {
         }
         const auto base = slot.upload->GetGPUVirtualAddress();
         const auto resolveBase = base + (separateResolve ? sizeof(frame) : 0);
-        const auto instances = resolveBase + sizeof(frame);
+        const auto instances = upscaleForeground ? base + 3 * sizeof(frame) : resolveBase + sizeof(frame);
         if (picking || culling)
             farthest.open(list, outputSlot);
         geometry.counting = culling ? &packet.hidden : nullptr;
@@ -2801,7 +3152,9 @@ struct Pipeline::Impl {
                                   FrameStats::Pass* counts = nullptr, std::span<const render::Draw> ranges = {}) {
             const auto ordinary = [&](std::span<const unsigned> some) {
                 geometry.draw(list, maps, some, DRAW, MATERIAL,
-                              [&](unsigned, unsigned, unsigned side) { return Binding{pipelines[side].Get()}; }, counts, ranges);
+                              [&](unsigned, unsigned, unsigned side) {
+                                  return Binding{states.upscaleCameras ? states.upscaleCameras->pick(pipelines[side]) : pipelines[side].Get()};
+                              }, counts, ranges);
             };
             if (!standing.any())
                 return ordinary(ids);
@@ -2818,7 +3171,8 @@ struct Pipeline::Impl {
             list.IASetIndexBuffer(&triangles);
             for (const auto id : stand) {
                 const auto material = scene.draws[id].material;
-                list.SetPipelineState(states.clustered.at(pipelines[geometry.twoSided.at(material) ? 1 : 0].Get()).Get());
+                const auto& program = states.clustered.at(pipelines[geometry.twoSided.at(material) ? 1 : 0].Get());
+                list.SetPipelineState(states.upscaleCameras ? states.upscaleCameras->pick(program) : program.Get());
                 list.SetGraphicsRootDescriptorTable(MATERIAL, maps.gpu(geometry.materialOffset[material]));
                 picks.draw(list, standing.bin(id), unsigned(packet.picked.parts[clusters::PICTURE].bins.size()), standing.rounds);
             }
@@ -3019,12 +3373,14 @@ struct Pipeline::Impl {
             list.SetGraphicsRootSignature(states.mesh.Get());
             list.SetGraphicsRoot32BitConstants(DRAW, 2, std::array{0u, 0u}.data(), 1);
             list.SetGraphicsRootConstantBufferView(FRAME, base);
-            list.SetGraphicsRootShaderResourceView(INSTANCES, resolveBase + sizeof(frame));
+            list.SetGraphicsRootShaderResourceView(INSTANCES, instances);
             list.SetGraphicsRootShaderResourceView(LOCALS, localData->GetGPUVirtualAddress());
             list.SetGraphicsRootDescriptorTable(ATLAS, active.gpu(around));
             list.SetGraphicsRootDescriptorTable(SUN, active.gpu(raster->srv + NORMALS));
             if (states.occlusionField)
                 list.SetGraphicsRootShaderResourceView(states.occlusionField, cameraField);
+            if (atmosphere)
+                list.SetGraphicsRootDescriptorTable(ATMOSPHERE, active.gpu(firstMaterial - 1));
             if (colour)
                 list.SetGraphicsRootDescriptorTable(MAPS, active.gpu(colour->srv));
             if (states.reflectTable) {
@@ -3088,15 +3444,17 @@ struct Pipeline::Impl {
         }
         if (clear) // The far air brought its own heap.
             rebind();
-        const bool pictured = (opened || (sky.ready() && !packet.camera.orthographic())) &&
+        const bool pictured = (opened || ((sky.ready() || (fsr && atmosphereSky.ready())) && !packet.camera.orthographic())) &&
                               effects.measurement != Measurement::illuminance && !effects.finish.inspectsSurface();
         // `constants`: those of the view that the targets belong to.
         const auto drawSky = [&](D3D12_GPU_VIRTUAL_ADDRESS constants, bool mirrored) {
             if (opened) {
                 openSky.draw(context, list, constants, samples, reverse, mirrored);
                 rebind();
-            } else {
+            } else if (sky.ready()) {
                 sky.draw(list, active, MATERIAL, DRAW, reverse);
+            } else {
+                atmosphereSky.drawAtmosphere(list, DRAW, reverse);
             }
         };
 #ifdef ENGINE_STUDIO_BENCHMARK
@@ -3163,9 +3521,9 @@ struct Pipeline::Impl {
         view(clusters::Lists::CAMERA);
         if (reflecting) {
             const auto& source = reflect.source(outputSlot);
-            auto cfg = detail::reflectionConstants(source, source.usable(packet.effectCut, {viewWidth, viewHeight}),
+            auto cfg = detail::reflectionConstants(source, reflectionHistoryValid,
                                                    effects.reflections, effects.screenReflections,
-                                                   reflect.frame(outputSlot, packet.effectCut),
+                                                   reflect.frame(outputSlot, reflectionCut),
                                                    {packet.temporal.width, packet.temporal.height,
                                                     viewWidth, viewHeight});
             cfg.march.w = float(ReflectionPass::levels(viewWidth, viewHeight));
@@ -3202,7 +3560,7 @@ struct Pipeline::Impl {
                     throw std::logic_error("Missing reflection plane target");
                 detail::mirrorTrace(cfg, packet.mirror, frame,
                                     effects.reflections);
-                mirrored = detail::mirrorConstants(frame, packet.mirror, source, packet.effectCut);
+                mirrored = detail::mirrorConstants(frame, packet.mirror, source, reflectionCut);
             }
             const auto address =
                 reflect.upload(outputSlot, flightIndex, cfg, frame,
@@ -3251,10 +3609,15 @@ struct Pipeline::Impl {
             auto& output = offscreen ? offscreen->reflection : windowReflection.result;
             auto& prefiltered = offscreen ? offscreen->pyramid : windowReflection.pyramid;
             auto& bounds = offscreen ? offscreen->depthRange : windowReflection.range;
+            auto& previousReflection = fsr ? *upPart->result() : *surface(*raster, HISTORY0 + 1 - historyWrite, offscreen).Get();
+            if (fsr)
+                transition(list, previousReflection, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, READ);
             reflect.computeTrace(list, outputSlot, 1 - historyWrite, address,
                                  *surface(*raster, HDR, offscreen).Get(), *surface(*raster, MOTION, offscreen).Get(),
-                                 *surface(*raster, HISTORY0 + 1 - historyWrite, offscreen).Get(), *output.Get(),
+                                 previousReflection, *output.Get(),
                                  *prefiltered.Get(), *bounds.Get(), targetMirror, cfg);
+            if (fsr)
+                transition(list, previousReflection, READ, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
             follow.end();
             list.SetDescriptorHeaps(1, heaps);
             list.SetGraphicsRootConstantBufferView(FRAME, base);
@@ -3374,7 +3737,7 @@ struct Pipeline::Impl {
         };
         if (!thin.remainders.empty())
             splitDraw(thin.remainders, solid, thin.background);
-        if (!thin.features.empty() && packet.temporal.scale == TemporalScale::off) {
+        if (!thin.features.empty() && packet.temporal.scale == TemporalScale::off && !fsr) {
             list.IASetVertexBuffers(1, 1, &widthView);
             splitDraw(thin.features, *states.thin, thin.foreground);
         }
@@ -3402,7 +3765,33 @@ struct Pipeline::Impl {
             list.OMSetRenderTargets(2, &first, TRUE, &z);
             list.SetGraphicsRootConstantBufferView(FRAME, base);
         }
-        if (opened && pictured && openSky.marched()) { // Glass, blended surfaces and smoke come after it, in front of all clouds.
+        // The snapshot still holds the preceding reflections here. Clouds borrow it next.
+        if (fsr && reflectionHistoryValid) {
+            upPart->reflectionMask(list, base);
+            rebind();
+            const auto first = rtv(HDR);
+            const auto z = offscreen ? offscreen->dsv.cpu(0) : dsv.cpu(raster->dsv);
+            list.OMSetRenderTargets(2, &first, TRUE, &z);
+            viewport(list, packet.temporal.width, packet.temporal.height);
+        }
+        if (fsr && opened && pictured && upPart->clouds(list, flightIndex, packet.view.reset)) {
+            rebind();
+            const auto first = rtv(HDR);
+            const auto z = offscreen ? offscreen->dsv.cpu(0) : dsv.cpu(raster->dsv);
+            list.OMSetRenderTargets(2, &first, TRUE, &z);
+            viewport(list, packet.temporal.width, packet.temporal.height);
+        }
+        const bool cloudy = opened && pictured && openSky.marched();
+        const bool compositeMasks = fsr && (needColour || smoke.any() || cloudy);
+        if (compositeMasks || (fsr && reflecting)) {
+            upPart->snapshot(list, base);
+            rebind();
+            const auto first = rtv(HDR);
+            const auto z = offscreen ? offscreen->dsv.cpu(0) : dsv.cpu(raster->dsv);
+            list.OMSetRenderTargets(2, &first, TRUE, &z);
+            viewport(list, packet.temporal.width, packet.temporal.height);
+        }
+        if (cloudy) { // Glass, blended surfaces and smoke come after it, in front of all clouds.
             openSky.over(context, list,
                          {offscreen ? offscreen->images[TargetView::DEPTH].Get() : raster->window.depth.Get(), {rtv(HDR), rtv(MOTION)}, base,
                           air.address(), samples, reverse}, &slot);
@@ -3447,12 +3836,15 @@ struct Pipeline::Impl {
         if (needColour) {
             // Transmissive surfaces see the opaque scene. Then blended surfaces draw over them.
             const TimedPass pass(list, "Transmissive");
+            const bool sharpMotion = fsr && reflecting && lobeProgram >= 0;
+            if (sharpMotion)
+                transition(list, *upPart->result(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, READ);
             const auto copyScene = [&] {
                 const bool travels = reflecting && lobeProgram >= 0;
                 colour->record(list, *surface(*raster, HDR, offscreen).Get(), *surface(*raster, MOTION, offscreen).Get(),
                                active.gpu(raster->srv + HDR), samples, viewWidth, viewHeight, active, rtvs, MATERIAL, DRAW,
-                               travels ? surface(*raster, HISTORY0 + historyWrite, offscreen).Get() : nullptr,
-                               rtv(HISTORY0 + historyWrite));
+                               travels ? (fsr ? upPart->result() : surface(*raster, HISTORY0 + historyWrite, offscreen).Get()) : nullptr,
+                               fsr ? upPart->resultView() : rtv(HISTORY0 + historyWrite));
                 if (sees)
                     colour->measure(list, depth, active.gpu(colour->depthSlot(raster == &primary ? 0 : 1)), samples, viewWidth,
                                     viewHeight, rtvs, MATERIAL);
@@ -3497,6 +3889,8 @@ struct Pipeline::Impl {
             }
             if (blendedSee != measured)
                 measure(blendedSee);
+            if (sharpMotion)
+                transition(list, *upPart->result(), READ, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         }
         const auto blendedDraws = [&](std::span<const unsigned> ids) {
             detail::splitShaders(ids, scene, custom, route, [&](auto run, int shader) {
@@ -3514,6 +3908,11 @@ struct Pipeline::Impl {
             if (some.empty())
                 return;
             const TimedPass pass(list, "Transparent");
+            if (fsr) {
+                const std::array targets{rtv(HDR), rtv(MOTION), upPart->maskView()};
+                const auto z = offscreen ? offscreen->dsv.cpu(0) : dsv.cpu(raster->dsv);
+                list.OMSetRenderTargets(UINT(targets.size()), targets.data(), FALSE, &z);
+            }
             if (states.emitters && !inspect)
                 detail::splitEmitters(some, std::span(std::as_const(packet.instances)), [&](auto ids, bool emitter) {
                     if (emitter)
@@ -3536,6 +3935,19 @@ struct Pipeline::Impl {
             measured = false;
             list.SetGraphicsRootDescriptorTable(states.reflectTable + 1, secondTable(reflecting));
         }
+        if (states.upscaleCameras && !states.upscaleCameras->finish()) return false;
+        if (compositeMasks) upPart->composite(list, base);
+        if (fsr && smoke.any()) {
+            // Gas has no rigid surface velocity. Projected boxes cover
+            // equal-colour smoke and heat; sparks can leave those boxes.
+            for (const auto& job : smoke.jobs) if (job.visible) {
+                const auto low = job.view.sparks.x > 0 ? glm::ivec2(0) : job.rect.low;
+                const auto high = job.view.sparks.x > 0 ? glm::ivec2(pixels) : job.rect.high;
+                if (high.x > low.x && high.y > low.y)
+                    upPart->reactive(list, base, {unsigned(low.x), unsigned(low.y), unsigned(high.x-low.x), unsigned(high.y-low.y)});
+            }
+        }
+        if (fsr && reflecting) upPart->reflectionSnapshot(list, base);
         finish(HDR);
         if (packet.mirror.moving) {
             auto& targetMirror = offscreen ? offscreen->mirror : windowReflection.mirror;
@@ -3561,7 +3973,7 @@ struct Pipeline::Impl {
 #ifdef ENGINE_STUDIO_BENCHMARK
         timer.mark(list, StudioTimestamps::RESOLVE_START);
 #endif
-        if (packet.temporal.scale != TemporalScale::off)
+        if (packet.temporal.scale != TemporalScale::off || fsr || spatial)
             viewport(list, viewWidth, viewHeight);
         unsigned fieldResult = 0;
         if (field) {
@@ -3572,51 +3984,76 @@ struct Pipeline::Impl {
         const UINT index = offscreen ? 0 : display.acquire();
         auto& target = offscreen ? *offscreen->images[TargetView::COLOR].Get() : display.surface(index);
         const auto idle = offscreen ? READ : PRESENTING;
-        auto& feedback = *surface(*raster, HISTORY0 + historyWrite, offscreen).Get();
+        auto& feedback = fsr ? *upPart->result() : *surface(*raster, spatial ? HDR : HISTORY0 + historyWrite, offscreen).Get();
         transition(list, target, idle, DRAWING);
-        transition(list, feedback, READ, DRAWING);
         const auto shown = offscreen ? offscreen->rtvs.cpu(TargetView::COLOR) : rtvs.cpu(index);
         if (linear)
             transition(list, mapping.image(outputSlot), READ, DRAWING);
-        TimedPass resolving(list, "Temporal resolve");
         const D3D12_CPU_DESCRIPTOR_HANDLE resolved[]{linear ? linearTarget : shown, rtv(HISTORY0 + historyWrite)};
-        list.OMSetRenderTargets(2, resolved, FALSE, nullptr);
-        list.SetGraphicsRootSignature(linear ? states.screenLinear.Get() : states.screen.Get());
-        list.SetPipelineState(linear ? states.resolveLinear.Get() : states.resolve.Get());
-        list.SetGraphicsRootConstantBufferView(0, resolveBase);
-        list.SetGraphicsRootDescriptorTable(1, active.gpu(raster->srv + POST_INPUTS + 3 * historyWrite));
-        if (field)
-            field->bind(list, fieldResult);
-        else if (!resolveTextures.empty())
-            list.SetGraphicsRootDescriptorTable(2, active.gpu(firstResolve()));
-        else if (atmosphere)
-            list.SetGraphicsRootDescriptorTable(2, active.gpu(firstMaterial - 1));
-        if (linear)
-            list.SetGraphicsRootShaderResourceView(states.linearState, mapping.stateFor(list, outputSlot));
-        if (states.historyState) {
-            const auto& fields = detailPair.bytes ? detailPair.data : noDetail.data;
-            auto& destination = *fields[historyWrite].Get();
-            // The read buffer promotes implicitly. The write buffer returns to
-            // common before it can become the next frame's read buffer.
-            transition(list, destination, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-            list.SetGraphicsRootShaderResourceView(states.historyState,
-                                                   fields[1 - historyWrite]->GetGPUVirtualAddress());
-            list.SetGraphicsRootUnorderedAccessView(states.historyState + 1, destination.GetGPUVirtualAddress());
+        if (fsr) {
+            upscaling::fsr31::Constants c;
+            const auto render = packet.upscale.render;
+            const auto half = packet.camera.halfExtent();
+            float clipNear = packet.clipPlanes.x, clipFar = packet.clipPlanes.y;
+            if (reverse) std::swap(clipNear, clipFar);
+            const float q = clipFar / (clipNear - clipFar);
+            c.deviceToViewDepth = {-q, q * clipNear, half.x, half.y}; c.tanHalfFov = half.x;
+            c.jitter = {packet.view.jitter.x * render.width, packet.view.jitter.y * render.height};
+            c.previousJitter = upscale->jitter; c.jitterPhaseCount = float(packet.upscalePhaseCount);
+            c.deltaTime = float(std::clamp(double(packet.view.eyeTime.w) - upscale->seconds, 0., 1.));
+            c.deltaPreExposure = frame.reserved[1].x / upscale->gain;
+            c.invertedDepth = reverse; c.reset = packet.view.reset;
+            unsent.upscaleTicket = upPart->encode(list, c, resolveBase, resolved[0], linear, flightIndex,
+                linear ? mapping.stateFor(list, outputSlot) : 0);
+            // The bridge keeps its result in compute-read state between frames. Existing
+            // depth consumers below enter and leave pixel-read state.
+            transition(list, feedback, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, READ);
+        } else if (spatial) {
+            upPart->spatial(list, packet.upscale.render, packet.upscale.output, resolveBase, resolved[0], linear,
+                linear ? mapping.stateFor(list, outputSlot) : 0);
+        } else {
+            TimedPass resolving(list, "Temporal resolve");
+            transition(list, feedback, READ, DRAWING);
+            list.OMSetRenderTargets(2, resolved, FALSE, nullptr);
+            list.SetGraphicsRootSignature(linear ? states.screenLinear.Get() : states.screen.Get());
+            list.SetPipelineState(linear ? states.resolveLinear.Get() : states.resolve.Get());
+            list.SetGraphicsRootConstantBufferView(0, resolveBase);
+            list.SetGraphicsRootDescriptorTable(1, active.gpu(raster->srv + POST_INPUTS + 3 * historyWrite));
+            if (field)
+                field->bind(list, fieldResult);
+            else if (!resolveTextures.empty())
+                list.SetGraphicsRootDescriptorTable(2, active.gpu(firstResolve()));
+            else if (atmosphere)
+                list.SetGraphicsRootDescriptorTable(2, active.gpu(firstMaterial - 1));
+            if (linear)
+                list.SetGraphicsRootShaderResourceView(states.linearState, mapping.stateFor(list, outputSlot));
+            if (states.historyState) {
+                const auto& fields = detailPair.bytes ? detailPair.data : noDetail.data;
+                auto& destination = *fields[historyWrite].Get();
+                // The read buffer promotes implicitly. The write buffer returns to
+                // common before it can become the next frame's read buffer.
+                transition(list, destination, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                list.SetGraphicsRootShaderResourceView(states.historyState,
+                                                       fields[1 - historyWrite]->GetGPUVirtualAddress());
+                list.SetGraphicsRootUnorderedAccessView(states.historyState + 1, destination.GetGPUVirtualAddress());
+            }
+            list.DrawInstanced(3, 1, 0, 0);
+            resolving.end();
+            if (states.historyState)
+                transition(list, *(detailPair.bytes ? detailPair : noDetail).data[historyWrite].Get(),
+                           D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COMMON);
+            if (field)
+                field->snapshot(list, fieldResult, plan);
+            transition(list, feedback, DRAWING, READ);
         }
-        list.DrawInstanced(3, 1, 0, 0);
-        resolving.end();
-        if (states.historyState)
-            transition(list, *(detailPair.bytes ? detailPair : noDetail).data[historyWrite].Get(),
-                       D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COMMON);
-        if (field)
-            field->snapshot(list, fieldResult, plan);
-        transition(list, feedback, DRAWING, READ);
+        if (fsr || spatial)
+            list.SetDescriptorHeaps(1, heaps);
         // Scene geometry again after the resolve, which has a root signature of its own.
         const auto bindMesh = [&] {
             list.SetGraphicsRootSignature(states.mesh.Get());
             list.SetGraphicsRoot32BitConstants(DRAW, 2, std::array{0u, 0u}.data(), 1); // Draw::cutDone and points.
             list.SetGraphicsRootConstantBufferView(FRAME, base);
-            list.SetGraphicsRootShaderResourceView(INSTANCES, resolveBase + sizeof(frame));
+            list.SetGraphicsRootShaderResourceView(INSTANCES, instances);
             list.SetGraphicsRootShaderResourceView(LOCALS, localData->GetGPUVirtualAddress());
             list.SetGraphicsRootDescriptorTable(ATLAS, active.gpu(around));
             list.SetGraphicsRootDescriptorTable(SUN, active.gpu(raster->srv + NORMALS));
@@ -3638,11 +4075,15 @@ struct Pipeline::Impl {
             bindPictures(active);
             geometry.bind(list);
         };
-        if (!thin.features.empty() && packet.temporal.scale != TemporalScale::off) {
+        if (!thin.features.empty() && (packet.temporal.scale != TemporalScale::off || fsr)) {
             // The camera sources are dead. Reuse the full allocation for
             // the unjittered foreground and its independent depth/motion.
             const TimedPass pass(list, "Thin foreground");
             bindMesh();
+            if (fsr) {
+                if (states.upscaleCameras) states.upscaleCameras->begin(false);
+                list.SetGraphicsRootConstantBufferView(FRAME, base + 2 * sizeof(frame));
+            }
             start(HDR, 0, glm::vec4(0));
             list.IASetVertexBuffers(1, 1, &widthView);
             splitDraw(thin.features, *states.thin, thin.foreground);
@@ -3650,9 +4091,18 @@ struct Pipeline::Impl {
             list.OMSetRenderTargets(1, resolved, FALSE, nullptr);
             list.SetGraphicsRootSignature(linear ? states.screenLinear.Get() : states.screen.Get());
             list.SetPipelineState(linear ? states.compositeLinear.Get() : states.composite.Get());
-            list.SetGraphicsRootConstantBufferView(0, resolveBase);
-            list.SetGraphicsRootDescriptorTable(1, active.gpu(raster->srv + POST_INPUTS + 3 * (1 - historyWrite)));
+            list.SetGraphicsRootConstantBufferView(0, fsr ? base + 2 * sizeof(frame) : resolveBase);
+            if (fsr) {
+                ID3D12DescriptorHeap* foregroundHeaps[]{upscale->foreground->table.get()};
+                list.SetDescriptorHeaps(1, foregroundHeaps);
+                list.SetGraphicsRootDescriptorTable(1, upscale->foreground->table.gpu(0));
+            } else
+                list.SetGraphicsRootDescriptorTable(1, active.gpu(raster->srv + POST_INPUTS + 3 * (1 - historyWrite)));
             list.DrawInstanced(3, 1, 0, 0);
+            if (fsr) {
+                foregroundDrawn = true;
+                list.SetDescriptorHeaps(1, heaps);
+            }
         }
         if (raining) {
             auto rain = packet.weather.drops;
@@ -3717,6 +4167,8 @@ struct Pipeline::Impl {
             effects.lastPass->draw({.width = width, .height = height, .format = std::uint32_t(hdrActive ? HDR_FORMAT : OUTPUT_FORMAT), .hdr = hdrActive,
                                     .white = hdrActive ? hdrScale() : 1.f, .device = context.gpu.Get(), .queue = context.queue.Get(), .list = &list});
         }
+        if (fsr)
+            transition(list, feedback, READ, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         transition(list, target, DRAWING, idle);
 #ifdef ENGINE_STUDIO_BENCHMARK
         timer.mark(list, StudioTimestamps::FRAME_END);
@@ -3730,6 +4182,15 @@ struct Pipeline::Impl {
                 slot.serial = context.submit(*transfer);
             }
             slot.serial = context.submit(list);
+            if (foregroundDrawn) upscale->foreground->lastUse = slot.serial;
+            if (unsent.upscaleTicket.value) {
+                upPart->submitted(unsent.upscaleTicket, slot.serial);
+                unsent.upscaleTicket = {};
+                upscale->gain = frame.reserved[1].x;
+                upscale->jitter = {packet.view.jitter.x * packet.upscale.render.width, packet.view.jitter.y * packet.upscale.render.height};
+                upscale->seconds = packet.view.eyeTime.w;
+                submittedBytes = upPart->status().bytes;
+            }
             timed.sent(slot.serial);
             pictures.submitted();
             if (feed)
@@ -3788,7 +4249,9 @@ struct Pipeline::Impl {
 };
 
 Pipeline::Pipeline(render::Scene& scene, const Config& config, Quality quality)
-    : impl_(std::make_unique<Impl>(scene, config, detail::prepareQuality(quality))), renderer(scene), width(config.width),
+    : upscaleRequestedSamples(quality.sceneSamples),
+      upscalePreparedOffRaster(detail::startRaster(detail::prepareQuality(quality, scene.thin.empty()))),
+      impl_(std::make_unique<Impl>(scene, config, quality)), renderer(scene), width(config.width),
       height(config.height), bendSize(quality.computeBend ? impl_->skin.bindPose().size() : 0),
       photometric(quality.photometric) {
     outputPass = quality.outputPass;
@@ -3820,6 +4283,7 @@ Pipeline::Pipeline(render::Scene& scene, const Config& config, Quality quality)
     lobedHosts = impl_->lobedHosts;
     if (tracing())
         renderer.output().masks.resize(scene.draws.size());
+    initializeUpscale(quality, !impl_->seeing.empty());
 }
 Pipeline::~Pipeline() = default;
 void Pipeline::reportTemporal(TemporalState& state) const noexcept {
@@ -3835,6 +4299,18 @@ void Pipeline::chargeViewStorage(RasterStorage& storage) const noexcept {
     if (impl_->views)
         for (UINT i = 0; i < impl_->views->targets.size(); ++i)
             storage.targets += impl_->views->targets[i].temporal.bytes + impl_->scatter.bytes(1 + i);
+    if (impl_->upscalePrepared) {
+        // The shared estimate includes stock RGB/depth histories. FSR owns the
+        // replacement instead; count each view's actual graph and retirement.
+        if (!impl_->stockImage(0, 0))
+            storage.histories -= std::min(storage.histories, std::uint64_t(width) * height * 16);
+        if (impl_->views) for (UINT i = 0; i < impl_->views->targets.size(); ++i) {
+            const auto& view = impl_->views->targets[i];
+            if (!view.images[d3d12::TargetView::HISTORY0])
+                storage.targets -= std::min(storage.targets, std::uint64_t(view.shape.width) * view.shape.height * 16);
+        }
+        for (auto& view : impl_->upscales) if (view.part) storage.histories += view.part->bytes();
+    }
 }
 std::string Pipeline::adapter() const {
     return impl_->context.name;
@@ -3867,19 +4343,274 @@ std::optional<std::uint64_t> Pipeline::localMemoryHeadroom() const noexcept {
     return impl_->localHeadroom();
 }
 unsigned Pipeline::compiling() const noexcept {
-    return 0; // Pipelines are compiled before the constructor returns.
+    try { return programState().compiling; } catch (...) { return 0; }
 }
-ProgramState Pipeline::programState() const { return {}; } // The constructor throws where the driver refuses one.
+ProgramState Pipeline::programState() const {
+    ProgramState result;
+    const auto* first = impl_->primary.states.upscaleCameras.get();
+    const auto* second = impl_->alternate ? impl_->alternate->states.upscaleCameras.get() : nullptr;
+    for (const auto* camera : {first, second == first ? nullptr : second}) if (camera) {
+        const auto counts = camera->stats();
+        result.compiling += counts.requested - counts.ready - counts.failed;
+        result.refused += counts.failed;
+        if (result.reason.empty() && counts.failed) result.reason = camera->detail();
+    }
+    return result;
+}
 bool Pipeline::raysReady() const { return impl_->rayShadows.created() && !impl_->rayShadows.scene.resting(); }
 bool Pipeline::tracing() const {
     return bool(impl_->rays);
 }
-void Pipeline::switchRaster() {
-    // The queue keeps its order and both profiles stay alive until drain.
-    // No fence, descriptor edits, shader creation or allocation on selection.
+upscaling::Choice Pipeline::prepareUpscale(unsigned target, upscaling::PlanInput input, UpscaleState& state) {
+    if (!photometric) {
+        input.photometric = false;
+        const auto choice = upscaling::choose(input, state.support);
+        state.preparing = false;
+        state.reason = choice.reason;
+        state.detail = upscaling::choiceDetail(input, choice, state.support);
+        return choice;
+    }
     auto& p = *impl_;
-    p.raster = p.raster == &p.primary ? p.alternate.get() : &p.primary;
-    p.write = 0;
+    const unsigned slot = target == UINT32_MAX ? 0 : target + 1;
+    if (p.upscales.size() <= slot) p.upscales.resize(slot + 1);
+    auto& view = p.upscales[slot];
+    const auto releaseUpscaleInputs = [&] {
+        view.reflectionHistory = nullptr;
+        if (view.foreground) {
+            // The bridge and raster own these images through their submission fences.
+            // Keep only the descriptor table until the last draw that used it finishes.
+            view.foreground->color.Reset(); view.foreground->motion.Reset(); view.foreground->sharp.Reset();
+            if (p.context.finished(view.foreground->lastUse)) view.foreground.reset();
+        }
+        if (p.focus.ready() && view.part && view.part->result())
+            p.focus.releaseDepth(slot, view.part->result());
+    };
+    auto* const offscreen = slot ? &p.views->targets.at(target) : nullptr;
+    const auto& color = Impl::surface(*p.raster, d3d12::HDR, offscreen);
+    const auto& motion = Impl::surface(*p.raster, d3d12::MOTION, offscreen);
+    const auto& depth = offscreen ? offscreen->images[d3d12::TargetView::DEPTH] : p.raster->window.depth;
+    const auto& reflection = offscreen ? offscreen->reflection : p.windowReflection.result;
+    const bool edited = view.request != input.request || view.supportSize != input.output || view.supportSnapshot != input.compositeSnapshot;
+    if (edited) {
+        view.request = input.request;
+        view.refused = view.stockReason = UpscaleReason::none;
+        view.fault.clear(); view.stockFault.clear();
+        releaseUpscaleInputs();
+        if (view.part) {
+            // Keep accepted scene bindings across a mode edit, but retry a
+            // refused spatial table at this explicit recovery boundary.
+            if (!view.part->status().spatialReady) view.inputColor.Reset();
+            view.part->release();
+        }
+        if (auto* camera = p.raster->states.upscaleCameras.get()) camera->retryFailed();
+    }
+    if (!view.part && d3d12::makeUpscale) {
+        if (!p.upscaleShared)
+            p.upscaleShared = d3d12::makeUpscale(p.context, p.shaderDirectory, photometric);
+        view.part = p.upscaleShared->makeView();
+    }
+    input.tier = UpscaleFormatTier::narrow;
+    input.limits.textureDimension2D = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
+    input.limits.invocations = input.limits.workgroupSizeX = D3D12_CS_THREAD_GROUP_MAX_THREADS_PER_GROUP;
+    input.limits.workgroupStorage = D3D12_CS_TGSM_REGISTER_COUNT * 4;
+    view.stockOnly = input.spatialNeedsDepth || (!input.allowSuperResolution &&
+        (input.combinationReason == UpscaleReason::combinationUnsupported || input.requiresNativeSize));
+    if (view.stockOnly && (!input.jitterEnabled || !input.temporalSampling)) input.requiresNativeSize = true;
+    if (view.supportSize != input.output || view.supportSnapshot != input.compositeSnapshot) {
+        view.supportSize = input.output;
+        view.supportSnapshot = input.compositeSnapshot;
+        view.support = {};
+        // A technique that a graphics vendor supplies answers here, before the
+        // built-in FSR. A request for `fsr` never reaches it: see upscaling::choose.
+        view.support.dlss.reason = view.support.fsrRuntime.reason = UpscaleReason::notBuilt;
+        view.support.fsr = upscaling::portableSupport(input.output, input.tier, input.limits, d3d12::makeUpscale != nullptr, input.compositeSnapshot);
+        if (!d3d12::makeUpscale) view.support.fsr.reason = UpscaleReason::notBuilt;
+        auto& temporal = view.support.temporal;
+        temporal.available = reconstruction; temporal.reason = reconstruction ? UpscaleReason::none : UpscaleReason::notPrepared;
+        temporal.provider = UpscaleActive::temporal;
+        for (unsigned i = 0; i != temporal.modes.size(); ++i) {
+            const auto scale = i <= unsigned(UpscaleMode::native) ? upscaling::TemporalSize::native
+                : i <= unsigned(UpscaleMode::balanced) ? upscaling::TemporalSize::percent67 : upscaling::TemporalSize::percent50;
+            const auto size = upscaling::temporalSize(input.output, scale);
+            temporal.modes[i] = {temporal.available, temporal.reason, size.width, size.height, 0};
+        }
+    }
+    const bool off = !input.request || input.request->mode == UpscaleMode::off;
+    const bool single = !off && p.raster->profile.sceneSamples == 1;
+    if (view.part && (single ? view.inputColor.Get() != color.Get() || view.inputReflection.Get() != reflection.Get() : bool(view.inputColor))) {
+        releaseUpscaleInputs();
+        view.part->prepareSpatial(single ? d3d12::UpscalePart::Inputs{color, motion, depth, reflection} : d3d12::UpscalePart::Inputs{});
+        view.inputColor = single ? color : d3d12::Resource{};
+        view.inputReflection = single ? reflection : d3d12::Resource{};
+    }
+    if (view.foreground && !view.foreground->sharp && p.context.finished(view.foreground->lastUse))
+        view.foreground.reset();
+    auto status = view.part ? view.part->status() : d3d12::UpscalePart::Status{};
+    if (status.state == d3d12::UpscalePart::Status::State::failed) { view.refused = status.reason; view.fault = status.detail; }
+    if (auto* camera = p.raster->states.upscaleCameras.get()) {
+        camera->begin(false); // Collect completed background camera compilation before choosing.
+        if (camera->reason() == UpscaleReason::deviceLost) {
+            if (auto lost = p.context.lost()) throw DeviceLost(std::move(*lost));
+            throw std::runtime_error("The graphics device stopped while preparing an upscaling camera program");
+        }
+        if (camera->reason() != UpscaleReason::none) { view.refused = camera->reason(); view.fault = camera->detail(); }
+    }
+    std::uint64_t total = 0;
+    for (unsigned i = 0; i != 1 + (p.views ? p.views->targets.size() : 0); ++i) total += p.stockBytes(i);
+    for (auto& prepared : p.upscales) if (prepared.part) total += prepared.part->status().bytes;
+    const auto own = p.stockBytes(slot) + status.bytes;
+    const auto others = total - std::min(total, own);
+    auto budget = std::min(upscaling::viewBudget, upscaling::combinedBudget - std::min(upscaling::combinedBudget, others));
+    if (const auto room = p.localHeadroom()) budget = std::min(budget, *room + own);
+    input.availableBytes = budget;
+    input.refused[2] = view.refused;
+    auto choice = upscaling::choose(input, view.support);
+    state.preparing = false;
+    if (choice.active == UpscaleActive::fsr31 && view.part) {
+        if (!p.releaseStock(slot)) {
+            state.preparing = true; choice.draw = false; choice.reason = UpscaleReason::notPrepared;
+            state.detail = "Waiting for the previous view before releasing reconstruction histories";
+        } else {
+            view.part->prepare(choice.render, choice.output, budget, input.compositeSnapshot);
+            status = view.part->status();
+            if (status.state == d3d12::UpscalePart::Status::State::ready && status.render == choice.render && status.output == choice.output) {
+                if (p.profile.screenReflections && view.reflectionHistory != view.part->result()) {
+                    // ReflectionPass owns one descriptor table per view, shared by its flights.
+                    // Retain the last picture until every reader of the old table has finished.
+                    if (!p.context.finished(p.viewFence(slot))) {
+                        status.state = d3d12::UpscalePart::Status::State::preparing;
+                        state.detail = "Waiting for the previous view before preparing reflection history";
+                    } else {
+                        p.reflectionViews(slot, choice.output.width, choice.output.height, view.part->result());
+                        if (offscreen) p.postViews(*p.raster, offscreen->heap, offscreen);
+                        else {
+                            p.postViews(*p.raster, p.heap);
+                            if (p.sets && p.sets->budget.active()) p.postViews(*p.raster, p.sets->budget.active()->heap);
+                        }
+                        view.reflectionHistory = view.part->result();
+                    }
+                }
+                if (p.widths && (!view.foreground || view.foreground->color.Get() != color.Get() ||
+                    view.foreground->motion.Get() != motion.Get() || view.foreground->sharp.Get() != view.part->result())) {
+                    // Replacement descriptors cannot overwrite a table referenced by an earlier
+                    // flight. Prepare once per attachment generation, before any command list.
+                    if (view.foreground && !p.context.finished(view.foreground->lastUse)) {
+                        status.state = d3d12::UpscalePart::Status::State::preparing;
+                        state.detail = "Waiting for the previous view before preparing thin foreground";
+                    } else try {
+                        auto next = std::make_unique<Impl::UpscaleView::Foreground>();
+                        next->color = color; next->motion = motion; next->sharp = view.part->result();
+                        next->table.create(*p.context.gpu.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 3);
+                        p.context.gpu->CreateShaderResourceView(next->color.Get(), nullptr, next->table.cpu(0));
+                        p.context.gpu->CreateShaderResourceView(next->motion.Get(), nullptr, next->table.cpu(1));
+                        p.context.gpu->CreateShaderResourceView(next->sharp.Get(), nullptr, next->table.cpu(2));
+                        view.foreground = std::move(next);
+                    } catch (const DeviceLost&) { throw; }
+                      catch (const std::bad_alloc&) {
+                        status.state = d3d12::UpscalePart::Status::State::failed;
+                        status.reason = UpscaleReason::memoryRefused;
+                        status.detail = "The graphics card refused thin foreground input descriptors";
+                    } catch (const std::exception& e) {
+                        status.state = d3d12::UpscalePart::Status::State::failed;
+                        status.reason = UpscaleReason::evaluationFailed;
+                        status.detail = std::string("Thin foreground input preparation failed: ") + e.what();
+                    }
+                }
+                if (status.state == d3d12::UpscalePart::Status::State::ready && p.atmosphere && !p.sky.ready() && !p.atmosphereSky.ready()) {
+                    try {
+                        p.atmosphereSky.createAtmosphere(p.context, p.shaderDirectory, *p.primary.states.mesh.Get());
+                    } catch (const DeviceLost&) { throw; }
+                      catch (const std::exception& e) {
+                        status.state = d3d12::UpscalePart::Status::State::failed;
+                        status.reason = UpscaleReason::programMissing;
+                        status.detail = e.what();
+                    }
+                }
+                if (status.state == d3d12::UpscalePart::Status::State::ready) {
+                    state.support = view.support; state.gpuBytes = status.bytes;
+                    state.detail.clear(); state.providerVersion = "3.1.6";
+                    return choice;
+                }
+            }
+            if (status.state == d3d12::UpscalePart::Status::State::failed) { view.refused = status.reason; view.fault = status.detail; }
+            else { state.preparing = true; choice.draw = false; choice.reason = UpscaleReason::notPrepared; }
+        }
+        if (state.preparing) {
+            state.support = view.support; state.gpuBytes = p.stockBytes(slot) + status.bytes;
+            return choice;
+        }
+        input.refused[2] = view.refused;
+        choice = upscaling::choose(input, view.support);
+    }
+    releaseUpscaleInputs();
+    if (view.part) view.part->release();
+    status = view.part ? view.part->status() : d3d12::UpscalePart::Status{};
+    // Off restores the ordinary history only after another technique gave it up together with the pictures. Until
+    // then a size whose history does not fit draws without one, as without upscaling.
+    const bool needsDetail = off ? activeViews.temporalScale != TemporalScale::off && !p.stockImage(slot, 0) &&
+                                       detail::temporalBytes(activeViews.temporalHistory, input.output.width, input.output.height,
+                                                             UINT64(1) << 27, UINT64(256) << 20) != 0
+                                : upscaling::canRestoreTemporal(input);
+    const auto remaining = budget - std::min(budget, p.stockBytes(slot) + status.bytes);
+    const bool canSpatial = status.spatialReady && !off && !view.stockOnly;
+    const bool needsStock = !(canSpatial && !needsDetail);
+    const bool stock = needsStock ? p.restoreStock(slot, view, input.output, needsDetail, remaining) : false;
+    if (needsStock && !stock && view.stockReason == UpscaleReason::notPrepared) {
+        // Submitting a spatial frame here would advance viewFence(slot) and keep
+        // restoreStock waiting on every frame. Hold the last picture until the fence finishes.
+        choice.draw = false;
+        choice.reason = UpscaleReason::notPrepared;
+        state.preparing = true;
+        state.support = view.support;
+        if (view.refused != UpscaleReason::none) {
+            state.support.fsr.available = false; state.support.fsr.reason = view.refused; state.support.fsr.detail = view.fault;
+        }
+        state.gpuBytes = p.stockBytes(slot) + status.bytes;
+        state.detail = "Waiting for the previous view before restoring reconstruction histories";
+        state.providerVersion.clear();
+        return choice;
+    }
+    for (auto& path : input.temporal) {
+        path.history = stock && p.stockDetail(slot).bytes;
+        if (!path.history) path.reason = view.stockReason != UpscaleReason::none ? view.stockReason : UpscaleReason::historyUnavailable;
+    }
+    choice = upscaling::choose(input, view.support);
+    if (choice.active == UpscaleActive::single && !canSpatial) {
+        const auto reason = choice.reason;
+        input.requiresNativeSize = true;
+        choice = upscaling::choose(input, view.support);
+        if (input.spatialNeedsDepth && reason != UpscaleReason::none) choice.reason = reason;
+        // A stock-reader combination still needs the old RGB/depth bridge.
+        choice.draw = bool(p.stockImage(slot, 0));
+    }
+    if (off && !stock) choice.draw = false;
+    state.preparing = !choice.draw && view.stockReason == UpscaleReason::notPrepared;
+    if (!choice.draw && view.stockReason != UpscaleReason::none) choice.reason = view.stockReason;
+    state.support = view.support;
+    if (view.refused != UpscaleReason::none) {
+        state.support.fsr.available = false; state.support.fsr.reason = view.refused; state.support.fsr.detail = view.fault;
+    }
+    state.gpuBytes = p.stockBytes(slot) + status.bytes;
+    state.detail = upscaling::choiceDetail(input, choice, state.support);
+    if (state.detail.empty() && choice.reason == view.stockReason) state.detail = view.stockFault;
+    state.providerVersion.clear();
+    return choice;
+}
+bool Pipeline::switchRaster() {
+    if (direct.upscale && impl_->rasterRequest != direct.upscale->requested) {
+        impl_->rasterRequest = direct.upscale->requested;
+        impl_->rasterReason = UpscaleReason::none;
+        impl_->rasterFault.clear();
+    }
+    if (impl_->switchRaster())
+        return true;
+    if (direct.upscale) {
+        auto& state = direct.upscale->state;
+        state.preparing = impl_->rasterReason == UpscaleReason::notPrepared;
+        state.reason = impl_->rasterReason;
+        state.detail = impl_->rasterFault;
+    }
+    return false;
 }
 void Pipeline::setMaterialMaps(std::span<const MaterialMap> maps) {
     prepareMaps(maps);
@@ -3950,7 +4681,27 @@ void Pipeline::storeHud(const Hud& hud, std::span<const uint8_t> declared) {
     impl.overlay->sheet = hud.glyphSheet();
 }
 void Pipeline::configureTargets(std::span<const RenderTarget> list) {
-    impl_->configureTargets(list);
+    auto& p = *impl_;
+    const bool retire = upscaleInitial && !list.empty() && p.alternate;
+    const bool switched = retire && p.raster == p.alternate.get();
+    if (switched) {
+        std::swap(p.primary, *p.alternate);
+        p.raster = &p.primary;
+    }
+    try {
+        p.configureTargets(list);
+    } catch (...) {
+        if (switched) {
+            std::swap(p.primary, *p.alternate);
+            p.raster = p.alternate.get();
+        }
+        throw;
+    }
+    // configureTargets has drained every command that can read the spare.
+    if (retire) p.alternate.reset();
+    // configureTargets has drained old generations. No provider/history may
+    // survive at the same numeric slot when it is given to another camera.
+    if (!p.upscales.empty()) p.upscales.resize(1);
 }
 void Pipeline::configureViews(const ViewProfile& profile) {
     impl_->configureViews(profile);
@@ -3973,8 +4724,9 @@ bool Pipeline::mirrorAvailable(unsigned target) const noexcept {
 }
 std::uint64_t Pipeline::targetStorage(unsigned index) const noexcept {
     const auto& configured = impl_->views;
-    return configured && index < configured->targets.size()
-               ? configured->targets[index].imageBytes + impl_->scatter.bytes(1 + index) : 0;
+    if (!configured || index >= configured->targets.size()) return 0;
+    const auto part = index + 1 < impl_->upscales.size() ? impl_->upscales[index + 1].part.get() : nullptr;
+    return configured->targets[index].imageBytes + impl_->scatter.bytes(1 + index) + (part ? part->bytes() : 0);
 }
 void Pipeline::presentTargets(const Hud& hud, glm::vec4 clear) {
     impl_->presentTargets(hud, clear);
@@ -4007,8 +4759,17 @@ void Pipeline::resize(unsigned w, unsigned h) {
 }
 bool Pipeline::submit(const Packet& packet, const Lighting& light, const Effects& effects,
                       FrameStats::Totals* stats) {
-    if (!impl_->record(packet, light, effects, stats, customResolve || fieldProgram.enabled()))
+    if (!impl_->record(packet, light, effects, stats, customResolve || fieldProgram.enabled())) {
+        if (packet.upscalePrepared && impl_->raster->states.upscaleCameras) {
+            auto& history = packet.target == UINT32_MAX ? direct : views.at(packet.target)->history;
+            auto& state = history.upscale->state;
+            const auto& camera = *impl_->raster->states.upscaleCameras;
+            state.preparing = camera.reason() == UpscaleReason::none;
+            state.reason = state.preparing ? UpscaleReason::notPrepared : camera.reason();
+            state.detail = state.preparing ? "The graphics driver is compiling the camera programs for this view" : camera.detail();
+        }
         return false;
+    }
     activeDiffuse = packet.diffuseOffset ? impl_->diffuse.active() : DiffuseTechnique::off;
     activePoints = impl_->lastPoints;
     activeContact = impl_->lastContact;

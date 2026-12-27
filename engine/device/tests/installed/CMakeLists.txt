@@ -42,6 +42,7 @@ engine_stage_terrain_layers(staging FILTERS soft hard)
 engine_stage_diffuse_grid(staging)
 engine_stage_baked_light(staging)
 engine_stage_weather(staging)
+engine_stage_upscaling(staging) # Its cameras are made last, wherever the call stands.
 
 if(EMSCRIPTEN)
     set(folder "${CMAKE_CURRENT_BINARY_DIR}/staging-shaders")
@@ -52,4 +53,4 @@ else()
 endif()
 add_custom_target(check-shaders ALL DEPENDS staging
     COMMAND "${CMAKE_COMMAND}" "-Dstock=${RaySynapse_DATA_DIR}/engine/device/programs"
-            "-Dstaged=${folder}" "-Dformat=${format}" -P "${CMAKE_CURRENT_SOURCE_DIR}/check.cmake" VERBATIM)
+            "-Dstaged=${folder}" "-Dupscaling=$<TARGET_FILE_DIR:staging>/upscaling/shaders.json" "-Dformat=${format}" -P "${CMAKE_CURRENT_SOURCE_DIR}/check.cmake" VERBATIM)

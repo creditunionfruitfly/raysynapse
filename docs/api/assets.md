@@ -62,8 +62,7 @@ Note: Low-level binary `Reader` stays in `engine/assets/pack.hpp`.
 ### `engine::assets::Source` — One input for a background load. Bytes are shared, never copied, and stay alive until the decode returns.
 - `Source() = default`
 - `static Source file(std::filesystem::path path)` — Throws std::invalid_argument for an empty path.
-- `static Source memory(std::vector<std::byte> bytes)` — Takes ownership without copying.
-- `static Source memory(std::shared_ptr<const std::vector<std::byte>> bytes)` — Throws std::invalid_argument for a null buffer. The buffer must not change while queued.
+- `static Source memory(std::vector<std::byte> bytes)` — Takes ownership without copying.; `static Source memory(std::shared_ptr<const std::vector<std::byte>> bytes)` — Throws std::invalid_argument for a null buffer. The buffer must not change while queued.
 - `bool valid() const noexcept`
 - `bool inMemory() const noexcept`
 - `const std::filesystem::path& path() const noexcept` — The original file path, kept for messages after cooperative staging. Empty for bytes.

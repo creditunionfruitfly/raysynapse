@@ -1,0 +1,38 @@
+# Test entry point, built by the ordinary starter CMake/asset pipeline.
+# cmake ... -DCMAKE_PROJECT_INCLUDE=<absolute path to this file>
+# The starter's source, quality defaults and browser page are not changed.
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR AND NOT CMAKE_PROJECT_NAME STREQUAL "CMAKE_TRY_COMPILE")
+    function(upscaling_diagnostic)
+        if(NOT TARGET game OR (NOT EMSCRIPTEN AND NOT WIN32))
+            message(FATAL_ERROR "The upscaling diagnostic requires the starter template on Windows or Emscripten")
+        endif()
+        if(EMSCRIPTEN)
+            set_property(TARGET game PROPERTY SOURCES "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/diagnostic.cpp")
+        else()
+            set_property(TARGET game PROPERTY SOURCES "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/diagnostic-native.cpp")
+            target_link_libraries(game PRIVATE d3d12 dxgi)
+            if(CMAKE_CONFIGURATION_TYPES)
+                add_custom_command(TARGET game POST_BUILD COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different
+                    "${CMAKE_BINARY_DIR}/player/content" "$<TARGET_FILE_DIR:game>/content" VERBATIM)
+            endif()
+            # Keep the template's /bigobj and CRT entry; expose stdout to the bounded launcher.
+            if(MSVC)
+                # The map names the functions behind the addresses that a crash or a deadline prints.
+                set_property(TARGET game PROPERTY LINK_OPTIONS /SUBSYSTEM:CONSOLE /ENTRY:wmainCRTStartup "/MAP:$<TARGET_FILE_DIR:game>/playtest.map")
+            endif()
+        endif()
+        target_include_directories(game PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+        engine_stage_volumes(game)
+        engine_stage_material(game NAME upscale_behind SOURCE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../behind.slang" VERTEX)
+        engine_stage_material(game NAME upscale_blend_light SOURCE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/blend-light.slang")
+        engine_stage_sky(game)
+        engine_stage_open_sky(game)
+        engine_stage_weather(game)
+        engine_stage_atmosphere(game)
+        engine_stage_upscaling(game)
+        engine_stage_outlines(game)
+        engine_stage_debug_draw(game)
+        file(GENERATE OUTPUT "$<TARGET_FILE_DIR:game>/upscaling-diagnostic.txt" CONTENT "starter scene; test entry; built-in upscaling\n")
+    endfunction()
+    cmake_language(DEFER CALL upscaling_diagnostic)
+endif()

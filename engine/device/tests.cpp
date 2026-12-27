@@ -187,11 +187,33 @@ void mixedWidths() {
     require(capped.prepare(scene, reconstructed) && capped.solidFallback && !capped.radialCoverage &&
                 capped.partition(visible, false, scene).size() == 3 && capped.features.empty(),
             "Turning axes keep the closed rod and cap in the ordinary depth test");
+    auto optional = quality;
+    optional.upscale = gpu::Upscale{};
+    for (const auto mode : {gpu::UpscaleMode::off, gpu::UpscaleMode::quality}) {
+        optional.upscale->mode = mode;
+        gpu::detail::ThinDraws optionalCapped;
+        require(optionalCapped.prepare(scene, optional) && optionalCapped.solidFallback &&
+                    optionalCapped.partition(visible, false, scene).size() == 3 && optionalCapped.features.empty(),
+                "Optional upscaling keeps a mixed cap and shaft together before any runtime switch");
+        scene.draws[0].indexCount = scene.draws[1].indexCount = 3;
+        gpu::detail::ThinDraws optionalRod;
+        require(optionalRod.prepare(scene, optional) && !optionalRod.solidFallback && optionalRod.radialCoverage &&
+                    optionalRod.partition(visible, false, scene).size() == 1 && optionalRod.features.size() == 2,
+                "Optional upscaling prepares fully marked radial rods for the output foreground");
+        scene.draws[0].indexCount = scene.draws[1].indexCount = 9;
+    }
+    gpu::detail::ThinDraws nativeCapped;
+    require(nativeCapped.prepare(scene, quality) && !nativeCapped.solidFallback && !nativeCapped.radialCoverage,
+            "An absent upscale option preserves native thin preparation");
     scene.thin.assign(scene.thin.size(), {});
     gpu::detail::ThinDraws empty;
     require(empty.prepare(scene, reconstructed) && !empty.solidFallback &&
                 std::ranges::find(empty.enabled, 1) == empty.enabled.end(),
             "An unmarked width stream leaves both coverage paths disabled");
+    gpu::detail::ThinDraws optionalEmpty;
+    require(optionalEmpty.prepare(scene, optional) && !optionalEmpty.solidFallback && !optionalEmpty.radialCoverage &&
+                optionalEmpty.partition(visible, false, scene).size() == 3 && optionalEmpty.features.empty(),
+            "Optional upscaling does not invent a foreground for unmarked geometry");
 }
 
 void posedWidths() {
@@ -939,6 +961,30 @@ void transport() {
         static_assert(temporalViewport(Scale::percent67, 1920, 1080).height == 724);
         static_assert(temporalViewport(Scale::percent50, 1, 1).height == 1);
         static_assert(temporalViewport(Scale::percent50, 1279, 719).width == 640);
+        using gpu::detail::targetViewport;
+        using gpu::upscaling::Choice;
+        static_assert(targetViewport(Scale::off, 480, 270, false,
+                                     Choice{.render = {320, 180}, .output = {480, 270}})
+                          .width == 480);
+        static_assert(targetViewport(Scale::off, 480, 270, true,
+                                     Choice{.active = gpu::UpscaleActive::fsr31, .render = {320, 180}, .output = {480, 270}})
+                          .width == 320);
+        static_assert(targetViewport(Scale::off, 480, 270, true,
+                                     Choice{.active = gpu::UpscaleActive::fsr31, .render = {320, 180}, .output = {480, 270}})
+                          .height == 180);
+        static_assert(targetViewport(Scale::off, 160, 160, true,
+                                     Choice{.active = gpu::UpscaleActive::fsr31, .render = {106, 106}, .output = {160, 160}})
+                          .width == 106);
+        static_assert(targetViewport(Scale::off, 320, 320, true,
+                                     Choice{.active = gpu::UpscaleActive::fsr31, .render = {213, 213}, .output = {320, 320}})
+                          .height == 213);
+        static_assert(targetViewport(Scale::native, 480, 270, true,
+                                     Choice{.active = gpu::UpscaleActive::off, .render = {480, 270}, .output = {480, 270}})
+                          .width == 480);
+        // Mismatched output extent falls back to the target's stock viewport so stale packets still fail validation.
+        static_assert(targetViewport(Scale::off, 480, 270, true,
+                                     Choice{.active = gpu::UpscaleActive::fsr31, .render = {213, 213}, .output = {320, 320}})
+                          .width == 480);
         rejects([] { gpu::detail::validateQuality({.temporalScale = Scale::native}); });
         rejects([] { gpu::detail::validateQuality({.photometric = true, .temporalScale = Scale(99)}); });
         rejects([] { gpu::detail::validateQuality({.tracing = gpu::Tracing::automatic, .photometric = true,
@@ -1652,6 +1698,59 @@ void opaqueRuns() {
 
 void options() {
     using namespace engine;
+    {
+        gpu::Quality off{.sceneSamples = 4, .photometric = true, .upscale = gpu::Upscale{}};
+        const auto saved = gpu::detail::startRaster(gpu::detail::prepareQuality(off));
+        require(saved == gpu::RasterProfile{4, 1024} && off.sceneSamples == 4 &&
+                    off.alternateRaster == gpu::RasterProfile{1, 1024},
+                "Prepared off must retain four samples and reserve one sample without a caller spare");
+        auto on = off;
+        on.alternateRaster.reset();
+        on.upscale->mode = gpu::UpscaleMode::quality;
+        const auto savedOn = gpu::detail::startRaster(gpu::detail::prepareQuality(on));
+        require(savedOn == saved && on.sceneSamples == 1 && on.shadowResolution == 1024 &&
+                    on.alternateRaster == saved,
+                "Initial-on must start single-sample and retain the original off profile");
+
+        gpu::Quality supplied{.shadowResolution = 512, .sceneSamples = 4, .photometric = true,
+                              .alternateRaster = gpu::RasterProfile{1, 2048}, .upscale = gpu::Upscale{}};
+        supplied.upscale->mode = gpu::UpscaleMode::quality;
+        const auto suppliedOff = gpu::detail::startRaster(gpu::detail::prepareQuality(supplied));
+        require(suppliedOff == gpu::RasterProfile{4, 512} && supplied.sceneSamples == 1 &&
+                    supplied.shadowResolution == 2048 && supplied.alternateRaster == suppliedOff,
+                "Starting on must preserve both complete caller profiles, including shadow sizes");
+
+        gpu::Quality fourPair{.shadowResolution = 512, .sceneSamples = 4, .photometric = true,
+                              .alternateRaster = gpu::RasterProfile{4, 2048}, .upscale = gpu::Upscale{}};
+        fourPair.upscale->mode = gpu::UpscaleMode::quality;
+        fourPair.screenReflections = true;
+        const auto fourOff = gpu::detail::startRaster(gpu::detail::prepareQuality(fourPair));
+        require(fourOff == gpu::RasterProfile{4, 512} && fourPair.sceneSamples == 4 &&
+                    fourPair.alternateRaster == gpu::RasterProfile{4, 2048},
+                "Upscaling must not replace a caller pair to reserve a third raster profile");
+
+        auto unsupported = off;
+        unsupported.alternateRaster.reset();
+        unsupported.sampleCutouts = true;
+        const auto single = gpu::detail::startRaster(gpu::detail::prepareQuality(unsupported));
+        require(single == gpu::RasterProfile{1, 1024} && unsupported.sceneSamples == 1 &&
+                    !unsupported.alternateRaster && !unsupported.sampleCutouts,
+                "An unsupported one/four pair must use the single-sample fallback without a spare");
+        auto thin = off;
+        thin.alternateRaster.reset();
+        (void)gpu::detail::prepareQuality(thin, false);
+        require(thin.sceneSamples == 1 && !thin.alternateRaster,
+                "Scene-owned pair restrictions must prevent an automatically inserted alternate");
+        auto absent = off;
+        absent.upscale.reset();
+        absent.alternateRaster.reset();
+        (void)gpu::detail::startRaster(gpu::detail::prepareQuality(absent));
+        require(absent.sceneSamples == 4 && !absent.alternateRaster,
+                "Absent upscaling must leave the raster profile and spare unchanged");
+        auto invalid = off;
+        invalid.alternateRaster = gpu::RasterProfile{2, 1024};
+        rejects([&] { (void)gpu::detail::prepareQuality(invalid); });
+    }
     const gpu::Quality prepared{.shadowResolution = 512, .photometric = true,
                                 .shaders = {"toon", "dissolve"},
                                 .alternateRaster = gpu::RasterProfile{4, 2048}};

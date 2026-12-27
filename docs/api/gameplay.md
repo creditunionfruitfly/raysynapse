@@ -36,8 +36,7 @@ Headers: `engine/render/gameplay.hpp`
 - `std::optional<Actor> trySpawn(const Pool& pool, const glm::mat4& local, const Style& style = {})` — Returns no value only when the pool is full. Invalid input throws.
 - `Actor spawn(const Pool& pool, const glm::mat4& local, const Style& style = {})`
 - `void move(const Actor& actor, const glm::mat4& local, Motion motion = Motion::continuous)` — local is relative to the slot root's parent.
-- `void style(const Actor& actor, const Style& look)`
-- `const Style& style(const Actor& actor) const`
+- `void style(const Actor& actor, const Style& look)`; `const Style& style(const Actor& actor) const`
 - `const glm::mat4& local(const Actor& actor) const`
 - `void destroy(const Actor& actor)`
 - `bool alive(const Actor& actor) const noexcept`
@@ -49,8 +48,7 @@ Headers: `engine/render/gameplay.hpp`
 - `std::uint64_t revision() const noexcept` — Changes whenever update() moves a draw, (de)activates a slot or sees a new deformation revision.
 - `void touch() noexcept`
 - `Policy policy(std::uint32_t mask) const noexcept`
-- `std::uint32_t sceneLayers() const noexcept` — Layers of draws outside every pool.
-- `void sceneLayers(std::uint32_t layers) noexcept`
+- `std::uint32_t sceneLayers() const noexcept` — Layers of draws outside every pool.; `void sceneLayers(std::uint32_t layers) noexcept`
 - `bool shows(std::size_t draw, std::uint32_t mask) const` — The committed gameplay rule shared by rendering and picking.
 - `bool visible(std::size_t draw, std::uint32_t mask) const` — shows() plus the node hierarchy, walked without allocation.
 - `const Scene& scene() const noexcept`
@@ -68,7 +66,5 @@ Headers: `engine/render/gameplay.hpp`
 - `bool stale() const noexcept`
 - `Stats stats() const noexcept`
 - `std::uint64_t rebuildCount() const noexcept` — Completed tree builds by refit() and rebuild() since construction.
-- `template <class Ignore> requires std::predicate<Ignore&, std::size_t> std::optional<MeshHit> raycast(const Ray& ray, std::uint32_t mask, Ignore&& ignore) const` — Nearest visible triangle among draws whose layers meet mask. ignore(draw) returning true skips a draw. Throws when stale. Results equal linear().
-- `std::optional<MeshHit> raycast(const Ray& ray, std::uint32_t mask) const`
-- `template <class Ignore> requires std::predicate<Ignore&, std::size_t> std::optional<MeshHit> linear(const Ray& ray, std::uint32_t mask, Ignore&& ignore) const` — Reference result. Reads the live scene and needs no refit.
-- `std::optional<MeshHit> linear(const Ray& ray, std::uint32_t mask) const`
+- `template <class Ignore> requires std::predicate<Ignore&, std::size_t> std::optional<MeshHit> raycast(const Ray& ray, std::uint32_t mask, Ignore&& ignore) const` — Nearest visible triangle among draws whose layers meet mask. ignore(draw) returning true skips a draw. Throws when stale. Results equal linear().; `std::optional<MeshHit> raycast(const Ray& ray, std::uint32_t mask) const`
+- `template <class Ignore> requires std::predicate<Ignore&, std::size_t> std::optional<MeshHit> linear(const Ray& ray, std::uint32_t mask, Ignore&& ignore) const` — Reference result. Reads the live scene and needs no refit.; `std::optional<MeshHit> linear(const Ray& ray, std::uint32_t mask) const`

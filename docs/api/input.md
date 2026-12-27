@@ -76,8 +76,7 @@ Note: The table of keys with their codes is in `engine/input/keys.hpp`.
 - `float seconds = .1f`
 
 ### `engine::input::Devices` — What is plugged in, and what happened since the last frame.
-- `Devices()` — Without any. Add your own with connect and post.
-- `explicit Devices(const Window& window)`
+- `Devices()` — Without any. Add your own with connect and post.; `explicit Devices(const Window& window)`
 - `void poll()` — Once a frame, before Actions::update. Takes the time from the computer.
 - `void advance(double seconds)` — In place of poll, for tests and replays that bring their own time.
 - `double now() const` — Seconds, at the last poll or advance.
@@ -89,8 +88,7 @@ Note: The table of keys with their codes is in `engine/input/keys.hpp`.
 - `Device touch() const`
 - `Device connect(DeviceInfo info)`
 - `void disconnect(Device device)`
-- `void post(Device device, Control control, glm::vec2 value, std::optional<double> at = {})` — Without a time it happened now. Repeats of a held key are ignored.
-- `void post(Device device, Control control, float value, std::optional<double> at = {})`
+- `void post(Device device, Control control, glm::vec2 value, std::optional<double> at = {})` — Without a time it happened now. Repeats of a held key are ignored.; `void post(Device device, Control control, float value, std::optional<double> at = {})`
 - `void focusLost()`
 - `void capture(bool on)` — Hold the mouse for a camera that turns with it: the pointer hides and never reaches the edge of the screen.
 - `bool captured() const`
@@ -113,9 +111,7 @@ Note: The table of keys with their codes is in `engine/input/keys.hpp`.
 
 ### `engine::input::Id` — The number of an action or of a set of actions.
 - `std::uint16_t value = 0`
-- `constexpr Id() = default`
-- `constexpr explicit Id(std::uint16_t value)`
-- `template <class T> requires std::is_enum_v<T> constexpr Id(T value)`
+- `constexpr Id() = default`; `constexpr explicit Id(std::uint16_t value)`; `template <class T> requires std::is_enum_v<T> constexpr Id(T value)`
 
 ### `engine::input::Action`
 - `Id id`
@@ -191,17 +187,14 @@ Note: The table of keys with their codes is in `engine/input/keys.hpp`.
 - `void toggle(Id action, bool on)` — See Action::toggle.
 - `std::vector<std::string> problems() const` — Questions about actions that are not there or of another type.
 - `Source source() const`
-- `Prompt prompt(Id action) const` — For the device in use, or for another one where this action has nothing on it.
-- `Prompt prompt(Id action, Source source) const`
+- `Prompt prompt(Id action) const` — For the device in use, or for another one where this action has nothing on it.; `Prompt prompt(Id action, Source source) const`
 - `std::string text(const Binding& binding) const` — The words for a control, as in a prompt. "" for an empty one.
 - `void listen(Id action, Source source, unsigned slot = 0, unsigned part = 0, float seconds = 8)` — Let players choose their controls. Escape or the time ends the wait.
 - `void stopListening()`
 - `float listening() const` — Seconds that are left. 0 when it is over.
 - `std::optional<Change> heard()` — Once. Look at `others`, ask the player and call bind.
-- `bool bind(const Change& change, bool share = false)` — The others get the control that became free, so nobody is left without one.
-- `void bind(Id action, std::vector<Binding> bindings)` — All of them. Throws like the constructor.
-- `void reset(Id action)` — To what the game made.
-- `void reset()` — All controls and toggles. The settings stay.
+- `bool bind(const Change& change, bool share = false)` — The others get the control that became free, so nobody is left without one.; `void bind(Id action, std::vector<Binding> bindings)` — All of them. Throws like the constructor.
+- `void reset(Id action)` — To what the game made.; `void reset()` — All controls and toggles. The settings stay.
 - `std::vector<Id> without(Source source) const` — Actions that this source cannot reach.
 - `std::string save() const` — The player's changes and settings as text.
 - `std::vector<std::string> load(std::string_view saved)`
@@ -212,12 +205,7 @@ Note: The table of keys with their codes is in `engine/input/keys.hpp`.
 ### `engine::input::Control`
 - `Kind kind = Kind::none`
 - `std::uint8_t code = 0`
-- `constexpr Control() = default`
-- `constexpr Control(Kind kind, std::uint8_t code)`
-- `constexpr Control(Key key)`
-- `constexpr Control(Mouse part)`
-- `constexpr Control(Pad part)`
-- `constexpr Control(Touch part)`
+- `constexpr Control() = default`; `constexpr Control(Kind kind, std::uint8_t code)`; `constexpr Control(Key key)`; `constexpr Control(Mouse part)`; `constexpr Control(Pad part)`; `constexpr Control(Touch part)`
 - `constexpr explicit operator bool() const`
 
 ### `engine::input::Binding` — One way to use an action.
@@ -225,12 +213,7 @@ Note: The table of keys with their codes is in `engine/input/keys.hpp`.
 - `Form form = Form::single`
 - `std::array<Control, 4> parts{}`
 - `std::array<Control, 2> with{}`
-- `constexpr Binding() = default`
-- `constexpr Binding(Control control)`
-- `constexpr Binding(Key part)`
-- `constexpr Binding(Mouse part)`
-- `constexpr Binding(Pad part)`
-- `constexpr Binding(Touch part)`
+- `constexpr Binding() = default`; `constexpr Binding(Control control)`; `constexpr Binding(Key part)`; `constexpr Binding(Mouse part)`; `constexpr Binding(Pad part)`; `constexpr Binding(Touch part)`
 - `constexpr unsigned size() const`
 - `constexpr unsigned held() const`
 

@@ -4,7 +4,7 @@
 // one where bodies, fires and painted pictures arrive. The frame may say what it missed or draw without it. Then a panel
 // of the game fails once, after everything else has been recorded. The window keeps the last picture, the next frame
 // has to draw, and ten frames later the picture has to be the same byte for byte as without the refusal.
-//   kit-check-refusals <new folder> [--debug] [--debug-shaders] [--only <scene>] [--tell]
+//   kit-check-refusals <new folder> [--debug] [--debug-shaders] [--software] [--only <scene>] [--tell]
 // --tell reports what every frame says and holds nothing against it.
 #include <engine/device/pipeline.hpp>
 #include <engine/materials/environment.hpp>
@@ -135,10 +135,12 @@ struct Scene {
     int lost = 1;      // Frames in a row that are refused something, the second one from the other end of the list.
     int from = 0;      // The first moment to refuse something.
     int narrow = 0;    // Frames for which the window is smaller. Something is refused in the last of them.
+    bool fsr = false, enableFsr = false, resizeFsr = false, temporalFsr = false, samples4 = false;
+    int until = 7; // Last injection moment; FSR fixtures isolate each allocation boundary.
     // One body stands still. It moves once, in the frame that is refused something, so only that frame knows of it.
     [[nodiscard]] bool still() const { return bounce || traced; }
     [[nodiscard]] bool sky() const { return storm || dark || tier || wide; }
-    [[nodiscard]] bool sized() const { return wide || contact || narrow; }
+    [[nodiscard]] bool sized() const { return wide || contact || narrow || resizeFsr; }
 };
 constexpr int GROWS = 7; // The slot of this frame has only ever sent small pictures.
 constexpr Scene scenes[]{{.name = "bodies", .bodies = true}, {.name = "pictures", .pictures = true}, {.name = "fire", .fire = true},
@@ -151,7 +153,16 @@ constexpr Scene scenes[]{{.name = "bodies", .bodies = true}, {.name = "pictures"
                          {.name = "dusk", .dark = true}, {.name = "tier", .tier = true, .once = true},
                          {.name = "again", .fire = true, .storm = true, .lost = 2, .from = 2}, {.name = "wider", .wide = true, .from = GROWS},
                          {.name = "peek", .wide = true, .once = true, .from = GROWS}, {.name = "resized", .wide = true, .lost = 2, .from = GROWS},
-                         {.name = "all", .bodies = true, .pictures = true, .fire = true, .mirror = true, .all = true}};
+                         {.name = "all", .bodies = true, .pictures = true, .fire = true, .mirror = true, .all = true},
+                         {.name = "fsr-start", .fsr = true, .until = 0},
+                         {.name = "fsr-enable", .from = GROWS, .fsr = true, .enableFsr = true},
+                         {.name = "fsr-enable-four", .from = GROWS, .fsr = true, .enableFsr = true, .samples4 = true},
+                         {.name = "fsr-resize", .from = GROWS, .fsr = true, .resizeFsr = true},
+                         {.name = "fsr-target", .target = true, .fsr = true, .until = 0},
+                         {.name = "fsr-temporal", .from = GROWS, .fsr = true, .temporalFsr = true},
+                         {.name = "fsr-four", .fsr = true, .samples4 = true, .until = 0}};
+
+bool softwareCard = false; // --software: draw with the processor of Windows, for a computer without a graphics card.
 
 // A panel of the game that fails. By then the renderer has noted everything that a frame does.
 struct Panel : gpu::LastPass {
@@ -168,6 +179,8 @@ struct Run {
     std::vector<std::string> names;
     std::vector<char> before, held, next, last; // What the window shows before that frame and after it, in the next one and in the last.
     std::string state;
+    gpu::UpscaleState upscaleMiss, upscaleFinal;
+    std::uint64_t totalBytes = 0;
     int asked = 0, came = 0; // Pieces of memory, and programs of the clouds.
     // The programs of the clouds are made in the background. The frame that asks for them waits for all of them, so that
     // clouds come at the same moment in every run.
@@ -218,10 +231,13 @@ struct Run {
         if (scene.traced)
             q = {.shadowResolution = 128, .tracing = gpu::Tracing::required};
         q.skinning = place.skinning();
-        gpu::Pipeline pipeline(place.scene(), {.width = WIDE, .height = HIGH, .shaderDirectory = root / "shaders", .debug = debug || shaders, .debugShaders = shaders, .repeatable = true}, q);
+        if(scene.fsr) q.upscale = gpu::Upscale{.mode = scene.enableFsr ? gpu::UpscaleMode::off : gpu::UpscaleMode::quality, .technique = gpu::UpscaleTechnique::fsr};
+        if(scene.samples4) q.sceneSamples = 4;
+        gpu::Pipeline pipeline(place.scene(), {.width = WIDE, .height = HIGH, .shaderDirectory = root / "shaders", .debug = debug || shaders, .debugShaders = shaders, .softwareAdapter = softwareCard, .trackMemory = scene.fsr, .repeatable = true}, q);
         const gpu::RenderTarget screen{WIDE, HIGH};
         if (scene.target || scene.beside)
             pipeline.setTargets({&screen, 1});
+        if(scene.fsr && scene.target) pipeline.setUpscale(0, *q.upscale);
         if (scene.beside) // The window shows the target alone, whose view is never refused anything.
             pipeline.setHud(gpu::Hud().target(0, {0, 0, WIDE, HIGH}));
         const auto letters = std::make_shared<render::GlyphSheet>(render::GlyphSheet{.size = 256, .coverage = std::vector<std::uint8_t>(256 * 256)});
@@ -321,23 +337,79 @@ struct Run {
                 const render::GlyphQuad quads[]{{{0, 0, 16, 16}, {0, 0, .0625f, .0625f}}, {{20, 0, 36, 16}, {.125f, .125f, .1875f, .1875f}}};
                 pipeline.setHud(gpu::Hud().glyphs(letters, quads, {8, 8}));
             }
-            const bool larger = scene.contact || (scene.wide && (scene.once ? frame == GROWS : frame >= GROWS)), smaller = frame <= GROWS && frame > GROWS - scene.narrow;
+            const bool larger = (scene.resizeFsr && frame >= GROWS) || scene.contact || (scene.wide && (scene.once ? frame == GROWS : frame >= GROWS)), smaller = frame <= GROWS && frame > GROWS - scene.narrow;
             const unsigned across = larger ? WIDE * 3 / 2 : smaller ? WIDE / 2 : WIDE, down = larger ? HIGH * 3 / 2 : smaller ? HIGH / 2 : HIGH;
             if (scene.sized())
                 attempt([&] { pipeline.resize(across, down); });
             const glm::vec3 eye(.8f, 1.5f, 4), aim(0, .8f, 0);
             render::ViewInput view{.camera = {eye, glm::normalize(aim - eye), 1.f, float(WIDE) / HIGH, .05f, 200}, .width = across, .height = down,
                                    .time = float(frame) / 60, .sampling = render::Sampling::temporal};
+            // Every FSR run, including the control, makes the same off -> Quality
+            // recovery. A draw between requests prevents their coalescing. A failed
+            // optional graph is latched until this explicit retry boundary.
+            if(scene.fsr) {
+                const auto set=[&](gpu::UpscaleMode mode) {
+                    const gpu::Upscale request{.mode=mode,.technique=scene.temporalFsr && frame>=GROWS ? gpu::UpscaleTechnique::temporal : gpu::UpscaleTechnique::fsr};
+                    if(scene.target) pipeline.setUpscale(0,request); else pipeline.setUpscale(request);
+                };
+                if((scene.enableFsr || scene.temporalFsr) && frame==GROWS) set(gpu::UpscaleMode::quality);
+                if(frame==moment+scene.lost) set(gpu::UpscaleMode::off);
+                if(frame==moment+scene.lost+1) set(gpu::UpscaleMode::quality);
+            }
             // The last picture shows what is there and not how it came.
-            view.cut = frame == 0 || frame == moment + AFTER || ((scene.haze || scene.sky()) && way == Way::given && frame == moment + scene.lost);
+            view.cut = frame == 0 || frame == moment + AFTER || (scene.fsr && (frame == moment + scene.lost || frame == moment + scene.lost + 1)) || ((scene.haze || scene.sky()) && way == Way::given && frame == moment + scene.lost);
             // A wireframe is refused before the renderer records anything.
             place.scene().materials[0].wireframe = now && way == Way::given && (opens ? refuse : then) == 0;
             e.lastPass = now && way == Way::panel ? &panel : nullptr;
             if (scene.beside)
                 attempt([&] { pipeline.renderTo(0, view, l, e, place.policy()); });
             Card::asked = 0, Card::refuse = way != Way::refused ? Card::NEVER : opens ? refuse : then, Card::open = now;
-            attempt([&] { scene.target ? pipeline.renderTo(0, view, l, e, place.policy()) : pipeline.draw(view, l, e, place.policy()); });
+            const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+            unsigned polls=0;
+            for(;;) {
+                gpu::FrameStats::Totals submitted{};
+                attempt([&] {
+                    if(scene.target) pipeline.renderTo(0,view,l,e,place.policy(),&submitted);
+                    else pipeline.draw(view,l,e,place.policy(),nullptr,&submitted);
+                });
+                const auto status=scene.target ? pipeline.upscaleState(0) : pipeline.upscaleState();
+                // The logical frame has only one allocation-refusal scope. A
+                // pending fence may delay its first allocation, so keep its
+                // original ordinal armed until the first allocation attempt.
+                // Once that draw runs, retries never reopen or reset the scope.
+                if(Card::asked || !text.empty() || submitted.views || !status.preparing) Card::open=false;
+                if(scene.fsr) {
+                    if(now && status.reason==gpu::UpscaleReason::memoryRefused) {
+                        upscaleMiss=status; state="memory refused: "+status.detail;
+                    }
+                    upscaleFinal=status;
+                    const auto memory=pipeline.memory(); totalBytes=memory.bytes;
+                    if(!memory.tracked || memory.bytes > (1ull<<30)) text="FSR refusal fixture exceeded 1 GiB";
+                }
+                const bool held=!status.preparing && status.heldLastPicture;
+                if(!scene.fsr || !text.empty() || submitted.views==1 || held) break;
+                if(++polls>=2500 || std::chrono::steady_clock::now()>=deadline) {
+                    text="FSR logical frame did not finish preparation within five seconds"; break;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                // Same time, camera, cut and authored contents. No Stage update,
+                // sync, resize, setter or renewed fault accompanies this retry.
+            }
             Card::open = false;
+            if(scene.temporalFsr && frame==GROWS-1 && text.empty()) {
+                const auto memory=pipeline.memory();
+                // Impl keeps historyPair(16) as noDetail even when stock history is
+                // released. The ledger counts each committed buffer's 64 KiB allocation.
+                const auto dummy=std::ranges::find_if(memory.uses,[](const auto& use) { return use.name=="Temporal detail"; });
+                const bool dummyPair=dummy!=memory.uses.end() && dummy->kind==render::MemoryKind::buffer &&
+                    dummy->count==2 && dummy->bytes==2ull*D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
+                if(upscaleFinal.active!=gpu::UpscaleActive::fsr31 || !dummyPair ||
+                   std::ranges::any_of(memory.uses,[](const auto& use) {
+                       return use.name=="Upscale fallback history" ||
+                           // Light map pair (NORMALS, FLUX) plus window HDR and MOTION remain; HISTORY0/1 were released.
+                           (use.name=="Lighting and history" && use.count!=4);
+                   })) text="Temporal-refusal setup did not establish FSR and release stock histories";
+            }
             if (text.empty() && (scene.traced || (scene.bounce && !scene.contact)) && !pipeline.tracing() && pipeline.diffuseLight() != gpu::DiffuseTechnique::rayTraced)
                 text = "No rays draw here";
             if (text.empty() && scene.contact && (!pipeline.occlusionTraced() || pipeline.lightPoints().occlusion != (frame < GROWS)))
@@ -377,11 +449,12 @@ struct Run {
 int main(int argc, char** argv) try {
     std::vector<std::string_view> args(argv + 1, argv + argc);
     const bool debug = std::erase(args, "--debug") > 0, shaders = std::erase(args, "--debug-shaders") > 0, tell = std::erase(args, "--tell") > 0;
+    softwareCard = std::erase(args, "--software") > 0;
     std::string_view only;
     if (const auto at = std::ranges::find(args, "--only"); at != args.end() && at + 1 != args.end())
         only = *(at + 1), args.erase(at, at + 2);
     if (args.size() != 1 || args[0].starts_with("--"))
-        throw std::runtime_error("Usage: kit-check-refusals <new folder> [--debug] [--debug-shaders] [--only <scene>] [--tell]");
+        throw std::runtime_error("Usage: kit-check-refusals <new folder> [--debug] [--debug-shaders] [--software] [--only <scene>] [--tell]");
     const fs::path out(args[0]), root = fs::absolute(argv[0]).parent_path();
     if (!fs::create_directories(out))
         throw std::runtime_error("Choose a fresh folder");
@@ -396,11 +469,26 @@ int main(int argc, char** argv) try {
                 throw std::runtime_error("No clouds come");
         }
         for (const int moment : {0, 1, 2, GROWS}) { // A history gets its memory in the second frame, and clouds come in the third.
-            if (moment < scene.from || (moment == 2 && !scene.sky()))
+            if (moment < scene.from || moment > scene.until || (moment == 2 && !scene.sky()))
                 continue;
             const std::string where = std::string(scene.name) + (moment > 2 ? " while it grows" : moment > 1 ? " with the first clouds" : moment ? " in the second frame" : " at the start");
             const auto play = [&](Run::Way way, int refuse = Card::NEVER, int other = Card::NEVER) { return Run(root, out, scene, moment, way, refuse, other, debug, shaders); };
             const Run plain = play(Run::Way::plain);
+            for (const auto& text : plain.said)
+                if (!text.empty())
+                    throw std::runtime_error(where + ", without a refusal: " + text);
+            const auto expectedUpscale=scene.temporalFsr ? gpu::UpscaleActive::temporal : gpu::UpscaleActive::fsr31;
+            if(scene.fsr && plain.upscaleFinal.active != expectedUpscale)
+                throw std::runtime_error(where+": the control drew technique "+std::to_string(int(plain.upscaleFinal.active))+", reason "+std::to_string(int(plain.upscaleFinal.reason))+": "+std::string(plain.upscaleFinal.detail));
+            if(scene.fsr && std::ranges::none_of(plain.names,[&](const auto& name){return name.starts_with(scene.temporalFsr ? "Upscale fallback history" : "FSR ");}))
+                {
+                std::string asked;
+                for(const auto& name : plain.names) asked+=(asked.empty() ? "" : ", ")+name;
+                throw std::runtime_error(where+": no upscaling allocation was observed at its preparation boundary, only: "+asked);
+            }
+            if(scene.temporalFsr && (std::ranges::count(plain.names,std::string("Upscale fallback history"))!=2 ||
+                                    std::ranges::count(plain.names,std::string("Temporal detail"))!=2))
+                throw std::runtime_error(where+": fresh temporal fallback did not allocate both colour and detail pairs");
             // Runs that give the same frames up, whatever was missing there. Bit 0 is the first of them.
             struct Control {
                 Run given, late;
@@ -420,9 +508,6 @@ int main(int argc, char** argv) try {
                 return controls.emplace(up, Control{std::move(given), std::move(late)}).first->second;
             };
             adapter = plain.adapter;
-            for (const auto& text : plain.said)
-                if (!text.empty())
-                    throw std::runtime_error(where + ", without a refusal: " + text);
             std::cout << where << ": asks for " << plain.asked << " pieces\n";
             for (int i = 0; i <= plain.asked + !scene.target; ++i) { // A view in a target has no panel.
                 const bool all = i == plain.asked, panel = i > plain.asked;
@@ -443,6 +528,21 @@ int main(int argc, char** argv) try {
                 const auto lost = std::count_if(after, run.said.end(), [](const auto& s) { return !s.empty(); });
                 if (lost)
                     wrong.push_back(std::to_string(lost) + " of the next ten frames do not draw, first: " + *std::find_if(after, run.said.end(), [](const auto& s) { return !s.empty(); }));
+                if(scene.fsr) {
+                    const bool optional=what.starts_with("FSR ") || what.starts_with("Upscale ") || what=="Temporal detail";
+                    if(optional) {
+                        if(!now.empty()) wrong.push_back("optional upscaling refusal escaped into the game");
+                        if(run.upscaleMiss.reason!=gpu::UpscaleReason::memoryRefused || !run.upscaleMiss.detail.contains(what))
+                            wrong.push_back("upscaleState does not name its refused allocation");
+                        const auto active=run.upscaleMiss.active;
+                        if(active!=gpu::UpscaleActive::temporal && active!=gpu::UpscaleActive::stock && active!=gpu::UpscaleActive::single && !run.upscaleMiss.heldLastPicture)
+                            wrong.push_back("upscaling refusal has no fallback or held picture");
+                    }
+                    if(run.upscaleFinal.active!=expectedUpscale) wrong.push_back("FSR did not recover after off then Quality");
+                    if(run.upscaleFinal.gpuBytes!=plain.upscaleFinal.gpuBytes || run.totalBytes!=plain.totalBytes)
+                        wrong.push_back("refused graph left GPU memory or a noted size behind");
+                    if(!lost && run.last!=plain.last) wrong.push_back("FSR recovery differs after the same reset");
+                }
                 if (!now.empty() && !all && !now.contains(what))
                     wrong.push_back("does not name what it missed");
                 if (up == (1 << scene.lost) - 1 && !scene.sized() && run.held != run.before) // Another size has nothing to keep.

@@ -81,7 +81,7 @@ export async function check(env) {
   // large scene, without requiring either. A device without the formats transcodes universal
   // textures to RGBA8. One that refuses the buffers starts with the smallest ones of WebGPU. Time stamps
   // let a profiler see how long the graphics card takes.
-  const requiredFeatures = ['texture-compression-bc', 'texture-compression-astc', 'texture-compression-etc2', 'timestamp-query']
+  const requiredFeatures = ['texture-compression-bc', 'texture-compression-astc', 'texture-compression-etc2', 'timestamp-query', 'texture-formats-tier1']
     .filter((feature) => adapter.features?.has?.(feature));
   let device = null;
   for (const wanted of [{ requiredFeatures, requiredLimits: largeBuffers(adapter.limits) }, { requiredFeatures }, {}]) {

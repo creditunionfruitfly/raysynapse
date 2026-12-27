@@ -37,6 +37,15 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING AND TARGET engine-assets AND TARGET en
     find_program(RAYSYNAPSE_NODE node NO_CMAKE_FIND_ROOT_PATH)
     if(RAYSYNAPSE_NODE)
         add_test(
+            NAME upscaling-shader-contracts
+            COMMAND "${RAYSYNAPSE_NODE}" --test "${CMAKE_CURRENT_SOURCE_DIR}/tools/upscaling.test.mjs"
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+        set_tests_properties(upscaling-shader-contracts PROPERTIES TIMEOUT 295)
+        add_test(NAME upscaling-comparison-controls
+            COMMAND "${RAYSYNAPSE_NODE}" --test "${CMAKE_CURRENT_SOURCE_DIR}/tools/upscaling-compare.test.mjs"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/upscaling-recording.test.mjs")
+        set_tests_properties(upscaling-comparison-controls PROPERTIES TIMEOUT 30)
+        add_test(
             NAME tool-revision-tests
             COMMAND "${RAYSYNAPSE_NODE}" --test "${CMAKE_CURRENT_SOURCE_DIR}/tools/tool-revision.test.mjs"
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -74,8 +83,42 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING AND WIN32 AND ENGINE_BUILD_DEVICE)
     add_subdirectory(tools/cluster-steps)
 endif()
 
-# The skies and weathers that a new game can start with.
+# Host-owned CPU checks, independent of graphics backends.
 if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
+    add_executable(upscaling-plan-tests engine/device/upscaling/tests.cpp engine/device/upscaling/plan.cpp)
+    target_compile_features(upscaling-plan-tests PRIVATE cxx_std_23)
+    if(MSVC)
+        target_compile_options(upscaling-plan-tests PRIVATE /W4 /WX /utf-8 /permissive-)
+    else()
+        target_compile_options(upscaling-plan-tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    if(EMSCRIPTEN)
+        target_compile_options(upscaling-plan-tests PRIVATE ${ENGINE_WEB_EXCEPTIONS})
+        target_link_options(upscaling-plan-tests PRIVATE ${ENGINE_WEB_EXCEPTIONS} -sENVIRONMENT=node -sALLOW_MEMORY_GROWTH=1)
+        set_target_properties(upscaling-plan-tests PROPERTIES SUFFIX ".cjs")
+    endif()
+    add_test(NAME upscaling-plan-tests COMMAND upscaling-plan-tests)
+    set_tests_properties(upscaling-plan-tests PROPERTIES TIMEOUT 30)
+    # The recording format belongs to the isolated comparison host, not the engine.
+    add_executable(upscaling-recorded-tests
+        examples/kit-check/upscaling/recorded.test.cpp
+        examples/kit-check/upscaling/recorded.cpp
+        engine/device/upscaling/plan.cpp)
+    target_compile_features(upscaling-recorded-tests PRIVATE cxx_std_23)
+    if(MSVC)
+        target_compile_options(upscaling-recorded-tests PRIVATE /W4 /WX /utf-8 /permissive-)
+    else()
+        target_compile_options(upscaling-recorded-tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    if(EMSCRIPTEN)
+        target_compile_options(upscaling-recorded-tests PRIVATE ${ENGINE_WEB_EXCEPTIONS})
+        target_link_options(upscaling-recorded-tests PRIVATE ${ENGINE_WEB_EXCEPTIONS} -sENVIRONMENT=node -sALLOW_MEMORY_GROWTH=1)
+        set_target_properties(upscaling-recorded-tests PROPERTIES SUFFIX ".cjs")
+    endif()
+    add_test(NAME upscaling-recorded-tests COMMAND upscaling-recorded-tests)
+    set_tests_properties(upscaling-recorded-tests PROPERTIES TIMEOUT 30)
+
+    # The skies and weathers that a new game can start with.
     add_executable(starter-skies-tests tests/skies.cpp)
     target_link_libraries(starter-skies-tests PRIVATE engine::render)
     if(MSVC)

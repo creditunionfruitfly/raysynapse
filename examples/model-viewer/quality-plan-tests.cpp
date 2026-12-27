@@ -46,6 +46,17 @@ void controls() {
     }
 }
 
+void upscalingEligibility() {
+    for (auto preset : {performance, balanced, high, cinematic}) {
+        const auto plan = resolveQualityPlan({preset, {1280, 720}, false, {2048, 2048, true}});
+        check(plan.supportsUpscaling() == (preset == cinematic), "Only a photometric view prepares upscaling");
+    }
+    check(!resolveQualityPlan({cinematic, {1280, 720}, false, {2048, 2048, false}}).supportsUpscaling(),
+          "Cinematic fallback must not offer upscaling without photometric shaders");
+    check(resolveQualityPlan({balanced, {1280, 720}, true, {2048, 2048, true}}).supportsUpscaling(),
+          "A photometric staged scene can use upscaling");
+}
+
 void limits() {
     QualitySession session;
     const auto before = session.plan();
@@ -237,6 +248,7 @@ void transactionalRecovery() {
 int main() {
     try {
         controls();
+        upscalingEligibility();
         limits();
         switches();
         aliasesAndShaders();

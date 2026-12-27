@@ -29,6 +29,10 @@ A robot drives with WASD, or the left stick of a gamepad. Its [animation graph](
 
 A new player chooses its initial quality. On Windows, **F5–F8** select Auto, Low, Medium and High. In the browser use the list in the upper right. On a touchscreen steer with the stick and tap Space with your other thumb. See [resolution and touch](../../docs/reach.md) for the exact limits and tests.
 
+For [upscaling](../../docs/upscaling.md), change `GAME_UPSCALING` from `OFF` to `ON` in [CMakeLists.txt](template/CMakeLists.txt) and rebuild with `./dev --web --clean` or, on Windows, `./dev --clean`.
+The mode starts at Off and the technique at Automatic; the menus show what actually draws when you change them.
+Try Quality, Temporal reconstruction and Off while walking; backtick still enters and leaves free flight.
+
 The robot hums as it drives, pops when it leaves a copy and ticks when its look changes. `sounds.play("copy")` in [main.cpp](template/main.cpp) plays the file of that name from [sounds](template/sounds). [Generate them again](sounds.mjs) or put in your own. A browser is silent until the first click, tap or key press, and the game says so. See [Play sounds](../../docs/sound.md).
 
 Leave `./dev` running while you work. [Saving a file changes the running game](#change-it-while-it-runs).

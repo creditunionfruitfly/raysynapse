@@ -37,7 +37,7 @@ target_link_options(raysynapse PRIVATE -sMODULARIZE=1 -sEXPORT_ES6=1 -sALLOW_MEM
     -sENVIRONMENT=web -sNO_EXIT_RUNTIME=1 -sDYNAMIC_EXECUTION=0 --closure 1
     -sEXPORTED_FUNCTIONS=_malloc,_free -sEXPORTED_RUNTIME_METHODS=specialHTMLTargets,HEAPU8,HEAP32,HEAPU32,HEAPF32,HEAPF64,getExceptionMessage,decrementExceptionRefcount,stackSave,stackRestore
     --no-entry
-    "SHELL:-Wl,--undefined=raysynapse_sky -Wl,--undefined=raysynapse_weather") # One build for all pages, so it has both. See engine/device/webgpu/parts.hpp.
+    "SHELL:-Wl,--undefined=raysynapse_sky -Wl,--undefined=raysynapse_weather -Wl,--undefined=raysynapse_upscaling") # One renderer module; optional programs still download only when requested.
 
 # A page without sound downloads nothing of this one, and a page with sound alone nothing of the other.
 # The same holds for the others. Pathfinding and physics also run in a worker.
@@ -73,11 +73,17 @@ set(packer "${here}/../pack-shaders.mjs")
 include("${here}/shader-groups.cmake")
 get_property(programs GLOBAL PROPERTY PACKAGE_SHADER_FILES)
 list(REMOVE_DUPLICATES programs)
+get_property(groups GLOBAL PROPERTY PACKAGE_SHADER_GROUPS)
+set(groupLists)
+foreach(group IN LISTS groups)
+    list(APPEND groupLists "${lists}/${group}.txt")
+endforeach()
 set(stamp "${CMAKE_BINARY_DIR}/shaders.stamp")
 add_custom_command(OUTPUT "${stamp}"
     COMMAND "${NODE_EXECUTABLE}" "${packer}" "${lists}" "${output}/shaders" "${output}/shader-names.json"
     COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
-    DEPENDS ${programs} "${packer}" COMMENT "Packing shader programs" VERBATIM)
+    DEPENDS ${programs} ${groupLists} "${packer}" "${here}/shader-groups.cmake" "${CMAKE_CURRENT_LIST_FILE}"
+    COMMENT "Packing shader programs" VERBATIM)
 add_custom_target(package-shaders ALL DEPENDS "${stamp}")
 add_dependencies(package-shaders shader-programs)
 

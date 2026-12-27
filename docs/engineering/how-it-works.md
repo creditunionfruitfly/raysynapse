@@ -2,6 +2,18 @@
 
 The feature guides say what you get, how to turn it on, what it costs and where it stops. This page keeps the rest: how each technique works, why it was chosen and what its settings do inside. Measured results are in [the feature measurements](measurements.md) and [the test log](../progress.md).
 
+## Upscaling
+
+Guide: [Upscaling](../upscaling.md). Reach and outstanding measurements are in [the technical record](upscaling.md).
+
+`Quality::upscale` is an optional copied request. Absence leaves the existing path untouched. Presence prepares a view state and support table, including an Off request for later menu edits. Selection consults queried capabilities, dimensions and allocation results. Automatic chooses built-in FSR where it is supported, then existing temporal reconstruction and spatial enlargement. A named technique starts at its place in that order. Both backends run the same Slang programs.
+
+Built-in FSR ports AMD's 3.1.6 algorithm to Slang. It uses jittered scene colour, depth, geometric motion and history to reconstruct linear HDR before the display finish and HUD. Its active path replaces the stock colour history instead of adding another temporal resolve. Per-view state keeps exposure, reset, extents and completed-frame metadata together. A failed replacement retains the last completed image and reports the current refusal separately. Target replacement invalidates the removed generation.
+
+WebGPU enables `texture-formats-tier1` only when offered, and chooses storage from the features of the actual created device. Narrow formats reduce memory; the core-format wide path preserves the same algorithm. Both are WebGPU. Neither format choice adds a scene combination: the [remaining ones](../upscaling.md#limits) select existing reconstruction.
+
+Four-sample preparation retains a legal alternate profile without overwriting a caller's spare one. Active upscaling uses one sample. Where no legal pair exists, preparation uses one sample even Off and reports the requested count separately. Size and technique changes may allocate or compile on first use; settled draws reuse resources. The TypeScript generator carries the same optional request and owned state into one renderer Wasm. When preparation is present, the loader fetches the common FSR group and the biased versions of the camera groups already in use. Each biased group stores its changed declaration and refers to shared declarations in the base and its ordinary parent group; [download measurements](upscaling.md#shader-download-size) distinguish this npm path from the current C++ package.
+
 ## Sun shadows
 
 Guide: [Sun shadows over a whole level](../sun-shadows.md). See also the [technical notes](measurements.md#sun-shadows-95).

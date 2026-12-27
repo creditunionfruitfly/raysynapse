@@ -4,6 +4,10 @@ Notable changes to the RaySynapse developer preview are recorded here.
 
 ## [Unreleased](https://github.com/georgevibing/raysynapse/compare/v0.1.0-alpha.12...HEAD)
 
+### Added
+
+- Experimental [upscaling](docs/upscaling.md) with FSR 3.1.6 built in, on Windows and in the browser. The renderer draws a smaller scene and rebuilds it at the screen's size, with a mode and a technique to offer in a menu, in C++ and TypeScript. It is off by default, and a combination that FSR cannot draw keeps the earlier reconstruction and says why.
+
 ### Fixed
 
 - On Windows a game goes on when the [graphics card has no memory](docs/graphics-failures.md#go-on-after-a-frame-without-memory) for one frame. That frame still throws, and the error now names what was missing. Before, a refusal for a new body, a painted picture, a fire, fog, clouds or rain meant that no later frame could draw.
