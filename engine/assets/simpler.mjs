@@ -1,4 +1,4 @@
-import { MeshoptSimplifier } from 'meshoptimizer';
+import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import { reorder } from './triangle-order.mjs';
 
 export const LEVEL_LIMIT = 6; // Simpler versions of one draw.
@@ -36,4 +36,4 @@ export function simplerLevels(vertex, indices, first = 0, { moves = null, held =
   return levels;
 }
 
-export const simplifierReady = MeshoptSimplifier.ready;
+export const simplifierReady = Promise.all([MeshoptSimplifier.ready, MeshoptEncoder.ready]); // `reorder` needs the second one.
