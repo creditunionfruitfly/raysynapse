@@ -35,6 +35,10 @@ Of the closures it finds in English, 89% start within 40 ms of the alignment. It
 
 **Limits seen.** Hair is cut out and not blended, so its edge is a little stepped at Medium in front of a blurred background. The scene downloads 42 MB, 20 MB of it pictures and 12 MB shape keys.
 
+**Windows.** It builds with Visual Studio. The CI computer has no graphics card, and drawing 12 frames of 640 × 360 with its processor did not end within 10 minutes, at Medium or at Low. Physics Yard and Toy Town end in time there. Whether First Words is only slow or stops there is open.
+
+**Download of other games.** The mouth reader first sat in the audio module of every browser game with sound. The Last Coal grew by it and passed its limit of 576 KiB. The reader is a module of its own now, 40 kB compressed, and only a program that calls `Mixer::mouth` carries it. The Last Coal is at 558 kB.
+
 ## Preserve material overrides and packed textures
 
 26 December 2026 · Adoption P0.2 · Rendering P2.5 and P4.2 · Compared with `31b4b93e` on Windows.
