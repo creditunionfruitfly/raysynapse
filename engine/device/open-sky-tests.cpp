@@ -452,6 +452,44 @@ void sharedPictures() {
     expect(changed == 7 + 9 + 9, "a change of weather makes each of its pictures once: " + std::to_string(changed));
 }
 
+// Clouds that a game takes away leave over seconds. Behind a cut they are gone, and do not come back.
+void clearing() {
+    using namespace gpu::detail;
+    for (const bool cut : {false, true}) {
+        const std::string called = cut ? "behind a cut " : "in play ";
+        OpenSky sky;
+        sky.tier = engine::render::SkyTier::medium, sky.clouds.cover = .6f;
+        engine::render::Perspective camera;
+        camera.eye = {0, 2, 0};
+        SkyWork work;
+        work.track = SkyTrack(1), work.clouds = CloudWork(1);
+        int seen = 0;
+        bool even = true, gone = false, back = false;
+        float share = 0;
+        for (int frame = 0; frame < 1200; ++frame) {
+            const bool now = frame == 200;
+            if (now)
+                sky.clouds = {};
+            sky.time = frame / 60.;
+            SkyWork::Inputs in{.size = {960, 540}, .cut = (cut && now) || work.clouds.arrives(0)};
+            in.ready = work.clouds.wants(sky); // As both devices ask.
+            work.plan(0, sky, camera, in);
+            const auto& clouds = work.clouds;
+            if (frame == 199)
+                expect(clouds.on && clouds.carried() == 1, called + "clouds stand first");
+            if (frame < 200)
+                continue;
+            seen += clouds.on, back |= gone && clouds.on, gone |= !clouds.on;
+            even &= !clouds.on || clouds.over.spot.w - share < .006f;
+            share = clouds.on ? clouds.over.spot.w : 0;
+            expect(!clouds.coming, called + "a clear sky waits for no clouds");
+        }
+        expect(cut ? seen == 0 : seen > 240 && seen < 600, called + "clouds are seen for " + std::to_string(seen) + " more frames");
+        expect(even && gone && !back, called + "they leave evenly and stay away");
+        expect(std::ranges::none_of(work.clouds.items, [](const SkyItem& i) { return i.wanted(); }), called + "their memory is given back");
+    }
+}
+
 void track() {
     gpu::detail::SkyTrack track(4);
     OpenSky sky;
@@ -1661,6 +1699,7 @@ int main() {
     slices();
     tiers();
     sharedPictures();
+    clearing();
     track();
     bindings();
     cloudMaps();

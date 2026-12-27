@@ -223,6 +223,8 @@ class CloudWork {
     std::vector<BoltPiece> bolts;                                     // Lightning over the clouds of the view. Empty most of the time.
 
     float held = 0; // Share of their rain that the air of the view shows.
+    // Whether a sky needs the programs of the clouds, also for those that are on their way out of it.
+    [[nodiscard]] bool wants(const render::OpenSky& s) const { return s.clouds.any() || s.highClouds.any() || leaves(); }
     // How much of the low clouds, and of what falls out of them, the rays of the view show.
     [[nodiscard]] float carried() const { return marched ? cloudGrown(low.grown, 10) * (1 - held) : 0; }
 
@@ -238,8 +240,10 @@ class CloudWork {
         picture = distances = {CLOUD_NOTHING, CLOUD_NOTHING}, high = shafts = CLOUD_NOTHING;
         held = 0;
         auto& view = views.at(slot);
-        // Clouds that leave the sky take their time, but for a cut.
-        const bool wantsLow = s.clouds.any() || (!in.cut && low.begun && low.maps[low.at].clouds.any());
+        // Clouds that leave the sky take their time, but for a cut. Behind that nobody has seen them.
+        if (in.drives && in.cut && !s.clouds.any())
+            low.restart(), low.begun = false;
+        const bool wantsLow = s.clouds.any() || leaves();
         const bool wantsHigh = s.highClouds.any();
         coming = (wantsLow && !low.whole()) || (wantsHigh && !bake.ready());
         // Clouds that a sky has from its start, or behind a cut, wait for the programs that draw them. The frame in which they
@@ -399,6 +403,8 @@ class CloudWork {
         for (std::size_t i = 0; i < s.clouds.storms.size() && marched && bolts.empty() && flash.color != glm::vec4(0); ++i)
             bolts = boltPieces(render::skyStorm(s, i), s.time, glm::dvec3(frame.eye));
     }
+    // Low clouds are in the picture, whatever the game asks for now.
+    [[nodiscard]] bool leaves() const { return low.begun && low.maps[low.at].clouds.any(); }
     // Whether the next frame of a view is a cut, because the clouds that its sky has had from the start are there now.
     [[nodiscard]] bool arrives(unsigned slot) const { return slot < views.size() && views[slot].arrives; }
     void release(unsigned slot) {
