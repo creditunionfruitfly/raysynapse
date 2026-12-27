@@ -203,7 +203,7 @@ A browser cannot trace, and nothing changes there. Its shader files are the same
 
 ## Characters that look, speak and swing
 
-27 December 2026 · [Faces](faces.md), [speech](speech.md), [swinging parts](swinging-parts.md), [First Words](../examples/first-words/README.md) · Chromium and WebKit on a MacBook Air M5. Not yet played on a Windows graphics card.
+27 December 2026 · [Faces](faces.md), [speech](speech.md), [swinging parts](swinging-parts.md), [First Words](../examples/first-words/README.md) · Chromium and WebKit on a MacBook Air M5, Direct3D 12 on an RTX 4090.
 
 **Outcome.** A C++ or a TypeScript game can give a model with shape keys expressions, blinks and a gaze, move its lips from a recorded voice, and let hair and straps swing on top of any clip. First Words shows all three in one scene.
 
@@ -232,9 +232,11 @@ Of the closures it finds in English, 89% start within 40 ms of the alignment. It
 
 **Pictures.** Skinning now sends only the stretches of vertices that shape keys move. In `kit-check`, `--vectors`, `--baked`, `--shade`, `--indirect` and the crowds pass. Fog and reflection pictures are the same as those of alpha 11 to the last bit, and the material lobes differ by at most one code value where light probes are on. The known misses of `--receiver`, `--fog` and `--reflections` are unchanged.
 
-**Limits seen.** Hair is cut out and not blended, so its edge is a little stepped at Medium in front of a blurred background. The scene downloads 42 MB, 20 MB of it pictures and 12 MB shape keys.
+**Limits seen.** Hair is cut out and not blended, so its edge is a little stepped at Medium in front of a blurred background. The edge of the sunlight on her shoulder runs in steps along the triangles of the pullover, on both backends. Orange sparks on her teeth came from the lanterns, which cast no shadows. They no longer light her. The scene downloads 42 MB, 20 MB of it pictures and 12 MB shape keys.
 
-**Windows.** It builds with Visual Studio. The CI computer has no graphics card, and drawing 12 frames of 640 × 360 with its processor did not end within 10 minutes, at Medium or at Low. Physics Yard and Toy Town end in time there. Whether First Words is only slow or stops there is open. On an RTX 4090 at High its first 60 frames draw without a note from the debug layer. Longer play there is not measured yet.
+**Windows.** It builds with Visual Studio. The CI computer has no graphics card, and drawing 12 frames of 640 × 360 with its processor did not end within 10 minutes, at Medium or at Low. Physics Yard and Toy Town end in time there. On an RTX 4090 at High, 1920 × 1080, a frame takes 4.11 ms on the graphics card in the median, 5.1 ms at the 95th percentile and 6.2 ms at worst over frames 60 to 1,300 of `7f83e998`, and 1.75 ms on the processor. All 1,620 frames of the film draw. The debug layer had no note in the first 60. Only stills were looked at, so how well the lips fit the sound was not judged there.
+
+The software adapter of Windows looks stuck: both of two frames were recorded in 4.4 s and not drawn after 25 minutes, at Medium and 640 × 360. The cause is open.
 
 **A crash found late.** The animation tests ran on a Mac only. On Windows `face()` crashed for a model without ARKit's mouth shapes, because Visual Studio gives a lambda its own copy of a `constexpr` local and two iterators then came from different copies. It was on `main` for a few hours and in no release. The tests of faces, swinging parts, graphs, skinning and packs now run on Windows and Linux for every push. Those of faces, swinging parts and the stage also passed with the address sanitizer of Visual Studio.
 
