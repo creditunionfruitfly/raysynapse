@@ -74,6 +74,8 @@ inline constexpr double boltCandela = 3 * render::flashCandela / 4000.;
         if (!(render::flashGlow(f, since, s.look) > 1e-4) || !(most > 0))
             continue;
         out.clear(); // The later one, as flashLights.
+        if (f.kind == render::FlashKind::inside)
+            continue; // The cloud shines, and that is all. Where it is thin, the line would look like a scratch on the picture.
         // The line itself is gone sooner than its light in the clouds, and its faint branches first.
         auto quick = f;
         const auto shine = [&](double after) {
