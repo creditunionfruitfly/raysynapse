@@ -898,6 +898,8 @@ Guide: [Speech](../speech.md).
 
 **Where the numbers come from.** The network learned from LibriSpeech and from Common Voice recordings in ten languages, whose sounds are marked in time by open alignments, with echo, music and the noise of real places mixed in. A phoneme in those marks says which shape the mouth has. No text goes in, so it hears sounds and not words. [The scripts and their sources](../../tools/mouth/README.md) make a new table.
 
+**Only where it is used.** The reader and its table are linked by [`speak.cpp`](../../engine/sound/speak.cpp), which a program gets only when it calls `Mixer::mouth`. For the browser it holds a second small module, which the worker starts when the first file is listened to. In any other program speech is not listened to.
+
 **Beside the game.** A sound in the speech group is read when it is loaded, in quarters of a second on the thread or worker that decodes files. That is some three hundred times faster than it plays, so a line can start at once. Any other sound is read once somebody asks for its mouth. At most 16 voices are followed at once. [`hear.hpp`](../../engine/sound/hear.hpp) keeps one byte for each shape.
 
 **In time.** `Mixer::mouth` knows which sample is at the speakers: the place of the voice in the mix, less the delay of the output times the pitch. It looks 50 ms ahead of that, because lips move before the sound and the face takes about 20 ms to follow. It blends between two steps.

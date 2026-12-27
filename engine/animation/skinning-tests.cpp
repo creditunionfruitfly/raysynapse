@@ -672,7 +672,9 @@ void reading() {
     // Another mesh in its place.
     scene.indices[6] = 1500;
     const render::SceneEdit::Range triangles{6, 3};
-    reads.edited({.indices = {&triangles, 1}});
+    render::SceneEdit edit;
+    edit.indices = {&triangles, 1};
+    reads.edited(edit);
     reads.begin(scene, nullptr);
     reads.add(scene, 1, {0, 0, 6, 3, {}, {}});
     reads.end(need);

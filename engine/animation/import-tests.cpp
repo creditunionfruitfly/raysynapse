@@ -171,9 +171,9 @@ void livingNotes(const std::filesystem::path& path) {
               face.gaze[3].turn == .125f,
           "joints and gaze");
     const SwingJoint joint{.bone = 1, .stiffness = 2, .drag = .5f, .gravity = .25f, .radius = .125f, .limit = 1.5f, .down = {0, 0, -1}};
-    check(swing.bodies == std::vector{SwingBody{0, glm::vec3(0), {0, .5f, 0}, .25f}} &&
-              swing.chains == std::vector{SwingChain{"tip", {joint}, {0}, {0, .5f, 0}, false, true}},
-          "swinging part");
+    const SwingBody body{0, glm::vec3(0), {0, .5f, 0}, .25f};
+    const SwingChain chain{"tip", {joint}, {0}, {0, .5f, 0}, false, true};
+    check(swing.bodies.size() == 1 && swing.bodies[0] == body && swing.chains.size() == 1 && swing.chains[0] == chain, "swinging part");
     std::string error;
     const auto broken = [&](auto&& edit) {
         auto rig = actor.rig;

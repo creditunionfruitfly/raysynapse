@@ -882,7 +882,8 @@ void living(const std::vector<std::byte>& rig, stage::Skin mode) {
     // The tip swings when the copy moves, and a teleport is no motion.
     const auto tip = [&](stage::Object object) { return glm::mat3(stage.player(object)->joints()[1]); };
     const auto far = [&] { return glm::length(tip(a)[1] - tip(b)[1]); };
-    check(stage.swing(a, {{.joint = "tip"}})->chains() == 1 && stage.swing(b)->chains() == 0, "One part, and none in the file");
+    const std::array<animation::SwingPart, 1> parts{{{.joint = "tip"}}}; // By name, because GCC takes the list of {{.joint = "tip"}} for a dangling one.
+    check(stage.swing(a, parts)->chains() == 1 && stage.swing(b)->chains() == 0, "One part, and none in the file");
     (void)stage.update(0);
     check(far() < 1e-3f, "It starts in its pose");
     check(stage.move(a, at(30), stage::Motion::teleport), "Teleport");
@@ -1721,7 +1722,7 @@ void distant() {
     // A shadow page picks for itself, so it gets every version and the limit.
     const auto offered = [&](unsigned id) {
         render::DrawStyle style{};
-        stage.policy().configure(id, stage.scene().materials[scene[id].material], style);
+        stage.policy().configure(id, stage.scene().materials[stage.scene().draws[id].material], style); // `scene` is older than the mirrored copy.
         return style;
     };
     const auto style = offered(idAt(-3));

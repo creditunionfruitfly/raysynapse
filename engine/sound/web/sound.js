@@ -1,4 +1,5 @@
-// Runs web/module.cpp twice: on the browser's audio thread and in a worker that reads files.
+// Runs web/module.cpp twice: on the browser's audio thread and in a worker that reads files. The worker also runs
+// web/mouth.cpp, when the game asks for mouths.
 // output-web.cpp starts both. No SharedArrayBuffer, so any web host will do.
 const WANT = 7, PIECE = 1 << 17 // Words of a core::Want, and bytes that are sent at once.
 const start = (bytes) => {
@@ -60,7 +61,7 @@ if (typeof registerProcessor === 'function') {
     }
   })
 } else {
-  let module, mixer, busy = false
+  let module, mouth, mixer, busy = false
   const files = new Map(), queue = [] // Files are kept, to read them again for a new audio thread.
   const formats = ['WAV', 'Ogg Vorbis', 'MP3']
   // Lets messages in between two steps, so that music goes on while a level loads.
@@ -85,11 +86,13 @@ if (typeof registerProcessor === 'function') {
       const { sound, version } = talks.shift(), entry = files.get(sound)
       if (entry?.version !== version) continue
       try {
-        const x = entry.open ?? await open(entry)
+        const x = entry.open ?? await open(entry), reader = start(mouth)
         for (let first = 0, more = 1; more && files.get(sound) === entry;) {
-          const at = x.hear() >> 2, words = new Uint32Array(x.memory.buffer), bytes = words[at]
-          more = words[at + 2]
-          if (bytes) postMessage({ sound, version, first, shapes: x.memory.buffer.slice(words[at + 1], words[at + 1] + bytes) })
+          const from = x.mono() >> 2, part = new Uint32Array(x.memory.buffer, from * 4, 3), into = reader.place(part[0])
+          more = part[2]
+          new Float32Array(reader.memory.buffer, into, part[0]).set(new Float32Array(x.memory.buffer, part[1], part[0]))
+          const at = reader.read(!more) >> 2, [bytes, shapes] = new Uint32Array(reader.memory.buffer, at * 4, 2)
+          if (bytes) postMessage({ sound, version, first, shapes: reader.memory.buffer.slice(shapes, shapes + bytes) })
           first += bytes / 15
           await pause()
         }
@@ -165,6 +168,7 @@ if (typeof registerProcessor === 'function') {
   }
   onmessage = ({ data }) => {
     if (data.wasm) module = new WebAssembly.Module(data.wasm)
+    if (data.mouth) mouth = new WebAssembly.Module(data.mouth)
     if (data.file) files.set(data.sound, data), queue.push({ sound: data.sound, version: data.version })
     if (data.hear !== undefined) return talks.push({ sound: data.hear, version: data.version }), void hear()
     if (data.forget !== undefined && files.get(data.forget)?.version === data.version) files.delete(data.forget)

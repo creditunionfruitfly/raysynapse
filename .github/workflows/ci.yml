@@ -60,8 +60,8 @@ jobs:
         shell: bash
         run: |
           cmake -S . -B out/stage -DBUILD_TESTING=ON -DENGINE_BUILD_ASSETS=ON -DENGINE_BUILD_ANIMATION=ON -DENGINE_BUILD_MATERIALS=ON -DENGINE_MATERIAL_JSON=ON -DCMAKE_BUILD_TYPE=Release
-          cmake --build out/stage --config Release --parallel 4 --target engine-stage-tests golden-assets-tests engine-pack-stability-tests engine-stability-tests engine-environment-tests engine-material-tests
-          ctest --test-dir out/stage -C Release -R "engine-stage-tests|golden-assets-tests|golden-v2-tests|tool-revision-tests|engine-pack-stability-tests|engine-stability-tests|engine-environment-tests|engine-material-tests|engine-material-io-tests" --output-on-failure --no-tests=error
+          cmake --build out/stage --config Release --parallel 4 --target engine-stage-tests engine-living-tests engine-graph-tests engine-rig-tests engine-skinning-tests golden-assets-tests engine-pack-stability-tests engine-stability-tests engine-environment-tests engine-material-tests
+          ctest --test-dir out/stage -C Release -R "engine-stage-tests|engine-living-tests|engine-graph-tests|engine-rig-tests|engine-skinning-tests|golden-assets-tests|golden-v2-tests|tool-revision-tests|engine-pack-stability-tests|engine-stability-tests|engine-environment-tests|engine-material-tests|engine-material-io-tests" --output-on-failure --no-tests=error
 
       - name: Build and run first-frame example
         shell: bash
@@ -301,7 +301,7 @@ jobs:
           out/toy-town/player/toy-town.exe --help
           test -s out/first-words/player/content/speaker.rig
           ls out/first-words/player/shaders/*.dxil > /dev/null
-          out/first-words/player/first-words.exe --help
+          out/first-words/player/first-words.exe --help # Not drawn below: 12 frames took over 10 minutes on this processor, at Low too.
 
       # Surface shaders that look behind their surface or keep glass, cloth and lacquer, drawn with the processor too.
       - name: Compare surface shaders with Direct3D 12
@@ -323,7 +323,7 @@ jobs:
         shell: bash
         run: |
           "$(find out/failures -name engine-graphics-failure-tests.exe | head -n 1)"
-          node tools/draw-windows.mjs out/drawn out/physics-yard/player/physics-yard.exe:low:debug 'out/physics-yard/player/physics-yard.exe:low:debug:shapes on; layer triangles; memory 5' out/physics-yard/player/physics-yard.exe:high out/toy-town/player/toy-town.exe:high out/first-words/player/first-words.exe:medium
+          node tools/draw-windows.mjs out/drawn out/physics-yard/player/physics-yard.exe:low:debug 'out/physics-yard/player/physics-yard.exe:low:debug:shapes on; layer triangles; memory 5' out/physics-yard/player/physics-yard.exe:high out/toy-town/player/toy-town.exe:high
 
       - name: Keep the pictures of Windows
         if: always() && matrix.player == 'windows'

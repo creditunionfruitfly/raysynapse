@@ -2,6 +2,7 @@
 // it, sends it one message a frame and reads what comes back. The page needs no other file: the script and the
 // module are part of the game.
 #include "backend.hpp"
+#include "hear.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -113,8 +114,10 @@ EM_JS(void, engine_sound_load, (int id, int sound, int version, const void* file
 EM_JS(void, engine_sound_forget, (int id, int sound, int version), {
   Module['engineSound'][id].worker?.postMessage({ 'forget': sound, 'version': version });
 });
-EM_JS(void, engine_sound_hear, (int id, int sound, int version), {
-  Module['engineSound'][id].worker?.postMessage({ 'hear': sound, 'version': version });
+EM_JS(void, engine_sound_hear, (int id, int sound, int version, const void* mouth, int mouthBytes), {
+  const s = Module['engineSound'][id];
+  if (s.worker && !s.reads) s.reads = true, s.worker.postMessage({ 'mouth': HEAPU8.slice(mouth, mouth + mouthBytes).buffer });
+  s.worker?.postMessage({ 'hear': sound, 'version': version });
 });
 // The bytes of the next mouth shapes, or 0. With a place for them it copies and forgets them.
 EM_JS(int, engine_sound_spoken, (int id, unsigned* numbers, unsigned char* shapes), {
@@ -204,7 +207,9 @@ class Page final : public Backend {
                 file.bytes.clear(); // The worker says that it is empty.
         engine_sound_load(id, int(sound), int(version), file.bytes.data(), int(file.bytes.size()), file.whole);
     }
-    void hear(std::uint32_t sound, std::uint32_t version) override { engine_sound_hear(id, int(sound), int(version)); }
+    void hear(std::uint32_t sound, std::uint32_t version) override {
+        engine_sound_hear(id, int(sound), int(version), speaking.module.data(), int(speaking.module.size()));
+    }
     void spoken(std::vector<Spoken>& out) override {
         unsigned n[3]{};
         while (const int bytes = engine_sound_spoken(id, n, nullptr)) {

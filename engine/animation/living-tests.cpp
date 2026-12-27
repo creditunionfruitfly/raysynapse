@@ -443,7 +443,8 @@ void costs(bool bench) {
         actor.step(face, 1.f / 60);
         swing.apply(actor.player, {.at = actor.at, .seconds = 1.f / 60});
     }
-    check(allocations == before, "A frame allocates nothing");
+    const bool none = allocations == before; // First, because the text of a check may take memory itself.
+    check(none, "A frame allocates nothing");
     if (bench)
         std::cout << std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count() / rounds << " microseconds for a face and five joints of hair\n";
 }
@@ -456,7 +457,7 @@ int main(int argc, char** argv) {
         hairCollides();
         faceShows();
         eyesLook();
-    fewShapes();
+        fewShapes();
         nothingToDo();
         costs(argc > 1 && std::string(argv[1]) == "--bench");
         std::cout << "Swinging parts and faces pass\n";
