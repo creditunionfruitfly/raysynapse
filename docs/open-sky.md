@@ -1,12 +1,12 @@
 # A sky with weather
 
-Sun, moon, stars, clouds, storms and lightning that you state as numbers. The sky lights your level, casts the shadows of its clouds and fades the distance, at every hour, from the ground up to the air above the clouds. There is no file to load, and it changes while the game runs.
+Sun, moon, stars, clouds, storms and lightning that you state as numbers. The sky lights your level, casts the shadows of its clouds and fades the distance, at every hour, from the ground up to the air above the clouds. No file to load.
 
 ## Turn it on
 
 **The open sky is off** because it replaces the sun and the sky light of your level. Add `engine_stage_open_sky(game)` to CMakeLists.txt. In `raster.hpp` add `q.openSky = true;` after `q.shaders = looks::shaders;` in `prepared`. In `effects` add `fx.openSky.tier = engine::render::SkyTier::low;` before `return fx;`, or `medium` or `high` for a faster card. Set the tier to `off` to return to your own light.
 
-This gives a clear day. Keep one `OpenSky` beside your game, change it and copy it into the effects of each frame.
+This gives a clear day. Keep one `OpenSky`, change it and copy it into the effects of each frame.
 
 ```cmake
 engine_stage_pipeline(my_game)
@@ -39,7 +39,7 @@ pipeline.draw(view, light, fx);
 
 The sky sets `Lighting::direction` and `Lighting::radiance` for the picture, so yours no longer count. Read them from `pipeline.openSkyState().light`. `sky.sunlight` is the strength of the sun above the air, in the unit of your lamps. Use [automatic exposure](exposure.md) for a day that turns to night.
 
-The first 20 to 40 frames have no clouds, so the sun shines unshaded even in rain. Draw them behind your loading screen while `pipeline.openSkyState().cloudsComing` is true, for two seconds at most.
+The first 20 to 40 frames have no clouds, so the sun shines even in rain. Draw them behind your loading screen while `pipeline.openSkyState().cloudsComing` is true, for two seconds at most. Draw a [picture for a menu](display.md#show-a-live-view-in-the-hud) again until then. Its light is there at once.
 
 ### Set the hour
 
@@ -95,14 +95,14 @@ Heights are metres above `air.seaLevel`. When you change a number in `clouds`, t
 
 ### Start from a finished sky
 
-The starter brings seventeen skies in [skies.hpp](../examples/starter/template/skies.hpp), from a clear day to a blizzard and a bright galaxy. Copy and change it.
+The starter brings seventeen skies in [skies.hpp](../examples/starter/template/skies.hpp), from a clear day to a blizzard and a bright galaxy.
 
 ```cpp
 const auto now = skies::blend(skies::fairWeather(), skies::downpour(), t); // t goes from 0 to 1 over the change.
 skies::show(now, fx, render::SkyTier::medium, seconds);
 ```
 
-Rain begins after the middle of the change and stops before its clouds are gone. `show` also limits automatic exposure, so that a night stays dark and snow white. The starter's `low` level has none: turn on `autoExposure` in its line of [raster.hpp](../examples/starter/template/raster.hpp). Nights are brighter than real ones.
+Rain begins after the middle and stops before its clouds are gone. `show` also limits automatic exposure, so that a night stays dark and snow white. The starter's `low` level has none: turn on `autoExposure` in its line of [raster.hpp](../examples/starter/template/raster.hpp). Nights are brighter than real ones.
 
 ### Go from one sky to another
 
@@ -114,7 +114,7 @@ Keep each mood as an `OpenSky` and blend two of them.
 fx.openSky = render::blend(calm, wild, t); // t goes from 0 to 1 over your change.
 ```
 
-Sun and moon take the shorter way. In a long change, clouds with another `seed` clear up before the new ones grow. `tier`, `time` and the drift stay those of the first sky, so keep them running there. 20 seconds or more look natural. Set your own cloud numbers before the blend.
+In a long change, clouds with another `seed` clear up before the new ones grow. `tier`, `time` and the drift stay those of the first sky, so keep them running there. 20 seconds or more look natural. Set your own clouds before the blend.
 
 ### Bring a storm
 
@@ -126,7 +126,7 @@ sky.clouds.storms[0] = {.x = 0, .z = -20000, .radius = 5000, .age = .5f, .rain =
 
 A `radius` of 5000 or more reads as a storm from 15 km away. Turn `clouds.wind` across your view to see its whole anvil, and keep `cover` low. Move `x` and `z` with the drift and let `age` run from 0 to 1 over its life. A low sun behind the camera adds a rainbow.
 
-To end it, blend from it to the calm sky. Do not run the first blend backwards.
+To end it, blend from it to the calm sky, and not the first blend backwards.
 
 For its thunder, call this once a frame.
 
@@ -142,7 +142,7 @@ for (const auto& clap : render::thunder(storm, camera.eye, sky.time - step, sky.
 
 ### Shape the lightning
 
-`sky.lightning` says how flashes look. Its defaults are natural.
+`sky.lightning` says how flashes look.
 
 ```cpp
 sky.lightning = {.color = {1, .5f, 2}, .bolts = .6f, .branches = 2}; // Violet, many bolts, richly forked.
@@ -177,9 +177,9 @@ New clouds in a clear sky appear in about a second, or up to two after a jump in
 
 **A change of weather costs more, steady weather does not.** While clouds change, drawing two sets of them takes 2.5 ms more on `low` and `medium`: for six seconds in a quick change, nearly all of a one-minute change, half of a five-minute one. Without room for it, change the weather with `view.cut = true` while nobody sees the sky.
 
-On the processor the sky takes 0.2 ms a frame in a browser, 0.6 with clouds, 0.8 while they change. `openSkyState().bytes` is the memory of your setup.
+On the processor the sky takes 0.2 ms a frame in a browser, 0.6 with clouds, 0.8 while they change. `openSkyState().bytes` is the memory of your setup. It keeps a little of the largest window until the tier changes.
 
-On Windows the sky adds a variant of each camera program: 120 or 11 MB in the starter. A full build takes 80 seconds longer on four cores. With weather, a large shader of your own compiles up to a quarter longer.
+On Windows its camera programs add 120 or 11 MB to the starter and 80 seconds to a full build on four cores. With weather, a large shader of your own compiles up to a quarter longer.
 
 Lightning costs a browser 1.4 ms on `low` and `medium` while a bolt burns, and nothing with `flashes = 0`. On Windows an estimated 0.2 ms in every frame.
 
@@ -192,9 +192,10 @@ A game without `engine_stage_open_sky` pays nothing for it but 26 kB of download
 - **If a device cannot make the clouds,** the rest of the sky still draws.
 - **Glass, fire and particles** show in front of a cloud before them.
 - **One sky for all views of a frame.** A second camera high above the first gets the light of the first. All views draw with the tier of the window, or else of the first target.
-- **Cloud shadows** reach 24 km from the camera. Farther away the ground is evenly lit. They dim light that bounces too, but no [baked light](baked-light.md). Leave the sun out of a bake.
+- **Cloud shadows** reach 24 km from the camera. Farther away the ground is evenly lit. They dim light that bounces too.
+- **[Baked light](baked-light.md) and [local probes](local-probes.md)** stay the same at every hour and below every cloud. Leave the sun out of a bake.
 - **The light of a flash** has shade within 40 metres of the camera, and only while [Weather](weather.md) wets or covers the ground. Else it passes through walls. In a browser, glass catches none.
-- **The stars are invented.** They turn as real ones do, but form no known constellation. Water and mirrors show the milky way's glow and the brightest stars.
+- **The stars are invented.** They turn as real ones do, in no known constellation. Water and mirrors show the milky way's glow and the brightest stars.
 - **Sunlight on far water** ignores a mountain before the sun beyond the reach of your [shadow maps](sun-shadows.md).
 - **Parallel cameras** look in one direction only, so the sky has one colour.
 - **Photometric raster only.** `Quality::sky`, `Quality::atmosphere` and `Quality::tracing` are refused by name. To paint your own sky, use [a picture](sky.md).

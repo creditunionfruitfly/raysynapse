@@ -1034,7 +1034,8 @@ class Pipeline final {
 
     // Draw one offscreen view of this frame, before the draw or present that shows it. A target
     // drawn in every window frame keeps its own history and exposure. One that a frame leaves out
-    // keeps its picture and restarts its history at its next renderTo.
+    // keeps its picture and restarts its history at its next renderTo. Under an open sky a picture that is drawn
+    // once has its light at once, and its clouds when openSkyState().cloudsComing is false behind the call.
     template <class Policy = render::ScenePolicy>
     void renderTo(unsigned target, render::ViewInput input, const Lighting& lighting = {},
                   const Effects& effects = {}, Policy&& policy = Policy{},
