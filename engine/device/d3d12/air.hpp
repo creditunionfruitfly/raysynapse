@@ -7,6 +7,7 @@
 #include "context.hpp"
 #include <cstring>
 #include <unordered_map>
+#include <utility>
 
 namespace engine::gpu::d3d12 {
 
@@ -34,19 +35,22 @@ class AirVolume {
         shows = froxels || table.bits;
         if (!shows)
             return;
+        auto& own = turns[owner];
+        own.outgrown.Reset(); // The last list of this slot has finished.
         const bool replaced = !volume || volume->GetDesc().Width < table.bytes;
         if (replaced) {
             if (volume)
                 context.drain();
-            volume = context.buffer(table.bytes, D3D12_RESOURCE_STATE_COMMON, D3D12_HEAP_TYPE_DEFAULT, L"Air",
-                                    D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+            auto larger = context.buffer(table.bytes, D3D12_RESOURCE_STATE_COMMON, D3D12_HEAP_TYPE_DEFAULT, L"Air",
+                                         D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+            own.outgrown = std::exchange(volume, std::move(larger)); // Passes before this one may have bound it in this list.
         }
         if (replaced || table != last) {
             last = table;
             ++moved;
         }
         const auto header = detail::airHeader(table);
-        auto& upload = uploads[owner];
+        auto& upload = own.upload;
         if (!upload)
             upload = context.buffer(sizeof(header), D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_HEAP_TYPE_UPLOAD, L"Header of the air");
         {
@@ -69,8 +73,11 @@ class AirVolume {
     }
 
   private:
+    struct Turn {
+        Resource upload, outgrown;
+    };
     Resource off, volume;
-    std::unordered_map<const void*, Resource> uploads;
+    std::unordered_map<const void*, Turn> turns;
     detail::AirTable last;
     unsigned moved = 0;
     bool shows = false;
