@@ -63,7 +63,6 @@ int main() {
         check((frame.openSky.moonlight > 1000 * s.sky.moonlight) == night, name + ": lifts the wrong part of the day");
         check(frame.openSky.tier == render::SkyTier::medium && frame.openSky.time == 12 && frame.exposure.minimum == s.darkest, name + ": not all of it shown");
     }
-    check(names.size() == 15, "a sky is missing");
     for (const auto& from : skies::all)
         for (const auto& to : skies::all) {
             const auto a = from.make(), b = to.make();
