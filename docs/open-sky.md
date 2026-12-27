@@ -66,7 +66,7 @@ Sun, moon, its phase and the stars then stand where they do on earth. The moon t
 | A hazy or a very clear day | `air.visibility = 15000` or `150000` |
 | Mist that glows far around the sun | `air.hazeSize = 4`. At .4, dry air, the glow stays close to the sun |
 
-Heights are metres above `air.seaLevel`. When you change a number, the clouds go over to it in about four seconds. Another `clouds.seed` gives another sky of the same kind. The [header](../engine/render/open-sky.hpp) lists every field with unit and range.
+Heights are metres above `air.seaLevel`. When you change a number in `clouds`, the sky goes over to it in about four seconds. `highClouds` follow at once, so change them slowly. Another `clouds.seed` gives another sky of the same kind. The [header](../engine/render/open-sky.hpp) lists every field with unit and range.
 
 ### Give it your own look
 
@@ -95,7 +95,7 @@ Heights are metres above `air.seaLevel`. When you change a number, the clouds go
 
 ### Start from a finished sky
 
-The starter brings seventeen skies in [skies.hpp](../examples/starter/template/skies.hpp), from a clear day to a blizzard, a storm at dusk and a bright galaxy. Copy the file and change it.
+The starter brings seventeen skies in [skies.hpp](../examples/starter/template/skies.hpp), from a clear day to a blizzard, a storm at dusk and a bright galaxy. Copy and change it.
 
 ```cpp
 const auto now = skies::blend(skies::fairWeather(), skies::downpour(), t); // t goes from 0 to 1 over the change.
@@ -106,7 +106,7 @@ Rain begins a little after the middle of the change and stops before its clouds 
 
 ### Go from one sky to another
 
-Keep each mood as an `OpenSky` of your own and blend two of them.
+Keep each mood as an `OpenSky` and blend two of them.
 
 ```cpp
 #include <engine/render/sky-blend.hpp>
@@ -171,9 +171,9 @@ The sky draws rain in the distance. [Rain, snow and wet ground](rain-and-snow.md
 | `medium` | Worked out for each view, at a quarter of its pixels across and down | 4.5 ms more | 99 MB, 103 with a storm, up to 160 during a change of weather and for a minute after it |
 | `high` | More pixels, more steps, every ray in every frame. For a fast graphics card | 20 to 24 ms more | 175 MB, 182 with a storm, up to 298 during a change of weather and for a minute after it |
 
-Clouds take memory when you first ask for them. The first frame after a [camera cut](cameras.md) does more work than the next.
+Clouds take memory when you first ask for them. New ones in a clear sky take about a second to appear, and up to two after a jump in time or place. A [camera cut](cameras.md) has them at once, for one longer frame.
 
-**A change of weather costs more, steady weather does not.** While clouds change, the sky draws two sets of them. That takes about 2.5 ms a frame at 1080p on a small laptop, on `low` as on `medium`: for six seconds in a quick change, nearly all of one of a minute, half of one of five minutes. Without room for it, change the weather while nobody sees the sky, indoors or behind a black screen. With `view.cut = true` in that frame, the new clouds stand at once.
+**A change of weather costs more, steady weather does not.** While clouds change, the sky draws two sets of them. That takes about 2.5 ms more on `low` and `medium`: for six seconds in a quick change, nearly all of one of a minute, half of one of five minutes. Without room for it, change the weather with `view.cut = true` while nobody sees the sky.
 
 On the processor the sky takes TBD ms a frame. `openSkyState().bytes` is the memory of your own setup.
 

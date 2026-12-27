@@ -603,13 +603,13 @@ struct Effects {
     }
 };
 namespace detail {
-// Whether two still views show the same. The clock of a clear sky changes nothing in it.
-inline bool sameStill(const Effects& was, Effects now) {
+// Whether two still views show the same. The clock of a clear sky changes nothing in it, once the last cloud has left.
+inline bool sameStill(const Effects& was, Effects now, bool cloudy) {
     if (!now.groundWater.any()) // Drops draw over the picture later. Only puddles would show their time.
         now.weather.seconds = was.weather.seconds, now.weather.drift = was.weather.drift, now.weather.driftAloft = was.weather.driftAloft;
     if (!now.openSky.enabled())
         return was == now;
-    if (!now.openSky.clouds.any() && !now.openSky.highClouds.any())
+    if (!cloudy && !now.openSky.clouds.any() && !now.openSky.highClouds.any())
         now.openSky.time = was.openSky.time;
     return was == now;
 }
@@ -1314,6 +1314,7 @@ class Pipeline final {
     float fieldLight = 0;
     render::OpenSky cloudsSeen; // Of the last bounce light, and frames until clouds count as standing still.
     unsigned cloudsMoved = 0;
+    unsigned cloudsShown = 0; // Frames until the light has forgotten the last clouds of the picture.
     glm::vec3 cloudsEye{0};
     bool cloudsLate = false; // They were still being made.
     std::uint64_t fieldState = 0;
@@ -1636,7 +1637,7 @@ class Pipeline final {
         output.unchangedSurfaces =
             surfaceHistory && scale != TemporalScale::off && history.finer && !input.cut && !bend &&
             input.jitter && input.period == render::ViewInput{}.period && effects.feedback > 0 &&
-            !history.lightsChanged && lighting == compared && sameSky && detail::sameStill(history.effects, effects) &&
+            !history.lightsChanged && lighting == compared && sameSky && detail::sameStill(history.effects, effects, cloudsShown > 0) &&
             camera.eye == lastCamera.eye && camera.forward == lastCamera.forward && camera.up == lastCamera.up &&
             camera.fovY == lastCamera.fovY && camera.aspect == lastCamera.aspect &&
             camera.orthoHeight == lastCamera.orthoHeight && camera.nearClip == lastCamera.nearClip &&

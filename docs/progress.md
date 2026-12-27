@@ -77,6 +77,38 @@ The goals for the most were 66, 164 and 292 MB. `low` misses its goal by 1.6 MB 
 
 **Not drawn.** Direct3D 12. The programs compile to HLSL.
 
+## Stars, the milky way and storms seen from far off
+
+27 December 2026 · [Open sky](open-sky.md) · `OpenSky::look` · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** The night has a milky way with its real shape, single stars in their colours and, on `medium` and `high`, a carpet of the faintest ones. Stars twinkle, more near the horizon. The starter has two skies more, a bright galaxy and a storm at dusk, and its thunderstorm stands far enough away to be seen whole. A layer of cloud with gaps no longer grows into pillars. The night on `medium` costs more than was allowed.
+
+A clear sky at 1920 × 1080 beside the sky before this work. Two players took turns in one browser, 20 rows each, at a load of 8 and with nothing else on the graphics card. The night was measured twice.
+
+| Sky | Before | After | More | Allowed |
+|---|---:|---:|---:|---:|
+| Night, `medium` | 3.09 and 2.98 ms | 3.50 and 3.39 ms | 0.39 ms, over the limit | 0.1 ms |
+| Night, `low` | 2.97 and 2.91 ms | 3.10 and 3.00 ms | 0.12 ms, over the limit | 0.05 ms |
+| Day, `medium` | 2.55 ms | 2.57 ms | 0.02 ms, within the scatter | 0 |
+
+The card did not run at its full clock. The same night took about 1.8 ms at its fastest in other runs, so there the difference on `medium` would be about 0.23 ms. That is worked out, not measured. The carpet stays, because the sky between the stars looks empty without it. `look.faintStars = 0` leaves it out.
+
+**Memory.** A clear night takes 10.4 MB on `low`, 13.0 on `medium` and 16.7 on `high`, a clear day 8.3 on each. The rest is the picture of the milky way, made when it first gets dark.
+
+**Even from the middle to the sides.** In a turn the faintest stars grew 2.5 times as bright from the middle of a wide picture to its side, since each pixel decided by its own size how far they fade. One size for each view decides now. What is left is 1.2 to 1.7 times, as for all stars.
+
+**Steady in a turn.** A slow turn without twinkling changes the light of single stars by 1.8 to 2.4 % on `medium` and 1.6 to 2.2 % on `low`. With twinkling it is 2.5 to 4.4 % near the horizon.
+
+**Pillars.** A layer with gaps that was asked to be 6,000 metres thick stood as pillars with straight walls, in a sky set that way and in the middle of a change from fair weather to a downpour. It now stays below 1,200 metres while it has gaps. All 17 skies of the starter keep their numbers. Limiting the depth only in `blend()` was tried first and dropped, because a game can set the same sky by itself.
+
+**Flashes inside a cloud** were strewn over the whole radius of a storm, which is wider than its towers, and hung as lines in clear air. They start in the towers now and draw no line. A strong one makes the picture of the storm 0.1 % brighter with the sun half a degree below the horizon, 3 to 4 % at 4 degrees, and 24 to 35 % in the deep blue night of the starter.
+
+**Tried and dropped for the faintest stars.** Two for each cell without a look at its neighbours: cheap, but it showed columns, and stars stretched sideways in the corners of the picture. 60,000 single stars instead of the carpet: dearer.
+
+**Known limit.** The thin front of an anvil can show soft upright and level steps, probably from the coarse cells of the light far away. This is not proven.
+
+**Not drawn.** Direct3D 12. The programs compile to HLSL.
+
 ## Glass in the air, the shade and the rain of a browser
 
 27 December 2026 · [Open sky](open-sky.md) · [Rain and snow](rain-and-snow.md) · [How it works](engineering/how-it-works.md) · Chromium WebGPU · MacBook Air M5

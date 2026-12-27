@@ -154,6 +154,8 @@ class OpenSkyPass {
     // This view has clouds of its own, which over() draws after its surfaces.
     [[nodiscard]] bool marched() const { return work.clouds.marched; }
     [[nodiscard]] float carried() const { return work.clouds.carried(); }
+    // Clouds are in the picture, also those that the game took away a moment ago.
+    [[nodiscard]] bool cloudy() const { return work.clouds.on; }
     // Clouds are wanted, and what draws them is still on its way.
     [[nodiscard]] bool waits() const { return work.clouds.coming || work.clouds.grows; }
     [[nodiscard]] bool arrives(unsigned slot) const { return work.clouds.arrives(slot); }
@@ -166,7 +168,7 @@ class OpenSkyPass {
 
     // What this frame of a view has to do. After it scale() is known, and encode() must follow.
     void plan(Context& context, unsigned slot, const render::OpenSky& sky, const render::Perspective& camera, Inputs in) {
-        in.ready = (sky.clouds.any() || sky.highClouds.any()) && graph.want(context, cover);
+        in.ready = work.clouds.wants(sky) && graph.want(context, cover);
         work.plan(slot, sky, camera, in);
     }
 
@@ -273,7 +275,7 @@ class OpenSkyPass {
             turnLevel(0, READS, WRITES);
             const UINT at = WHOLE + (galaxy ? WHOLES : 0) + (clouds.on ? 1 + clouds.whole[1] - detail::CLOUD_WHOLE : 0);
             if (clouds.on)
-                follow(context, clouds.whole[0]), follow(context, clouds.whole[1]);
+                follow(context);
             step(runs.whole, at, REST, {edge / 8, edge / 8, 6});
             turnLevel(0, WRITES, READS);
             with(false);
@@ -505,19 +507,20 @@ class OpenSkyPass {
         list.SetGraphicsRootDescriptorTable(4, pictures);
         list.SetGraphicsRootShaderResourceView(5, air ? air : frame);
     }
-    // The table of the whole sky with this picture of the clouds, and the one with the next picture, which takes over from it.
-    void follow(Context& context, std::uint32_t picture) {
-        auto& known = seen[picture - detail::CLOUD_WHOLE];
-        auto& now = graph.resource(picture);
-        if (known.Get() == &now)
+    // The tables of the whole sky with each of the three pictures of the clouds, and the one before it, from which it takes over.
+    // All three are made together, so no table that a frame may still read is written later.
+    void follow(Context& context) {
+        const auto picture = [&](UINT i) { return &graph.resource(detail::CLOUD_WHOLE + i); };
+        if (seen[0].Get() == picture(0))
             return;
-        if (known)
-            context.drain(); // A submitted frame may still read the old descriptor.
-        known = &now;
-        const UINT i = picture - detail::CLOUD_WHOLE;
-        for (const UINT night : {0u, WHOLES}) {
-            context.gpu->CreateShaderResourceView(&now, nullptr, heap.cpu((WHOLE + night + 1 + i) * PER_TABLE + 3));
-            context.gpu->CreateShaderResourceView(&now, nullptr, heap.cpu((WHOLE + night + 1 + (i + 1) % 3) * PER_TABLE + 4));
+        if (seen[0])
+            context.drain();
+        for (UINT i = 0; i < 3; ++i) {
+            seen[i] = picture(i);
+            for (const UINT night : {0u, WHOLES}) {
+                context.gpu->CreateShaderResourceView(picture(i), nullptr, heap.cpu((WHOLE + night + 1 + i) * PER_TABLE + 3));
+                context.gpu->CreateShaderResourceView(picture((i + 2) % 3), nullptr, heap.cpu((WHOLE + night + 1 + i) * PER_TABLE + 4));
+            }
         }
     }
 
