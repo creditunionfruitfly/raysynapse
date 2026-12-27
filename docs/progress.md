@@ -49,7 +49,9 @@ The sky stays under four fifths of the night for 0.2 seconds of 20, and for 0.5 
 
 **Checks.** All 17 skies at rest get the same numbers as before, and every change between two of them begins and ends on theirs.
 
-**Still open.** Moonlit clouds to fair weather in 20 seconds falls from 74 to 4 of 255 for a moment, where it was 0. The moon has set before dawn, and this sky keeps the exposure from going as far as in other nights. Direct3D 12 was not drawn.
+**A night with a moon.** Between moonlit clouds and fair weather the moon went to its place by day while the sun was still down, so its light was gone before dawn. Now it stays where it is, and full, until the sun is up. In 20 seconds the sky falls from 74 to 17 and is under half of the night for 0.7 seconds, where it was black for 2.5. The way back falls to 12 for 0.8. **That dark moment is still open.** It comes where the added light of the night ends and dusk is not yet as bright as a full moon in this sky.
+
+**Not drawn.** Direct3D 12, and the tiers `low` and `high`.
 
 ## Clouds that cost less, and weather that changes without a jump
 
@@ -128,7 +130,7 @@ The goals for the most were 66, 164 and 292 MB. `low` misses its goal by 1.6 MB 
 
 **The picture.** One walk from fair weather to a storm, a downpour and back, measured from frame to frame and looked at in single pictures. At `medium`, with 20 seconds for each change, no frame of a change jumps. At `low`, with 5 seconds, two do, by 2 to 3 levels of 255: where the sun of the change turns the shade of the storm off the meadow and exposure follows, and where a closing sky stops getting darker. A layer that closes from 0.80 to 1 in 20 seconds changes at most 0.05% of the sky by more than 24 levels within ten frames, where it was 2.24%. In a turn of 5 degrees a second a change makes no larger steps than the same turn in steady weather. When a storm comes, nothing changes away from it. The first clouds of a game are whole in the second frame after a start with loaded programs, and exposure is within 0.004 stops from the third.
 
-**What a player may still see.** In a change of 5 seconds, rain falls for about two seconds in front of blue sky, and the edges of a storm at `low` show combs for half a second while its light turns. Clouds are a little softer while they change. At `medium` in 20 seconds, rain still begins while a few blue holes are open. `low` was not looked at in 20 seconds. A downpour at rest has no shapes in its clouds at `low`, where `medium` shows them.
+**What a player may still see.** In a change of 5 seconds, rain falls for about two seconds in front of blue sky, and the edges of a storm at `low` show combs for half a second while its light turns. Clouds are a little softer while they change. At `medium` in 20 seconds, rain still begins while a few blue holes are open. `low` was not looked at in 20 seconds. A downpour at rest has no shapes in its clouds at `low`, where `medium` shows them, and had none before its layer became 6000 m deep.
 
 **Tried and dropped.** Clouds of both weathers in one march, and a surface that moves from one weather to the next, see [how it works](engineering/how-it-works.md#a-sky-with-weather). A sixth of the rays for each picture of a change at `medium`: no time saved that shows. A third at `low`: 0.2 ms, and softer clouds.
 

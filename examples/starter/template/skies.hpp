@@ -227,8 +227,10 @@ inline float smooth(float x) {
     x = std::clamp(x, 0.f, 1.f);
     return x * x * (3 - 2 * x);
 }
+// Of the sun above the horizon, in degrees.
+inline float height(const render::OpenSky& sky) { return glm::degrees(std::asin(glm::normalize(sky.sun).y)); }
 // How far the sun is on its way from night to day: 0 from 8 degrees below the horizon, 1 above it.
-inline float dawn(const render::OpenSky& sky) { return smooth(1 + glm::degrees(std::asin(glm::normalize(sky.sun).y)) / 8); }
+inline float dawn(const render::OpenSky& sky) { return smooth(1 + height(sky) / 8); }
 
 // From any of them to any other. Rain begins a little after the middle of the change and stops before its clouds are
 // gone. For a change that the player lives through, take 20 seconds or more and let the ground follow by itself:
@@ -241,6 +243,10 @@ inline State blend(const State& a, const State& b, float t) {
     const float step = more > 0 ? part(.55f, 1) : more < 0 ? part(0, .45f) : part(0, 1), weather = step * step * (3 - 2 * step);
     State s;
     s.sky = render::blend(a.sky, b.sky, sky);
+    // Between night and day the moon keeps its place, and with it its phase, while the sun is down. It moves by day, when
+    // nobody misses its light.
+    if (const float ha = height(a.sky), hb = height(b.sky); (ha > 0) != (hb > 0))
+        s.sky.moon = render::blend(a.sky, b.sky, hb > 0 ? smooth(height(s.sky) / hb) : 1 - smooth(height(s.sky) / ha)).moon;
     s.weather = render::weather::blend(a.weather, b.weather, weather);
     s.ground = {std::lerp(a.ground.wetness, b.ground.wetness, weather), std::lerp(a.ground.puddles, b.ground.puddles, weather),
                 std::lerp(a.ground.snowWater, b.ground.snowWater, weather), std::lerp(a.ground.dustCover, b.ground.dustCover, weather)};
@@ -255,7 +261,7 @@ inline State blend(const State& a, const State& b, float t) {
 // about as bright, so one takes over from the other. The renderer lets `nightLight` in only from 6 to 13 degrees, and
 // `late` makes up for that.
 inline void liftNight(render::OpenSky& sky) {
-    const float up = glm::normalize(sky.sun).y, lift = smooth((-glm::degrees(std::asin(up)) - 3) / 5), times = std::exp2(11.5f * lift);
+    const float up = glm::normalize(sky.sun).y, lift = smooth((-height(sky) - 3) / 5), times = std::exp2(11.5f * lift);
     const float late = std::lerp(1.f, 1 / std::max(.1f, smooth((-up - .1f) / .13f)), lift);
     sky.moonlight *= times, sky.stars *= times, sky.look.nightLight *= times * late;
 }

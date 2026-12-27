@@ -65,7 +65,24 @@ test('the eyes of a night stay until dawn is bright enough, and its light stays 
   blend(renderer, { sky: { sun: { x: 0, y: -1, z: 0 } }, darkest: -9 }, skies.clearDay, 0.5); // Or write a direction like this.
   near(renderer.effects.exposure.minimum, -6);
   // The numbers are those of skies.hpp.
-  for (const text of ['glm::normalize(sky.sun).y)) / 8)', '- 3) / 5), times = std::exp2(11.5f * lift)', 'std::max(.1f, smooth((-up - .1f) / .13f))']) assert.ok(source.includes(text), text);
+  for (const text of ['smooth(1 + height(sky) / 8)', 'smooth((-height(sky) - 3) / 5), times = std::exp2(11.5f * lift)', 'std::max(.1f, smooth((-up - .1f) / .13f))']) assert.ok(source.includes(text), text);
+});
+
+test('the moon of a night keeps its place until the sun is up, and moves by day', () => {
+  const renderer = { effects: { exposure: {}, openSky: {} }, blendSky: () => {} }, unit = (v) => v.map((x) => x / Math.hypot(...v));
+  const moon = (from, to, t, height) => {
+    renderer.effects.openSky = { sun: toward(height, 80), moon: [9, 9, 9], moonlight: 1, stars: 1, look: { nightLight: 1 } };
+    blend(renderer, skies[from], skies[to], t);
+    return renderer.effects.openSky.moon;
+  };
+  const near = (a, b) => a.forEach((x, i) => assert.ok(Math.abs(x - b[i]) < 1e-9, `${a} and ${b}`)), night = toward(35, 340), day = unit([-0.45, -0.8, -0.4]);
+  for (const height of [-40, -8, 0]) near(moon('moonlitClouds', 'fairWeather', 0.4, height), night), near(moon('fairWeather', 'moonlitClouds', 0.6, height), night);
+  near(moon('moonlitClouds', 'fairWeather', 1, 42), day), near(moon('fairWeather', 'moonlitClouds', 0, 42), day);
+  const half = moon('moonlitClouds', 'fairWeather', 0.7, 21);
+  near([Math.hypot(...half)], [1]);
+  near([half[0] * night[0] + half[1] * night[1] + half[2] * night[2]], [half[0] * day[0] + half[1] * day[1] + half[2] * day[2]]);
+  assert.deepEqual([moon('deepBlueNight', 'moonlitClouds', 0.5, -40), moon('clearDay', 'dust', 0.5, 40)], [[9, 9, 9], [9, 9, 9]], 'from night to night and by day it goes as the sky does');
+  for (const text of ['hb > 0 ? smooth(height(s.sky) / hb) : 1 - smooth(height(s.sky) / ha)']) assert.ok(source.includes(text), text);
 });
 
 test('rain begins after the middle of a change and stops before its clouds are gone, as in skies.hpp', () => {
