@@ -82,11 +82,14 @@ struct DrawStyle {
     // Starts as Material::parameters. Read only by a host shader.
     glm::vec4 parameters{0};
     // Draw these triangles of the scene in place of the draw's own, such as a simpler version. They must
-    // stay inside its bounds. Zero indexCount keeps its own, and so do wireframes, bounce light and rays.
+    // stay inside its bounds. Zero indexCount keeps its own, and so do wireframes and bounce light. Rays do too, but
+    // for an animated draw they follow `levels`.
     std::uint32_t firstIndex = 0, indexCount = 0;
-    // Simpler versions of these triangles for shadow pages, finest first. Each page draws the simplest
-    // one whose error is at most levelError of its own texels, whatever the camera draws. levelShift is
-    // added to each firstIndex. The list has to live until the frame is drawn.
+    // Simpler versions of the draw's own triangles, finest first, over the same vertices as the draw. Each shadow
+    // page draws the simplest one whose error is at most levelError of its own texels, whatever the camera draws.
+    // For an animated draw, traced shadows take the simplest one that is off by at most levelError pixels where the
+    // body stands and where its shadow falls. Only its vertices are posed for them. levelShift is added to each
+    // firstIndex. The list has to live until the frame is drawn.
     std::span<const MeshLevel> levels{};
     std::uint32_t levelShift = 0;
     float levelError = 0;

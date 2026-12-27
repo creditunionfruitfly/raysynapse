@@ -30,6 +30,10 @@ class ErrorScale {
             most = (std::max)(most, std::abs(gram[c].x) + std::abs(gram[c].y) + std::abs(gram[c].z));
         return std::sqrt(most);
     }
+    // Pixels that a unit covers at a clip depth of one, the clip depth of a point, and how much that changes per unit.
+    [[nodiscard]] double unit() const { return scale; }
+    [[nodiscard]] double depth(glm::dvec3 point) const { return glm::dot(depthRow, glm::dvec4(point, 1)); }
+    [[nodiscard]] double spread() const { return depthSpread; }
     // Pixels a unit covers at most, anywhere in this sphere. Infinite where it crosses the eye plane.
     [[nodiscard]] double pixels(glm::dvec3 center, double radius) const {
         const double w = glm::dot(depthRow, glm::dvec4(center, 1)), spread = depthSpread * radius;

@@ -274,8 +274,16 @@ export function check(dir) {
     // Clusters still draw the trunk beside the one with shape keys.
     if (name === 'shapes' ? wide.most > 3 : apart.most) failures.push(`${name} is not the picture without clusters: ${apart.over} pixels up to ${apart.most} codes`);
   }
-  for (const name of browser ? [] : ['rays', 'rays-leap', 'rays-shadow', 'lit-rays']) for (const kind of ['', '-levels', '-full'])
-    if (states[name + kind].rays) failures.push(`${name + kind} has no traced shadows: ${states[name + kind].rays}`);
+  for (const name of browser ? [] : ['rays', 'rays-leap', 'rays-far', 'rays-far-leap', 'rays-shadow', 'lit-rays', 'rays-beside', 'rays-beside-shown', 'rays-target', 'rays-target-shown']) {
+    for (const kind of ['', '-levels', '-full'])
+      if (states[name + kind].rays) failures.push(`${name + kind} has no traced shadows: ${states[name + kind].rays}`);
+    // Close to the camera a body has a tree of every triangle. Further away a simpler version is enough.
+    const [ours, theirs] = [states[name].trees, states[`${name}-full`].trees], simple = name.startsWith('rays-far');
+    console.log(`${name.padEnd(16)} ${ours} triangles in its trees, of ${theirs}`);
+    if (simple ? ours > .7 * theirs : ours !== theirs) failures.push(`${name} has trees of ${ours} triangles, and every triangle is ${theirs}`);
+    // One of two views comes close in the last frame, so that frame builds the trees anew.
+    if ((name.startsWith('rays-beside') || name.startsWith('rays-target')) && states[name].before > .7 * theirs) failures.push(`${name} builds nothing anew: its trees had ${states[name].before} triangles already`);
+  }
   const grew = [0, 1, 2].map((i) => states[`begin-${i}`].working);
   if (!browser && !(grew[0] < grew[1] && grew[1] < grew[2])) failures.push(`The memory of the first clusters comes in one frame: ${grew.join(', ')} bytes`);
   if (states.stream?.waiting) failures.push(`stream: ${states.stream.waiting} pieces never came`);
