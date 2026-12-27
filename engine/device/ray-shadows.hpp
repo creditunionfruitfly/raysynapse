@@ -67,15 +67,25 @@ struct alignas(16) RayFrame {
 };
 static_assert(sizeof(RayFrame) == 352);
 
+// How far triangles may stray from what the picture shows, in metres. Far from the origin the rounding of positions is more
+// than the millimetre that a simpler version of a mesh may be off.
+inline float rayStray(glm::vec3 eye) { return std::max(.001f, glm::length(eye) * render::shadows::detail::ROUNDING); }
+
 inline RayFrame rayFrame(const glm::mat4& viewProjection, glm::vec3 eye, unsigned width, unsigned height, bool reverse, unsigned first) {
     const auto view = occlusionFrame(viewProjection, eye, {}, width, height, {}, false, false, 0, reverse);
     const glm::dmat4 back(view.unproject);
     const glm::dvec3 forward(view.forward);
     const bool parallel = view.forward.w > 0;
-    // Any two depths give the same line through a pixel.
+    const auto point = [&](double x, double y, double depth) {
+        const glm::dvec4 h = back * glm::dvec4(x, y, depth, 1);
+        return glm::dvec3(h) / h.w;
+    };
+    // The matrix is rounded, so far from the origin its lines meet up to a millimetre beside the eye. A point close to the
+    // eye, divided by its distance, carries that to the ground many times over. There the way between two points of a line
+    // says where it goes. Where the lift does not grow, within 1,048 m, the point stays, so that no picture there changes.
+    const bool distant = !parallel && rayStray(eye) > .001f;
     const auto at = [&](double x, double y) {
-        const glm::dvec4 h = back * glm::dvec4(x, y, .5, 1);
-        const glm::dvec3 p = glm::dvec3(h) / h.w;
+        const glm::dvec3 p = distant ? point(x, y, .25) - point(x, y, .5) : point(x, y, .5);
         const double axial = glm::dot(p, forward);
         return parallel ? p - forward * axial : p / axial;
     };
@@ -84,6 +94,16 @@ inline RayFrame rayFrame(const glm::mat4& viewProjection, glm::vec3 eye, unsigne
     f.centre = {glm::vec3(centre), view.depth.x};
     f.across = {glm::vec3(across), view.depth.y};
     f.down = {glm::vec3(down), view.depth.z};
+    if (distant) { // The same for the depth, whose distance counts from where the lines meet.
+        const glm::dmat4 vp(viewProjection);
+        double z[2], key[2];
+        for (int i = 0; i < 2; ++i) {
+            const glm::dvec4 clip = vp * glm::dvec4(glm::dvec3(eye) + forward * (1. + i), 1);
+            z[i] = clip.z / clip.w, key[i] = 1 / clip.w;
+        }
+        const double scale = (key[1] - key[0]) / (z[1] - z[0]);
+        f.centre.w = float(scale), f.across.w = float(key[0] - scale * z[0]);
+    }
     f.forward = view.forward;
     f.eye = {eye, float(2 * glm::length(down) / height)};
     f.layout = {first, width, height, 0};

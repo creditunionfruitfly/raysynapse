@@ -2,13 +2,13 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
-## Ground that turns dark with ray-traced shadows
+## Ground that turned dark with ray-traced shadows
 
 27 December 2026 · [Ray-traced shadows](ray-traced-shadows.md) · Direct3D 12 on an RTX 4090 · Rendering
 
-**Outcome.** Not repaired. Far from the origin large areas of ground can lie in shadow with rays, up to a sharp straight line. A player would see it at once. It happens on every kind of land that was drawn, and the nearest known cases are 4 km out. Up to 2 km all pictures are right. It was found while the [range of the sun maps](#sun-shadows-on-very-wide-land) was repaired, and that change does not touch it.
+**Outcome.** Repaired. Far from the origin large areas of ground could lie in shadow with rays, up to a sharp straight line, and flicker from frame to frame. Now the ground is right in every test, up to 32 km at eye height and up to 8 km for high and level views and for lamps. Nothing was drawn beyond that. One limit was missed, for how much edges of shadows change between frames.
 
-Bare level land with a post and a room, the sun at 35°, 3840 × 2160, compared with the same picture at the origin. The table counts the pictures with dark ground and says how much of the picture it covers. The places lie in five directions from the origin, at 6, 12 and 32 km in four, and at 1 km in one. The last two lands are single models that lie at the place itself.
+**Before.** Bare level land with a post and a room, the sun at 35°, 1.2 m above the ground, 3840 × 2160, compared with the same picture at the origin. The table counts the pictures with dark ground and says how much of the picture it covers. The places lie in five directions from the origin, at 6, 12 and 32 km in four, and at 1 km in one. The last two lands are single models that lie at the place itself.
 
 | Distance | 400 km in one model, triangles of 6.25 km | 400 km in models of 5.97 km, two triangles each | 6.4 km, triangles of 100 m | 400 m, triangles of 6 m |
 |---|---|---|---|---|
@@ -22,9 +22,44 @@ Bare level land with a post and a room, the sun at 35°, 3840 × 2160, compared 
 | 32 km | 4 of 4, 37 to 94% | 2 of 4, 94% | | 1 of 1, 93% |
 | 100 km | | | | 1 of 1, 89% |
 
-Which place it hits looks irregular. Five right pictures at 4 to 8 km do not show that a land is safe there, and nothing was drawn between 2 and 4 km.
+From high up it began nearer: at 2 km from 100 m above the ground 4 of 6 pictures were dark, up to 72%. Within 1 km none of 36 views from 10 and 100 m was, over eight frames each.
 
-**The cause is open.** A ray starts 1 mm plus the width of a pixel above the ground, 2 to 3 mm in these pictures. This does not grow with the distance from the origin. But the rounding of a position alone does not explain the fault: a coordinate has steps of 0.24 mm at 4 km, and 1 mm at 12 km. The length of the triangles does not explain it either, because it happens with 6 m, 100 m and 6 km.
+**The cause.** The matrix of the camera has 24 bits. So far from the origin the lines through the pixels no longer meet in the eye but up to a millimetre beside it. The renderer took the direction of each line from a point 0.2 m from the eye and divided by its distance, and the distance of the ground from two points at 1 and 2 m. Both carry that millimetre to the ground many times over. By calculation the rays then started up to 7 cm below the ground at 32 km. The error changes with the jitter, so a still camera flickered: one place at 32 km went 0, 92, 92, 65, 82, 23, 38 and 0% dark in eight frames.
+
+**Two trials.** The limit was dark ground on at most 0.1% of a picture, away from the edges of shadows.
+
+| | Before | Trial 1: rays start higher | Trial 2: direction and distance as well | Trial 2 with half the height |
+|---|---:|---:|---:|---:|
+| 96 views at 1.2 m, 1 to 32 km | 25 dark | 5 dark, up to 28% | 0, at most 0.005% | 0, at most 0.010% |
+| 48 views from 10 and 100 m, 0.3 to 2 km | 4 dark | | 0, at most 0.07%, as before | |
+| 8 high and level views, 0.6 to 8 km | 1 dark | | 0 | |
+| 10 views under a lamp, 4 and 8 km | 2 dark | | 0 | |
+
+Trial 2 is in the renderer. The start of a ray rises by 2^-20 of the camera's distance from the origin, never less than the 1 mm it had. The direction of a line comes from two of its points, and the distance counts from where the lines meet. Direction and distance change only where the start rises, more than 1,048 m out. The last column shows that the height has a reserve of at least two.
+
+- **The shadow still starts at the foot.** Behind a post 2 cm thick it starts within 2 mm in all 96 views, the smallest step that was measured. The limits were 2 cm up to 8 km and 5 cm at 32 km.
+- **Near the origin nothing changes.** All 79 shots of `kit-check --rays` and the thin post and the foot of an animated character at 0, 50 and 100 m are the same byte for byte.
+- **Eight frames with a still camera,** at the ten places that the calculation called worst. No frame has dark ground, at most 0.03%. Before, each of the ten had at least one.
+- **A character far out.** At 4 and 8 km, two places each, dark patches lay on its body before. They are gone. The shadow at its feet stays. At 8 km the narrow shade below a rim is thinner than at the origin, because a ray starts 8 mm above the surface there. Small slanted marks stay on the rim where the light grazes it, as before.
+- **Cost.** None that shows. Twelve characters with rays 4 km out at 1920 × 1080, four alternating runs of each renderer with two medians each: a frame takes 1.11 ms before and 1.10 ms now. The part with depth, rays and colour takes 0.72 ms both times, and 0.17 ms without rays. The rays were not timed on their own.
+
+**Missed: the edges of shadows.** The limit was that on lit ground no pixel changes between frames by more than on the same place at the origin. Between 0.004 and 0.09% of a picture did, by up to 32 codes. In the four places with the most of them, all these pixels lie within 24 pixels of the edge of a shadow. The edges themselves move there, because positions round to millimetres.
+
+A second rule, set before its pictures were drawn, was to excuse this: if the edges of the shadow maps changed in as many pixels and by as many codes in most of the ten places. They do not. No size of a change had been set, so 6 codes were taken, and 2 as a check, both chosen after the pictures:
+
+| Places of ten where the maps change at least as much as the rays | Over 6 codes | Over 2 codes |
+|---|---:|---:|
+| Pixels, mean over the frames | 1 | 4 |
+| Pixels, worst pair of frames | 2 | 5 |
+| Largest change in codes | 10 | 10 |
+
+Over 6 codes the edges with rays change in 1.02 to 1.9 times as many pixels as with maps in eight places, in 3.5 times as many in one and in half as many in one. The worst mean is 0.2% of the picture. More than 24 pixels from an edge the rays change nothing by more than 2 codes, and the maps up to 2,767 pixels.
+
+Against the rays before the repair only pairs of frames count in which no ground was dark. That leaves 14 pairs in six of the ten places. In all six the repair changes fewer pixels, 13 to 76% of what it was.
+
+**What the calculation does not explain.** It follows a pixel from the corners of its triangle to the start of its ray, and names the same verdict for 82 of the 96 views before the repair. Ten dark ones it calls right, and four right ones dark. It also calls some views from 100 m at 0.6 and 2 km dark whose pictures were right. The reason is unknown. The unit test `engine-ray-shadows-tests` therefore holds only views beyond 1,048 m where calculation and picture agree. It fails for seven of its nine views without the repair.
+
+**The same step elsewhere,** read and not drawn, is [parked](roadmap.md#parked-issues).
 
 ## No missing part in a shadow of very fine detail
 
@@ -135,7 +170,7 @@ The two do the same work there, so these differences are noise. The first set al
 - **Land in separate models was right at every distance before this change.** At 100 km contact gets worse there: 4.6 cm for a post of 1 cm. In the closed room 1,860 of 921,600 pixels are lit at 100 km, and 741 were before. Nearer than that none are.
 - In return the stripes are gone but for 0.06% of a picture at most. On small bare land with the sun at 35° they covered 0.4, 5.5 and 8.4% of the picture at 32, 64 and 100 km, on a slope of 30° up to 27%, and under a lamp up to 44%.
 
-**Seen on the way.** With [ray-traced shadows](ray-traced-shadows.md) large areas of ground can turn dark kilometres from the origin, before and after this change. It has [a record of its own](#ground-that-turns-dark-with-ray-traced-shadows).
+**Seen on the way.** With [ray-traced shadows](ray-traced-shadows.md) large areas of ground could turn dark kilometres from the origin, before and after this change. It has [a record and a repair of its own](#ground-that-turned-dark-with-ray-traced-shadows).
 
 **The misses.** In `culling` and `clusters` every picture that differs has a map with another depth range, and none differs without one. In `culling` 112 of the 118 changed pixels are nearer to the picture from rays. In `clusters` all changes are one code. The 30 pictures of `receiver` differ in 1 to 25 pixels by at most 7 codes. All of them use maps fitted to the view, and none of those with nested pages or a single map differs. Nobody has compared them with rays yet.
 
