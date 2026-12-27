@@ -14,7 +14,8 @@ struct Constants {
     float4 contact;
     float4 contactLamps, contactStrengths; // Up to four lamps and how strong theirs are. lights.slang, lampContact.
     float4 rays; // x: rays shade the sun. y: and those lamps. z: some casters are in the maps alone, so those count too. ray-shadows.slang.
-    float4 spare[4];
+    float4 scene; // x: samples in a pixel of the scene, 1 or 4.
+    float4 spare[3];
 };
 [[vk::binding(0,0)]] ConstantBuffer<Constants> frame : register(b0);
 // The programs that know the air of the open sky, clouds and weather. See fog.slang. A game that stages neither has none

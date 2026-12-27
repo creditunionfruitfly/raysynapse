@@ -1,3 +1,22 @@
+# Commands that copy files into a folder, for add_custom_command. A hundred at a time: Windows refuses a command of more
+# than about 32,000 characters, and a game with many materials under a sky has several hundred programs.
+function(_engine_copy_commands out folder)
+    set(commands "")
+    set(part "")
+    foreach(file IN LISTS ARGN)
+        list(APPEND part "${file}")
+        list(LENGTH part count)
+        if(count EQUAL 100)
+            list(APPEND commands COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${part} "${folder}")
+            set(part "")
+        endif()
+    endforeach()
+    if(part)
+        list(APPEND commands COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${part} "${folder}")
+    endif()
+    set(${out} "${commands}" PARENT_SCOPE)
+endfunction()
+
 # Stage the stock profile only for consumers that use it. A specialized host
 # can link the same device primitives without shipping these two shaders.
 # Stage the programs of the custom target `shaders` with `target`. Windows copies them into
@@ -46,13 +65,12 @@ function(engine_stage_shaders target shaders)
                 COMMAND "${CMAKE_COMMAND}" -E make_directory "${folder}"
                 VERBATIM)
         endif()
-        add_custom_command(TARGET ${target} PRE_LINK
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${files} "${folder}"
-            VERBATIM)
+        _engine_copy_commands(copies "${folder}" ${files})
+        add_custom_command(TARGET ${target} PRE_LINK ${copies} VERBATIM)
     else()
+        _engine_copy_commands(copies "$<TARGET_FILE_DIR:${target}>/shaders" ${files})
         add_custom_command(TARGET ${target} POST_BUILD
-            COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:${target}>/shaders"
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${files} "$<TARGET_FILE_DIR:${target}>/shaders"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:${target}>/shaders" ${copies}
             VERBATIM)
     endif()
     get_property(traced TARGET ${target} PROPERTY ENGINE_RAY_GROUPS SET)

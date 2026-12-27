@@ -40,7 +40,7 @@ A published answer to light on bumps that a surface has turned away from was als
 5. **Ray-traced shadows** for the sun and lamps on Windows cards that can trace. Steps 1 to 4 draw everywhere else.
 6. **Lamp cost** on a laptop, with a default that fits.
 
-Steps 1 to 5 are done. Step 3 was added on 25 December 2026, after the first review. It [missed two of its limits](../progress.md#sun-shadows-into-the-distance) and step 4 [missed one, and its time by one of two measures](../progress.md#contact-shadows-from-lamps). Step 5 [missed two of its times](../progress.md#ray-traced-shadows). None was changed.
+Steps 1 to 5 are done. Step 6 [missed its limit](../progress.md#what-the-shadows-of-lamps-cost), and the default for a laptop waits for its times. Step 3 was added on 25 December 2026, after the first review. It [missed two of its limits](../progress.md#sun-shadows-into-the-distance) and step 4 [missed one, and its time by one of two measures](../progress.md#contact-shadows-from-lamps). Step 5 [missed two of its times](../progress.md#ray-traced-shadows). None was changed.
 
 The filter stays at 36 samples. The owner decided that on 23 December 2026.
 
@@ -149,7 +149,30 @@ Thirty animated bodies of 210,000 triangles each cost 4 to 5 ms with rays, for t
 
 So a body keeps every triangle where a metre covers more than 215 pixels, 4.1 m with the camera of this test. That is a third further than the last line on the driver. The trunk is an exception and not a rule: its 4 pixels at 6.0 m, near 930, 660 in the picture, could not be found by anyone who looked for them. The count stays as it is, and [the shots behind that border](../progress.md#simpler-trees-for-bodies-in-traced-shadows) have no group.
 
+### The cost of lamp shadows
+
+Frozen on 25 December 2026, before the first picture and the first time with the new code. The scene is Night Shift with its five spotlights. The plan was one plane for each 8 × 8 texels of a lamp's page. Where every one of the 36 samples would agree, the plane says so and the filter does not run.
+
+| | Limit |
+|---|---|
+| Night Shift at 1920 × 1080, the views that cost most | At least a third less time for the shadows of its lamps, on both backends |
+| Every other view | No slower |
+| Picture at High | At most one code of 255 apart on at most 0.1% of the pixels |
+| Filter | 36 samples wherever the edge of a shadow lies |
+| Memory | At most a tenth more than the pages |
+| Off, and a view with only a sun | The same pictures, byte for byte |
+
+**The first limit was missed and nothing went in.** The pictures were equal to the byte, but the planes saved nothing on Direct3D 12. See the two entries on lamps below.
+
 ## Tried and left out
+
+- **One straight line through the steps of a shadow map.** Where a low edge touches its surface, the shadow shows the texels of the map: stripes on the upper edges of bricks in low sun, and teeth where a kerb meets the lawn in Toy Town. [Contact shadows](../contact-shadows.md) do not hide them, and [rays](../ray-traced-shadows.md) draw the place right. The 36 samples know how an edge runs through them, so the filter can put a line there instead of the steps.
+  - A line through the samples as the filter sees them did nothing: a low step strayed by 0.23 texels from a straight edge, and by 0.24 before.
+  - Compared with the plane of the surface it strayed by 0.05, with a limit of 0.1. But dark specks came up on scanned bricks at night.
+  - Narrowed, so that a pixel stays lit where its four nearest texels are, it brought specks back on curved ground: 9 for 6 with cascades, 278 for 154 with four samples, 21,973 for 19,232 with nested pages. The scanned town at night got darker.
+  - On the wall both of these forms make the stripes weaker, and the stripes stay. Pixels darker than the picture from rays by more than 12 of 255 rise from 0.85% to 1.06 and 0.94%.
+- **A plane for each block of a lamp's page**, so that pixels in full light or full shade skip the 36 samples. The six frames of Night Shift that we compared were equal to the byte on both players. On Direct3D 12 the whole frame took 4.33 ms without it and 4.37 with it. In the browser one round showed 0.1 ms less, as much as two runs of one build differ, and it was not repeated. Without any soft filter the lamps of that game would take about 0.3 ms less, so there is little to win. That trial is not in the code.
+- **A shorter browser program for a sun without shadow pages.** In Night Shift the whole frame went from 6.15 to 6.10 ms with lamp shadows and from 5.84 to 5.77 without. Every browser game would download and compile one more program for that.
 
 - **A shadowing term for bumps**, after [Chiang, Li and Burley](https://doi.org/10.1145/3306307.3328172) (2019). It removed the stripes in one close-up, and made every frame darker than Unreal. With that term and five simpler ones, pixels too dark rose from 0.54% to between 0.73 and 0.89% over eight frames.
 - **Less room for faces almost along the light.** The filter lets a tap follow the plane of its surface toward the light. Ending that below 3 degrees brought specks back on curved ground, 11 to 76 with the hard filter. It now ends only for faces that have turned away.

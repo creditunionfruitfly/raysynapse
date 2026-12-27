@@ -360,12 +360,12 @@ See also [room probes](../local-probes.md) for the environment reflection the tr
   | Shadow | Before | Now |
   |---|---|---|
   | Cascades, 1× | 10,567 | 11 |
-  | Cascades, 4× | 6,420 | 154 |
+  | Cascades, 4× | 6,420 | 3, since 27 December 2026. 154 before |
   | Nested pages, 1× | 818,150 | 19,225 |
-  | Nested pages, 4× | 1,250,656 | 70,972 |
+  | Nested pages, 4× | 1,250,656 | 10,685, since 27 December 2026. 70,981 before |
 
   The specks that remain are of two kinds:
-  - **Pixels that cross a triangle edge.** At 4×, a sample is shaded with its triangle's plane beyond that triangle. Every remaining speck with cascades at 4× is one of these, and so are 1,266 of the 1,562 on nested pages with the sun 60° up.
+  - **Pixels that cross a triangle edge.** At 4×, a pixel was shaded with its triangle's plane beyond that triangle. Every one of the 154 specks with cascades was one of these, and [the sun is now read where the triangle is](../progress.md#fewer-specks-with-four-samples). On nested pages with the sun 60° up it was 1,266 of 1,562.
   - **Steep neighbours under a high sun.** A slope tilted past perpendicular to the light still rises toward it, so it still counts as a blocker. On steep ground this happens when the sun is high.
 
   With cascades the remainder is one-pixel darkenings of 6 to 9 codes. They sit next to the shadow line, and only in the camera steps after each view. Nested pages still show isolated single dark pixels on curved ground. They are visible at full size if you look for them, but no longer form a pattern. The frozen limit of 0 specks is not met, and kit check reports the count. The single sun map stripes the same ground in other places. The [test log](../progress.md#specks-on-curved-ground-under-a-low-sun) records the four trials.

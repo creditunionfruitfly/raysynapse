@@ -2,6 +2,107 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Fewer specks with four samples
+
+27 December 2026 · [Sun shadows](sun-shadows.md), [how it works](engineering/how-it-works.md#sun-shadows) · Direct3D 12 and Chromium WebGPU on an RTX 4090 · Rendering S1b
+
+**Outcome.** With four samples in a pixel, sun cascades leave 3 dark specks on curved ground where they left 154. The limit of 0 is still not met.
+
+**What was wrong.** At the edge of a triangle a pixel is shaded once, for its middle, though the triangle may cover only a corner of it. The plane of the triangle has then run on past its edge, under the ground beside it, and that ground shaded it. Now such a pixel looks the sun up at the middle of the samples that it covers.
+
+`kit-check --receiver`, specks over all 88 views:
+
+| Cascades with four samples | Before | Direct3D 12 | WebGPU |
+|---|---:|---:|---:|
+| Soft | 154 | 3 | 3 |
+| Compact | 154 | 6 | 6 |
+| Hard | 154 | 6 | 6 |
+| Soft with contact shadows | 154 | 3 | 3 |
+
+Nested shadow pages with four samples go from 70,981 specks to 10,685, with every filter. With one sample a pixel all 1,740 pictures are the same as before, byte for byte. The check now fails above 12 specks at four samples, and the renderer before this change does not pass it.
+
+**Under a sky.** The [open sky](open-sky.md) and [wet ground](rain-and-snow.md) have camera programs of their own, and they take the change along. Over the same 88 views with soft cascades and four samples, on both players 3 specks are left under an open sky and none on wet ground. Without the change Direct3D 12 draws 146 and 42 there. A build of the kit check with `-DKIT_CHECK_SKY=ON` keeps the bound of 12 there too. The download of a starter game with an open sky grows from 2,364 to 2,369 KB with gzip.
+
+**Cost.** The scene pass in ms with four samples at 1920 × 1080, Direct3D 12, the middle of ten alternating rounds:
+
+| | Before | Now | |
+|---|---:|---:|---:|
+| Yard with eight spots | 0.290 | 0.293 | +1.0% |
+| The same, the spots with shadows and contact shadows | 0.540 | 0.550 | +1.9% |
+| Hills, 115,200 triangles | 0.207 | 0.213 | +2.9% |
+| Hills, 1,843,200 triangles | 0.657 | 0.679 | +3.3% |
+
+**The hills take more than 2% longer,** the amount from which this change had to be agreed first. They are nothing but curved ground, so far more of their pixels lie at the edge of a triangle than in a game. It was accepted all the same: a player sees the specks and does not see 0.02 ms. With one sample a pixel the four scenes stay within 0.004 ms of before, as far apart as the same programs timed twice.
+
+In the browser the whole frame of the yard with lamp shadows takes 1.139 ms in place of 1.131 (+0.8%), and the hills with 115,200 triangles 0.271 in place of 0.263 (+2.9%). That is the middle of six alternating rounds.
+
+**What is left.** Materials with [lobes](surfaces.md) and the shadows of lamps still look at the middle of the pixel. Steep ground under a high sun is [parked](roadmap.md#parked-issues).
+
+## Time a laptop with one line
+
+27 December 2026 · [Shadows of lamps in kit check](../examples/kit-check/README.md#shadows-of-lamps) · Chromium WebGPU on an RTX 4090 at 1920 × 1080
+
+**Outcome.** `node examples/kit-check/laptop.mjs` builds what it needs, measures lamp shadows and virtual geometry and writes one file. From a fresh clone it was ready after 4 minutes on a Ryzen 9 7900X, downloads included, and it measured for 5.6 minutes.
+
+**Marks that a Mac accepts.** The time of a frame runs from the end of an empty pass in front of it to the beginning of an empty pass behind it. That order gave times on a MacBook Air on 22 December 2026. On the RTX 4090 it makes no difference: in eight alternating runs of the scene `open` the medians of its six rows lie within 0.015 ms of the older order. `bodies.html` still has the older order and was not tried on a Mac.
+
+**A clock that gives nothing.** With a browser whose times stay empty, the run stops at its first quick look and says that the graphics card gave no usable time.
+
+**Rows that jump.** Now and then a row reads up to 1.9 times as much as in the other runs. One row of the scanned town went from 1.33 to 2.30 ms, and four repeats gave 1.33 or 1.34 again. The median and the 95th percentile rose by the same factor of 1.7, and in the blocks for lamps at Low the rows without shadows rose as much as those with them. That fits a card that lowers its clock when it has little to do. The odd row itself was not caught: the clock stood at 2,760 MHz in all four repeats. But another scene timed the same way read 0.42 and 0.56 ms in two runs, and with some milliseconds of copies between the frames it read 0.261 to 0.264 in six. The page does not make such copies yet. So compare rows of the same block, and believe the lower of two blocks.
+
+**Copies in the page, tried once and left out.** Two whole runs with 10 ms of copies between the frames gave each row four times. The rows without shadows and those at Low then agreed within 0.01 ms. But the rows with contact shadows of lamps, and at Medium also those with moving things or eight shadows, lay up to 0.05 ms from their middle and rose by up to 0.1 ms with twice the copies. With contact shadows of lamps they read about 0.1 ms more than without copies. The limit was 3% or 0.02 ms, and copies must not change what a row says. Why these rows wait was not looked into. On Windows, with copies between the frames, one spotlight with contact shadows takes 0.20 ms at Medium and 0.12 without them.
+
+## How many lamps may cast a shadow at Low and Medium
+
+27 December 2026 · [Shadows of lamps in every view](display.md#cast-spotlight-shadows-in-every-view), [contact shadows](contact-shadows.md#light-a-scene-with-lamps) · RTX 4090 · **Open: not measured on a laptop yet**
+
+**Outcome.** A suggestion and no changed default. The starter gives its lamps no shadows today. The aim is about 2 ms for the shadows of all lamps on a MacBook Air.
+
+| Level | Suggestion | Expected on a MacBook Air M5 |
+|---|---|---:|
+| Low, up to 1280 × 720 | One spotlight with a shadow, no contact shadows | 0.5 to 1.5 ms |
+| Medium, up to 1920 × 1080 | One spotlight with a shadow, `ContactShadows::lamps = 0` | 1.2 to 3.4 ms |
+| High | As now: contact shadows for up to four lamps | Not for a laptop |
+
+**Where the numbers come from.** The shadow of one spotlight in District took 1.2, 1.4 and 3.4 ms on that computer at Medium, walking, turning and in the busiest view, [on 22 December 2026](#what-the-shadows-cost-before-the-next-stage). The soft filter has become cheaper since, so this is more likely too high than too low. Low draws 0.44 times the pixels. The rest follows from the rows of `kit-check --lamps-cost` on the RTX 4090, Direct3D 12, what the shadows add in ms at 1920 × 1080:
+
+| | Low | Medium, contact shadows of the sun alone | Medium |
+|---|---:|---:|---:|
+| 1 spot of 4 | 0.11 | 0.12 | 0.20 |
+| 2 spots of 4 | 0.14 | 0.15 | 0.28 |
+| 4 spots | 0.17 | 0.18 | 0.40 |
+| 1 round lamp of 2 | 0.14 | 0.16 | 0.24 |
+
+- **Contact shadows of lamps** cost as much as two thirds of a map again for one spot, and more than the maps for four. So they are the first thing to leave out at Medium.
+- **A second spotlight** adds a quarter in this table, but 60 to 80% in the browser, where one takes 0.05 ms and two 0.08 to 0.09. On the laptop that could be more than 2 ms at both levels.
+- **The size of a page** changes the memory alone. One page takes 1 MiB with 512 texels a side and 4 MiB with 1,024.
+
+**What decides it.** `node examples/kit-check/laptop.mjs` on a MacBook Air, with the row *Medium, contact shadows of the sun alone*. If one spotlight takes more than 2 ms at Medium there, only Low keeps the suggestion.
+
+## What the shadows of lamps cost
+
+27 December 2026 · [Shadows of lamps in every view](display.md#cast-spotlight-shadows-in-every-view), [limits and failed trials](engineering/shadows.md#the-cost-of-lamp-shadows) · Direct3D 12 and Chromium WebGPU on an RTX 4090 at 1920 × 1080
+
+**Outcome.** The lamps of Night Shift were to take a third less time for their shadows. **That limit is missed.** Two ways were tried and neither is in the code. What is new is that we know where the time goes.
+
+`kit-check --lamps-cost` and its page in the browser, what the shadows add to the same lamps without them, in ms. The middle of two runs on Direct3D 12 and of six in the browser:
+
+| | Low, D3D12 | Low, browser | Medium, D3D12 | Medium, browser | High, D3D12 | High, browser |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 spot of 4 | 0.12 | 0.13 | 0.20 | 0.19 | 0.21 | 0.16 |
+| 2 spots of 4 | 0.14 | 0.22 | 0.28 | 0.32 | 0.28 | 0.26 |
+| 4 spots | 0.17 | 0.32 | 0.40 | 0.55 | 0.41 | 0.43 |
+| 8 spots | 0.19 | 0.46 | 0.42 | 0.59 | 0.43 | 0.45 |
+| 1 round lamp of 2 | 0.14 | 0.22 | 0.24 | 0.23 | 0.25 | 0.20 |
+
+- **Shading takes nearly all of it.** Drawing the pages takes nothing while lamps and things stand still, and at most 0.05 ms when a ball moves in the light of each of four lamps.
+- **The size of a page changes the memory and not the time.** 256 and 512 texels a side at Low, and 512 and 1,024 at Medium, agree within 0.02 ms on Direct3D 12.
+- **The first lamp costs the most.** On Direct3D 12 one spot takes 0.12 ms at Low and three more only 0.05 together.
+- **Medium costs more than Low.** Up to four lamps get [contact shadows](contact-shadows.md) there as well.
+- **Night Shift.** On Direct3D 12 its lamp shadows add 0.4 ms to a whole frame of 3.9, and 0.8 in the view that costs most. In the browser they add 0.3 and 0.5 ms to 5.8 and 8.2.
+
+**Found on the way.** On Direct3D 12 Night Shift draws faster with a pool of shadow pages than without one: its scene pass takes 3.10 ms with a pool and no lamp shadow, 3.35 with the shadows, and 4.74 without a pool. Only the programs for pages draw the depth of solid things before their colour. This is [parked](roadmap.md#parked-issues) as the most promising next step.
+
 ## Go on when the driver refuses a shader
 
 27 December 2026 · [Why the graphics card failed](graphics-failures.md) · [Your own shaders](shaders.md) · Chromium WebGPU · MacBook Air M5
