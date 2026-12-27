@@ -1077,7 +1077,7 @@ class Lists {
         for (const auto id : ids)
             sum += draws[id].indexCount / 3;
         for (const auto& bin : of(CAMERA))
-            sum -= draws[bin.draw].indexCount / 3;
+            sum -= (std::min)(sum, std::uint64_t(draws[bin.draw].indexCount / 3)); // One that is not in `ids` never wraps the sum.
         return sum;
     }
 

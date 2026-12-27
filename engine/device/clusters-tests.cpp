@@ -583,6 +583,7 @@ void lists() {
     std::vector<render::Draw> draws(8, render::Draw{.indexCount = 30});
     draws[7].indexCount = 300;
     expect(f.lists.plain(draws, std::vector<unsigned>{0, 1, 7}) == 100, "and only the draw without clusters counts with its triangles");
+    expect(f.lists.plain(draws, {}) == 0, "never less than none");
     f.lists.page(0, 10, 1000);
     expect(f.add({7}) == std::vector<unsigned>{7} && f.lists.of(1).empty(), "a view may hold no clusters");
     expect(f.add({2, 3, 4, 5}, 1000, 2) == std::vector<unsigned>{2, 3, 4, 5}, "kinds stay apart");
