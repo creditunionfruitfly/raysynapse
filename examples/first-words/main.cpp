@@ -276,7 +276,7 @@ class FirstWords final : public host::Game {
         eyes = .5f * (joint("eye.L") + joint("eye.R")), listener = eyes + vec3(.05f, 0, 1.1f);
         shots();
         her = stage.spawn(woman);
-        (void)stage.layers(her, 3); // The second layer is for the lamp in front of her.
+        (void)stage.layers(her, 2); // For the lamp in front of her. The lanterns cast no shadows and would shine through her head onto her teeth.
         // The ponytail. The joint above it holds the band.
         (void)stage.swing(her, {{.joint = "hair.1", .stiffness = .9f, .drag = .1f, .radius = .018f}});
         for (const auto& line : lines)
@@ -385,7 +385,7 @@ class FirstWords final : public host::Game {
         fx.finish.blur(shot.blur);
         std::array<render::lights::Light, shore::lanterns.size() + 1> lamps{};
         for (std::size_t i = 0; i < shore::lanterns.size(); ++i)
-            lamps[i] = {.position = shore::lanterns[i], .range = 6, .intensity = vec3(5.2f, 2.5f, .85f), .radius = .04f};
+            lamps[i] = {.position = shore::lanterns[i], .range = 6, .intensity = vec3(5.2f, 2.5f, .85f), .radius = .04f, .layers = 1};
         // The sun is behind her. A large soft lamp goes along in front, as on a film set, and lights only her.
         lamps.back() = {.position = vec3(-1.05f, 2.1f, place + 1.35f), .range = 6, .intensity = vec3(7, 5.3f, 3.9f), .radius = .35f, .layers = 2};
         pipeline->setLights(lamps);
