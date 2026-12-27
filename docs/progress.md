@@ -2,6 +2,81 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Clouds that cost less, and weather that changes without a jump
+
+27 December 2026 · [Open sky](open-sky.md) · [How it works](engineering/how-it-works.md) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** Eight steps, each measured against the state before it, together leave about a quarter of the time that rays through clouds took, with no difference that a person saw side by side. Clouds became richer meanwhile, so the first state and the last were not compared directly. `low` works out the clouds of each view as the other tiers do. When the weather changes, one whole picture goes over to the next, where tiles of old and new clouds used to stand side by side with straight cuts and jumps. A change costs more than the limit set for it before it could be measured, 1.5 ms at `medium` and 0.7 at `low`. **That limit is missed.**
+
+What each step saved in the rays at `medium`, 1920 × 1080, against the state before it. The machine was busy, so only the shares count.
+
+| Step | Fair | Closed layer | Storm |
+|---|---:|---:|---:|
+| Noise in two channels where four were read | 25% | 35% | 5% |
+| One level of the noise and no mix of two | 14% | 20% | 0% |
+| One loop for all that a ray does, with one look at the maps in each turn | 23% | 0% | 34% |
+| One look for a jump and for a close step | 5% | 2% | 8% |
+| A test of the whole beam of 64 rays for empty air | 0% | 0% | 8% |
+| Half of the rays in each frame | 38% | 41% | 46% |
+| Fewer steps where a cloud hides what they add | 19% | 15% | 6% |
+| Rays start shortly before the clouds of the last frame | 0% | 9% | 12% |
+
+What clouds cost at rest, 1920 × 1080, over a meadow with mountains, in ms. A tenth of the frames were faster. What they add to a frame is the time in which the graphics card was busy less that with a clear sky, 6.10 at `medium` and 6.11 at `low`, so it also holds what the weather changes in the other passes. A fixed test pass read 4.15 before and 4.73 after, and reads 3.42 on the machine at rest. The scaled columns are the measured ones times 0.77.
+
+| Tier and sky | Rays | Rays, scaled | Maps, light and shade | Added to a frame | Added, scaled |
+|---|---:|---:|---:|---:|---:|
+| `medium`, fair | 2.62 | 2.0 | 0.83 | **4.1** | 3.2 |
+| `medium`, closed layer | 2.88 | 2.2 | 0.73 | **4.4** | 3.4 |
+| `medium`, storm | 2.65 | 2.0 | 1.08 | **4.1** | 3.2 |
+| `low`, fair | 1.29 | 1.0 | 0.75 | **3.7** | 2.8 |
+| `low`, closed layer | 1.44 | 1.1 | 0.60 | **3.9** | 3.0 |
+| `low`, storm | 1.30 | 1.0 | 0.88 | **2.3** | 1.7 |
+
+`high` traces every ray in every frame: 18 to 22 ms for the rays and 20 to 24 added to a frame, in an earlier and less quiet run. It is not for this machine.
+
+A change from fair weather to a storm in 5 seconds, 1920 × 1080, the time in which the graphics card was busy at all, in ms, half of the frames below it.
+
+| | At rest | Makes the next clouds | Middle of the mix | Right after |
+|---|---:|---:|---:|---:|
+| `medium`, whole frame | 10.75 | +1.5 | **+2.7** | +0.3 |
+| `medium`, rays | 3.11 | +0.2 | +1.35 | +0.15 |
+| `medium`, maps, light and shade | 1.30 | +0.8 | +0.35 | +0.4 |
+| `low`, whole frame | 8.89 | +0.6 | **+2.5** | +0.4 |
+| `low`, rays | 1.30 | 0 | +0.85 | +0.45 |
+| `low`, maps, light and shade | 0.96 | +0.4 | +0.55 | +0.25 |
+
+The rest up to the whole frame is laying the second picture over the view and what waits for it. Without the picture of the whole sky, the light in clouds, the mixed shade or the map of shadow a change at `low` was at most 0.5 ms cheaper, so no single part is to blame.
+
+How long that lasts, at 60 frames a second, worked out on the processor for three pairs of skies:
+
+| A change of | Makes the next clouds | Shows two pictures |
+|---|---:|---:|
+| 2 or 5 s | 1.9 s | 4.0 s |
+| 20 s | 4 to 6 s | 13 to 14 s |
+| 1 minute | 13 s | 36 to 38 s |
+| 5 minutes | 33 to 48 s | 100 to 140 s |
+| 20 minutes | 51 to 104 s | 148 to 302 s |
+
+Memory of the sky at 1920 × 1080, in MB, read from a running player.
+
+| Tier | Fair weather | Most during a change to a storm | After it, until the second set is given back | Given back after |
+|---|---:|---:|---:|---:|
+| `low` | 41.9 | 67.6 | 62.2 | 10 s |
+| `medium` | 99.1 | 160.0 | 148.1 | 60 s |
+| `high` | 174.8 | 298.0 | 268.4 | 60 s |
+
+The goals for the most were 66, 164 and 292 MB. `low` misses its goal by 1.6 MB and `high` by 6.
+
+**What made the mix dear.** While the light changes, a kept ray is held within what the rays around it see. Each such correction also made the place young, and a young place asks for a ray of its own at once. So every edge asked in every frame, for both pictures, and half of the rays saved nothing: a change cost 6 ms at `medium`. Now the place stays known.
+
+**The picture.** One walk from fair weather to a storm, a downpour and back, measured from frame to frame and looked at in single pictures. At `medium`, with 20 seconds for each change, no frame of a change jumps. At `low`, with 5 seconds, two do, by 2 to 3 levels of 255: where the sun of the change turns the shade of the storm off the meadow and exposure follows, and where a closing sky stops getting darker. A layer that closes from 0.80 to 1 in 20 seconds changes at most 0.05% of the sky by more than 24 levels within ten frames, where it was 2.24%. In a turn of 5 degrees a second a change makes no larger steps than the same turn in steady weather. When a storm comes, nothing changes away from it. The first clouds of a game are whole in the second frame after a start with loaded programs, and exposure is within 0.004 stops from the third.
+
+**What a player may still see.** In a change of 5 seconds, rain falls for about two seconds in front of blue sky, and the edges of a storm at `low` show combs for half a second while its light turns. Clouds are a little softer while they change. At `medium` in 20 seconds, rain still begins while a few blue holes are open. `low` was not looked at in 20 seconds. A downpour at rest has no shapes in its clouds at `low`, where `medium` shows them.
+
+**Tried and dropped.** Clouds of both weathers in one march, and a surface that moves from one weather to the next, see [how it works](engineering/how-it-works.md#a-sky-with-weather). A sixth of the rays for each picture of a change at `medium`: no time saved that shows. A third at `low`: 0.2 ms, and softer clouds.
+
+**Not drawn.** Direct3D 12. The programs compile to HLSL.
+
 ## Glass in the air, the shade and the rain of a browser
 
 27 December 2026 · [Open sky](open-sky.md) · [Rain and snow](rain-and-snow.md) · [How it works](engineering/how-it-works.md) · Chromium WebGPU · MacBook Air M5
