@@ -267,6 +267,7 @@ if(NOT KIT_CHECK_RECORD_INPUTS AND NOT KIT_CHECK_TEMPORAL_CEILING AND NOT KIT_CH
         engine_stage_bloom(kit-check-refusals)
         engine_stage_focus(kit-check-refusals)
         engine_stage_material(kit-check-refusals NAME painted SOURCE painted.slang OCCLUSION)
+        engine_stage_diffuse_grid(kit-check-refusals)
         if(MSVC)
             target_compile_options(kit-check-refusals PRIVATE /W4 /utf-8)
         endif()

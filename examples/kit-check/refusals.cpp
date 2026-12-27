@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 // A graphics card that has no memory left for one moment, on Windows (docs/graphics-failures.md). Every piece of
-// memory that a frame asks for is refused once, one at a time and then all together: in the first frame, and in one
-// where bodies, fires and painted pictures arrive. The frame may say what it missed or draw without it. Then a panel
-// of the game fails once, after everything else has been recorded. The next frame
-// has to draw, and ten frames later the picture has to be the same byte for byte as if that frame had never begun.
-//   kit-check-refusals <new folder> [--debug] [--only <scene>] [--tell]
+// memory that a frame asks for is refused once, one at a time and then all together: in the first two frames, and in
+// one where bodies, fires and painted pictures arrive. The frame may say what it missed or draw without it. Then a panel
+// of the game fails once, after everything else has been recorded. The window keeps the last picture, the next frame
+// has to draw, and ten frames later the picture has to be the same byte for byte as without the refusal.
+//   kit-check-refusals <new folder> [--debug] [--debug-shaders] [--only <scene>] [--tell]
 // --tell reports what every frame says and holds nothing against it.
 #include <engine/device/pipeline.hpp>
 #include <engine/materials/environment.hpp>
@@ -87,10 +87,14 @@ struct Card {
 
 struct Scene {
     const char* name;
-    bool bodies = false, pictures = false, fire = false, mirror = false, target = false, all = false;
+    bool bodies = false, pictures = false, fire = false, mirror = false, target = false, beside = false, haze = false, bounce = false, traced = false, all = false;
+    // One body stands still. It moves once, in the frame that is refused something, so only that frame knows of it.
+    [[nodiscard]] bool still() const { return bounce || traced; }
 };
 constexpr Scene scenes[]{{.name = "bodies", .bodies = true}, {.name = "pictures", .pictures = true}, {.name = "fire", .fire = true},
                          {.name = "mirror", .mirror = true}, {.name = "target", .bodies = true, .pictures = true, .target = true},
+                         {.name = "beside", .bodies = true, .beside = true}, {.name = "haze", .bodies = true, .haze = true},
+                         {.name = "bounce", .bounce = true}, {.name = "traced", .traced = true},
                          {.name = "all", .bodies = true, .pictures = true, .fire = true, .mirror = true, .all = true}};
 
 // A panel of the game that fails. By then the renderer has noted everything that a frame does.
@@ -110,7 +114,7 @@ struct Run {
     std::string state;
     int asked = 0;
 
-    Run(const fs::path& root, const fs::path& out, const Scene& scene, int moment, Way way, int refuse, bool debug) {
+    Run(const fs::path& root, const fs::path& out, const Scene& scene, int moment, Way way, int refuse, bool debug, bool shaders) {
         auto light = materials::bakeEnvironment(64, 32, std::vector<glm::vec3>(64 * 32, {.42f, .48f, .58f}), 32, 64);
         stage::Stage place(stage::Budget{}, stage::Skin::gpu);
         const auto load = [&](const char* name) {
@@ -123,9 +127,11 @@ struct Run {
         const auto star = load("star.rig");
         const auto body = [&](float side) {
             const auto one = place.spawn(star, glm::translate(glm::mat4(1), {side, 0, 0}));
-            (void)place.play(one, 0, true, 0);
+            if (!scene.still())
+                (void)place.play(one, 0, true, 0);
+            return one;
         };
-        body(0);
+        const auto first = body(0);
         if (scene.pictures)
             place.materials(star)[0].shader = 0, place.materials(star)[0].parameters = {0, 0, 0, 0};
         if (scene.mirror)
@@ -136,26 +142,37 @@ struct Run {
         q.sunCascades = 3, q.pageSize = 512, q.sunDistance = 40;
         q.outputPass = true;
         q.volumes = scene.fire ? 2 : 0, q.volumeCells = 1u << 15;
+        q.diffuseGrid = scene.bounce;
         if (scene.pictures)
             q.shaders = {"painted"}, q.hostPictures = {{SIDE, SIDE, gpu::Picture::rgba8}, {SIDE, SIDE, gpu::Picture::r8}};
         const gpu::ReflectionPlane ground{{0, 0, 0}, {0, 1, 0}, {1, 0, 0}, {12, 12}, .5f};
         if (scene.mirror)
             q.screenReflections = true, q.reflectionPlanes = {&ground, 1};
+        if (scene.haze) // Fog and shade then keep a history that does not begin again with the picture.
+            q.ambientOcclusion = true, q.fogTile = 16, q.temporalScale = gpu::TemporalScale::off;
         if (scene.all)
             q.ambientOcclusion = q.contactShadows = q.rayShadows = q.bloomPyramid = q.focusBlur = true, q.fogTile = 16, q.outlineSamples = 4;
+        if (scene.traced)
+            q = {.shadowResolution = 128, .tracing = gpu::Tracing::required};
         q.skinning = place.skinning();
-        gpu::Pipeline pipeline(place.scene(), {.width = WIDE, .height = HIGH, .shaderDirectory = root / "shaders", .debug = debug, .repeatable = true}, q);
+        gpu::Pipeline pipeline(place.scene(), {.width = WIDE, .height = HIGH, .shaderDirectory = root / "shaders", .debug = debug || shaders, .debugShaders = shaders, .repeatable = true}, q);
         const gpu::RenderTarget screen{WIDE, HIGH};
-        if (scene.target)
+        if (scene.target || scene.beside)
             pipeline.setTargets({&screen, 1});
+        if (scene.beside) // The window shows the target alone, whose view is never refused anything.
+            pipeline.setHud(gpu::Hud().target(0, {0, 0, WIDE, HIGH}));
         const auto letters = std::make_shared<render::GlyphSheet>(render::GlyphSheet{.size = 256, .coverage = std::vector<std::uint8_t>(256 * 256)});
         Panel panel;
         Card::watch();
-        std::vector<std::uint8_t> texels(std::size_t(SIDE) * SIDE * 4);
+        std::vector<std::uint8_t> texels(std::size_t(SIDE) * SIDE * 4), vents(64 * 64);
+        for (std::size_t i = 0; i < vents.size(); ++i)
+            vents[i] = i / 8 % 2 ? 255 : 0;
         for (int frame = 0; frame <= moment + AFTER; ++frame) {
             if (frame == GROWS && scene.bodies)
                 for (const float side : {-1.4f, 1.4f, -2.6f, 2.6f})
-                    body(side);
+                    (void)body(side);
+            if (frame == GROWS && scene.still())
+                (void)place.move(first, glm::translate(glm::mat4(1), {.5f, 0, 0}));
             (void)place.update(1 / 60.f);
             const bool now = frame == moment;
             std::string text;
@@ -168,7 +185,8 @@ struct Run {
                     text = error.what();
                 }
             };
-            attempt([&] { (void)place.sync(pipeline); });
+            if (!scene.traced) // Its pipeline takes no edits, and there are none.
+                attempt([&] { (void)place.sync(pipeline); });
             if (scene.pictures) {
                 const unsigned side = frame == GROWS ? SIDE : 16;
                 for (std::size_t i = 0; i < texels.size(); ++i)
@@ -176,14 +194,15 @@ struct Run {
                 (void)pipeline.paint(0, {0, 0, side, side}, std::span(texels).first(std::size_t(side) * side * 4));
                 (void)pipeline.paint(1, {0, 0, side, side}, std::span(texels).first(std::size_t(side) * side));
             }
-            const gpu::VolumeSource source{.a = {0, .1f, 0}, .b = {.1f, .1f, 0}, .radius = .08f};
-            const gpu::VolumeSolid bark{.a = {-.3f, .2f, 0}, .b = {.3f, .2f, 0}, .radius = .06f, .burn = 1};
+            // Two fires, each under a log that burns where a pattern says so.
+            const gpu::VolumeSource sources[]{{.a = {-.8f, .1f, .8f}, .b = {-.6f, .1f, .8f}, .radius = .08f}, {.a = {.6f, .1f, .8f}, .b = {.8f, .1f, .8f}, .radius = .08f}};
+            const gpu::VolumeSolid logs[]{{.a = {-1, .3f, .8f}, .b = {-.4f, .3f, .8f}, .radius = .06f, .burn = 2}, {.a = {.4f, .3f, .8f}, .b = {1, .3f, .8f}, .radius = .06f, .burn = 2}};
             std::vector<gpu::Volume> fires(frame < GROWS ? 1 : 2);
             for (std::size_t i = 0; i < fires.size(); ++i) {
                 auto& f = fires[i];
                 f.id = i + 1, f.lower = {i ? .3f : -1.1f, 0, .4f}, f.upper = {i ? 1.1f : -.3f, 1.6f, 1.2f};
-                f.sources = {&source, 1}, f.solids = {&bark, 1};
-                f.pattern = {.texels = std::span(texels).first(64 * 64), .width = 64, .height = 64};
+                f.sources = {&sources[i], 1}, f.solids = {&logs[i], 1};
+                f.pattern = {.texels = vents, .width = 64, .height = 64};
                 f.smoke.density = 1, f.steady = true;
             }
             if (scene.fire)
@@ -194,6 +213,10 @@ struct Run {
             gpu::Effects e;
             e.extent = 40, e.indirect = e.bounceRadius = 0, e.samples = 1;
             e.reflections = scene.mirror ? 1.f : 0.f;
+            if (scene.bounce)
+                e.indirect = 1, e.bounceRadius = 1.5f, e.diffuseLight = gpu::DiffuseLight::enhanced;
+            if (scene.haze)
+                e.ambientOcclusion.enabled = true, e.fog.extinction = .05f;
             if (scene.all) {
                 e.ambientOcclusion.enabled = e.contactShadows.enabled = true;
                 e.rayShadows.enabled = true;
@@ -213,13 +236,18 @@ struct Run {
             const glm::vec3 eye(.8f, 1.5f, 4), aim(0, .8f, 0);
             render::ViewInput view{.camera = {eye, glm::normalize(aim - eye), 1.f, float(WIDE) / HIGH, .05f, 200}, .width = WIDE, .height = HIGH,
                                    .time = float(frame) / 60, .sampling = render::Sampling::temporal};
-            view.cut = frame == 0 || frame == moment + AFTER; // The last picture shows what is there and not how it came.
+            // The last picture shows what is there and not how it came.
+            view.cut = frame == 0 || frame == moment + AFTER || (scene.haze && way == Way::given && frame == moment + 1);
             // A wireframe is refused before the renderer records anything.
             place.scene().materials[0].wireframe = now && way == Way::given;
             e.lastPass = now && way == Way::panel ? &panel : nullptr;
+            if (scene.beside)
+                attempt([&] { pipeline.renderTo(0, view, l, e, place.policy()); });
             Card::asked = 0, Card::refuse = way == Way::refused ? refuse : Card::NEVER, Card::open = now;
             attempt([&] { scene.target ? pipeline.renderTo(0, view, l, e, place.policy()) : pipeline.draw(view, l, e, place.policy()); });
             Card::open = false;
+            if (text.empty() && (scene.traced || scene.bounce) && !pipeline.tracing() && pipeline.diffuseLight() != gpu::DiffuseTechnique::rayTraced)
+                text = "No rays draw here";
             if (scene.target)
                 attempt([&] { pipeline.present(gpu::Hud().target(0, {0, 0, WIDE, HIGH})); });
             place.scene().materials[0].wireframe = false;
@@ -248,70 +276,14 @@ struct Run {
 };
 } // namespace
 
-// TRIAL
-void resizing(const fs::path& root, bool debug) {
-    for (int i = 0, most = 1; i < most; ++i) {
-        stage::Stage place(stage::Budget{}, stage::Skin::gpu);
-        std::ifstream file(root / "bodies/plate.pack", std::ios::binary);
-        const std::vector<char> bytes(std::istreambuf_iterator<char>(file), {});
-        const auto plate = place.load(std::as_bytes(std::span(bytes)), "plate");
-        (void)place.spawn(plate);
-        place.materials(plate)[0].metallic = 1, place.materials(plate)[0].roughness = .05f;
-        auto light = materials::bakeEnvironment(64, 32, std::vector<glm::vec3>(64 * 32, {.42f, .48f, .58f}), 32, 64);
-        gpu::Quality q{.shadowResolution = 128, .photometric = true, .virtualGeometry = 0, .occlusionCulling = false, .environment = &light};
-        const gpu::ReflectionPlane ground{{0, 0, 0}, {0, 1, 0}, {1, 0, 0}, {12, 12}, .5f};
-        q.screenReflections = true, q.reflectionPlanes = {&ground, 1}, q.temporalScale = gpu::TemporalScale::native;
-        gpu::Pipeline pipeline(place.scene(), {.width = 480, .height = 270, .shaderDirectory = root / "shaders", .debug = debug, .repeatable = true}, q);
-        Card::watch();
-        glm::uvec2 size(480, 270);
-        const auto draw = [&]() -> std::string {
-            (void)place.sync(pipeline);
-            gpu::Lighting l;
-            gpu::Effects e;
-            e.indirect = e.bounceRadius = 0, e.samples = 1, e.reflections = 1;
-            const glm::vec3 eye(.8f, 1.5f, 4), aim(0, .8f, 0);
-            render::ViewInput view{.camera = {eye, glm::normalize(aim - eye), 1.f, float(size.x) / float(size.y), .05f, 200}, .width = size.x, .height = size.y,
-                                   .sampling = render::Sampling::temporal};
-            try {
-                pipeline.draw(view, l, e, place.policy());
-                return pipeline.reflectionState().technique == gpu::ReflectionTechnique::planar ? "planar" : "another reflection";
-            } catch (const std::exception& error) {
-                return error.what();
-            }
-        };
-        std::cout << "resize " << i << ": before " << draw() << ", " << draw();
-        Card::asked = 0, Card::refuse = i, Card::open = true;
-        std::string text = "goes";
-        try {
-            pipeline.resize(640, 360);
-            size = {640, 360};
-        } catch (const std::exception& error) {
-            text = error.what();
-        }
-        Card::open = false;
-        most = (std::max)(most, text == "goes" ? 0 : i + 2);
-        std::cout << " | resize " << text << std::flush << " | then " << draw() << std::flush << ", " << draw() << std::flush;
-        try {
-            pipeline.resize(640, 360);
-            size = {640, 360};
-            text = "goes";
-        } catch (const std::exception& error) {
-            text = error.what();
-        }
-        std::cout << " | again " << text << " | then " << draw() << ", " << draw() << std::endl;
-    }
-}
-
 int main(int argc, char** argv) try {
     std::vector<std::string_view> args(argv + 1, argv + argc);
-    if (args.size() == 2 && args[0] == "--resize") // TRIAL
-        return resizing(fs::absolute(argv[0]).parent_path(), args[1] == "debug"), 0;
-    const bool debug = std::erase(args, "--debug") > 0, tell = std::erase(args, "--tell") > 0;
+    const bool debug = std::erase(args, "--debug") > 0, shaders = std::erase(args, "--debug-shaders") > 0, tell = std::erase(args, "--tell") > 0;
     std::string_view only;
     if (const auto at = std::ranges::find(args, "--only"); at != args.end() && at + 1 != args.end())
         only = *(at + 1), args.erase(at, at + 2);
     if (args.size() != 1 || args[0].starts_with("--"))
-        throw std::runtime_error("Usage: kit-check-refusals <new folder> [--debug] [--only <scene>] [--tell]");
+        throw std::runtime_error("Usage: kit-check-refusals <new folder> [--debug] [--debug-shaders] [--only <scene>] [--tell]");
     const fs::path out(args[0]), root = fs::absolute(argv[0]).parent_path();
     if (!fs::create_directories(out))
         throw std::runtime_error("Choose a fresh folder");
@@ -320,20 +292,23 @@ int main(int argc, char** argv) try {
     for (const auto& scene : scenes) {
         if (!only.empty() && only != scene.name)
             continue;
-        for (const int moment : {0, Run::GROWS}) {
-            const std::string where = std::string(scene.name) + (moment ? " while it grows" : " at the start");
-            const Run plain(root, out, scene, moment, Run::Way::plain, Card::NEVER, debug);
-            const Run given(root, out, scene, moment, Run::Way::given, Card::NEVER, debug);
+        for (const int moment : {0, 1, Run::GROWS}) { // A history gets its memory in the second frame.
+            const std::string where = std::string(scene.name) + (moment > 1 ? " while it grows" : moment ? " in the second frame" : " at the start");
+            const Run plain(root, out, scene, moment, Run::Way::plain, Card::NEVER, debug, shaders);
+            const Run given(root, out, scene, moment, Run::Way::given, Card::NEVER, debug, shaders);
             adapter = plain.adapter;
-            if (plain.said != std::vector<std::string>(plain.said.size()) || given.said[std::size_t(moment)].empty())
-                throw std::runtime_error(where + ": the frames without a refusal are not as they should be");
+            for (const auto& text : plain.said)
+                if (!text.empty())
+                    throw std::runtime_error(where + ", without a refusal: " + text);
+            if (given.said[std::size_t(moment)].empty())
+                throw std::runtime_error(where + ": the frame to compare with was not given up");
             std::cout << where << ": asks for " << plain.asked << " pieces\n";
             for (int i = 0; i <= plain.asked + !scene.target; ++i) { // A view in a target has no panel.
                 const bool all = i == plain.asked, panel = i > plain.asked;
-                const Run run(root, out, scene, moment, panel ? Run::Way::panel : Run::Way::refused, panel ? Card::NEVER : all ? Card::ALL : i, debug);
+                const Run run(root, out, scene, moment, panel ? Run::Way::panel : Run::Way::refused, panel ? Card::NEVER : all ? Card::ALL : i, debug, shaders);
                 ++runs;
                 const auto& now = run.said[std::size_t(moment)];
-                const auto& control = now.empty() ? plain : given;
+                const auto& control = now.empty() || scene.beside ? plain : given;
                 const auto& end = scene.fire ? control : plain; // The gas starts again after a frame that did not draw.
                 const std::string what = panel ? Panel::TEXT : all ? "everything" : plain.names[std::size_t(i)];
                 std::vector<std::string> wrong;
@@ -346,7 +321,7 @@ int main(int argc, char** argv) try {
                     wrong.push_back("the window does not keep the last picture");
                 if (!lost && run.state.empty() && run.last != end.last)
                     wrong.push_back("still another picture after ten frames");
-                else if (!lost && run.state.empty() && !scene.all && run.next != control.next) // There trees and clusters come a frame apart.
+                else if (!lost && run.state.empty() && !(scene.all && moment < Run::GROWS) && run.next != control.next) // There trees and clusters come a frame apart.
                     wrong.push_back("another picture in the next frame");
                 std::cout << "  " << what << ": " << (now.empty() ? run.state.empty() ? "draws" : "draws, " + run.state : now);
                 for (const auto& each : wrong)

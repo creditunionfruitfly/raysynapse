@@ -59,6 +59,7 @@ When the graphics card has too little free memory for one frame, many effects ma
 
 - **More than one step can be named**, because a card works on several at once. Begin with the first.
 - **The report names a step and not a line.** To look inside a frame, [record one for PIX or RenderDoc](frame-capture.md). The steps have the same names there.
+- **Going on after a frame without memory works on Windows only.** A browser throws nothing there. It reports the error later, in the log.
 - **It stays on the computer.** Nothing is sent. Ask your players before your game sends it.
 - **A card that hangs takes about two seconds** until Windows gives up. A browser may take longer.
 - **A crash of the driver itself** can end the game before anything can be written.

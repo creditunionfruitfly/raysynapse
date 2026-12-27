@@ -2,6 +2,53 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Go on after a frame without memory
+
+27 December 2026 · [Go on after a frame without memory](graphics-failures.md#go-on-after-a-frame-without-memory), [how it works](engineering/how-it-works.md#the-report-of-a-stopped-graphics-card) · Direct3D 12 on an RTX 4090 · 480 × 270 · Compared with `c9057350`
+
+**Outcome.** When the graphics card refuses memory while a frame is recorded, that frame is lost and the next one draws. Before, no later frame could draw at all, so a game had to end or make a new `Pipeline`.
+
+**How it was checked.** `kit-check-refusals` refuses every piece of memory that a frame asks for, one at a time and then all of them. It does so in the first two frames and in one where four bodies, a fire and larger painted pictures arrive. The next ten frames follow, the last one after a cut.
+
+| Scene | Refusals | Main: no later frame draws | Main: only the name is missing | Now |
+|---|---:|---:|---:|---:|
+RESULTS
+The names of what ended a game: the poses of bodies, painted pictures, flames, sparks, solids and smoke, all three pieces of the fog, and a font. A panel of the game that throws did the same. Main always failed in the same call, `Reset frame allocator`, because the list of the lost frame was still open.
+
+**Where nothing was wrong.** The targets of a planar reflection come at the start and with a new size, so no frame asks for them. What a frame can do without, such as clusters, culling, trees for rays and finer gas, already asked before the list opened, and its state says what is missing.
+
+**The picture.** After a frame that threw, the window keeps the last picture byte for byte. After ten frames the picture is the one of a run without a refusal, byte for byte. A fire starts again after a lost frame. So scenes with one are compared with a run in which the same frame was given up before the renderer began it.
+
+**What a lost frame had noted.** Each of these is written down while the frame records. None may count on commands that never ran.
+
+| Kept between frames | After a lost frame |
+|---|---|
+| States of images and buffers | Images begin and end each list in the same state, and buffers fall back to `COMMON`. Nothing to take back |
+| History of the picture | The two images change places only after the submission. The view starts without a history |
+| History of shade in corners, fog and reflections | Shade and fog are forgotten. The mirror stores its camera only after the submission |
+| Exposure | Takes back the value from before the frame. The reading that it waited for is given up |
+| Shadow pages | All are drawn again |
+| Poses of bodies | The next frame sends all rows and poses all vertices. A body that was posed in the lost frame counts as not posed |
+| Painted pictures and edited vertices | Stay in line until a submission has them |
+| Trees for shadow rays | All are forgotten and built again, because an old one may have followed a pose or moved in the lost list |
+| Trees for bounce light and traced frames | Follow the pose again, and the one over all objects is built again |
+| Answers about hidden objects and clusters | None is expected from the lost frame |
+| Farthest depth | Not used in the next frame, as after a cut |
+| Gas | Starts again, and its pattern is sent again |
+| Letters of a font | Sent again |
+
+TRIALS
+
+**Cost.** Nothing that can be measured, and a frame asks for the same memory as before. 24 bodies stood at 3 m. Each number is the median of twelve runs that took turns with `c9057350`, in milliseconds:
+
+| | Graphics card before | Now | Processor before | Now |
+|---|---:|---:|---:|---:|
+| Detail levels | 1.15 | 1.15 | 0.44 | 0.43 |
+| Virtual geometry | 0.70 | 0.70 | 0.48 | 0.45 |
+| Virtual geometry with ray-traced shadows | 2.07 | 2.07 | 0.65 | 0.63 |
+
+**What stays.** `presentTargets`, which draws the window when it only shows render targets, still needs a new `Pipeline` after a refusal. A refusal in `resize` is not covered either. In a browser nothing throws, see [the limits](graphics-failures.md#limits).
+
 ## Leave out empty steps of virtual geometry in a browser
 
 27 December 2026 · [Virtual geometry](virtual-geometry.md) · Chromium WebGPU · 1920 × 1080 · RTX 4090

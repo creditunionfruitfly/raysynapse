@@ -457,7 +457,7 @@ Something small changes in every frame: a place, 100 vertices, the map of a mate
 
 ## A card without memory
 
-`kit-check-refusals` is a player of its own, for Windows only. It stands between the renderer and `CreateCommittedResource` and refuses each piece of memory that a frame asks for: one at a time and then all of them, in the first frame and in one where bodies, fires and painted pictures arrive. Once more, a panel of the game fails when everything else has been recorded.
+`kit-check-refusals` is a player of its own, for Windows only. It stands between the renderer and `CreateCommittedResource` and refuses each piece of memory that a frame asks for: one at a time and then all of them, in the first two frames and in one where bodies, fires and painted pictures arrive. Once more, a panel of the game fails when everything else has been recorded.
 
 ```sh
 cmake --build out/kit-check --target kit-check-refusals
