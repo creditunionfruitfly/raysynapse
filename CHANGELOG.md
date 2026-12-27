@@ -12,6 +12,10 @@ Notable changes to the RaySynapse developer preview are recorded here.
 - `.vrm` avatars keep their expressions, gaze and swinging parts. A model with a skin and shape keys keeps its joints without a clip, and `--animated` keeps any skeleton.
 - All of it is in TypeScript too: `hero.face`, `hero.swing` and `sounds.mouth(voice)`.
 - [First Words](examples/first-words/README.md), a small scene with all of the above. A woman walks up a boardwalk at sunset, looks at you, smiles and speaks. [Play it](https://raysynapse.com/first-words/).
+- [A sky with clouds, storms and night](docs/open-sky.md). Say where the sun stands, how much cloud there is and what time it is. The sky is drawn from that and lights your level: reflections, fog, light that bounces and the shade of the clouds on the ground. With sunsets, moon, stars and the Milky Way, in the browser and on Windows. Air, clouds, light and colours can all be set, and the starter has seventeen skies to begin with.
+- Thunderstorms. A storm has a place, a size and an age, and its lightning lights the land, the walls and the wet street. `render::thunder` says where and when to play each clap. With `flashes = 0` it has none.
+- [Rain, snow and wet ground](docs/rain-and-snow.md). Give the weather in millimetres of rain an hour. Drops, splashes, puddles, wet streets that mirror the sky, and snow that stays. Under a roof it is dry.
+- Sky and weather are in [TypeScript](docs/typescript.md#set-the-sky-and-the-weather) too. Their shaders load only when a game asks for them.
 
 ### Changed
 
