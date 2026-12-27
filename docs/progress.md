@@ -8,11 +8,34 @@
 
 **Outcome.** When the graphics card refuses memory while a frame is recorded, that frame is lost and the next one draws. Before, no later frame could draw at all, so a game had to end or make a new `Pipeline`.
 
-**How it was checked.** `kit-check-refusals` refuses every piece of memory that a frame asks for, one at a time and then all of them. It does so in the first two frames and in one where four bodies, a fire and larger painted pictures arrive. Under an open sky it also does so in the frame with the first clouds, and in one that brings night, another quality, or a storm with rain, lightning and wet ground. The next ten frames follow, the last one after a cut.
+**How it was checked.** `kit-check-refusals` refuses every piece of memory that a frame asks for, one at a time and then all of them. It does so in the first two frames and in one where four bodies, a fire and larger painted pictures arrive. Under an open sky it also does so in the frame with the first clouds, and in one that brings night, another quality, or a storm with rain, lightning and wet ground. The next ten frames follow, the last one after a cut. The debug layer was on and had nothing to say about the repaired renderer.
 
 | Scene | Refusals | Main: no later frame draws | Main: only the name is missing | Now |
 |---|---:|---:|---:|---:|
-RESULTS
+| Bodies | 22 | 14 | 5 | 22 right |
+| Painted pictures | 19 | 13 | 4 | 19 right |
+| Fire | 50 | 25 | 4 | 50 right |
+| Planar mirror | 16 | 9 | 4 | 16 right |
+| A view in a target | 24 | 14 | 7 | 24 right |
+| A target beside the window | 14 | 6 | 0 | 14 right |
+| Fog and shade in corners | 31 | 22 | 5 | 31 right |
+| Bounced light | 24 | 9 | 12 | 24 right |
+| Traced frames | 14 | 9 | 2 | 14 right |
+| All of these at once | 126 | 44 | 27 | 126 right |
+| Sky: night comes | 74 | 65 | 4 | 74 right |
+| Sky: a storm comes | 120 | 91 | 5 | 120 right |
+| Sky: a storm for one frame | 120 | 91 | 5 | 120 right |
+| Sky: another quality | 95 | | | 95 right |
+| Sky: two frames in a row | 72 | | | 72 right |
+| Sky: the window grows | WIDER | | | WIDER right |
+| Sky: it grows for one frame | PEEK | | | PEEK right |
+| Sky: it grows, two frames in a row | RESIZED | | | RESIZED right |
+| Fog and shade, the window shrinks | 5 | | | 5 right |
+| Fog and shade, it shrinks and grows back | 4 | | | 4 right |
+| Contact from rays, light from probes | CONTACT | | | CONTACT right |
+
+Empty places were not measured. Main got 516 of the 654 refusals wrong that it was given: 412 ended the game, 84 only lacked the name, and 20 gave another picture.
+
 The names of what ended a game: the poses of bodies, painted pictures, flames, sparks, solids and smoke, all three pieces of the fog, and a font. A panel of the game that throws did the same. Main always failed in the same call, `Reset frame allocator`, because the list of the lost frame was still open.
 
 **Where nothing was wrong.** The targets of a planar reflection come at the start and with a new size, so no frame asks for them. What a frame can do without, such as clusters, culling, trees for rays and finer gas, already asked before the list opened, and its state says what is missing.
@@ -40,7 +63,23 @@ The names of what ended a game: the poses of bodies, painted pictures, flames, s
 | Shelter from rain, wet ground and cloud shadow in the air | Drawn and copied again |
 | Letters of a font | Sent again |
 
-TRIALS
+**What the test notices.** Each step of the repair was left out once, some of them in an earlier test with fewer refusals.
+
+| Left out | Wrong |
+|---|---:|
+| Closing the list | 12 of 17, bodies |
+| Forgetting that the frame failed | 12 of 18, a view in a target |
+| Exposure from before the frame | 15 of 110, all at once |
+| Letters of the font | 3 of 110, all at once |
+| Trees for shadow rays | 1 of 110, and the graphics card stopped |
+| Poses | 9 of 9, a target beside the window |
+| History of the fog | 9 of 31, fog and shade |
+| Pattern of the gas | 1 of 16, fire |
+| Plan of the sky | 69 of 120, a storm for one frame |
+| First rounds of the probes | 13 of 21, contact from rays |
+| New buffers of the fog after another size | The player crashed |
+
+New buffers of the shade after another size were not left out, so that line is only shown to do no harm. No run noticed the wait for frames on their way, the history of the shade, the trees for bounced light and traced frames, the reading of the exposure, or the answers about hidden objects and clusters. These steps rest on reading the code. The parts of the sky's plan were not left out one by one.
 
 **Cost.** Nothing that can be measured, and a frame asks for the same memory as before. 24 bodies stood at 3 m. Each number is the median of twelve runs that took turns with `c9057350`, in milliseconds:
 
