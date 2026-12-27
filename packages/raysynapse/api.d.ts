@@ -421,7 +421,7 @@ export { RaySynapseError, type ErrorCode } from './errors.js';
 export { reset } from './options.js';
 export type { ImageSource } from './images.js';
 export type { PaintedPart, PaintedPicture } from './surfaces.js';
-export type { SkyGradient, SkyOptions, SkyPixels, SkySource } from './sky.js';
+export type { SkyGradient, SkyMood, SkyOptions, SkyPixels, SkyPlace, SkySource, SkyTime } from './sky.js';
 export type * from './types.js';
 export type * from './options.gen.js';
 
@@ -1174,6 +1174,7 @@ export interface SpawnOptions {
     readonly layers?: number;
     readonly outline?: number;
     readonly cutaway?: boolean;
+    readonly weathers?: boolean;
     readonly opacity?: number;
     /** Four numbers for the surface shader of this copy alone. See {@link SceneObject.parameters}. */
     readonly parameters?: Vec4 | null;
@@ -1275,6 +1276,9 @@ export declare class SceneObject {
     /** Opens where it hides one of `renderer.effects.cutaways` from the camera, such as a roof above a hero. Its shadow stays whole. */
     get cutaway(): boolean;
     set cutaway(value: boolean);
+    /** Whether rain wets it and snow lies on it with `renderer.effects.weather`. Roofs keep them off by themselves. Set false for somebody indoors and for water. */
+    get weathers(): boolean;
+    set weathers(value: boolean);
     /** From 0 to 1. */
     get opacity(): number;
     set opacity(value: number);
@@ -2525,7 +2529,7 @@ import { type BodyShade, type Budget, type Effects, type IndirectSurface, type L
 import { Profiler, type MemoryReport } from './profiler.js';
 import { Level as SceneLevel, Terrain, type Fire, type FireOptions, type LevelOptions, type TerrainOptions } from './scenery.js';
 import { type PaintedPart, type PaintedPicture } from './surfaces.js';
-import { type SkyOptions, type SkySource } from './sky.js';
+import { type SkyMood, type SkyOptions, type SkyPlace, type SkySource, type SkyTime } from './sky.js';
 import { type Support } from './support.js';
 import type { Device, Input, Level, Vec3, Vector2Tuple, Vector3Tuple } from './types.js';
 /** What {@link createRenderer} takes. Only `canvas` is required. */
@@ -2597,6 +2601,10 @@ export interface RendererStats {
     readonly outlines: Structs['OutlineState'] | null;
     /** What the fires of `addFire` cost, and which technique draws them. */
     readonly fires: Structs['VolumeState'] | null;
+    /** Which sky of `effects.openSky` draws, and the light that it gives. */
+    readonly openSky: Structs['OpenSkyState'] | null;
+    /** What followed from `effects.weather`, and why drops do not draw. */
+    readonly weather: Structs['WeatherState'] | null;
     /** What `virtualGeometry` does for packs imported with it. */
     readonly geometry: Structs['GeometryState'] | null;
     /** The images of packs made with `--stream`. */
@@ -2608,6 +2616,8 @@ export interface RendererStats {
     readonly exposure: Structs['ExposureReading'] | null;
     readonly storage: Structs['RasterStorage'] | null;
     readonly textures: Structs['TextureStats'] | null;
+    /** Whether the graphics driver refused a shader, and what draws instead. */
+    readonly programs: Structs['ProgramState'] | null;
     /** The indirect light that draws, which can be a simpler one than you asked for. */
     readonly indirectLight: {
         readonly technique: string;
@@ -2799,6 +2809,24 @@ export declare class Renderer {
     loadLevel(source: string | URL | ArrayBuffer | Uint8Array | Blob, options?: LevelOptions): Promise<SceneLevel>;
     /** Change the sky and the light it gives. The old one stays until the new one is ready. */
     setSky(sky: SkySource, options?: SkyOptions): Promise<void>;
+    /**
+     * Put sun, moon and stars of `effects.openSky` where they stand above a place on the earth. Degrees count north and east,
+     * the time is universal and not that of a time zone, and `north` is the direction of north in the scene.
+     */
+    placeSky({ latitude, longitude, north }: SkyPlace, { year, month, day, hour }: SkyTime): void;
+    /** Whether the clouds and the air of `effects.openSky` follow `effects.weather`. Settings that you changed yourself stay. */
+    get skyFollowsWeather(): boolean;
+    set skyFollowsWeather(value: boolean);
+    /** Let `effects.groundWater` get wet, dry, gather snow and melt it as `effects.weather` does in so many seconds. A `pace` of 0.1 is as slow as real ground. */
+    settleGround(seconds: number, pace?: number): void;
+    /**
+     * Put `effects.openSky`, `weather` and `groundWater` between two skies. `share` goes from 0, the first one, to 1. Call it in
+     * each frame of the change, with a `weatherShare` of its own when clouds should close before it rains. Clocks and `tier` stay
+     * as they are, and `skyFollowsWeather` goes off, since each sky brings the clouds of its weather.
+     */
+    blendSky(from: SkyMood, to: SkyMood, share: number, weatherShare?: number): void;
+    /** What in `effects.weather` and its sky does not go together, in plain words. An empty list is good. */
+    inspectWeather(): readonly string[];
     /** Flat, bright surfaces that light the room around them. An empty list switches them off. */
     setIndirectSurfaces(surfaces: readonly Input<IndirectSurface>[]): Promise<void>;
     /** Glossy flat surfaces that show a sharp mirror image, such as a wet floor. */
@@ -3277,7 +3305,8 @@ export interface DebugTarget {
 }
 
 // sky.d.ts
-import type { Vec3 } from './types.js';
+import type { GroundWater, OpenSky, Weather } from './options.gen.js';
+import type { Input, Vec3 } from './types.js';
 /** Colours of a clear sky, in linear light. */
 export interface SkyGradient {
     readonly top?: Vec3;
@@ -3289,6 +3318,29 @@ export interface SkyPixels {
     readonly width: number;
     readonly height: number;
     readonly data: Float32Array;
+}
+/** A place on the earth for {@link Renderer.placeSky}. */
+export interface SkyPlace {
+    /** Degrees, north is positive. */
+    readonly latitude: number;
+    /** Degrees, east is positive. */
+    readonly longitude: number;
+    /** Horizontal direction of north in the scene, -Z by default. */
+    readonly north?: Vec3;
+}
+/** Universal time, not that of a time zone. An `hour` of 25.5 is half past one on the next day. */
+export interface SkyTime {
+    readonly year: number;
+    readonly month: number;
+    readonly day: number;
+    readonly hour: number;
+}
+/** A sky with its weather for {@link Renderer.blendSky}. What you leave out has its default. */
+export interface SkyMood {
+    readonly sky?: Input<OpenSky>;
+    readonly weather?: Input<Weather>;
+    /** Of ground that has had this weather for a while. */
+    readonly ground?: Input<GroundWater>;
 }
 /** How a sky is used. */
 export interface SkyOptions {

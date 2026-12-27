@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// What only a graphics card can answer: levels, fire, terrain, a character that moves by a graph, debug shapes and the profiler.
+// What only a graphics card can answer: levels, fire, terrain, weather, a character that moves by a graph, debug shapes and the profiler.
 //   make npm
 //   RAYSYNAPSE_GPU=1 PLAYWRIGHT_PATH=<folder of playwright-core> RAYSYNAPSE_PACKAGE=out/npm/package node --test packages/raysynapse/scene.page.test.mjs
 import assert from 'node:assert/strict';
@@ -55,7 +55,7 @@ async function puppet() {
 const drawn = without ? '' : await puppet();
 
 for (const name of without ? ['no graphics card'] : ['chromium']) describe(name, { skip: without }, () => {
-  const { logs, run } = without ? {} : pages(name, game, { timeout: 45000, args: ['--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])], files: { 'yard.glb': join(starter, 'levels/yard.glb'), 'robot.glb': join(starter, 'models/robot.glb'), 'puppet.glb': drawn } });
+  const { logs, run } = without ? {} : pages(name, game, { timeout: 75000, args: ['--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])], files: { 'yard.glb': join(starter, 'levels/yard.glb'), 'robot.glb': join(starter, 'models/robot.glb'), 'puppet.glb': drawn } });
   test('a level has its nodes, lamps, cameras and sun, is solid, and leaves', async () => {
     const got = await run(async () => {
       const { renderer, errors, floor } = await open(), { createWorld, LevelBodies } = await import('./lib/physics.js');
@@ -78,9 +78,10 @@ for (const name of without ? ['no graphics card'] : ['chromium']) describe(name,
       renderer.start(), await renderer.ready, await wait(500);
       const middle = () => light(270, 120, 100, 100), dark = await middle(), lamp = renderer.addLight({ position: [0, 0.6, 0], range: 8, intensity: [4, 1.6, 0.4] });
       const fire = renderer.addFire({ lower: [-0.7, 0, -0.7], upper: [0.7, 2, 0.7], sources: [{ a: [-0.3, 0.2, 0], b: [0.3, 0.2, 0], radius: 0.12 }], lamps: [lamp] });
-      await wait(5000);
+      const until = async (done) => { for (let i = 0; i < 300 && !await done(); ++i) await wait(100); }; // A busy machine lights it later. 30 seconds at most.
+      await until(async () => renderer.stats.fires?.drawn === 1 && await middle() > dark + 15);
       const out = { dark, burning: await middle(), stats: renderer.stats.fires, typo: await refusal(() => renderer.addFire({ lowr: [0, 0, 0] })) };
-      fire.remove(), lamp.remove(), await wait(600), out.after = await middle(), out.alive = fire.alive, out.errors = errors;
+      fire.remove(), lamp.remove(), await until(async () => Math.abs(await middle() - dark) < 5), out.after = await middle(), out.alive = fire.alive, out.errors = errors;
       await renderer.dispose();
       return out;
     });
@@ -119,6 +120,68 @@ for (const name of without ? ['no graphics card'] : ['chromium']) describe(name,
     });
     assert.ok(got.apart > 0.01, `A joint moves: ${got.apart}`), assert.ok(got.frames > 20 && got.game.includes('Move') && got.robots > 0 && got.trace > 100, JSON.stringify(got));
     assert.match(got.csv, /^frame,ms,.*Robots/), assert.ok(got.tracked && got.bytes > 1e7 && got.uses > 5), assert.deepEqual(got.errors, []);
+  });
+  test('rain wets the ground, stays off what is dry by choice, and turns to snow', async () => {
+    const got = await run(async () => {
+      const { renderer, errors, floor } = await open({ pipeline: { openSky: true, weather: true } }), { weather, openSky, groundWater } = renderer.effects, out = {};
+      renderer.camera.position = [0, 3, 6], renderer.camera.target = [0, 0, 0];
+      openSky.tier = 'low', openSky.sun = [0.3, 0.8, 0.4], renderer.skyFollowsWeather = true;
+      let clock = 0, pace = 0;
+      renderer.start((seconds) => { weather.seconds = clock += seconds, renderer.settleGround(seconds * pace); });
+      await renderer.ready, await wait(800);
+      const state = () => renderer.stats.weather, until = async (done) => { for (let i = 0; i < 100 && !done(); ++i) await wait(100); return done(); };
+      // Clouds are worked out over many frames, and a slow machine draws few: wait until the ground looks the same for a second.
+      const settled = async () => {
+        let last = -99, now = await light(200, 250, 240, 80);
+        for (let same = 0, i = 0; i < 80 && (same < 4 || renderer.stats.openSky.cloudsComing); ++i) await wait(250), last = now, now = await light(200, 250, 240, 80), same = Math.abs(now - last) < 1.5 ? same + 1 : 0;
+        return now;
+      };
+      out.dry = [state().drops, state().bytes < 1000, state().reason, renderer.inspectWeather().length], out.driest = groundWater.wetness;
+      weather.precipitation = 10, weather.temperature = 12, weather.wind = [3, 1], pace = 60;
+      out.falls = await until(() => state().drops > 1000 && state().sheltered), out.wet = await until(() => groundWater.wetness > 0.9), out.numbers = state().numbers.visibility;
+      renderer.effects.exposure.mode = 'manual', pace = 0, groundWater.puddles = 0;
+      const soaked = out.soaked = await settled();
+      floor.weathers = false, out.kept = await settled() - soaked, floor.weathers = true;
+      weather.temperature = -4, pace = 600, out.snows = await until(() => groundWater.snowWater > 5), pace = 0, out.white = await settled() - soaked;
+      weather.precipitation = 0, await wait(700), out.after = state().drops;
+      out.wrong = await refusal(() => { renderer.settleGround(-1); }), out.errors = errors;
+      await renderer.dispose();
+      return out;
+    });
+    console.log('weather', JSON.stringify(got));
+    assert.deepEqual([got.dry, got.driest], [[0, true, '', 0], 0]);
+    assert.ok(got.falls && got.wet && got.snows && got.after === 0, JSON.stringify(got));
+    assert.ok(got.numbers > 1000 && got.numbers < 20000, `one sees ${got.numbers} m in heavy rain`);
+    assert.ok(got.kept > 3, `a dry floor is brighter than a soaked one by ${got.kept}`), assert.ok(got.white > 15, `snow is brighter by ${got.white}`);
+    assert.match(got.wrong, /^option: settleGround/), assert.deepEqual(got.errors, []);
+  });
+  test('one sky with its weather becomes another', async () => {
+    const got = await run(async () => {
+      const { renderer, errors } = await open({ pipeline: { openSky: true, weather: true } }), { effects } = renderer, out = {};
+      const fair = { sky: { sun: [0.6, 0.6, 0], clouds: { cover: 0.3 } } }, wet = { sky: { sun: [0, 0.6, 0.6] }, weather: { temperature: 9, precipitation: 20 }, ground: { wetness: 1, puddles: 0.5 } };
+      effects.openSky.tier = 'low', renderer.skyFollowsWeather = true;
+      renderer.start((seconds) => { effects.weather.seconds = effects.openSky.time += seconds; });
+      await renderer.ready;
+      const at = (...shares) => {
+        effects.openSky.time = effects.weather.seconds = 7;
+        renderer.blendSky(fair, wet, ...shares);
+        const { openSky: { sun, clouds, tier, time }, weather: { precipitation, seconds }, groundWater: { wetness, puddles } } = effects;
+        return { up: [...sun], cover: clouds.cover, precipitation, wetness, puddles, kept: [tier, time, seconds] };
+      };
+      out.first = at(0), out.half = at(0.5), out.clouds = at(0.9, 0.1), out.last = at(1), out.follows = renderer.skyFollowsWeather;
+      await wait(700), out.drops = renderer.stats.weather.drops, out.said = renderer.inspectWeather();
+      out.wrong = await refusal(() => { renderer.blendSky(fair, wet, 1.2); }), out.errors = errors;
+      await renderer.dispose();
+      return out;
+    });
+    console.log('blend', JSON.stringify(got));
+    const { first, half, clouds, last } = got;
+    near(first.cover, 0.3, 1e-6), assert.deepEqual([first.precipitation, first.wetness, last.precipitation, last.wetness, last.puddles], [0, 0, 20, 1, 0.5]);
+    assert.ok(last.cover > 0.9, `rain closes the clouds, and ${last.cover} of the sky has one`); // The weather asked for them.
+    assert.ok(half.cover > first.cover && half.cover < last.cover && half.precipitation > 0 && half.precipitation < 20 && half.up[0] > 0.3 && half.up[2] > 0.3, JSON.stringify(half));
+    assert.ok(clouds.cover > half.cover && clouds.precipitation < half.precipitation, 'the clouds can go ahead of the rain');
+    for (const { kept } of [first, half, clouds, last]) assert.deepEqual(kept, ['low', 7, 7]);
+    assert.ok(got.drops > 1000 && !got.follows), assert.deepEqual([got.said, got.errors], [[], []]), assert.match(got.wrong, /^option: blendSky/);
   });
   test('a face smiles, speaks and looks, and hair follows the head', async () => {
     const got = await run(async () => {

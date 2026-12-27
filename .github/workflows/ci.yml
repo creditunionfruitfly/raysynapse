@@ -277,6 +277,22 @@ jobs:
           ls dist/windows/shaders/*.dxil > /dev/null
           dist/windows/ArchiveGame.exe --help
 
+      # Kit check stages its programs in an order of its own. A game that starts from the template has to get all of them too.
+      - name: Turn on sky and weather in the new game as the guides say
+        shell: bash
+        working-directory: ${{ runner.temp }}/archive-game
+        run: |
+          node "$GITHUB_WORKSPACE/tools/turn-on.mjs" . open-sky rain-and-snow
+          ./dev build --${{ matrix.player }} --timeout 1500
+
+      - name: Draw that game with Direct3D 12
+        if: matrix.player == 'windows'
+        shell: bash
+        working-directory: ${{ runner.temp }}/archive-game
+        run: |
+          node "$GITHUB_WORKSPACE/tools/draw-windows.mjs" "$GITHUB_WORKSPACE/out/drawn/game" --frames 40 --size 480x270 --state rendering.openSky=low --state rendering.openSkyReason= \
+            --state rendering.weather.reason= --state rendering.weather.sheltered=true --state rendering.bounceLight=probes out/windows/player/playtest.exe:high:debug
+
       # The browser builds of these examples are made with the site.
       - name: Build Physics Yard, Toy Town and First Words for Windows
         if: matrix.player == 'windows'
@@ -357,6 +373,67 @@ jobs:
           test -s out/web/player/game.wasm
           test "$(cat .raysynapse/renderer-*/.revision)" = "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)"
 
+  # Beside the job above, since both take half an hour. Windows draws with the processor here too.
+  open-sky-windows:
+    name: Open sky, rain and snow on Windows
+    if: github.event.repository.private == false
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+
+      - name: Set up pnpm for the pictures
+        uses: pnpm/action-setup@a8198c4bff370c8506180b035930dea56dbd5288
+        with:
+          version: 12.29.0
+
+      - name: Keep the pinned Basis Universal files between builds
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: out/tools/basis-1.50.0.2
+          key: basis-${{ runner.os }}-${{ hashFiles('engine/assets/basis.mjs') }}
+
+      - name: Build the kit check of sky and weather
+        shell: bash
+        run: |
+          node engine/assets/basis.mjs --fetch
+          export RAYSYNAPSE_BASIS_DIR="$(node -p 'process.cwd().replaceAll("\\", "/")')/out/tools/basis-1.50.0.2"
+          pnpm install --frozen-lockfile --ignore-scripts
+          node --input-type=module -e '
+            import { spawnSync } from "node:child_process";
+            import { activate, fetchSlang } from "./tools/toolchain.mjs";
+            await fetchSlang(process.env);
+            const env = await activate(process.env);
+            for (const step of [["-S", "examples/kit-check", "-B", "out/kit-check", "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release"], ["--build", "out/kit-check", "--target", "kit-check-open-sky", "kit-check-weather"]])
+              if (spawnSync("cmake", step, { env, stdio: "inherit" }).status !== 0) process.exit(1);
+          '
+
+      - name: Draw the open sky with Direct3D 12
+        shell: bash
+        run: |
+          failed=0 # The second says something of its own when the first fails.
+          node examples/kit-check/open-sky.mjs --windows out/kit-check out/drawn/sky || failed=1
+          node examples/kit-check/open-sky.mjs --rays out/kit-check out/drawn/rays --software || failed=1
+          exit $failed
+
+      - name: Keep the pictures of the sky
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-sky-drawn
+          path: out/drawn
+          if-no-files-found: ignore
+
   typescript-package:
     name: TypeScript package for npm
     if: github.event.repository.private == false
@@ -405,6 +482,12 @@ jobs:
 
       - name: Compare the types, the options, the presets and the model importer with the engine
         run: node --test "packages/raysynapse/*.test.mjs"
+
+      - name: Send long messages of a browser through the bridge to WebAssembly
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          RAYSYNAPSE_REQUIRE_EMSDK=1 node --test tools/long-messages.test.mjs
 
       - name: Build the package
         shell: bash

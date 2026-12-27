@@ -148,6 +148,7 @@ Expect a live picture inside the panel. The window looks and costs the same as w
 |---|---|
 | Keep its edges clean | Give the view `Sampling::temporal` and draw it in every frame that shows it. It is then as clean as the window, with its own history and exposure |
 | Close it | Stop calling `renderTo`. The target keeps its last picture and starts its history again when you draw it next |
+| Draw it once, for an icon | Call `renderTo` for it in one frame. Under an [open sky](open-sky.md) call it in every frame until `openSkyState().cloudsComing` is false, or its clouds are missing |
 | Open it on something else | Set `ViewInput::cut` for the first frame, so that automatic exposure starts there too |
 | Place the character | Put a second copy in the same scene where the window's camera does not see it, such as behind its far plane. Give the view its own `Lighting`, and an `Effects::center` and `extent` around the copy |
 | Turn the character | Move the copy with `stage.move` |

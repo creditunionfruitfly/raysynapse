@@ -265,6 +265,9 @@ void reflectClassifyCS(uint3 id:SV_DispatchThreadID,uint lane:SV_GroupIndex) {
     }
 }
 
+#ifdef WEATHER
+#include "weather-reflect.slang"
+#else
 [shader("compute")]
 [numthreads(8,8,1)]
 void reflectTraceCS(uint3 group:SV_GroupID,uint3 local:SV_GroupThreadID,uint lane:SV_GroupIndex) {
@@ -300,3 +303,4 @@ void reflectTraceCS(uint3 group:SV_GroupID,uint3 local:SV_GroupThreadID,uint lan
     GroupMemoryBarrierWithGroupSync();
     if(r.trace) storeReflection(p,r,sharedRay[share?base:lane]);
 }
+#endif

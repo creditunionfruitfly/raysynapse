@@ -12,11 +12,15 @@ Notable changes to the RaySynapse developer preview are recorded here.
 - `.vrm` avatars keep their expressions, gaze and swinging parts. A model with a skin and shape keys keeps its joints without a clip, and `--animated` keeps any skeleton.
 - All of it is in TypeScript too: `hero.face`, `hero.swing` and `sounds.mouth(voice)`.
 - [First Words](examples/first-words/README.md), a small scene with all of the above. A woman walks up a boardwalk at sunset, looks at you, smiles and speaks. [Play it](https://raysynapse.com/first-words/).
+- [A sky with clouds, storms and night](docs/open-sky.md). Say where the sun stands, how much cloud there is and what time it is. The sky is drawn from that and lights your level: reflections, fog, light that bounces and the shade of the clouds on the ground. With sunsets, moon, stars and the Milky Way, in the browser and on Windows. Air, clouds, light and colours can all be set, and the starter has seventeen skies to begin with.
+- Thunderstorms. A storm has a place, a size and an age, and its lightning lights the land, the walls and the wet street. `render::thunder` says where and when to play each clap. With `flashes = 0` it has none.
+- [Rain, snow and wet ground](docs/rain-and-snow.md). Give the weather in millimetres of rain an hour. Drops, splashes, puddles, wet streets that mirror the sky, and snow that stays. Under a roof it is dry.
+- Sky and weather are in [TypeScript](docs/typescript.md#set-the-sky-and-the-weather) too. Their shaders load only when a game asks for them.
 
 ### Changed
 
 - [Ray-traced shadows](docs/ray-traced-shadows.md#cost) of a crowd cost less. A character far enough away casts from one of its simpler versions, chosen so that its shadow stays within a pixel wherever it falls. A frame with thirty detailed characters takes 3.8 ms on an RTX 4090 instead of 5.9, and 5.9 instead of 7.4 with the nearest one 4 m away. Characters close to the camera cast from every triangle, as before.
-- The first build of a new game may take 15 minutes instead of 5 before `./dev` stops it, for slow computers. A game that hangs is still stopped after 90 seconds.
+- The first build of a new game may take 20 minutes instead of 5 before `./dev` stops it, for slow computers. If that is not enough, it says how far it got and goes on from there the next time. A game that hangs is still stopped after 90 seconds.
 - [GPU skinning](docs/skinning.md) sends only the vertices of a moving face, with `animation::morphRuns` and the new `runs` of `Skinning::reshape`. It used to send the whole body.
 - Shadows of [animated models from virtual geometry](docs/virtual-geometry.md#animated-models) now come from its pieces too, on Windows without ray-traced shadows. The small dark dashes on their cloth are gone. A town with 24 characters near the camera draws a frame in 1.6 ms on an RTX 4090 instead of 2.1, and one character costs what it did.
 - [Virtual geometry](docs/virtual-geometry.md) draws in a game with [baked light](docs/baked-light.md). It was off for the whole game before. Characters and copies that take one baked value for the draw come from its pieces, and so does every model without baked light of its own. A model with values for its vertices keeps its detail levels, and `virtualGeometry().reason` counts them.
@@ -25,6 +29,8 @@ Notable changes to the RaySynapse developer preview are recorded here.
 
 ### Fixed
 
+- A game in the browser could stop with a memory error when the browser refused one of its shaders. It now goes on. This goes for C++ games and for the TypeScript package.
+- When the graphics driver refuses a shader in a browser, the game now [says which one](docs/graphics-failures.md#when-it-fails) and goes on, with a fuller shader or without its surfaces. `Pipeline::programState()` and `renderer.stats.programs` tell your game.
 - In a browser the shadows of dense models from [virtual geometry](docs/virtual-geometry.md) were too coarse in the first frame that drew them. They now begin with the detail of every other frame.
 - Shape keys now count as motion for [bodies posed on the graphics card](docs/stage.md#pose-crowds-on-the-gpu). The renderer used to see only the joints move. In our test scene the picture that is smoothed over frames comes a little closer to the one without smoothing.
 

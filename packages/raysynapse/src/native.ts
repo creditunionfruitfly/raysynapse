@@ -22,6 +22,12 @@ export interface NativeRenderer {
   resetHistory(): void;
   missing(reflections: boolean): string;
   firesToReserve(): number;
+  placeSky(latitude: number, longitude: number, x: number, y: number, z: number, year: number, month: number, day: number, hour: number): void;
+  followWeather(on: boolean): void;
+  settleGround(seconds: number, pace: number): void;
+  inspectWeather(): string;
+  keepSky(slot: number): void;
+  blendSky(sky: number, weather: number): void;
   setSky(width: number, height: number, pixels: number, turn: number, visible: boolean): void;
   setSkyFile(data: number, bytes: number, name: string, turn: number, visible: boolean): void;
   clearSky(): void;
@@ -58,6 +64,7 @@ export interface NativeRenderer {
   layers(object: number, mask: number): boolean;
   outline(object: number, number: number): boolean;
   cutaway(object: number, opens: boolean): boolean;
+  weathers(object: number, takes: boolean): boolean;
   opacity(object: number, value: number): boolean;
   parameters(object: number, own: boolean, x: number, y: number, z: number, w: number): boolean;
   pickable(object: number, on: boolean): void;
@@ -245,6 +252,7 @@ export class Native implements Source {
   readonly #module: Module;
   readonly #base: string | URL | undefined;
   readonly #written = new Set<Group>();
+  readonly #air = new Set<string>(); // Programs that an air group gave. No other text takes their place.
   #renderer: (NativeRenderer & { delete(): void }) | null = null;
 
   private constructor(module: Module, base: string | URL | undefined) {
@@ -270,7 +278,12 @@ export class Native implements Source {
     const [base, ...rest] = await Promise.all([fetchGroup('base', this.#base), ...missing.map((group) => fetchGroup(group, this.#base))]);
     missing.forEach((group, i) => {
       if (this.#written.has(group) || !this.#renderer) return;
-      for (const [name, text] of unpack(rest[i]!, base)) this.call('writeShader', name, text);
+      const air = group.startsWith('air-');
+      for (const [name, text] of unpack(rest[i]!, base)) {
+        if (air) this.#air.add(name);
+        else if (this.#air.has(name)) continue;
+        this.call('writeShader', name, text);
+      }
       this.#written.add(group);
     });
   }

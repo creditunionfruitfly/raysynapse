@@ -2,8 +2,23 @@
 #include "types.slang"
 #include "constants.slang"
 [[vk::binding(1,0)]] RWStructuredBuffer<uint> diffuseData : register(u0);
+#if defined(SKY) || defined(WEATHER)
+#define CLOUD_SHADE 1
+[[vk::binding(2,0)]] StructuredBuffer<uint2> cloudMap : register(t1);
+#endif
 #define DIFFUSE_CAPTURE 1
 #include "diffuse-grid.slang"
+#include "cloud-shade.slang"
+#ifdef CLOUD_SHADE
+// A cell of a wide ground is larger than a cloud, and has one light. Its sun is that of its place nearest to the camera.
+float3 nearEye(SurfaceBound b,uint k,uint2 size,float3 p) {
+    float3 reach=b.radii();
+    reach[k]=0.;
+    reach[(k+1u)%3u]/=float(size.x);
+    reach[(k+2u)%3u]/=float(size.y);
+    return p+b.world(clamp(b.local(frame.eyeTime.xyz-p),-reach,reach));
+}
+#endif
 #ifdef DIFFUSE_QUERY
 RaytracingAccelerationStructure diffuseScene : register(t0);
 #endif
@@ -250,7 +265,7 @@ void captureField(uint3 group:SV_GroupID,uint lane:SV_GroupIndex) {
         float limit=1.e5;
         if(any(frame.radiance.rgb>0.)&&dot(n,frame.direction.xyz)>0.&&
            firstSurface(base,miss,hit,frame.direction.xyz,limit)==miss)
-            arriving+=frame.radiance.rgb*(dot(n,frame.direction.xyz)*inversePi);
+            arriving+=frame.radiance.rgb*(dot(n,frame.direction.xyz)*inversePi) UNDER_CLOUDS(diffuseData[base+10u],hit);
         arriving+=pointIrradiance(base,miss,hit,n,float4(frame.pointPosition.xyz,0.),float4(frame.pointIntensity.xyz,.001),0u);
         [loop] for(uint j=0u;j<diffuseData[base+7u];++j) {
             uint source=diffuseData[base+32u+j];
@@ -460,7 +475,7 @@ void captureDiffuse(uint3 groupThread:SV_DispatchThreadID) {
     if(lane==0u) {
         if(any(frame.radiance.rgb>0.)&&dot(n,frame.direction.xyz)>0.&&
            firstSurface(base,id,p,frame.direction.xyz,limit)==miss)
-            contribution=frame.radiance.rgb*(dot(n,frame.direction.xyz)*inversePi);
+            contribution=frame.radiance.rgb*(dot(n,frame.direction.xyz)*inversePi) UNDER_CLOUDS(diffuseData[base+10u],nearEye(b,k,size,p));
     } else if(lane==1u) {
         contribution=pointIrradiance(base,id,p,n,float4(frame.pointPosition.xyz,0.),float4(frame.pointIntensity.xyz,.001),0u);
     } else if(lane<2u+diffuseData[base+7u]) {
@@ -473,7 +488,7 @@ void captureDiffuse(uint3 groupThread:SV_DispatchThreadID) {
 #else
     if(any(frame.radiance.rgb>0.)&&dot(n,frame.direction.xyz)>0.&&
        firstSurface(base,id,p,frame.direction.xyz,limit)==miss)
-        key=frame.radiance.rgb*(dot(n,frame.direction.xyz)*inversePi);
+        key=frame.radiance.rgb*(dot(n,frame.direction.xyz)*inversePi) UNDER_CLOUDS(diffuseData[base+10u],nearEye(b,k,size,p));
     key+=pointIrradiance(base,id,p,n,float4(frame.pointPosition.xyz,0.),float4(frame.pointIntensity.xyz,.001),0u);
     [loop] for(uint j=0u;j<diffuseData[base+7u];++j) {
         uint light=diffuseData[base+32u+j];
