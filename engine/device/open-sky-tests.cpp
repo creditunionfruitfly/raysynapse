@@ -502,6 +502,7 @@ void track() {
     expect(one.frame.previousEye.w == 0, "without a history");
     const auto two = step(2);
     expect(!two.air && !two.drives && !two.shine.blend, "a target reads the light of the window");
+    expect(two.shine.newerShare == one.shine.newerShare && two.shine.newer == one.shine.newer && two.shine.scale == one.shine.scale, "with the shares of the window");
     sky.time = .02f;
     const auto three = step(0);
     expect(three.frame.previousEye.w == 1 && three.frame.clock.z == 1, "the window has its own history");
@@ -577,7 +578,49 @@ void track() {
     unsigned drove = 0;
     for (int i = 0; i < 40; ++i)
         drove += alone.step(3, sky, camera, {64, 64}, {0, 0}, 1, false).drives;
-    expect(drove > 20, "without a window a target lights the scene");
+    expect(drove == 40, "without a window a target lights the scene from its first frame on");
+}
+
+// Haze, fog, smoke and probes get the light of the sky from csShine. The lobes hold it exposed as it was in the frame that made
+// them, and the shares take that out again, so each view of a frame must get the same light, whatever its own exposure is.
+void sharedLight() {
+    using namespace gpu::detail;
+    for (const bool night : {false, true}) {
+        const std::string when = night ? " at night" : " by day";
+        const float open = night ? 32768.f : .6f; // Exposure +15 and -0.7.
+        OpenSky sky;
+        sky.sun = night ? glm::vec3(.3f, -.5f, 0) : glm::vec3(.45f, .8f, .4f);
+        engine::render::Perspective window, target;
+        window.eye = {0, 2, 0}, target.eye = {30, 60, 5};
+        SkyWork work;
+        work.track = SkyTrack(3), work.clouds = CloudWork(3);
+        std::array<float, 3> lobes{}; // What light of one leaves in them.
+        const auto light = [&](unsigned slot, float gain, bool cut = false) {
+            work.plan(slot, sky, slot ? target : window, {.size = {640, 360}, .gain = gain, .cut = cut});
+            const auto& now = work.light.back();
+            if (work.now.shine.whole)
+                lobes[work.now.shine.next] = gain;
+            return (lobes[std::size_t(now.turns.y)] * now.blend.x + lobes[std::size_t(now.turns.z)] * now.blend.y) * now.blend.z;
+        };
+        near(light(1, open, true), 1, 1e-3, "a target before the first frame of the window has light" + when);
+        near(light(0, open, true), 1, 1e-3, "and so has the window after it" + when);
+        // Targets on both sides of the window, each with an exposure of its own, while the sun moves and the light is renewed.
+        int renewed = 0;
+        float least = 2, most = 0;
+        for (int frame = 0; frame < 200; ++frame) {
+            sky.sun = glm::normalize(sky.sun + glm::vec3(.0005f, 0, .001f));
+            const float moving = open * (1 + .5f * std::sin(.05f * float(frame)));
+            for (const auto& [slot, gain] : {std::pair(1u, 3 * open), std::pair(0u, moving), std::pair(2u, open / 8)}) {
+                const float now = light(slot, gain);
+                const auto& shine = work.now.shine;
+                least = std::min(least, now), most = std::max(most, now);
+                renewed += slot == 0 && shine.whole;
+                expect(slot == 0 || !(shine.whole || shine.count || shine.blend), "a target beside a window renews nothing");
+            }
+        }
+        expect(renewed > 5, "the window has renewed the light while the sun moved" + when);
+        expect(least > .97f && most < 1.03f, "each view gets the light of the sky once" + when + ", but " + std::to_string(least) + " to " + std::to_string(most));
+    }
 }
 
 // The maps of the low clouds lie around the camera in tiles. No cloud counts as made before every tile that a picture can
@@ -1749,6 +1792,7 @@ int main() {
     sharedPictures();
     clearing();
     track();
+    sharedLight();
     bindings();
     cloudMaps();
     cloudPace();

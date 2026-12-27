@@ -309,6 +309,8 @@ class SkyPace {
         }
         return out;
     }
+    // For a view that renews nothing: what the last step() gave to surfaces, haze and smoke.
+    [[nodiscard]] SkyShine rest() const { return kept; }
     [[nodiscard]] bool begun() const { return valid; }
     [[nodiscard]] unsigned frames() const { return age; }
     void forget() { valid = false; }
@@ -318,7 +320,7 @@ class SkyPace {
         float gain = 1;
         double glow = 0;
     };
-    void finish(SkyShine& out, const SkyKey& key, float t) const {
+    void finish(SkyShine& out, const SkyKey& key, float t) {
         out.blend = true;
         out.older = older, out.newer = newer, out.scale = scale;
         // An atlas is a little older than the sun. It follows how bright the sky is by now.
@@ -327,10 +329,12 @@ class SkyPace {
         };
         out.olderShare = (1 - t) * share(older);
         out.newerShare = t * share(newer);
+        kept = {.next = next, .older = older, .newer = newer, .olderShare = out.olderShare, .newerShare = out.newerShare, .scale = scale};
     }
     std::array<Made, 3> made{};
     unsigned older = 0, newer = 0, next = 0, slice = skySlices, age = 0;
     SkyKey now{}, coming{}, last{};
+    SkyShine kept{};
     float scale = 1;
     bool valid = false, working = false;
 };
@@ -373,8 +377,9 @@ class SkyTrack {
         SkyShine shine{};
     };
     explicit SkyTrack(unsigned slots = 1) : views(slots) {}
-    // The light belongs to the window. A target lights the scene only while no window draws.
-    [[nodiscard]] bool drives(unsigned slot) const { return slot == 0 || slot == owner || idle > 4 * views.size(); }
+    // The light belongs to the window. A target lights the scene only while no window draws, or before the first one does: a game
+    // may draw a portrait once and for all before anything else.
+    [[nodiscard]] bool drives(unsigned slot) const { return slot == 0 || slot == owner || !pace.begun() || idle > 4 * views.size(); }
     // `cloudy`: the picture has clouds that the game took away. The light follows until the last one is gone.
     Step step(unsigned slot, const render::OpenSky& s, const render::Perspective& camera, glm::uvec2 screen, glm::vec2 jitter, float gain,
               bool cut, bool cloudy = false) {
@@ -424,6 +429,7 @@ class SkyTrack {
             out.shine = pace.step(key, gain, cut);
         } else {
             ++idle;
+            out.shine = pace.rest();
         }
         view = {basis, jitter, s.time, view.frames + 1, true};
         return out;
