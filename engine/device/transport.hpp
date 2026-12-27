@@ -457,7 +457,7 @@ inline RayFrame rayView(Constants& frame, const Effects& effects, ContactLights 
     const glm::vec3 eye(frame.eyeTime);
     const auto lamps = shown.lamps ? contactLamps(lights, pages, frame.vp, eye, width, height, settings.lamps) : ContactLamps{};
     auto f = rayFrame(frame.vp, eye, width, height, reverse, first);
-    f.settle = {.001f, float(settings.rays), settings.rays > 32 ? 0.f : 1.f, 1};
+    f.settle = {rayStray(eye), float(settings.rays), settings.rays > 32 ? 0.f : 1.f, 1};
     auto& n = f.layout.w;
     if (shown.sun) // The width of the sun is that of the soft filter.
         f.lights[n++] = {{glm::normalize(glm::vec3(frame.direction)), 0}, {frame.filter.w / frame.filter.x, 0, 0, 0}};
