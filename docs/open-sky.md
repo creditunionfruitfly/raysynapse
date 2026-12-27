@@ -95,7 +95,7 @@ Heights are metres above `air.seaLevel`. When you change a number, the clouds go
 
 ### Start from a finished sky
 
-The starter brings seventeen skies in [skies.hpp](../examples/starter/template/skies.hpp), from a clear day to a blizzard, a storm at dusk and a bright galaxy. Copy the file into any game and change it.
+The starter brings seventeen skies in [skies.hpp](../examples/starter/template/skies.hpp), from a clear day to a blizzard, a storm at dusk and a bright galaxy. Copy the file and change it.
 
 ```cpp
 const auto now = skies::blend(skies::fairWeather(), skies::downpour(), t); // t goes from 0 to 1 over the change.
@@ -124,7 +124,7 @@ A storm is a tower with an anvil, rain below it and lightning. Place up to four.
 sky.clouds.storms[0] = {.x = 0, .z = -20000, .radius = 5000, .age = .5f, .rain = 40, .flashes = 6};
 ```
 
-From near and below, a narrow storm looks like a funnel. A `radius` of 5000 or more, seen from 15 km or more, reads as a storm at once. Turn `clouds.wind` across your view to see its whole anvil, and keep `cover` low. Move `x` and `z` with the drift and let `age` run from 0 to 1 over the life of the storm. Rain hangs below it, with a rainbow when the sun is low behind the camera.
+A `radius` of 5000 or more, seen from 15 km or more, reads as a storm at once. Turn `clouds.wind` across your view to see its whole anvil, and keep `cover` low. Move `x` and `z` with the drift and let `age` run from 0 to 1 over the life of the storm. Rain hangs below it, with a rainbow when the sun is low behind the camera.
 
 The thunder comes from the same storm. Call this once a frame.
 
@@ -140,7 +140,7 @@ for (const auto& clap : render::thunder(storm, camera.eye, sky.time - step, sky.
 
 ### Shape the lightning
 
-`sky.lightning` says how flashes look. Its defaults are those of nature, and none of it costs more.
+`sky.lightning` says how flashes look. Its defaults are natural, and nothing costs more.
 
 ```cpp
 sky.lightning = {.color = {1, .5f, 2}, .bolts = .6f, .branches = 2}; // Violet, many bolts, richly forked.
@@ -171,7 +171,7 @@ The sky draws rain in the distance. [Rain, snow and wet ground](rain-and-snow.md
 | `medium` | Worked out for each view, at a quarter of its pixels across and down | TBD | 99 MB, 103 with a storm, up to 160 during a change of weather and for a minute after it |
 | `high` | More pixels, more steps, every ray in every frame. For a fast graphics card | TBD | 175 MB, 182 with a storm, up to 298 during a change of weather and for a minute after it |
 
-Clouds take memory when you first ask for them, and each storm adds a map of its own. The first frame after a [camera cut](cameras.md) does more work than the next.
+Clouds take memory when you first ask for them. The first frame after a [camera cut](cameras.md) does more work than the next.
 
 **A change of weather costs more, steady weather does not.** While clouds change, the sky draws two sets of them. That takes about 2.5 ms a frame at 1080p on a small laptop, on `low` as on `medium`: for six seconds in a quick change, nearly all of one of a minute, half of one of five minutes. Without room for it, change the weather while nobody sees the sky, indoors or behind a black screen. With `view.cut = true` in that frame, the new clouds stand at once.
 
@@ -181,12 +181,11 @@ On Windows the sky adds a variant of each camera program. The starter grows by a
 
 ## Limits
 
-- **Every tier draws the same sky.** On `low`, clouds are coarser, their edges show steps up close, and a night has fewer faint stars. A picture less than 256 pixels wide, and what a mirror shows of the sky, have softer clouds that follow a change over half a second, without lightning. The game reads what ran in `openSkyState().tier`, and why in `reason`.
+- **Every tier draws the same sky.** On `low`, clouds are coarser, their edges show steps up close, and a night has fewer faint stars. Pictures less than 256 pixels wide and mirrors have softer clouds without lightning, which follow a change over half a second. The game reads what ran in `openSkyState().tier`, and why in `reason`.
 - **If a device cannot make the clouds,** the sky with sun, moon, stars and air still draws.
 - **Glass, fire and particles** show in front of a cloud before them.
 - **One sky for all views of a frame.** A second camera high above the first gets the light of the first. All views draw with the tier of the window, or of the first target if no window draws.
 - **Cloud shadows** reach 24 km from the camera. Farther away the ground is evenly lit. They dim light that bounces too, but no [baked light](baked-light.md). Leave the sun out of a bake.
-- **Clouds are not solid.** They stop no bullet and no ray of your own.
 - **The stars are invented.** They turn as real ones do, but form no known constellation. The milky way has its real shape. Water and mirrors show its glow and the brightest stars.
 - **Sunlight on far water** ignores the mountain in front of the sun once it lies beyond the reach of your [shadow maps](sun-shadows.md).
 - **Parallel cameras** look in one direction only, so the sky has one colour.
