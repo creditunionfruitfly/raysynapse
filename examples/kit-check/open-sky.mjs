@@ -428,7 +428,7 @@ const onCard = (players, out, name, software) => async (all) => {
   assert.equal(status, 0, stderr || `Nothing came within ${minutes} minutes`);
   console.log(`${name}: ${all.length} pictures in ${Math.round((Date.now() - began) / 1000)} s`);
   const states = readFileSync(join(folder, 'states.txt'), 'utf8').trim().split('\n').map((line) => JSON.parse(line.slice(line.indexOf(' '))));
-  return all.map((_, i) => ({ light: green(readFileSync(join(folder, `${i}.png`))), ...states[i] }));
+  return all.map((_, i) => ({ ...states[i], light: green(readFileSync(join(folder, `${i}.png`))) }));
 };
 // Rays and shadow maps say what objects hide of the sun, and clouds shade what is left of it either way. So land looks the
 // same with both while clouds pass over it, and the shade below a roof does not get darker twice.
