@@ -8,14 +8,18 @@
 // --tell reports what every frame says and holds nothing against it.
 #include <engine/device/pipeline.hpp>
 #include <engine/materials/environment.hpp>
+#include <engine/render/lightning.hpp>
 #include <engine/stage/stage.hpp>
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 #include <windows.h>
 #include <d3d12.h>
@@ -88,13 +92,18 @@ struct Card {
 struct Scene {
     const char* name;
     bool bodies = false, pictures = false, fire = false, mirror = false, target = false, beside = false, haze = false, bounce = false, traced = false, all = false;
+    // Under an open sky with clouds. What changes in the frame that is refused something, for good or for that one frame.
+    bool storm = false, dark = false, tier = false, once = false;
     // One body stands still. It moves once, in the frame that is refused something, so only that frame knows of it.
     [[nodiscard]] bool still() const { return bounce || traced; }
+    [[nodiscard]] bool sky() const { return storm || dark || tier; }
 };
 constexpr Scene scenes[]{{.name = "bodies", .bodies = true}, {.name = "pictures", .pictures = true}, {.name = "fire", .fire = true},
                          {.name = "mirror", .mirror = true}, {.name = "target", .bodies = true, .pictures = true, .target = true},
                          {.name = "beside", .bodies = true, .beside = true}, {.name = "haze", .bodies = true, .haze = true},
                          {.name = "bounce", .bounce = true}, {.name = "traced", .traced = true},
+                         {.name = "storm", .fire = true, .mirror = true, .storm = true}, {.name = "flicker", .fire = true, .mirror = true, .storm = true, .once = true},
+                         {.name = "dusk", .dark = true}, {.name = "tier", .tier = true, .once = true},
                          {.name = "all", .bodies = true, .pictures = true, .fire = true, .mirror = true, .all = true}};
 
 // A panel of the game that fails. By then the renderer has noted everything that a frame does.
@@ -113,6 +122,10 @@ struct Run {
     std::vector<char> before, held, next, last; // What the window shows before that frame and after it, in the next one and in the last.
     std::string state;
     int asked = 0;
+    // The programs of the clouds are made in the background. The first two frames wait this long for them, so that every
+    // run shows the clouds in the same frame.
+    static inline std::chrono::milliseconds pause{0};
+    bool clouds = false; // They were there in time.
 
     Run(const fs::path& root, const fs::path& out, const Scene& scene, int moment, Way way, int refuse, bool debug, bool shaders) {
         auto light = materials::bakeEnvironment(64, 32, std::vector<glm::vec3>(64 * 32, {.42f, .48f, .58f}), 32, 64);
@@ -150,6 +163,8 @@ struct Run {
             q.screenReflections = true, q.reflectionPlanes = {&ground, 1};
         if (scene.haze) // Fog and shade then keep a history that does not begin again with the picture.
             q.ambientOcclusion = true, q.fogTile = 16, q.temporalScale = gpu::TemporalScale::off;
+        if (scene.sky())
+            q.openSky = q.weather = true, q.fogTile = 16;
         if (scene.all)
             q.ambientOcclusion = q.contactShadows = q.rayShadows = q.bloomPyramid = q.focusBlur = true, q.fogTile = 16, q.outlineSamples = 4;
         if (scene.traced)
@@ -217,6 +232,24 @@ struct Run {
                 e.indirect = 1, e.bounceRadius = 1.5f, e.diffuseLight = gpu::DiffuseLight::enhanced;
             if (scene.haze)
                 e.ambientOcclusion.enabled = true, e.fog.extinction = .05f;
+            if (scene.sky()) {
+                const bool other = scene.once ? frame == GROWS : frame >= GROWS;
+                auto& sky = e.openSky;
+                sky.tier = scene.tier && other ? render::SkyTier::medium : render::SkyTier::low;
+                sky.clouds.cover = .4f, sky.highClouds.cirrus = .3f;
+                sky.time = frame / 60.;
+                l.radiance = {}, l.exposure = .35f;
+                if (scene.tier || (scene.dark && other)) // The milky way has a picture of its own.
+                    sky.sun = {.3f, -.9f, .3f}, sky.moon = {-.3f, -.9f, .3f}, sky.clouds.cover = .2f, l.exposure = 4096;
+                e.fog.extinction = .004f;
+                if (scene.storm && other) {
+                    e.weather = {.temperature = 12, .precipitation = 12, .wind = {4, 0}, .seconds = 20 + frame / 60.};
+                    e.groundWater = {.wetness = 1, .puddles = .6f};
+                    sky.clouds.storms[0] = {.x = 0, .z = -6000, .radius = 4000, .flashes = 30};
+                    if (const auto all = render::flashes(render::skyStorm(sky, 0), 0, 3600); !all.empty())
+                        sky.time = all[0].start + .06 + (frame - GROWS) / 60.;
+                }
+            }
             if (scene.all) {
                 e.ambientOcclusion.enabled = e.contactShadows.enabled = true;
                 e.rayShadows.enabled = true;
@@ -250,6 +283,10 @@ struct Run {
                 text = "No rays draw here";
             if (scene.target)
                 attempt([&] { pipeline.present(gpu::Hud().target(0, {0, 0, WIDE, HIGH})); });
+            if (scene.sky() && frame < 2)
+                std::this_thread::sleep_for(pause);
+            if (frame == 2)
+                clouds = !pipeline.openSkyState().cloudsComing;
             place.scene().materials[0].wireframe = false;
             if (now)
                 asked = Card::asked, names = Card::names();
@@ -266,7 +303,7 @@ struct Run {
             if (!text.empty())
                 said.back() = text;
         }
-        for (const auto& why : {std::string(pipeline.volumeState().reason), pipeline.virtualGeometry().reason, pipeline.occlusionCulling().reason,
+        for (const auto& why : {std::string(pipeline.volumeState().reason), pipeline.virtualGeometry().reason, pipeline.occlusionCulling().reason, std::string(pipeline.openSkyState().reason),
                                 std::string(pipeline.rayShadows().drawn ? "" : pipeline.rayShadows().reason)})
             if (why.contains("memory"))
                 state += (state.empty() ? "" : ", ") + why;
@@ -292,10 +329,22 @@ int main(int argc, char** argv) try {
     for (const auto& scene : scenes) {
         if (!only.empty() && only != scene.name)
             continue;
-        for (const int moment : {0, 1, Run::GROWS}) { // A history gets its memory in the second frame.
-            const std::string where = std::string(scene.name) + (moment > 1 ? " while it grows" : moment ? " in the second frame" : " at the start");
+        if (scene.sky() && Run::pause.count() == 0) {
+            // How long this computer takes, and then some: a run is slower while another program draws.
+            for (Run::pause = std::chrono::milliseconds(10); !Run(root, out, scene, Run::GROWS, Run::Way::plain, Card::NEVER, debug, shaders).clouds;)
+                if ((Run::pause *= 2) > std::chrono::seconds(20))
+                    throw std::runtime_error("No clouds come");
+            Run::pause = 4 * Run::pause + std::chrono::milliseconds(50);
+            std::cout << "waits " << Run::pause.count() << " ms for clouds\n";
+        }
+        for (const int moment : {0, 1, 2, Run::GROWS}) { // A history gets its memory in the second frame, and clouds come in the third.
+            if (moment == 2 && !scene.sky())
+                continue;
+            const std::string where = scene.name + std::array{" at the start", " in the second frame", " with the first clouds", " while it grows"}[std::size_t(std::min(moment, 3))];
             const Run plain(root, out, scene, moment, Run::Way::plain, Card::NEVER, debug, shaders);
             const Run given(root, out, scene, moment, Run::Way::given, Card::NEVER, debug, shaders);
+            // A first frame may ask for the clouds before it is lost. Then they come sooner than behind one that never began.
+            const Run late = scene.sky() && !moment ? Run(root, out, scene, moment, Run::Way::panel, Card::NEVER, debug, shaders) : given;
             adapter = plain.adapter;
             for (const auto& text : plain.said)
                 if (!text.empty())
@@ -309,7 +358,9 @@ int main(int argc, char** argv) try {
                 ++runs;
                 const auto& now = run.said[std::size_t(moment)];
                 const auto& control = now.empty() || scene.beside ? plain : given;
-                const auto& end = scene.fire ? control : plain; // The gas starts again after a frame that did not draw.
+                // The gas starts again after a frame that did not draw, and the light of a sky is a frame behind.
+                const auto& end = scene.fire || scene.sky() ? control : plain;
+                const auto same = [&](std::vector<char> Run::* picture, const Run& other) { return run.*picture == other.*picture || (!now.empty() && run.*picture == late.*picture); };
                 const std::string what = panel ? Panel::TEXT : all ? "everything" : plain.names[std::size_t(i)];
                 std::vector<std::string> wrong;
                 const auto lost = std::count_if(run.said.begin() + moment + 1, run.said.end(), [](const auto& s) { return !s.empty(); });
@@ -319,9 +370,9 @@ int main(int argc, char** argv) try {
                     wrong.push_back("does not name what it missed");
                 if (!now.empty() && run.held != run.before)
                     wrong.push_back("the window does not keep the last picture");
-                if (!lost && run.state.empty() && run.last != end.last)
+                if (!lost && run.state.empty() && !same(&Run::last, end))
                     wrong.push_back("still another picture after ten frames");
-                else if (!lost && run.state.empty() && !(scene.all && moment < Run::GROWS) && run.next != control.next) // There trees and clusters come a frame apart.
+                else if (!lost && run.state.empty() && !(scene.all && moment < Run::GROWS) && !same(&Run::next, control)) // There trees and clusters come a frame apart.
                     wrong.push_back("another picture in the next frame");
                 std::cout << "  " << what << ": " << (now.empty() ? run.state.empty() ? "draws" : "draws, " + run.state : now);
                 for (const auto& each : wrong)

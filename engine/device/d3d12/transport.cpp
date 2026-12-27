@@ -2243,6 +2243,7 @@ struct Pipeline::Impl {
         detail::OutputTrack::View exposure; // As it was before this frame.
         UINT flight = 0;                    // Which of the frames of the view.
         d3d12::List* list = nullptr;        // Once it is open.
+        bool opened = false;                // The sky has planned it.
         bool sent = false;
         ~Unsent() {
             if (!sent)
@@ -2274,6 +2275,9 @@ struct Pipeline::Impl {
         diffuse.lost();
         rayShadows.scene.lost();
         volumes.lost();
+        if (frame.opened)
+            openSky.lost(*context.gpu.Get());
+        falling.lost();
         hiding.lost(frame.view, frame.flight);
         picks.lost(frame.view, frame.flight);
         if (frame.view)
@@ -2370,6 +2374,7 @@ struct Pipeline::Impl {
             auto drawn = frame; // With the direction of depth that draws.
             if (reverse)
                 detail::reverseDepth(drawn, packet.clipPlanes);
+            unsent.opened = true;
             openSky.plan(context, outputSlot, effects.openSky, packet.camera,
                          {.size = size, .jitter = glm::vec2(frame.jitter) * glm::vec2(size), .gain = frame.reserved[1].x,
                           .dim = effects.environmentScale, .ambient = exposed.ambient, .fog = effects.fog.ambientScale, .cut = packet.effectCut,

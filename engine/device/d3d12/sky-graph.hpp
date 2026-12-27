@@ -17,6 +17,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace engine::gpu::d3d12 {
@@ -81,6 +82,23 @@ class SkyGraph {
         images[id].view = view ? std::optional(*view) : std::nullopt;
     }
 
+    // A view is planned. Until begin() it has changed nothing here.
+    void next() { now = nullptr; }
+    // The list of the view never ran, and nothing is on its way any more. The images that it replaced come back.
+    void lost() {
+        if (!now)
+            return;
+        for (; !now->retired.empty(); now->retired.pop_back()) {
+            auto& [id, old] = now->retired.back();
+            bytes += old.made.bytes() - images[id].made.bytes();
+            images[id] = std::move(old);
+        }
+        for (auto& image : images)
+            if (image.made.shape != detail::SkyShape::numbers)
+                std::ranges::fill(image.states, READS);
+        waiting.clear();
+    }
+
     // Makes and drops what the items say, and takes the constants. Before the first run() of a view. `more`: tables of
     // descriptors for the draws of the caller. `owner`: the command slot.
     void begin(Context& context, std::span<const detail::SkyItem> items, const detail::SkyList& list, UINT more, const void* owner) {
@@ -91,7 +109,7 @@ class SkyGraph {
         for (std::uint32_t i = count; i < items.size(); ++i) {
             auto& image = images[i];
             if (!image.made.same(items[i]))
-                make(context, image, items[i]);
+                make(context, i, items[i]);
             else if (image.made.shape == detail::SkyShape::numbers)
                 std::ranges::fill(image.states, D3D12_RESOURCE_STATE_COMMON);
         }
@@ -224,7 +242,7 @@ class SkyGraph {
         Descriptors heap;
         UINT tables = 0, used = 0;
         Resource constants;
-        std::vector<Resource> retired; // Read by frames up to this one.
+        std::vector<std::pair<std::uint32_t, Image>> retired; // Read by frames up to this one.
     };
     static DXGI_FORMAT format(detail::SkyFormat f) {
         return f == detail::SkyFormat::half4   ? DXGI_FORMAT_R16G16B16A16_FLOAT
@@ -300,10 +318,10 @@ class SkyGraph {
         }
         gpu.CreateUnorderedAccessView(image.resource.Get(), nullptr, &desc, to);
     }
-    void make(Context& context, Image& image, const detail::SkyItem& item) {
+    void make(Context& context, std::uint32_t id, const detail::SkyItem& item) {
+        auto& image = images[id];
         bytes -= image.made.bytes();
-        if (image.resource)
-            now->retired.push_back(std::move(image.resource));
+        now->retired.emplace_back(id, std::move(image));
         image = {.made = item};
         if (!item.wanted())
             return;

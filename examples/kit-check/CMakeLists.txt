@@ -272,6 +272,8 @@ if(NOT KIT_CHECK_RECORD_INPUTS AND NOT KIT_CHECK_TEMPORAL_CEILING AND NOT KIT_CH
         engine_stage_outlines(kit-check-refusals)
         engine_stage_fog(kit-check-refusals)
         engine_stage_volumes(kit-check-refusals)
+        engine_stage_open_sky(kit-check-refusals)
+        engine_stage_weather(kit-check-refusals)
         engine_stage_bloom(kit-check-refusals)
         engine_stage_focus(kit-check-refusals)
         engine_stage_material(kit-check-refusals NAME painted SOURCE painted.slang OCCLUSION)
