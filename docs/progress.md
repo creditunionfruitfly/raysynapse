@@ -2,6 +2,86 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Simpler trees for bodies in traced shadows
+
+27 December 2026 · [Ray-traced shadows](ray-traced-shadows.md), [how it works](engineering/how-it-works.md#ray-traced-shadows), [limits and failed trials](engineering/shadows.md#simpler-trees-for-bodies) · Direct3D 12 on an RTX 4090
+
+**Outcome.** A crowd with ray-traced shadows takes a third less time for the whole frame. A body far enough away now has a ray tree of a simpler version, chosen by where the body stands and where its shadow falls. Only what rays or the camera read is posed. Near the camera nothing changes.
+
+Thirty drivers of 210,000 triangles, High, whole frame on the graphics card in ms. Each number is the median of 8 blocks, with every triangle and with the choice in turns:
+
+| | Every triangle | Now | | Bodies with every triangle | Blocks thrown away |
+|---|---:|---:|---:|---:|---:|
+| 3 to 30 m, sun 30 degrees high from the side | 5.93 | **3.82** | −36% | 1 | 0 of 16 |
+| The same, sun 10 degrees high behind them | 6.44 | **5.12** | −21% | 2 | 1 of 17 |
+| First body 4 m away | 7.39 | **5.94** | −20% | 4 | 4 of 20 |
+| The same, after the camera came from 2 m closer | 7.38 | **6.53** | −12% | 12 | 2 of 18 |
+| The first row, after the same step back | 6.04 | **3.94** | −35% | 3 | 2 of 18 |
+| The first row at 3840 × 2160 | 7.21 | **5.54** | −23% | 6 | 0 of 16 |
+
+A block is thrown away when its slowest twentieth lies more than 1.4 times above its median, because then something else used the card. These times count for the trees and the smaller pose together. In another run the first row went from 6.13 to 3.80 ms, and with the trees alone from 6.25 to 4.90. So the first of the two commits alone misses the limit of 4.41 ms. Do not take it without the second.
+
+**After a step back** a body keeps every triangle a little longer, so that a small step back and forth changes nothing. That is why the third and fourth row differ. In the first row 2.10 of 6.19 million triangles are in the trees.
+
+**No memory is saved.** Each body keeps room for the tree of its whole mesh, so that a change never waits for memory: 375 MiB for thirty, as before.
+
+**When many bodies change at once.** The camera goes from 20 m to 4 m in front of the crowd, and each frame is the median of six runs:
+
+| | Every triangle | Now |
+|---|---|---|
+| A cut, that one frame | 7.04 and 7.40 ms in two runs | 9.43 and 11.02 |
+| The frames after it | 6.8 to 11.4 | 5.7 to 7.3 |
+| A jump without a cut, worst frame | 8.15 | 6.84 |
+| A walk over that way, worst frame | 8.17 | 7.04 |
+
+After a cut every body has the version it needs in that frame, which takes 2.4 ms longer in one run and 3.6 in the other. Without one the finer trees come over 8 frames, half a million triangles in each, those that are off by the most first, and none of these frames is longer than the same frame before. The renderer takes most jumps of a camera for a cut by itself, so the 8 frames are for a game that numbers its shots with `ViewInput::shot`, and for a sun or bodies that jump.
+
+**One rule is missed in one frame.** No [line of light](engineering/shadows.md#simpler-trees-for-bodies) was to show in these 8 frames. The first one shows a group of 7 pixels, up to 24 codes lighter, under a strap in the front row. The next frame has none. It happens only after a jump of 16 m inside one numbered shot, in a frame where the whole picture changes. There is none after a cut, on a walk or in the two films. [What we tried](engineering/shadows.md#tried-and-left-out).
+
+**Two views in one frame.** The window comes close to a body in the same frame in which a render target still sees it from 5 m. The target draws first, so the window builds a tree anew that the target has just traced. The other way round the target builds it. Four shots keep the window or the target. No block is off by more than 1 code from every triangle, and the debug layer says nothing.
+
+**What does not repeat.** With rays off the engine takes the same way as before, and the large check draws the same bytes. Twelve shots of `bodies` do not repeat to the byte. Eleven of them differ between two runs of main too. The twelfth, `default-beside`, shows the scene of `beside` and differs in the same four pixels. We drew three of them again and again, main and this change in turns:
+
+| Shot | Runs of each | On main | With this change |
+|---|---:|---|---|
+| `back`, 4 pixels by 1 code | 16 | the rarer picture in 5 | in 4 |
+| `beside`, 4 pixels by 1 code | 16 | the rarer picture in 1 | in 1 |
+| `lit-cutaway`, 260 pixels | 26 and 25 | 54 pixels with a value of its own, up to 25 codes away | 52, up to 23 |
+
+A browser cannot trace, and nothing changes there. Its shader files are the same bytes. Two runs of main differ in 11 pictures of `bodies` and a run of this change in 9, by a few pixels each.
+
+**A body at a wall.** A driver stands with her feet on the floor and touches a wall, once with a hand and once with her back, from 4.47 m on. In 212 shots with three suns no dark line of contact is more than a pixel thinner than with every triangle, and no block of 8 by 8 pixels is off by more than 2.6 codes.
+
+| [Limit](engineering/shadows.md#simpler-trees-for-bodies) | |
+|---|---|
+| First row at most 4.41 ms, second and third not slower | Met with both commits |
+| At most 1% of the blocks off by more than 2 codes, none by more than 16 | Met in ten shots of `bodies`, none over 2 codes, 1.8 at most |
+| No block jumps by more than 16 codes on the walk | Met, 0.16 at most |
+| The new pose in the same frame, never without a shadow, not too coarse after a cut | Met. No frame drew the maps |
+| Many changes at once without a cut, at most 1 ms more | Met, no frame is longer than before |
+| No more memory | Met, 375 MiB in every frame |
+| Rays off, no simpler tree, nothing animated: the same bytes, at most 1% more time | Met, 4,096 files of the large check. 7.26 and 7.24 ms where no body may have a simpler tree |
+| The line of contact at most one pixel thinner | Met |
+| No dark specks in light along a body | Met, none in any shot. Before bodies close by kept every triangle, one of 402 shots had a single pixel |
+| No line of light in the frames after a jump | **Missed** in one frame |
+
+**Lines of light.** Groups of more than 3 connected pixels that are lighter than with every triangle by more than 12 codes, from the border outwards at 1920 × 1080. The triangles are those that the rays met at the nearest stop with a simpler tree:
+
+| Model | Shots | Groups | Nearest simpler tree | Its triangles |
+|---|---:|---:|---:|---|
+| A driver | 1,384 | 0 | 4.46 m | 130,810 of 206,519 |
+| An arm that bends | 552 | 0 | 4.65 m | 35,867 of 327,712 |
+| A cape | 99 | 0 | 5.9 m | 98,331 of 458,784 |
+| A trunk | 200 | 0 | 6.0 m | 49,952 of 80,672 |
+| A star | 156 | 0 | about 5.8 m | 40,991 of 81,952 |
+| The walk | 24 | 0 | | |
+
+- **What proves little.** The sun stood on six sides. From the left the shadow falls towards the camera and needs a finer tree there. So the arm has every triangle up to 5.3 m, the driver up to 6.2 m, and the cape, the trunk and the star everywhere. Those shots compare the same trees.
+- **Just under the count.** The arm shows two groups of 2 to 3 pixels, up to 20 codes lighter.
+- **The cape** is so wide that its nearest point decides. It has every triangle up to 5.9 m, further than the others.
+- **The trunk.** Without the border it had one group of 4 pixels at 6.0 m. It did not come back, but these shots have other moments of the movement, so we do not claim that it is gone.
+- **In motion.** Two films walk over the border, one with the arm and one with the driver, each beside its twin with every triangle. No group in any frame. No block of 8 by 8 pixels is off by more than 1.91 codes, and from frame to frame none changes by more than 1.03 beyond what every triangle does. The author and a second reviewer, both agents, saw no line, no flicker and no change of version. The driver only breathes in that film. Nobody has watched it with a walk at real speed yet.
+
 ## Characters that look, speak and swing
 
 27 December 2026 · [Faces](faces.md), [speech](speech.md), [swinging parts](swinging-parts.md), [First Words](../examples/first-words/README.md) · Chromium and WebKit on a MacBook Air M5, Direct3D 12 on an RTX 4090.
@@ -480,7 +560,7 @@ A driver of 210,000 triangles in a town of 1.6 billion, whole frame on the graph
 | At next to no error no pixel more than 3 of 255 from every triangle | **Missed** by up to 34 single pixels of 518,400 | **Missed** by up to 40 |
 | No more stray than the simpler versions, near, far and at the edge of a low sun | Met | Met |
 
-**Traced shadows of a crowd.** [Rays](ray-traced-shadows.md) meet every triangle of a body, so it is posed whole and has a tree of its own. Thirty drivers, 4 m away, without the town, whole frame on the graphics card, median of four halves in turns in ms:
+**Traced shadows of a crowd.** [Rays](ray-traced-shadows.md) met every triangle of a body in this test, so it was posed whole and had a tree of its own. [Bodies further away have simpler trees now](#simpler-trees-for-bodies-in-traced-shadows). Thirty drivers, 4 m away, without the town, whole frame on the graphics card, median of four halves in turns in ms:
 
 | | Shadow maps | Traced shadows |
 |---|---:|---:|

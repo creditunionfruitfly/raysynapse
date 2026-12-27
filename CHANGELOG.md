@@ -15,6 +15,7 @@ Notable changes to the RaySynapse developer preview are recorded here.
 
 ### Changed
 
+- [Ray-traced shadows](docs/ray-traced-shadows.md#cost) of a crowd cost less. A character far enough away casts from one of its simpler versions, chosen so that its shadow stays within a pixel wherever it falls. A frame with thirty detailed characters takes 3.8 ms on an RTX 4090 instead of 5.9, and 5.9 instead of 7.4 with the nearest one 4 m away. Characters close to the camera cast from every triangle, as before.
 - The first build of a new game may take 15 minutes instead of 5 before `./dev` stops it, for slow computers. A game that hangs is still stopped after 90 seconds.
 - [GPU skinning](docs/skinning.md) sends only the vertices of a moving face, with `animation::morphRuns` and the new `runs` of `Skinning::reshape`. It used to send the whole body.
 - Shadows of [animated models from virtual geometry](docs/virtual-geometry.md#animated-models) now come from its pieces too, on Windows without ray-traced shadows. The small dark dashes on their cloth are gone. A town with 24 characters near the camera draws a frame in 1.6 ms on an RTX 4090 instead of 2.1, and one character costs what it did.

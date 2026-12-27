@@ -2331,7 +2331,7 @@ struct Pipeline::Impl {
         lastRays = {};
         d3d12::RayScene::Look casting;
         if (traced.any())
-            casting = rayShadows.scene.look(context, scene, geometry, packet.instances, packet.casters,
+            casting = rayShadows.scene.look(context, scene, geometry, packet.instances, packet.casters, packet.rayLevels,
                                             frame.temporal.z >= 0 ? unsigned(frame.temporal.z) : UINT32_MAX,
                                             [&](unsigned id, const render::Material& material, const render::Instance& inst) {
                                                 using Caster = d3d12::RayScene::Caster;

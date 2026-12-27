@@ -69,6 +69,7 @@ struct Look {
     bool lamps = false; // The lamps of `baked` where nothing is baked.
     bool rises = false; // The sun grows brighter in every frame.
     int beside = 0; // A render target looks from elsewhere. 1 keeps the window, 2 shows the target.
+    int comes = 0; // With `beside`: in the last frame alone the window (1) or the target (2) sees the body from close by.
 };
 struct Shot {
     std::string name;
@@ -185,10 +186,19 @@ struct Check {
         add("mirror", {.error = 1, .moves = true, .mirror = true}, true);
         add("glass", {.error = 1, .moves = true, .glass = true}, true);
         add("samples", {.error = 1, .moves = true, .temporal = false, .samples = 4}, true);
-        // Rays meet every triangle of a body, whatever the camera and the shadow maps draw.
+        // Rays have trees of their own, whatever the camera and the shadow maps draw: every triangle of a body that is large in the
+        // picture, and a simpler version of one that is not.
         add("rays", {.error = 1, .moves = true, .rays = true}, true);
         add("rays-leap", {.error = 1, .temporal = false, .rays = true, .leaps = true}, true);
+        add("rays-far", {.distance = 5, .error = 1, .moves = true, .rays = true}, true);
+        add("rays-far-leap", {.distance = 5, .error = 1, .temporal = false, .rays = true, .leaps = true}, true);
         add("rays-shadow", {.error = 1, .temporal = false, .low = true, .rays = true, .leaps = true, .shadow = true}, true);
+        // Two views in a frame. The target draws first. Where the window then comes close, it builds the tree anew that the target
+        // has just traced.
+        add("rays-beside", {.distance = 5, .error = 1, .moves = true, .rays = true, .beside = 1, .comes = 1}, true);
+        add("rays-beside-shown", {.distance = 5, .error = 1, .moves = true, .rays = true, .beside = 2, .comes = 1}, true);
+        add("rays-target", {.distance = 5, .error = 1, .moves = true, .rays = true, .beside = 1, .comes = 2}, true);
+        add("rays-target-shown", {.distance = 5, .error = 1, .moves = true, .rays = true, .beside = 2, .comes = 2}, true);
         // Only its shadow is in view, from the pose of this very frame.
         const Look behind{.moves = true, .temporal = false, .low = true, .leaps = true, .shadow = true};
         add("behind", behind, true);
@@ -420,16 +430,23 @@ struct Check {
             view.camera.eye = {-3.6f, 2.2f, 1.2f}, view.camera.forward = glm::normalize(glm::vec3(-.25f, -1, -1.2f));
         if (look.gone || (look.away && drawn >= 8 && drawn < 22))
             view.camera.forward = -view.camera.forward;
-        if (look.baked) {
+        const bool shown = look.beside == 2;
+        if (shown && !drawn) {
+            gpu::Hud hud;
+            hud.target(0, {0, 0, float(width), float(height)});
+            pipeline->setHud(hud);
+        }
+        const auto trees = pipeline->rayShadows().triangles; // After the last frame.
+        if (look.comes) {
+            auto close = view;
+            if (drawn + 1 == FRAMES)
+                close.camera.eye = aim + (eye - aim) * (1.9f / look.distance);
+            pipeline->renderTo(0, look.comes == 2 ? close : view, l, e, place->policy());
+            pipeline->draw(look.comes == 1 ? close : view, l, e, place->policy());
+        } else if (look.baked) {
             Walk lit(place->policy(), place->scene(), float(drawn) / FRAMES);
             auto away = view;
             away.camera.eye = aim + glm::vec3(-1.6f, .5f, 1.1f), away.camera.forward = glm::normalize(aim - away.camera.eye);
-            const bool shown = look.beside == 2;
-            if (shown && !drawn) {
-                gpu::Hud hud;
-                hud.target(0, {0, 0, float(width), float(height)});
-                pipeline->setHud(hud);
-            }
             if (look.beside)
                 pipeline->renderTo(0, shown ? view : away, l, e, lit);
             pipeline->draw(shown ? away : view, l, e, lit);
@@ -445,7 +462,7 @@ struct Check {
         if (look.streams)
             text << R"(,"blurred":)" << place->images().waiting;
         if (look.rays)
-            text << R"(,"rays":")" << (pipeline->rayShadows().drawn ? "" : pipeline->rayShadows().reason) << '"';
+            text << R"(,"rays":")" << (pipeline->rayShadows().drawn ? "" : pipeline->rayShadows().reason) << R"(","trees":)" << pipeline->rayShadows().triangles << R"(,"before":)" << trees;
         text << '}';
         shot.state = text.str();
         if (!s.waiting && drawn + 1 == FRAMES)
