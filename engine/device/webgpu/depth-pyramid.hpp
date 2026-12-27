@@ -69,7 +69,7 @@ class DepthPyramid {
             eye.pixels = pixels;
             cut = true;
         }
-        return {eye.shape.mips, std::exchange(eye.before, vp), !cut};
+        return {eye.shape.mips, std::exchange(eye.before, vp), cut, std::exchange(eye.covered, false) && !cut};
     }
     // Look at the depth that this view has now.
     void cover(const wgpu::CommandEncoder& encoder, unsigned slot, const wgpu::TextureView& depth, unsigned samples) {
@@ -84,6 +84,7 @@ class DepthPyramid {
             level.size = 16;
             eye.cover = programs.group(covers, {bind(0, eye.constants), bind(1, eye.texels), level});
         }
+        eye.covered = true;
         const wgpu::ComputePassDescriptor label{.label = "Depth pyramid"};
         auto pass = beginPass(encoder, label);
         const auto fill = [&](unsigned level) {
@@ -112,6 +113,7 @@ class DepthPyramid {
         gpu::pyramid::Pyramid shape;
         glm::uvec2 pixels{0};
         glm::mat4 before{1};
+        bool covered = false; // The last frame looked at its depth.
         wgpu::BindGroup look, cover;
         wgpu::TextureView depth;
     };

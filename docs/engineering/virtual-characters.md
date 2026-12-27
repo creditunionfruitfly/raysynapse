@@ -8,7 +8,7 @@
 
 ### Browser times
 
-**The browser times on this page prove nothing, in either direction.** They came from a clock that also [counted waits of the browser](../progress.md#time-a-browser-without-its-waits). They stay here as a record of what was run, and they are being measured again. That goes for N in the browser as well, and for both limits that were judged by them. The times on Direct3D 12 are right.
+**The browser times on this page prove nothing, in either direction.** They came from a clock that also [counted waits of the browser](../progress.md#time-a-browser-without-its-waits). They stay here as a record of what was run, and they are being measured again. That goes for both limits that were judged by them as well. [N in the browser](#clusters-or-simpler-versions) is new and right, and so are the times on Direct3D 12.
 
 **The short answer**
 
@@ -459,7 +459,7 @@ The passes above showed that posing was the largest part of a frame with many bo
 | Draws of the view that do not come from clusters, see-through draws, mirrors, outlines | The version that they draw |
 | Shadow map, changed shadow pages | The versions of the casters that do not [come from clusters](#shadows-from-clusters) |
 | Rays, live light that traces them, `Scene::thin`, `Finish::layers`, render targets, an actor whose shape changed | Every vertex of every body |
-| [Ray-traced shadows](../ray-traced-shadows.md) | Every vertex of each body that casts, in view or not |
+| [Ray-traced shadows](../ray-traced-shadows.md) | The version that the rays meet, of each body that casts, in view or not |
 | Contact shadows, light points, fog, body shade, the blur of skin | Nothing. They read depth or joints |
 | Picking and bounce light on the processor | Nothing. They have their own pose |
 
@@ -512,6 +512,17 @@ To pose only what a frame reads, the renderer looks through the triangles of eac
 **Where the 7.6 ms went.** The first frame that wanted clusters made seven buffers, 3.7 to 4.0 ms together. The list of triangles alone, 71 MiB, took 1.9, the pool of 12 MiB 0.5, and the others 0.2 to 0.45 each. The buffer that uploads the first 8 MB took 0.9 more. Poses and lists took little. Now the frames that wait for the pieces share this: the first makes the tree and the pool, the second the list of triangles and the third the rest. Clusters come in the same frame as before.
 
 The six runs after that, with simpler versions between them: 5.5, 5.5, 5.6, 5.8, 6.4 and 12.1 ms. The 12.1 came at frame 221, long after the crowd. Simpler versions took 3.6, 3.8, 3.9, 4.5, 7.7 and 8.6, so 4.2 in the median. **What is left** is mostly the list of triangles, 2.1 ms in a frame of its own. That is 1.5 ms more than with simpler versions in the worst frame. A slower processor takes several times as long, and none has been measured.
+
+**Making the list cheaper was looked at and left.** A small program outside the renderer made buffers on the same computer on 27 December 2026, 40 of each kind in turns, twice:
+
+| | Median on the processor in ms |
+|---|---:|
+| 71 MiB, as the renderer makes it | 2.58 and 2.44 |
+| 71 MiB, not cleared (`D3D12_HEAP_FLAG_CREATE_NOT_ZEROED`) | 2.62 and 2.43 |
+| 12 MiB, as the renderer makes it | 0.75 and 0.79 |
+| 2 MiB, as the renderer makes it | 0.47 and 0.45 |
+
+Leaving out the clearing saves the processor nothing, so it stays. On another thread the 71 MiB take as long, 2.7 ms, but a thread that submits small frames meanwhile takes 0.45 ms for its slowest one and not 2.99. That was measured in one run. It would need a thread and one more state in which clusters wait, for one frame of a scene that stays far below the 16.7 ms of 60 frames a second here. If a slower computer shows a visible jerk, this is the way to try.
 
 - **After a cut nothing is spread,** so no view waits longer there than before. The same goes for a scene in which still models come from clusters.
 - **Where one of these buffers finds no memory,** the tree and the pool stay for the next try, the list of triangles goes, and simpler versions draw.
@@ -630,11 +641,11 @@ Still models had the same fault before this work, and more than first frames cha
 
 **Bounce light.** With `DiffuseLight::enhanced` the picture differs from the one before as little as that differs from itself, up to 6 of 255 in single pixels. With `probes` only the bodies and their shadows change.
 
-**Who gains.** Medium, and High on a card that cannot trace. High on a card that traces poses every body for the rays, and Low has no shadow pages.
+**Who gains.** Medium, and High on a card that cannot trace. High on a card that traces poses triangles of every body for the rays, and Low has no shadow pages.
 
 ### Traced shadows of a crowd
 
-[Rays](../ray-traced-shadows.md) meet the whole mesh of a body, whatever draws it. So `Pipeline::preparePose` asks for every vertex of each body that casts, as soon as rays draw in a view. [Thirty drivers](../progress.md#draw-animated-models-from-clusters) then take 5.2 ms more with clusters and 4.6 more with simpler versions than with the shadow maps. About 4 ms of that lie where the scene draws, with the trees and the rays. The rest is the pose of every vertex. A frame with `Effects::rayShadows.enabled` off looks at no body and refits no tree. `Quality::movingShadows` spares only the maps and changes nothing here.
+[Rays](../ray-traced-shadows.md) meet triangles of a body, whatever draws it. When this was written they met the whole mesh, and `Pipeline::preparePose` asked for every vertex of each body that casts. [Thirty drivers](../progress.md#draw-animated-models-from-clusters) then took 5.2 ms more with clusters and 4.6 more with simpler versions than with the shadow maps. About 4 ms of that lay where the scene draws, with the trees and the rays. The rest was the pose of every vertex. Now a body further away has [the tree of a simpler version](../progress.md#simpler-trees-for-bodies-in-traced-shadows), and only that version is posed for the rays. A frame with `Effects::rayShadows.enabled` off looks at no body and refits no tree. `Quality::movingShadows` spares only the maps and changes nothing here.
 
 **The shadow follows in the same frame.** In `rays-leap` and `rays-shadow` of [bodies.mjs](../../examples/kit-check/bodies.mjs) a body takes another pose in the last frame alone. Where only its shadow is in view the picture is that of every triangle, byte for byte. Without the line in `preparePose` the shadow keeps the old pose there: 2.06% of the blocks differ, by up to 24 of 255, with clusters and with simpler versions. With the body in view it is 6.39%, by up to 55.
 
@@ -667,7 +678,12 @@ Each refused frame is the picture of the simpler versions, byte for byte. Thirty
 
 The first browser run with 24 bodies near the camera hung once and the page lost its device. Three repeats and every later run went through. Another program on the card was stopped by force at about that time, twice, which is the **likely** cause. It is not proven. A joint count that the shader reads from memory now has an upper limit, so a wrong word there cannot make an endless loop.
 
-**A second one is open.** `kit-check --clusters` stood still in Chromium on 26 December 2026, after `air-full` and before `cuts`, for more than three minutes until it was stopped. Seen once beside `--views`, two passes alone. The cause is not known.
+**A second one is open.** `kit-check --clusters` stood still in Chromium on 26 December 2026, seen once beside `--views`, not again in two pairs and two runs alone of the same player, nor in six runs alone of later builds. The cause is not known.
+
+- **Build:** a browser player from the work that became 553aacd8, built an hour and a half before that commit.
+- **Command:** `node examples/kit-check/check.mjs --clusters --web <player> <pictures>` and the same with `--views`, started at the same moment, on the RTX 4090.
+- **What stood still:** the page of `--clusters` had written `air-full.png` about 25 seconds after the start. The next picture, `cuts.png`, had not come more than three minutes later. `--views` passed meanwhile. The card was 9% busy.
+- **Its log** had one line, the adapter (`nvidia`, `lovelace`), and no error of the page. It is not kept. Nobody asked the page what it was waiting for before it was stopped. That is the first thing to do if it happens again.
 
 ### Clusters or simpler versions
 
@@ -692,25 +708,26 @@ Else the simpler versions draw, and `reason` says so. Clusters end after 60 fram
 
 | Stars | Triangles in view | Direct3D 12, simpler versions | Clusters | Browser, simpler versions | Clusters |
 |---|---|---|---|---|---|
-| 1 of 82,000 | 81,920 | 0.44 | 0.53 | 0.65 | 1.02 |
-| 2 | 163,840 | 0.49 | 0.55 | 0.71 | 1.04 |
-| 4 | 327,680 | 0.57 | 0.60 | 0.78 | 1.07 |
-| 8 | 655,360 | 0.70 | 0.66 | 0.90 | 1.16 |
-| 16 | 1,310,720 | 0.96 | 0.72 | 1.17 | 1.24 |
-| 24 | 1,966,080 | 1.14 | 0.78 | 1.66 | 1.34 |
-| 1 of 328,000 | 327,680 | 0.54 | 0.53 | 0.78 | 1.03 |
-| 2 | 655,360 | 0.70 | 0.56 | 0.93 | 1.07 |
-| 4 | 1,310,720 | 1.04 | 0.61 | 1.46 | 1.07 |
-| 8 | 2,293,758 | 1.28 | 0.67 | 1.99 | 1.16 |
-| 16 | 3,112,944 | 1.55 | 0.74 | 2.41 | 1.25 |
+| 1 of 82,000 | 81,920 | 0.44 | 0.53 | 0.43 | 0.47 |
+| 2 | 163,840 | 0.49 | 0.55 | 0.47 | 0.50 |
+| 4 | 327,680 | 0.57 | 0.60 | 0.55 | 0.55 |
+| 8 | 655,360 | 0.70 | 0.66 | 0.68 | 0.61 |
+| 16 | 1,310,720 | 0.96 | 0.72 | 1.12 | 0.69 |
+| 24 | 1,966,080 | 1.14 | 0.78 | 1.43 | 0.77 |
+| 1 of 328,000 | 327,680 | 0.54 | 0.53 | 0.53 | 0.48 |
+| 2 | 655,360 | 0.70 | 0.56 | 0.70 | 0.50 |
+| 4 | 1,310,720 | 1.04 | 0.61 | 1.23 | 0.56 |
+| 8 | 2,293,758 | 1.28 | 0.67 | 1.77 | 0.63 |
+| 16 | 3,112,944 | 1.55 | 0.74 | 2.15 | 0.85 |
 
 | | Clusters cost | and save for each million triangles | Zero at | N |
 |---|---|---|---|---|
 | Direct3D 12 | 0.100 ms | 0.292 ms | 343,000 | **450,000** |
-| Browser | 0.471 ms | 0.504 ms | 935,000 | **1,200,000** |
+| Browser | 0.122 ms | 0.473 ms | 258,000 | **350,000** |
 
-- The browser rows with 1 and 2 stars of 328,000 are from a second run, because the halves of the first were more than 5% apart. That the second would replace them was settled before it ran. The first run gave 1,150,000. The halves of the row with 1 star are 6% apart in the second run too.
-- **The points do not lie on one line.** In the browser 16 stars of 82,000 are 0.08 ms slower from clusters and 4 of 328,000 are 0.39 ms faster, with the same triangles in view. So near N the rule picks the slower path for some groups.
+- **The browser columns are from 26 December 2026**, by the same recipe, with [the right clock](../progress.md#time-a-browser-without-its-waits) and without [the empty steps](../progress.md#leave-out-empty-steps-of-virtual-geometry-in-a-browser). The old clock had given 0.471 ms, 0.504 ms and an N of 1,200,000.
+- The browser row with 16 stars of 82,000 is from a second run, because two halves of the first were 1.15 and 0.95 ms. That the second would replace it was settled before it ran. With the first one the line crosses zero at 269,000, which gives the same N.
+- **The points do not lie on one line.** In the browser 16 stars of 82,000 are 0.43 ms faster from clusters and 4 of 328,000 are 0.67 ms faster, with the same triangles in view. So near N the rule can pick the slower path for some groups.
 
 **Limits**, proposals of 25 December 2026, written down before the times as well. The owner has the last word.
 
@@ -751,7 +768,7 @@ RTX 4090, 1920 × 1080, whole frame on the graphics card, median in ms of both h
 | Town, 24 near | 4.67 / 4.61 | 4.42 / 5.00 | | 3.85 / 3.83 | Clusters, −18%, not firm |
 | Town, 24 far | 4.62 / 4.61 | 4.33 | | 3.95 | Clusters, one half only |
 
-- **The browser table came from [the old clock](#browser-times).**
+- **The browser table came from [the old clock](#browser-times)** and from the N of that time, 1,200,000.
 - "Not firm" stands where two halves are more than 5% apart.
 - **Two rows were measured again** on 26 December 2026, on Direct3D 12 with the final posing. Town, 24 near: 3.61 / 3.61 with every triangle, 2.95 / 2.96 with simpler versions and 2.11 / 2.11 with the rule, so −29%, and 42% less than with every triangle. Town, 12 near: 2.27 / 2.28, 2.00 / 2.00 and 1.59 / 1.59.
 - **In the browser rows 9 to 20 GB of the card were in use**, and 1.6 GB before them. That was the page itself, see [below](#a-page-that-kept-its-memory). So the browser rows are not beyond doubt.

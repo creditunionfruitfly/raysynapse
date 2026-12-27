@@ -34,6 +34,7 @@ static_assert(sizeof(Constants) == 272);
 struct Seen {
     std::array<glm::uvec4, MIPS> mips{};
     glm::mat4 before{1}; // The camera of the frame that built it.
-    bool fresh = false;  // Whether its depth is of use. False after a cut and at another size.
+    bool cut = true;     // Nothing of the last frame is of use, or the view has another size.
+    bool fresh = false;  // Its depth is of use. Never after a cut, nor after a frame that did not look at it.
 };
 } // namespace engine::gpu::pyramid

@@ -308,9 +308,208 @@ The second row gives the mean step between rows, in codes, at even and at odd ro
 
 **So that they stay away.** The shot `turning` of `kit-check-open-sky` turns slowly under automatic exposure, behind the output pass of a new game. It fails above 9 dots or below half of the pattern, in the browser and on Windows.
 
+## Leave out empty steps of virtual geometry in a browser
+
+27 December 2026 · [Virtual geometry](virtual-geometry.md) · Chromium WebGPU · 1920 × 1080 · RTX 4090
+
+**Outcome.** In a browser the graphics card takes 0.10 to 0.14 ms less for virtual geometry in an open field, 0.07 to 0.10 on the whole scan and 0.03 to 0.05 in the town. The picture is the same. The limit was 3% or 0.05 ms over detail levels, and five of twelve paths still miss it.
+
+**Where the time went.** Every step of the passes that pick clusters costs a browser time, also one that finds nothing to do. An indirect dispatch without work takes 0.0024 ms and a pass with a single indirect draw 0.011, where one with an ordinary draw takes 0.004. In the street of the open field all passes add up to 1.18 ms. Drawing, shadow pages and the first depth are 0.42 of that, against 0.68 with detail levels. Picking takes 0.38, more than that wins.
+
+**Two changes.**
+
+- *No second start where everything fits.* A round that finds its lists too short starts again with more error, up to twice. The steps for that were always recorded. Now the processor first adds up the most that each model in view can need at its distance, and leaves them out where the lists hold it. That takes 0.066 ms off the street of the open field. The town has more models in view than the lists hold at worst, so only its shadows gain.
+- *No second look where little is hidden.* Where the last look held back less than one cluster for every 1,024 pixels, a browser goes without the depth, the pyramid and the second round, and looks again in two of sixteen frames. That takes another 0.054 ms off. In the town much is hidden and every frame looks, and so does every view whose pieces stream. [How it works](engineering/how-it-works.md#virtual-geometry).
+
+Median of the path on the graphics card in ms at High, before and after in the same run, two to four passes, no more than 0.03 apart:
+
+| | Detail levels | Before | After |
+|---|---:|---:|---:|
+| Town, street | 1.34 | 1.74 | 1.69 |
+| Town, roofs | 2.15 | 2.07 | 2.03 |
+| Town, close | 1.01 | 1.24 | 1.21 |
+| Scan, street | 2.87 | 2.33 | 2.26 |
+| Scan, roofs | 3.91 | 2.50 | 2.41 |
+| Scan, close | 2.09 | 1.86 | 1.76 |
+| Open field, street | 1.06 | 1.25 | 1.11 |
+| Open field, roofs | 1.17 | 1.80 | 1.67 |
+| Open field, close | 0.94 | 1.15 | 1.05 |
+| Grove, street | 3.62 | 3.49 | 3.42 |
+| Grove, roofs | 3.50 | 3.55 | 3.52 |
+| Grove, close | 3.20 | 3.14 | 3.10 |
+
+**What still misses the limit.** The street of the town takes 0.35 ms more than detail levels and its wall 0.20. The open field takes 0.05, 0.50 and 0.11 ms more. No path is slower than before. From one frame to the next, script and browser included, the town takes 3 to 13% less time than with detail levels. The open field takes 1%, 17% and 3% more.
+
+**Again after the merge.** With the shadows of animated models from main, two scenes were timed once more. Before is main at `51aa4ee1`, and each number is the mean of two runs, on the graphics card in ms:
+
+| | Detail levels | Before | After |
+|---|---:|---:|---:|
+| Town, street | 1.56 | 1.74 | 1.70 |
+| Town, roofs | 2.17 | 2.10 | 2.05 |
+| Town, close | 1.21 | 1.47 | 1.42 |
+| Open field, street | 1.25 | 1.45 | 1.31 |
+| Open field, roofs | 1.38 | 1.80 | 1.67 |
+| Open field, close | 1.12 | 1.38 | 1.22 |
+
+The saving is the same. Most rows are up to 0.2 ms higher than in the first table, detail levels too. That is the computer on that night and not main: the player from before this work took 1.25 and 1.45 ms in the street of the open field in the same hour, and main the same. Whole frames took 3%, 17% and 3% more than detail levels in the open field again. In the town they took the same time in the street, 5% less over the roofs and 2% less close by, but single runs lie up to 25% apart there.
+
+**While pieces stream every frame looks.** A frame without a look also asks for pieces that are hidden, and where memory is short those would keep out what shows. Two pieces can come late there all the same. With room for three quarters of the pieces they came a second after a jump of the camera in 7 of 216 pictures before this work and in 8 of 216 after it, and the picture then strays by up to 22 of 255. Pieces of the view before keep their place until nobody has asked for them for 60 frames. This is open, and it is the same before and after this work.
+
+**One picture that strayed by up to 101 of 255** came from the check, not from this work. The pieces had come late from the disk, and the crowns were still fading from their coarser version when the check took its picture. Nothing was missing in it. Pieces that are held back until eight frames before the end give such a picture before this work too: 9,794 pixels of 518,400 and up to 104 of 255, against 9,826 and 104 after it. The check now waits until no piece has come or gone for 64 frames. In 120 more pictures with pieces from a file or a server, and in four with pieces held back on purpose, none strays by more than 2 of 255.
+
+**No list ran over.** Where the steps for a second start are left out, a list that is too short would lose pieces. A build for this check alone counted on the graphics card what each such round took:
+
+| | Rounds without the steps, of all | Ran over | Most of a list in use |
+|---|---:|---:|---:|
+| Browser, the shots of `kit-check` | 2,408 of 2,648 | 0 | 50% |
+| Browser, 180 pictures while pieces stream, with room for three quarters | 17,980 of 22,780 | 0 | 24% |
+| Browser, animated models and their shadows | 2,827 of 2,869 | 0 | 51% |
+| Browser, quick turns to a wall with 150 to 2,400 models behind it | 449 of 641 | 0 | 73% |
+| Browser, the twelve paths | 5,538 of 8,371 | 0 | 86% |
+| Direct3D 12, shots, animated models, town and open field | 10,310 of 12,272 | 0 | 86% |
+
+No round took more than the processor had expected, and some took just as much.
+
+**A cut and a quick turn.** The second round first went on resting over both. A view that came from the open to a wall then drew everything behind it for up to 14 frames. Now a cut brings the second round back at once, and so does a frame that draws more clusters than the last look left, by as many as would pay for a look. A turn within ten frames from the open to a wall with models behind it, as many as the lists hold for sure, two runs each on the graphics card in ms:
+
+| | Longest frame, median | Slowest frame |
+|---|---:|---:|
+| Before this work | 1.28, 1.29 | 1.46, 1.68 |
+| Resting on through the turn | 1.32, 1.22 | 1.50, 1.63 |
+| Now | 1.21, 1.21 | 1.40, 1.58 |
+
+Before the turn a frame takes 0.54 ms, where it took 0.66, and after it 0.74 instead of 0.78.
+
+**A turn to a crowd without clusters.** Models without clusters stand behind a wall too, and [occlusion culling](culling.md) leaves them out with the depth of the second round. While that rested, the longest frame of such a turn took 3.9 ms instead of 3.5. So the triangles without clusters now count as well, 100 of them as one cluster and by the same measure. The processor knows them before the frame begins, so the frame that brings them into view looks already. A turn within ten frames to a wall with 4,000 such models behind it, in ms on the graphics card:
+
+| | Longest frame, median | Before the turn |
+|---|---:|---:|
+| Before this work | 3.46, 3.55, 3.53 | 0.66 |
+| Resting on through the turn | 3.92, 3.94 | 0.57, 0.55 |
+| Now | 3.47, 3.47 | 0.55, 0.55 |
+
+One more run of the player before this work had a graphics card that ran slower, 2,235 MHz instead of 2,760, and does not count. The first run with this rule had one frame of 13.6 ms and was slow in all of its worst frames. The second had none above 4.1. The cause is not proven. After the turn frames take 0.86 or 1.06 ms with and without this rule, and 0.90 or 1.10 before this work. The step between the two is a wait in front of the temporal pass. All passes take the same time with and without the rule. The turn to models with clusters above keeps its times too, frame by frame to 0.01 ms.
+
+**What it costs.** Adding up what a model may need happens once, in the frame that places it, on both players. For a model of 1.7 million triangles it takes 3.3 to 5.1 ms on Direct3D 12 and 7.8 to 8.8 ms in a browser, three runs each. That is 2 to 3% and 5 to 8% of the time that it takes to read the pack from the disk, or in a browser from memory, and to load it. So it stays there.
+
+**Direct3D 12** always looks twice, but it leaves out the steps for a second start as well. Main at `51aa4ee1` beside this work, two runs each in turns, median on the graphics card in ms:
+
+| | Before | After |
+|---|---:|---:|
+| Town, street | 1.28, 1.29 | 1.26, 1.27 |
+| Town, roofs | 1.65, 1.65 | 1.62, 1.63 |
+| Town, close | 1.10, 1.08 | 1.04, 1.05 |
+| Open field, street | 1.07, 1.08 | 1.04, 1.04 |
+| Open field, roofs | 1.47, 1.48 | 1.44, 1.44 |
+| Open field, close | 0.99, 0.99 | 0.95, 0.96 |
+| 24 animated models near the camera | 1.23, 1.24 | 1.17, 1.17 |
+| Turn to a wall with 150 models behind it | 0.73, 0.73 | 0.71, 0.71 |
+
+Detail levels keep their times to 0.01 ms. A turn to 24 animated models does not get a longer frame. In 24 turns with each player the longest took 2.63 ms on the graphics card before and 2.48 after, and 5.16 and 5.18 on the processor, median. The slowest single one was 3.25 and 3.53 on the card, 11.4 and 10.5 on the processor.
+
+**Checks.** `kit-check --clusters` opens three doors in three frames and brings the camera round from the side in eight, once with every look and three times with a browser that looks in two of three frames. One of the three pictures comes from a frame that did not look. At the doors all must be the same byte for byte. The way round may differ by 1 of 255: two runs of it with every look do so in some 50 pixels. Three more shots go from the open to a wall, one by a cut, one by a turn to models with clusters behind it and one by a turn to models without, and count the frames that did not look there. A build without these rules has 4, 6 and 3 such frames and fails all three. With hidden pieces held back and no second look the doors stray by up to 146 of 255 in 2 to 8% of the picture, and the way round by up to 126, so those fail too. The tests of the lists take 2,240 random views of 40 random models and compare what they take with what the processor expects. Two shots of the browser do not repeat to the byte, before this work and after it. `late-2` has two states that lie up to 15 of 255 apart in some 2,400 pixels, probably by how many frames pass until the browser has compiled. `cutaway` strays by up to 17 of 255 in some hundred pixels between two runs of one player.
+
+## Dense scans at half a pixel of error, timed again
+
+26 December 2026 · [Dense scenes](engineering/dense-scenes.md#where-we-stand) · Direct3D 12 and Chromium WebGPU · 1920 × 1080 · RTX 4090
+
+**Outcome.** The default stays at one pixel. `stage.detail(0.5)` draws a dense scan as closely as Nanite, but still takes more time than Nanite allows: 16% more over the roofs and 2% in the street. It is 12% faster along the wall. So there is no way to make it the default for scans yet.
+
+Median of the path on the graphics card in ms, both runs of each, in turns:
+
+| | Street | Roofs | Close |
+|---|---:|---:|---:|
+| Nanite, the limit | 2.19 | 2.07 | 2.01 |
+| Direct3D 12, half a pixel | 2.23, 2.24 | 2.39, 2.40 | 1.76, 1.76 |
+| Direct3D 12, one pixel | 1.80, 1.81 | 1.97, 1.98 | 1.38, 1.39 |
+| Browser, half a pixel | 2.95, 2.94 | 3.09, 3.10 | 2.40, 2.40 |
+| Browser, one pixel | 2.32, 2.26 | 2.41, 2.41 | 1.76, 1.76 |
+
+At half a pixel the lists fill up. Shadows then take 1.5 to 1.6 times the error, and over the roofs the picture takes 1.6 times too. More room would bring more triangles and more time.
+
+## Simpler trees for bodies in traced shadows
+
+27 December 2026 · [Ray-traced shadows](ray-traced-shadows.md), [how it works](engineering/how-it-works.md#ray-traced-shadows), [limits and failed trials](engineering/shadows.md#simpler-trees-for-bodies) · Direct3D 12 on an RTX 4090
+
+**Outcome.** A crowd with ray-traced shadows takes a third less time for the whole frame. A body far enough away now has a ray tree of a simpler version, chosen by where the body stands and where its shadow falls. Only what rays or the camera read is posed. Near the camera nothing changes.
+
+Thirty drivers of 210,000 triangles, High, whole frame on the graphics card in ms. Each number is the median of 8 blocks, with every triangle and with the choice in turns:
+
+| | Every triangle | Now | | Bodies with every triangle | Blocks thrown away |
+|---|---:|---:|---:|---:|---:|
+| 3 to 30 m, sun 30 degrees high from the side | 5.93 | **3.82** | −36% | 1 | 0 of 16 |
+| The same, sun 10 degrees high behind them | 6.44 | **5.12** | −21% | 2 | 1 of 17 |
+| First body 4 m away | 7.39 | **5.94** | −20% | 4 | 4 of 20 |
+| The same, after the camera came from 2 m closer | 7.38 | **6.53** | −12% | 12 | 2 of 18 |
+| The first row, after the same step back | 6.04 | **3.94** | −35% | 3 | 2 of 18 |
+| The first row at 3840 × 2160 | 7.21 | **5.54** | −23% | 6 | 0 of 16 |
+
+A block is thrown away when its slowest twentieth lies more than 1.4 times above its median, because then something else used the card. These times count for the trees and the smaller pose together. In another run the first row went from 6.13 to 3.80 ms, and with the trees alone from 6.25 to 4.90. So the first of the two commits alone misses the limit of 4.41 ms. Do not take it without the second.
+
+**After a step back** a body keeps every triangle a little longer, so that a small step back and forth changes nothing. That is why the third and fourth row differ. In the first row 2.10 of 6.19 million triangles are in the trees.
+
+**No memory is saved.** Each body keeps room for the tree of its whole mesh, so that a change never waits for memory: 375 MiB for thirty, as before.
+
+**When many bodies change at once.** The camera goes from 20 m to 4 m in front of the crowd, and each frame is the median of six runs:
+
+| | Every triangle | Now |
+|---|---|---|
+| A cut, that one frame | 7.04 and 7.40 ms in two runs | 9.43 and 11.02 |
+| The frames after it | 6.8 to 11.4 | 5.7 to 7.3 |
+| A jump without a cut, worst frame | 8.15 | 6.84 |
+| A walk over that way, worst frame | 8.17 | 7.04 |
+
+After a cut every body has the version it needs in that frame, which takes 2.4 ms longer in one run and 3.6 in the other. Without one the finer trees come over 8 frames, half a million triangles in each, those that are off by the most first, and none of these frames is longer than the same frame before. The renderer takes most jumps of a camera for a cut by itself, so the 8 frames are for a game that numbers its shots with `ViewInput::shot`, and for a sun or bodies that jump.
+
+**One rule is missed in one frame.** No [line of light](engineering/shadows.md#simpler-trees-for-bodies) was to show in these 8 frames. The first one shows a group of 7 pixels, up to 24 codes lighter, under a strap in the front row. The next frame has none. It happens only after a jump of 16 m inside one numbered shot, in a frame where the whole picture changes. There is none after a cut, on a walk or in the two films. [What we tried](engineering/shadows.md#tried-and-left-out).
+
+**Two views in one frame.** The window comes close to a body in the same frame in which a render target still sees it from 5 m. The target draws first, so the window builds a tree anew that the target has just traced. The other way round the target builds it. Four shots keep the window or the target. No block is off by more than 1 code from every triangle, and the debug layer says nothing.
+
+**What does not repeat.** With rays off the engine takes the same way as before, and the large check draws the same bytes. Twelve shots of `bodies` do not repeat to the byte. Eleven of them differ between two runs of main too. The twelfth, `default-beside`, shows the scene of `beside` and differs in the same four pixels. We drew three of them again and again, main and this change in turns:
+
+| Shot | Runs of each | On main | With this change |
+|---|---:|---|---|
+| `back`, 4 pixels by 1 code | 16 | the rarer picture in 5 | in 4 |
+| `beside`, 4 pixels by 1 code | 16 | the rarer picture in 1 | in 1 |
+| `lit-cutaway`, 260 pixels | 26 and 25 | 54 pixels with a value of its own, up to 25 codes away | 52, up to 23 |
+
+A browser cannot trace, and nothing changes there. Its shader files are the same bytes. Two runs of main differ in 11 pictures of `bodies` and a run of this change in 9, by a few pixels each.
+
+**A body at a wall.** A driver stands with her feet on the floor and touches a wall, once with a hand and once with her back, from 4.47 m on. In 212 shots with three suns no dark line of contact is more than a pixel thinner than with every triangle, and no block of 8 by 8 pixels is off by more than 2.6 codes.
+
+| [Limit](engineering/shadows.md#simpler-trees-for-bodies) | |
+|---|---|
+| First row at most 4.41 ms, second and third not slower | Met with both commits |
+| At most 1% of the blocks off by more than 2 codes, none by more than 16 | Met in ten shots of `bodies`, none over 2 codes, 1.8 at most |
+| No block jumps by more than 16 codes on the walk | Met, 0.16 at most |
+| The new pose in the same frame, never without a shadow, not too coarse after a cut | Met. No frame drew the maps |
+| Many changes at once without a cut, at most 1 ms more | Met, no frame is longer than before |
+| No more memory | Met, 375 MiB in every frame |
+| Rays off, no simpler tree, nothing animated: the same bytes, at most 1% more time | Met, 4,096 files of the large check. 7.26 and 7.24 ms where no body may have a simpler tree |
+| The line of contact at most one pixel thinner | Met |
+| No dark specks in light along a body | Met, none in any shot. Before bodies close by kept every triangle, one of 402 shots had a single pixel |
+| No line of light in the frames after a jump | **Missed** in one frame |
+
+**Lines of light.** Groups of more than 3 connected pixels that are lighter than with every triangle by more than 12 codes, from the border outwards at 1920 × 1080. The triangles are those that the rays met at the nearest stop with a simpler tree:
+
+| Model | Shots | Groups | Nearest simpler tree | Its triangles |
+|---|---:|---:|---:|---|
+| A driver | 1,384 | 0 | 4.46 m | 130,810 of 206,519 |
+| An arm that bends | 552 | 0 | 4.65 m | 35,867 of 327,712 |
+| A cape | 99 | 0 | 5.9 m | 98,331 of 458,784 |
+| A trunk | 200 | 0 | 6.0 m | 49,952 of 80,672 |
+| A star | 156 | 0 | about 5.8 m | 40,991 of 81,952 |
+| The walk | 24 | 0 | | |
+
+- **What proves little.** The sun stood on six sides. From the left the shadow falls towards the camera and needs a finer tree there. So the arm has every triangle up to 5.3 m, the driver up to 6.2 m, and the cape, the trunk and the star everywhere. Those shots compare the same trees.
+- **Just under the count.** The arm shows two groups of 2 to 3 pixels, up to 20 codes lighter.
+- **The cape** is so wide that its nearest point decides. It has every triangle up to 5.9 m, further than the others.
+- **The trunk.** Without the border it had one group of 4 pixels at 6.0 m. It did not come back, but these shots have other moments of the movement, so we do not claim that it is gone.
+- **In motion.** Two films walk over the border, one with the arm and one with the driver, each beside its twin with every triangle. No group in any frame. No block of 8 by 8 pixels is off by more than 1.91 codes, and from frame to frame none changes by more than 1.03 beyond what every triangle does. The author and a second reviewer, both agents, saw no line, no flicker and no change of version. The driver only breathes in that film. Nobody has watched it with a walk at real speed yet.
+
 ## Characters that look, speak and swing
 
-27 December 2026 · [Faces](faces.md), [speech](speech.md), [swinging parts](swinging-parts.md), [First Words](../examples/first-words/README.md) · Chromium and WebKit on a MacBook Air M5. Not yet played on a Windows graphics card.
+27 December 2026 · [Faces](faces.md), [speech](speech.md), [swinging parts](swinging-parts.md), [First Words](../examples/first-words/README.md) · Chromium and WebKit on a MacBook Air M5, Direct3D 12 on an RTX 4090.
 
 **Outcome.** A C++ or a TypeScript game can give a model with shape keys expressions, blinks and a gaze, move its lips from a recorded voice, and let hair and straps swing on top of any clip. First Words shows all three in one scene.
 
@@ -339,9 +538,11 @@ Of the closures it finds in English, 89% start within 40 ms of the alignment. It
 
 **Pictures.** Skinning now sends only the stretches of vertices that shape keys move. In `kit-check`, `--vectors`, `--baked`, `--shade`, `--indirect` and the crowds pass. Fog and reflection pictures are the same as those of alpha 11 to the last bit, and the material lobes differ by at most one code value where light probes are on. The known misses of `--receiver`, `--fog` and `--reflections` are unchanged.
 
-**Limits seen.** Hair is cut out and not blended, so its edge is a little stepped at Medium in front of a blurred background. The scene downloads 42 MB, 20 MB of it pictures and 12 MB shape keys.
+**Limits seen.** Hair is cut out and not blended, so its edge is a little stepped at Medium in front of a blurred background. The edge of the sunlight on her shoulder runs in steps along the triangles of the pullover, on both backends. Orange sparks on her teeth came from the lanterns, which cast no shadows. They no longer light her. The scene downloads 42 MB, 20 MB of it pictures and 12 MB shape keys.
 
-**Windows.** It builds with Visual Studio. The CI computer has no graphics card, and drawing 12 frames of 640 × 360 with its processor did not end within 10 minutes, at Medium or at Low. Physics Yard and Toy Town end in time there. Whether First Words is only slow or stops there is open. On an RTX 4090 at High its first 60 frames draw without a note from the debug layer. Longer play there is not measured yet.
+**Windows.** It builds with Visual Studio. The CI computer has no graphics card, and drawing 12 frames of 640 × 360 with its processor did not end within 10 minutes, at Medium or at Low. Physics Yard and Toy Town end in time there. On an RTX 4090 at High, 1920 × 1080, a frame takes 4.11 ms on the graphics card in the median, 5.1 ms at the 95th percentile and 6.2 ms at worst over frames 60 to 1,300 of `7f83e998`, and 1.75 ms on the processor. All 1,620 frames of the film draw. The debug layer had no note in the first 60. Only stills were looked at, so how well the lips fit the sound was not judged there.
+
+The software adapter of Windows looks stuck: both of two frames were recorded in 4.4 s and not drawn after 25 minutes, at Medium and 640 × 360. The cause is open.
 
 **A crash found late.** The animation tests ran on a Mac only. On Windows `face()` crashed for a model without ARKit's mouth shapes, because Visual Studio gives a lambda its own copy of a `constexpr` local and two iterators then came from different copies. It was on `main` for a few hours and in no release. The tests of faces, swinging parts, graphs, skinning and packs now run on Windows and Linux for every push. Those of faces, swinging parts and the stage also passed with the address sanitizer of Visual Studio.
 
@@ -917,7 +1118,7 @@ A driver of 210,000 triangles in a town of 1.6 billion, whole frame on the graph
 | At next to no error no pixel more than 3 of 255 from every triangle | **Missed** by up to 34 single pixels of 518,400 | **Missed** by up to 40 |
 | No more stray than the simpler versions, near, far and at the edge of a low sun | Met | Met |
 
-**Traced shadows of a crowd.** [Rays](ray-traced-shadows.md) meet every triangle of a body, so it is posed whole and has a tree of its own. Thirty drivers, 4 m away, without the town, whole frame on the graphics card, median of four halves in turns in ms:
+**Traced shadows of a crowd.** [Rays](ray-traced-shadows.md) met every triangle of a body in this test, so it was posed whole and had a tree of its own. [Bodies further away have simpler trees now](#simpler-trees-for-bodies-in-traced-shadows). Thirty drivers, 4 m away, without the town, whole frame on the graphics card, median of four halves in turns in ms:
 
 | | Shadow maps | Traced shadows |
 |---|---:|---:|
@@ -1545,6 +1746,8 @@ The first try took up to 2.9 ms a frame. The ground was 0.2 ms of that. The rest
 | Close | 1.491, 1.490, 1.489, 1.490 ms | 2.590, 2.682, 2.617, 2.557 ms |
 | Street | 1.962, 1.914, 1.914, 1.930 ms | 3.386, 3.294, 3.254, 3.210 ms |
 | Roofs | 2.060, 2.103, 2.087, 2.111 ms | 3.220, 3.300, 3.419, 3.449 ms |
+
+The Chromium column came from [a clock that also counted waits](#time-a-browser-without-its-waits). With the right one, on 26 December 2026 and with nothing else on the card, the wide maps take at most 0.02 ms a frame there. In the same order: close 1.905, 1.908, 1.912 and 1.920 ms, street 2.436, 2.435, 2.425 and 2.398, roofs 2.564, 2.582, 2.561 and 2.572. The frame that draws them again was not timed by itself.
 
 **An outside look.** A reviewer compared 90 frames each of ours without, ours with and Unreal, without knowing which was which. On the street ours with far shadows came first and Unreal second. Over the roofs Unreal came first and ours with far shadows second. Ours without came last in both. No line, no band and no sudden change was found on the ground. What is left:
 

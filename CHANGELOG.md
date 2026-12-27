@@ -19,11 +19,13 @@ Notable changes to the RaySynapse developer preview are recorded here.
 
 ### Changed
 
+- [Ray-traced shadows](docs/ray-traced-shadows.md#cost) of a crowd cost less. A character far enough away casts from one of its simpler versions, chosen so that its shadow stays within a pixel wherever it falls. A frame with thirty detailed characters takes 3.8 ms on an RTX 4090 instead of 5.9, and 5.9 instead of 7.4 with the nearest one 4 m away. Characters close to the camera cast from every triangle, as before.
 - The first build of a new game may take 20 minutes instead of 5 before `./dev` stops it, for slow computers. If that is not enough, it says how far it got and goes on from there the next time. A game that hangs is still stopped after 90 seconds.
 - [GPU skinning](docs/skinning.md) sends only the vertices of a moving face, with `animation::morphRuns` and the new `runs` of `Skinning::reshape`. It used to send the whole body.
 - Shadows of [animated models from virtual geometry](docs/virtual-geometry.md#animated-models) now come from its pieces too, on Windows without ray-traced shadows. The small dark dashes on their cloth are gone. A town with 24 characters near the camera draws a frame in 1.6 ms on an RTX 4090 instead of 2.1, and one character costs what it did.
 - [Virtual geometry](docs/virtual-geometry.md) draws in a game with [baked light](docs/baked-light.md). It was off for the whole game before. Characters and copies that take one baked value for the draw come from its pieces, and so does every model without baked light of its own. A model with values for its vertices keeps its detail levels, and `virtualGeometry().reason` counts them.
 - On Windows a game without [ray-traced shadows](docs/ray-traced-shadows.md#cost) no longer pays for them. In alpha 11 its scene pass takes 2 to 5% longer than it has to. A game that reserves them and copies its shader files by itself now also needs those that start with `rays-` and `bare-rays-`, which `engine_stage_ray_shadows` builds. Without them the pipeline refuses and names the missing file.
+- [Virtual geometry](docs/virtual-geometry.md) takes up to 0.13 ms less of the graphics card in a browser, most where little stands behind something else. The picture stays the same.
 
 ### Fixed
 

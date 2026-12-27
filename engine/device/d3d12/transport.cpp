@@ -2403,7 +2403,7 @@ struct Pipeline::Impl {
         lastRays = {};
         d3d12::RayScene::Look casting;
         if (traced.any())
-            casting = rayShadows.scene.look(context, scene, geometry, packet.instances, packet.casters,
+            casting = rayShadows.scene.look(context, scene, geometry, packet.instances, packet.casters, packet.rayLevels,
                                             frame.temporal.z >= 0 ? unsigned(frame.temporal.z) : UINT32_MAX,
                                             [&](unsigned id, const render::Material& material, const render::Instance& inst) {
                                                 using Caster = d3d12::RayScene::Caster;
@@ -2513,8 +2513,14 @@ struct Pipeline::Impl {
         if (hiding.ready())
             hiding.collect(outputSlot, flightIndex);
         if (feed) {
+            auto& looks = clusterFrame->views;
+            looks[clusters::Lists::CAMERA] = {frame.vp, glm::vec2(pixels)};
+            for (std::size_t i = 0; i < packet.changes.size(); ++i)
+                for (const bool movers : {false, true})
+                    if (const auto view = clusters::Lists::page(i, movers); view < clusters::VIEWS)
+                        looks[view] = {packet.changes[i].matrix, glm::vec2(float(packet.shadowWords.front()))};
             pickPause = PAUSE; // Unless this returns.
-            picks.prepare(context, outputSlot, flightIndex, *feed, packet.picked, pixels, PAUSE);
+            picks.prepare(context, outputSlot, flightIndex, *feed, packet.picked, looks, pixels, PAUSE);
             pickPause = 0;
         }
         if (culling && !(farthest.reserve(context, outputSlot, pixels) && hiding.reserve(context, outputSlot, flightIndex, packet.hidden))) {
@@ -2665,15 +2671,8 @@ struct Pipeline::Impl {
             farthest.open(list, outputSlot);
         geometry.counting = culling ? &packet.hidden : nullptr;
         geometry.counted = &hiding;
-        if (feed) {
-            auto& all = *clusterFrame;
-            all.views[clusters::Lists::CAMERA] = {frame.vp, glm::vec2(pixels)};
-            for (std::size_t i = 0; i < packet.changes.size(); ++i)
-                for (const bool movers : {false, true})
-                    if (const auto view = clusters::Lists::page(i, movers); view < clusters::VIEWS)
-                        all.views[view] = {packet.changes[i].matrix, glm::vec2(float(packet.shadowWords.front()))};
-            picks.begin(list, outputSlot, flightIndex, *feed, packet.picked, all, pixels, samples, reverse, seen, picking ? farthest.address(outputSlot) : 0);
-        }
+        if (feed)
+            picks.begin(list, outputSlot, flightIndex, *feed, packet.picked, *clusterFrame, pixels, samples, reverse, seen, picking ? farthest.address(outputSlot) : 0);
         auto* const shade = opened ? openSky.shadow() : nullptr; // Of clouds on everything.
         const d3d12::GpuAddress cloudsOnBounce = airName.empty() ? 0 : shade ? shade->GetGPUVirtualAddress() : air.none();
         if (packet.diffuseOffset) {
@@ -2695,11 +2694,13 @@ struct Pipeline::Impl {
             list.SetGraphicsRootShaderResourceView(states.clusterRoot + 2, picks.treeAddress());
         };
         bindClusters();
+        // Clusters may stand behind something. A view without such ones, or without any, has one round of them.
+        const bool again = picking && picks.again(outputSlot, flightIndex);
         // What the next draws take from the clusters. Without a view the lists hold ordinary draws alone.
         const auto view = [&](unsigned index, clusters::Current::Rounds rounds = clusters::Current::Rounds::both) {
-            if (picking)
-                standing.enter(packet.picked, index, scene.draws.size(), rounds);
             using enum clusters::Current::Rounds;
+            if (picking)
+                standing.enter(packet.picked, index, scene.draws.size(), again ? rounds : rounds == second ? none : first);
             packet.hidden.enter(index != clusters::Lists::CAMERA ? hidden::NONE : rounds == first ? hidden::FIRST : rounds == second ? hidden::SECOND : hidden::BOTH);
         };
         // Draw every object, for a view without lists of its own.
@@ -2752,9 +2753,10 @@ struct Pipeline::Impl {
             stand.clear();
             for (const auto id : ids)
                 (standing.bin(id) == clusters::NONE ? own : stand).push_back(id);
-            if (culling || standing.rounds != clusters::Current::Rounds::second)
+            using enum clusters::Current::Rounds;
+            if (culling || (standing.rounds != second && standing.rounds != none))
                 ordinary(own);
-            if (stand.empty())
+            if (stand.empty() || standing.rounds == none)
                 return;
             const auto triangles = picks.indexView();
             list.IASetIndexBuffer(&triangles);
@@ -3067,14 +3069,14 @@ struct Pipeline::Impl {
                 list.SetGraphicsRootDescriptorTable(DEPTH_PAGES, active.gpu(RESERVED + 1));
             bindPictures(active);
         };
-        if (picking || culling) {
+        if (picking) {
+            const TimedPass pass(list, "Pick clusters");
+            picks.pick(list, outputSlot, flightIndex, clusters::PICTURE, instances);
+        }
+        if (again || culling) {
             // What stood in front a frame ago goes first. Behind its depth the graphics card looks again
             // for what it held back, so nothing that shows is missing.
             const auto z = offscreen ? offscreen->dsv.cpu(0) : dsv.cpu(raster->dsv);
-            if (picking) {
-                const TimedPass pass(list, "Pick clusters");
-                picks.pick(list, outputSlot, flightIndex, clusters::PICTURE, instances);
-            }
             TimedPass nearest(list, "Depth");
             list.OMSetRenderTargets(0, nullptr, FALSE, &z);
             list.ClearDepthStencilView(z, D3D12_CLEAR_FLAG_DEPTH, reverse ? 0.f : 1.f, 0, 0, nullptr);
@@ -3086,7 +3088,7 @@ struct Pipeline::Impl {
                 farthest.cover(context, list, outputSlot, flightIndex,
                                offscreen ? *offscreen->images[TargetView::DEPTH].Get() : *raster->window.depth.Get(), samples);
             }
-            if (picking) {
+            if (again) {
                 const TimedPass pass(list, "Pick clusters again");
                 picks.pickAgain(list, outputSlot, flightIndex, instances);
             }
@@ -3096,13 +3098,13 @@ struct Pipeline::Impl {
             }
             restore(false);
             view(clusters::Lists::CAMERA, clusters::Current::Rounds::second);
-            if (picking || packet.hidden.looks()) {
+            if (again || packet.hidden.looks()) {
                 const TimedPass pass(list, "Depth");
                 depthFirst(opaqueDraws, true);
             }
-            view(clusters::Lists::CAMERA);
             depthDrawn = true;
         }
+        view(clusters::Lists::CAMERA);
         if (reflecting) {
             const auto& source = reflect.source(outputSlot);
             auto cfg = detail::reflectionConstants(source, source.usable(packet.effectCut, {viewWidth, viewHeight}),
@@ -3220,7 +3222,7 @@ struct Pipeline::Impl {
         const auto* const stock = !states.paged ? nullptr : sunOnly && states.bare ? &*states.bare : &*states.paged;
         const auto& solid = inspect ? states.layers.value() : stock ? stock->opaque : states.opaque;
         const bool early = stock || std::ranges::any_of(states.hosts, [](const auto& host) { return host.cutDepth.has_value(); });
-        const bool whole = depthDrawn || points || contact || tracing || picking || culling ||
+        const bool whole = depthDrawn || points || contact || tracing || again || culling ||
                            (early && !inspect && !effects.jointFiltering &&
                             detail::depthPays(opaqueDraws, triangleDraws, packet.temporal.width, packet.temporal.height));
         const bool cutFirst = stock && cutsFirst && !inspect;
