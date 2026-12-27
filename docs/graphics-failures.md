@@ -66,3 +66,4 @@ Destroy the old `Pipeline` and make a new one with the same scene. Your game, it
 - **The report has no step on Windows.** `markPasses` was off, or the card cannot mark its work.
 - **It took longer than Windows allows.** Look for a loop without an end in your own shader, or for a setting that is far too high for this card. Then lower the [quality](reach.md).
 - **`The software adapter of this Windows has no Shader Model 6.5`.** Use a newer Windows.
+- **With `--software` nothing draws for minutes, or skin, hair and cloth look broken.** The processor can fail on [material lobes](surfaces.md) together with shadow pages. Leave out `Quality::sunCascades` and `Quality::sunDistance` when `config.softwareAdapter` is true. One sun map then draws the shadows. Graphics cards do not need this.

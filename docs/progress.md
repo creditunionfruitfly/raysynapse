@@ -234,9 +234,20 @@ Of the closures it finds in English, 89% start within 40 ms of the alignment. It
 
 **Limits seen.** Hair is cut out and not blended, so its edge is a little stepped at Medium in front of a blurred background. The edge of the sunlight on her shoulder runs in steps along the triangles of the pullover, on both backends. Orange sparks on her teeth came from the lanterns, which cast no shadows. They no longer light her. The scene downloads 42 MB, 20 MB of it pictures and 12 MB shape keys.
 
-**Windows.** It builds with Visual Studio. The CI computer has no graphics card, and drawing 12 frames of 640 × 360 with its processor did not end within 10 minutes, at Medium or at Low. Physics Yard and Toy Town end in time there. On an RTX 4090 at High, 1920 × 1080, a frame takes 4.11 ms on the graphics card in the median, 5.1 ms at the 95th percentile and 6.2 ms at worst over frames 60 to 1,300 of `7f83e998`, and 1.75 ms on the processor. All 1,620 frames of the film draw. The debug layer had no note in the first 60. Only stills were looked at, so how well the lips fit the sound was not judged there.
+**Windows.** It builds with Visual Studio. The CI computer has no graphics card. With shadow pages, drawing 12 frames of 640 × 360 with its processor did not end within 10 minutes, at Medium or at Low. Physics Yard and Toy Town end in time there. On an RTX 4090 at High, 1920 × 1080, a frame takes 4.11 ms on the graphics card in the median, 5.1 ms at the 95th percentile and 6.2 ms at worst over frames 60 to 1,300 of `7f83e998`, and 1.75 ms on the processor. All 1,620 frames of the film draw. The debug layer had no note in the first 60. Only stills were looked at, so how well the lips fit the sound was not judged there.
 
-The software adapter of Windows looks stuck: both of two frames were recorded in 4.4 s and not drawn after 25 minutes, at Medium and 640 × 360. The cause is open.
+**The processor of Windows.** With `--software` First Words recorded two frames in 4.4 s and had not drawn them after 25 minutes, at Medium and 640 × 360. Trials on the CI computer, two frames each at Low, narrowed it down:
+
+| Shadow pages | Material lobes | Result |
+|---|---|---|
+| Yes | Prepared, on no surface | Right, 29 s |
+| Yes | Everywhere | Once broken, black and green, after 101 s. Later no end within 240 s |
+| Yes | Only skin, only hair or only cloth | No end within 240 s |
+| Yes | Only the eyes | Right, 81 s |
+| Yes | Skin without scattering | The device was removed in the opaque pass |
+| No | Everywhere | Right, 14 s, and 22 s at High |
+
+The comparison of surface shaders in CI draws the same program with shadow pages on that processor and passes. The compiled program has no undefined value in its logic and no loop without an end. On an RTX 4090 `--debug-shaders` reports nothing in two frames at Low and at High (`469a800b`). That speaks against missing descriptors and wrong resource states there. It says nothing about numbers, or about reads outside a table that is bound by its address alone, such as the lights. Two more trials looked at the adapter itself. 64 KB of room behind every upload buffer, which helps against its known reads behind a block of constants, changes nothing. In 2 of 6 runs a handler for faults saw code that the adapter had made read a table far outside, at entry −8 in one of them, and in the other four nothing. Entry −8 is lamp −1 of the light table, which `localLights` would ask for only where no lamp is left. Our loop ends before that read, but the adapter works on several pixels at once and may do it for one that has already left. That explains neither the other entries nor the runs without an end. Version 1.0.23 of the adapter from Microsoft's package crashes in its own file after 3 to 5 seconds, before the surfaces draw. This points to the adapter and does not prove it. First Words uses one sun map with `--software`. CI draws 12 frames of it in 45 s at Low with the debug layer, which reports nothing, and in 56 s at High.
 
 **A crash found late.** The animation tests ran on a Mac only. On Windows `face()` crashed for a model without ARKit's mouth shapes, because Visual Studio gives a lambda its own copy of a `constexpr` local and two iterators then came from different copies. It was on `main` for a few hours and in no release. The tests of faces, swinging parts, graphs, skinning and packs now run on Windows and Linux for every push. Those of faces, swinging parts and the stage also passed with the address sanitizer of Visual Studio.
 
