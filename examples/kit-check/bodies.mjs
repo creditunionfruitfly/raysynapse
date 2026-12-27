@@ -216,7 +216,7 @@ export function check(dir) {
     // A browser cannot trace rays, so nothing does there.
     const kept = name === 'lit-outline' ? '2 draws from triangles: DrawStyle::outline' : name === 'lit-kept' ? '1 draw from triangles: Its shader moves a body that follows joints' : ['lit-star', 'lit-keeps'].includes(name) ? '1 draw from triangles: Scene::baked has values for its vertices' : '';
     const reads = name.includes('rays') && !browser ? 'Effects::rayShadows' : name === 'behind-enhanced' ? 'DiffuseLight::enhanced' : '';
-    const all = [kept, reads && `2 shadows from triangles: ${reads} poses every triangle`].filter(Boolean).join('. ');
+    const all = [kept, reads && `2 shadows from triangles: ${reads} poses ${reads.endsWith('rayShadows') ? 'triangles for its rays' : 'every triangle'}`].filter(Boolean).join('. ');
     // In some the body is out of view.
     if (technique !== 'clusters' || reason !== all || !draws !== (name === 'rays-shadow' || name.startsWith('behind')) || missing || full) failures.push(`${name}: ${JSON.stringify(states[name])}`);
   };

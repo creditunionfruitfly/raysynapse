@@ -490,12 +490,12 @@ const char* Pipeline::posesAll(const Packet& packet, const Effects& effects) con
                                                              : nullptr;
 }
 
-// Traced shadows meet every triangle of a body, wherever it stands.
+// Traced shadows meet a version of each body, wherever it stands, and the maps beside them cast from triangles too.
 const char* Pipeline::posesCasters(const Packet& packet, const Lighting& light, const Effects& effects) const {
     const auto& rays = effects.rayShadows;
     const bool traces = rays.enabled && raysReady() && !effects.jointFiltering && !packet.shadowWords.empty() &&
                         (glm::any(glm::greaterThan(light.radiance, glm::vec3(0))) || (rays.lamps > 0 && detail::contactPages(packet.shadowWords)));
-    return traces ? "Effects::rayShadows poses every triangle" : nullptr;
+    return traces ? "Effects::rayShadows poses triangles for its rays" : nullptr;
 }
 
 // Which animated draws the rays of this view meet, and the simplest version of each that looks the same where it stands and
@@ -567,7 +567,8 @@ void Pipeline::preparePose(Packet& packet, const Effects& effects) {
                 const auto& page = packet.changes[i];
                 rest(movers ? page.movers : page.draws, page.ranges.empty() ? chosen : page.ranges, clusters::Lists::page(i, movers));
             }
-    add(packet.rayBodies, scene.draws);
+    for (const auto id : packet.rayBodies)
+        poseNeed.add(scene, id, detail::rayDraw(scene, packet.casters[id], packet.rayLevels, id));
     poseNeed.end(packet.pose);
 }
 

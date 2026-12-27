@@ -6,7 +6,7 @@
 
 27 December 2026 · [Ray-traced shadows](ray-traced-shadows.md), [how it works](engineering/how-it-works.md#ray-traced-shadows), [limits and failed trials](engineering/shadows.md#simpler-trees-for-bodies) · Direct3D 12 on an RTX 4090
 
-**Outcome.** A crowd with ray-traced shadows takes a third less time for the whole frame. A body far enough away now has a ray tree of a simpler version, chosen by where the body stands and where its shadow falls. Near the camera nothing changes.
+**Outcome.** A crowd with ray-traced shadows takes a third less time for the whole frame. A body far enough away now has a ray tree of a simpler version, chosen by where the body stands and where its shadow falls. Only what rays or the camera read is posed. Near the camera nothing changes.
 
 Thirty drivers of 210,000 triangles, High, whole frame on the graphics card in ms. Each number is the median of 8 blocks, with every triangle and with the choice in turns:
 
