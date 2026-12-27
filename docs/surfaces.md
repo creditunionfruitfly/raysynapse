@@ -83,6 +83,7 @@ It draws with lamps, the sun, the environment and [screen reflections](reflectio
 
 ![Shadow pages (left) and sun cascades (right), 3× crops at the kit-check yard camera, about 10 m away. Top: the removed partial shadow of two casters of strength 0.5. Bottom: the binary rule, a caster of strength 0.55 (left) casts a full shadow and one of 0.45 (right) none](lobe-shadows.png)
 
+- **On a Windows computer that draws with its processor** (`--software`) and has shadow pages, skin, glass, cloth, hair and lacquer draw as plain surfaces. The log says so and `pipeline.plainLobes()` is true. No graphics card needs this.
 - **Without `Quality::lobes`** a coat follows the surface below it, as it does when `coatRoughness` is −1.
 - **A coat's maps have less room in a browser.** Direct3D 12 always draws them. A browser draws the coat evenly, with its own roughness and strength, when its strength and roughness maps differ in size or format, or when another material of the scene has such a pair of sheen or specular maps. `pipeline.coatMapsLimited()` tells you. Save each pair at one size to keep the maps.
 - **Incompatible settings.** Lobes require photometric raster without the atmosphere, sample cutouts, directional refinement, joint filtering, differential motion, separate coverage, a second raster profile, compact or hard page filters, live material maps or compute bends. [Supplied indirect light](indirect-light.md) can stay on. See the [compatibility table](game-api.md#which-features-work-together).

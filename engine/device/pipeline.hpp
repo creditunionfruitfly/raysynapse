@@ -845,6 +845,10 @@ class Pipeline final {
     // runs out of textures for them: when a sheen or specular map pair of the scene cannot share one
     // texture, or the coat's strength and roughness maps cannot. Direct3D 12 always draws them.
     [[nodiscard]] bool coatMapsLimited() const noexcept;
+    // True when every view draws its materials without their extra lobes, as with Effects::disableLobes. Only with
+    // Config::softwareAdapter and shadow pages: there the processor of Windows takes minutes, never ends or draws
+    // such surfaces broken. The log says so when the pipeline starts. Every graphics card draws the lobes.
+    [[nodiscard]] bool plainLobes() const noexcept { return simpleLobes; }
     // How the last submitted view drew its surfaces with MaterialLobes::scatter.
     [[nodiscard]] ScatterMode scatterMode() const noexcept { return activeScatter; }
     [[nodiscard]] RasterProfile rasterProfile() const noexcept { return activeRaster; }
@@ -1255,6 +1259,7 @@ class Pipeline final {
     ViewProfile activeViews;
     TemporalState activeTemporal{};
     detail::RasterOptions preparedOptions;
+    bool simpleLobes = false; // plainLobes().
     std::optional<RasterProfile> spareRaster;
     void switchRaster();
     size_t bendSize{};
@@ -1532,6 +1537,7 @@ class Pipeline final {
              FieldFrame field = {}) {
         const render::Zone zone(target == UINT32_MAX ? render::ProfileName("Draw") : render::ProfileName("Draw a render target"));
         detail::revealLayer(input, effects);
+        effects.disableLobes |= simpleLobes;
         auto* const profiler = render::Profiler::active();
         FrameStats::Totals counted;
         if (profiler && !stats)

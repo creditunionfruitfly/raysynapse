@@ -246,7 +246,7 @@ class Upload {
                 host = context.buffer(std::bit_ceil(std::max<UINT64>(bytes, 65536)), D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_HEAP_TYPE_UPLOAD, L"Staging");
             return *staging.emplace_back(std::move(host)).Get();
         }
-        if (staging.size() < reusable.size() && reusable[staging.size()]->GetDesc().Width == bytes)
+        if (staging.size() < reusable.size() && reusable[staging.size()]->GetDesc().Width == bytes + context.reach(D3D12_HEAP_TYPE_UPLOAD))
             return *staging.emplace_back(std::move(reusable[staging.size()])).Get();
         return *staging
                     .emplace_back(context.buffer(bytes, D3D12_RESOURCE_STATE_GENERIC_READ,

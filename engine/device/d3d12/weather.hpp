@@ -217,7 +217,7 @@ class WeatherPass {
             mine.put(GROUND, now.header.data(), sizeof(now.header));
             list.CopyBufferRegion(&air, groundAt, mine.upload.Get(), GROUND, sizeof(now.header));
             if (tiled != volume.moves()) {
-                list.CopyBufferRegion(&air, groundAt + sizeof(now.header), tile.Get(), 0, tile->GetDesc().Width);
+                list.CopyBufferRegion(&air, groundAt + sizeof(now.header), tile.Get(), 0, 4 * detail::groundTile().size());
                 tiled = volume.moves();
             }
         }

@@ -73,7 +73,7 @@ class FieldPass {
         zeros = context.buffer(bytes, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_HEAP_TYPE_UPLOAD,
                                L"Field zero page");
         const Mapping mapped(*zeros.Get());
-        std::memset(mapped.data(), 0, bytes);
+        std::memset(mapped.data(), 0, size_t(zeros->GetDesc().Width)); // clear() copies all of it.
     }
 
     // Validate before Slot::begin, even if the command list is still in flight.

@@ -275,6 +275,9 @@ struct Check {
             } else
                 pipeline->draw(view, light, fx);
         }
+        // The processor of Windows cannot draw lobes with shadow pages. The renderer leaves them out by itself there, and nowhere else.
+        if (pipeline->plainLobes() != (software && quality(f.setup).shadowPages != 0))
+            throw std::runtime_error("Pipeline::plainLobes() is wrong for this picture");
         if (f.before != always)
             current.reset();
     }
