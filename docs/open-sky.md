@@ -114,19 +114,21 @@ Keep each mood as an `OpenSky` and blend two of them.
 fx.openSky = render::blend(calm, wild, t); // t goes from 0 to 1 over your change.
 ```
 
-Sun and moon take the shorter way, and storms grow or fade. In a long change, clouds with another `seed` clear up before the new ones grow. `tier`, `time` and the drift stay those of the first sky, so keep them running there. Clouds need at least four seconds, and 20 or more look natural. Set your own cloud numbers before the blend.
+Sun and moon take the shorter way. In a long change, clouds with another `seed` clear up before the new ones grow. `tier`, `time` and the drift stay those of the first sky, so keep them running there. Clouds need at least four seconds, and 20 or more look natural. Set your own cloud numbers before the blend.
 
 ### Bring a storm
 
-A storm is a tower with an anvil, rain below it and lightning. Place up to four.
+Place up to four, each a tower with an anvil, rain and lightning.
 
 ```cpp
 sky.clouds.storms[0] = {.x = 0, .z = -20000, .radius = 5000, .age = .5f, .rain = 40, .flashes = 6};
 ```
 
-A `radius` of 5000 or more, seen from 15 km or more, reads as a storm at once. Turn `clouds.wind` across your view to see its whole anvil, and keep `cover` low. Move `x` and `z` with the drift and let `age` run from 0 to 1 over the life of the storm. Rain hangs below it, with a rainbow when the sun is low behind the camera.
+A `radius` of 5000 or more, seen from 15 km or more, reads as a storm at once. Turn `clouds.wind` across your view to see its whole anvil, and keep `cover` low. Move `x` and `z` with the drift and let `age` run from 0 to 1 over its life. A low sun behind the camera adds a rainbow.
 
-The thunder comes from the same storm. Call this once a frame.
+To end it, blend from it to the calm sky. The first blend run backwards would take the anvil before the tower.
+
+For its thunder, call this once a frame.
 
 ```cpp
 #include <engine/render/lightning.hpp>
