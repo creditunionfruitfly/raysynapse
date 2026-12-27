@@ -451,6 +451,18 @@ Something small changes in every frame: a place, 100 vertices, the map of a mate
 
 `kit-check --edits-cost` prints what [an edit](../../engine/device/README.md#edit-a-scene-under-its-pipeline) of each kind takes on the processor: the median of 1,000, the longest, and the frame that draws after it. Beside the clock it counts the cycles the thread worked. An edit that is long by the clock and short in work was put aside by Windows, or it waited, for the driver for example. Waits that come back at the same distance are ours. Each edit over 1 ms gets a line that says what it sent and whether a buffer grew. `node examples/kit-check/check.mjs --edits --cost <player folder>` does the same in Chromium.
 
+## Shaders that a Mac refuses
+
+A graphics driver can refuse a shader that every other one takes. Run this on a Mac before a release, and after a change to the shaders of surfaces or of the sky. GitHub has no Mac with such a graphics card. It draws nothing.
+
+```sh
+emcmake cmake -S examples/kit-check -B out/kit-sky-web -G Ninja -DCMAKE_BUILD_TYPE=Release -DKIT_CHECK_SKY=ON
+cmake --build out/kit-sky-web --target kit-check
+node examples/kit-check/compile.mjs out/kit-sky-web/kit-check-shaders
+```
+
+It compiles every camera program of the kit check with the open sky and weather in nine versions, two of them whole, and names each one that is refused. When all is well it says so in one line, after about 14 minutes on an M5. A word after the folder, such as `lobes`, chooses programs by their names.
+
 ## Closing a renderer in a browser
 
 `node examples/kit-check/memory.mjs <player folder>` opens and closes renderers on six pages of the browser player, ten times each. The buffers and images that are left must take as many bytes after every turn as after the first. Then it closes some while they still draw. The browser must not report an error.

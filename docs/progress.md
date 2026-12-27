@@ -2,6 +2,30 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Go on when the driver refuses a shader
+
+27 December 2026 · [Why the graphics card failed](graphics-failures.md) · [Your own shaders](shaders.md) · Chromium WebGPU · MacBook Air M5
+
+**Outcome.** A browser game goes on when the graphics driver refuses one of its shaders, and the state says which one. Own shaders that keep glass or cloth draw with their short programs under a sky again.
+
+**What was wrong.** Apple's compiler stops over some large programs with "Failed to encode" and names no line. Chromium then answers with the whole text of the program, over 300 KB. The bridge to WebAssembly copied that to the stack of the game, which is smaller, and the game's memory was damaged. The engine also asked again for a program that was refused before, with each new camera.
+
+| Case, refused by the real driver | Before | Now |
+|---|---|---|
+| Own shader with lobes under a sky | stopped at frame 110 | 400 frames, the whole program draws |
+| Layer of the light with a cutaway and lobes, no sky | stopped at frame 175 | 400 frames |
+| The same own shader with two render targets | not run | 300 frames, asked once |
+
+With every program of a shader refused, which was only simulated, its surfaces were missing and the rest drew for 300 frames.
+
+**The shader.** Programs with lobes had the air of the sky in them twice. They now work it out once. Twenty cases, own shaders with and without a look behind themselves, own glass and stock glass, each in clear air, two kinds of fog and rain: at most one step of 255 apart when both players draw the same frames. The shader that was refused was compared without clouds in clear air and rain, since it cannot draw a fixed number of frames before the change. Own surfaces that fill a picture of 1920 × 1080 take 7.9 instead of 9.7 ms, because the short program draws. Stock glass takes 13.6 ms as before. Load of the computer 2.1, three rounds in turns.
+
+**Without a sky** 51 versions of the three stock programs with lobes were compiled. One number is refused in each: rare parts, cutaways and the bit of the layers, without lamp pages. The engine asks for it in the [layer view](picture-layers.md) alone. It is [parked](roadmap.md#parked-issues).
+
+**A check for a Mac.** [`compile.mjs`](../examples/kit-check/README.md#shaders-that-a-mac-refuses) compiles every camera program of the kit check with a sky: 236 programs in nine versions, and this Mac takes all 2,124. On the shader of before it names 21 of 27 versions of an own shader with lobes. Our first version of the check named none, because it gave the programs no picture to write to and the compiler left everything out.
+
+**Not checked.** Safari, and Macs with another graphics card.
+
 ## Render targets and new window sizes under a sky
 
 27 December 2026 · [Open sky](open-sky.md) · [Render targets](display.md) · Chromium WebGPU · MacBook Air M5
