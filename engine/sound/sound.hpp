@@ -17,6 +17,7 @@
 #include "../render/camera.hpp"
 #include "backend.hpp"
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -342,6 +343,12 @@ class Mixer {
     bool move(Voice voice, const glm::vec3& at, const glm::vec3& facing);
     [[nodiscard]] bool playing(Voice voice) const; // Also while it is paused, delayed or loading.
     [[nodiscard]] float volume(Group group) const;
+    // The mouth of whoever says this, as it is heard now: how much of each of 15 shapes, from 0 to 1, in the order of
+    // animation::MOUTH_SHAPES. Give it to a face every frame: face->mouth(sounds.mouth(voice)). It comes from the sound
+    // alone, so any language will do. What plays in groups::speech is listened to by itself. For another sound the
+    // first call starts that work, which takes about a hundredth of its length. The first shape, silence, is 1 while
+    // nothing is said. 16 voices can speak at once.
+    [[nodiscard]] std::array<float, 15> mouth(Voice voice);
 
     // A group of your own, for example group("engines"). The same name gives the same group.
     Group group(std::string_view name, Group parent = groups::effects);

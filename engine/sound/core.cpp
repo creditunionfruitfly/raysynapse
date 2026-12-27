@@ -350,6 +350,7 @@ void Core::apply(Op op, const std::uint32_t* words, std::uint32_t count) {
         for (auto& v : voices)
             v.active = false;
         streams.fill({}), wantedCount = 0, tune = {}, turning = cues = false;
+        watched.fill({});
         for (std::uint32_t s = 0; s < sounds.size(); ++s) {
             sounds[s].users = 0;
             drop(s);
@@ -506,6 +507,17 @@ void Core::apply(Op op, const std::uint32_t* words, std::uint32_t count) {
     case Op::measure:
         meter.reset();
         break;
+    case Op::watch: {
+        const auto w = read(Watch{});
+        if (!find(w.voice, w.version) || std::ranges::any_of(watched, [&](const Watch& o) { return o.voice == w.voice && o.version == w.version; }))
+            break;
+        auto free = std::ranges::find_if(watched, [&](const Watch& o) { return !o.version || !find(o.voice, o.version); });
+        if (free == watched.end())
+            free = watched.begin();
+        std::move(free + 1, watched.end(), free);
+        watched.back() = w;
+        break;
+    }
     case Op::ears:
         headphones = read(Ears{}).headphones != 0, most = read(Ears{}).most;
         break;
@@ -1420,6 +1432,9 @@ Snapshot Core::snapshot() {
     now.tune = tune.tune;
     if (const auto* lead = leader())
         now.place = std::uint32_t(placeOf(*lead));
+    for (std::size_t i = 0; i < watched.size(); ++i)
+        if (const auto* v = watched[i].version ? find(watched[i].voice, watched[i].version) : nullptr; v && v->attached)
+            now.watched[i] = {watched[i].voice, watched[i].version, std::uint32_t(std::max(placeOf(*v), 0.))};
     seen.peak = 0;
     seen.reduction = seen.cap = 1;
     return now;

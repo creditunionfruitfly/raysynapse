@@ -72,6 +72,9 @@ All means active on each starter tier. Opt-in needs an edit or explicit input. E
 | [Follow, blend and cut cameras](game-cameras.md) | Yes | Yes | New games | See guide | Runs on the CPU. Offer your cameras each frame and the highest priority wins. Keeps a whole fight in the picture. A wall check asks five rays a step. |
 | [Film a cutscene](film-shots.md) | Yes | Yes | All | See guide | Runs on the CPU. Give each shot a few keys. Focus and motion blur cost time on the graphics card. |
 | [Animate a rig](animation-graph.md) | Yes | Yes | Starter robot | See guide | Keep a controller per actor. Pose work grows with active layers and joints. |
+| [Show expressions, blinks and gaze](faces.md) | Yes | Yes | All | See guide | The model brings shape keys or eye joints. Microseconds a face on the CPU. Small faces far away stop blinking. |
+| [Move a mouth with a voice](speech.md) | Yes | Yes | All | See guide | From the sound alone, in any language. A file is listened to once, beside the game. Sixteen speak at once. |
+| [Swing hair, tails and straps](swinging-parts.md) | Yes | Yes | All | See guide | Needs joints along the part. Stays out of the body and pushes nothing. Capes need cloth, which is to do. |
 | [Skin on the device](skinning.md) | Yes | Yes | Opt-in | `Quality::skinning` | Stage the skinned program. Palette buffers and pose history consume storage. |
 | [Render another view](game-api.md) | Yes | Yes | Opt-in | `Pipeline::setTargets` | Reserve render targets and retain histories per view. Each extra camera repeats its draws. |
 | [Edit the scene](stage.md) | Yes | Yes | All | `Pipeline::edit` | Synchronise changes before draw. Replacement may allocate and retire buffers. `Pipeline::limits()` gives the largest buffer: 4 GB on Windows, up to 1 GB in a browser. |

@@ -74,6 +74,7 @@ function writeLicences(folder, native, { outputs }) {
   const readers = join(root, 'packages/readers/licenses');
   for (const file of readdirSync(readers)) files.set(file, readFileSync(join(readers, file)));
   files.set('sound-readers-license.txt', readFileSync(join(root, 'engine/sound/third-party/LICENSE.txt')));
+  files.set('speech-credits.txt', readFileSync(join(root, 'engine/sound/third-party/speech.txt')));
   files.set('navigation-license.txt', readFileSync(join(root, 'engine/navigation/recast/License.txt')));
   files.set('physics-license.txt', physicsLicence(native));
   files.set('contact-shadows-license.txt', readFileSync(join(root, 'engine/device/third-party/LICENSE.txt')));
@@ -95,7 +96,7 @@ function writeLicences(folder, native, { outputs }) {
 export function apiPage(dist) {
   const text = (file) => readFileSync(join(dist, file), 'utf8').replaceAll('\r\n', '\n').replace(/^import .*;\n/gm, '').replace(/^export (?:type )?[{*][^;]*;\n/gm, '').replace(/^ +#private;\n/gm, '').replace(/^ +private constructor\(\);\n/gm, '').trim();
   const parts = [
-    ['Renderer', 'renderer.d.ts'], ['Check for WebGPU', 'support.d.ts'], ['Models, copies and lamps', 'objects.d.ts'], ['Fire, terrain and levels', 'scenery.d.ts'], ['Camera', 'camera.d.ts'], ['Follow, blend, cut and film', 'cameras.d.ts'], ['Sky', 'sky.d.ts'], ['Pictures', 'images.d.ts'], ['Shapes over the scene', 'debug.d.ts'], ['What the other parts draw there', 'sheet.d.ts'], ['Where the time of a frame goes', 'profiler.d.ts'],
+    ['Renderer', 'renderer.d.ts'], ['Check for WebGPU', 'support.d.ts'], ['Models, copies and lamps', 'objects.d.ts'], ['Faces, speech and swinging parts', 'living.d.ts'], ['Fire, terrain and levels', 'scenery.d.ts'], ['Camera', 'camera.d.ts'], ['Follow, blend, cut and film', 'cameras.d.ts'], ['Sky', 'sky.d.ts'], ['Pictures', 'images.d.ts'], ['Shapes over the scene', 'debug.d.ts'], ['What the other parts draw there', 'sheet.d.ts'], ['Where the time of a frame goes', 'profiler.d.ts'],
     ['Vectors and rotations', 'math.d.ts'], ['Errors', 'errors.d.ts'], ['Places', 'pose.d.ts'], ['Pictures for your own surface shaders', 'surfaces.d.ts'], ['Shared types', 'types.d.ts'], ['Reset options', 'options.d.ts'], ['Options and state', 'options.gen.d.ts'],
     ['Sound, from raysynapse/sound', 'sound.d.ts'], ['Sound options and state', 'sound.gen.d.ts'],
     ['Input, from raysynapse/input', 'input.d.ts'], ['Input settings, controls and devices', 'input.gen.d.ts'],

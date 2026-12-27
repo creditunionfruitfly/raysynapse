@@ -65,16 +65,41 @@ if (typeof registerProcessor === 'function') {
   const formats = ['WAV', 'Ogg Vorbis', 'MP3']
   // Lets messages in between two steps, so that music goes on while a level loads.
   const { port1, port2 } = new MessageChannel()
-  const pause = () => new Promise((resolve) => { port1.onmessage = resolve, port2.postMessage(0) })
-  const read = async (entry) => { // A copy for each file, because the memory of a module never shrinks.
+  const waiting = []
+  port1.onmessage = () => waiting.shift()()
+  const pause = () => new Promise((resolve) => { waiting.push(resolve), port2.postMessage(0) })
+  const open = async (entry) => { // A copy for each file, because the memory of a module never shrinks.
+    const x = start(module), at = x.input(entry.file.byteLength)
+    new Uint8Array(x.memory.buffer, at, entry.file.byteLength).set(new Uint8Array(entry.file))
+    x.read(entry.whole)
+    while (x.step()) await pause()
+    return x
+  }
+  // The mouth shapes of a file, in parts. A long file is open already, any other is read once more.
+  const talks = []
+  let hearing = false
+  const hear = async () => {
+    if (hearing) return
+    hearing = true
+    while (talks.length) {
+      const { sound, version } = talks.shift(), entry = files.get(sound)
+      if (entry?.version !== version) continue
+      try {
+        const x = entry.open ?? await open(entry)
+        for (let first = 0, more = 1; more && files.get(sound) === entry;) {
+          const at = x.hear() >> 2, words = new Uint32Array(x.memory.buffer), bytes = words[at]
+          more = words[at + 2]
+          if (bytes) postMessage({ sound, version, first, shapes: x.memory.buffer.slice(words[at + 1], words[at + 1] + bytes) })
+          first += bytes / 15
+          await pause()
+        }
+      } catch { } // Out of memory. The mouth stays shut.
+    }
+    hearing = false
+  }
+  const read = async (entry) => {
     try {
-      if (!entry.open) {
-        const x = start(module), at = x.input(entry.file.byteLength)
-        new Uint8Array(x.memory.buffer, at, entry.file.byteLength).set(new Uint8Array(entry.file))
-        x.read(entry.whole)
-        while (x.step()) await pause()
-        entry.open = x
-      }
+      entry.open ??= await open(entry)
       const x = entry.open, a = x.about() >> 2, w = new Uint32Array(x.memory.buffer), f = new Float32Array(x.memory.buffer), head = w[a + 12]
       if (w[a]) return { problem: new TextDecoder().decode(new Uint8Array(x.memory.buffer, w[a + 1], w[a])) }
       if (head) entry.file = null // It stays open and has a copy of its own.
@@ -141,6 +166,7 @@ if (typeof registerProcessor === 'function') {
   onmessage = ({ data }) => {
     if (data.wasm) module = new WebAssembly.Module(data.wasm)
     if (data.file) files.set(data.sound, data), queue.push({ sound: data.sound, version: data.version })
+    if (data.hear !== undefined) return talks.push({ sound: data.hear, version: data.version }), void hear()
     if (data.forget !== undefined && files.get(data.forget)?.version === data.version) files.delete(data.forget)
     if (data.port) {
       mixer?.leave()

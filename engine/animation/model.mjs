@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Import one model for play: .glb, .gltf, .vrm, .fbx, .obj, .usdz, .stl or .ply. A model with animation
-// keeps its skeleton and clips and is written as a rig. Any other model is written as a static
-// pack. Games and the viewer import through this file, so both show the same model and print the
+// keeps its skeleton and clips and is written as a rig, and so is a character without clips that has shape
+// keys or is a VRM avatar. Any other model is written as a static pack, or as a rig with --animated. Games and the viewer import through this file, so both show the same model and print the
 // same report.
 //   node engine/animation/model.mjs hero.glb out/hero
 // writes out/model.rig or out/model.pack and says which. Give the extension to choose the name.
@@ -9,7 +9,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import { basename, dirname, extname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { beside, toGlb } from '../assets/convert.mjs';
-import { failure, foresee, report } from './model-report.mjs';
+import { failure, foresee, isLiving, report } from './model-report.mjs';
 
 export * from './model-report.mjs';
 
@@ -325,7 +325,8 @@ export async function packOcclusion(doc, { PNG, decodeJPEG, decodeKTX2 }) {
 const mirrored = (m) =>
   m[0] * (m[5] * m[10] - m[6] * m[9]) - m[4] * (m[1] * m[10] - m[2] * m[9]) + m[8] * (m[1] * m[6] - m[2] * m[5]) < 0;
 
-// options.read finds the files that a model names. It looks in the folder of the model by default.
+// options.read finds the files that a model names. It looks in the folder of the model by default. options.animated
+// keeps the skeleton of a model without clips, for example to play those of another one. The result says `animated`.
 export async function importModel(input, output, options = {}) {
   const other = await toGlb(readFileSync(input), basename(input), options.read ?? beside(input));
   if (!other) return importGltf(input, output, options);
@@ -377,7 +378,7 @@ async function importGltf(input, output, options) {
     material.pbrMetallicRoughness?.metallicRoughnessTexture?.index !== material.occlusionTexture?.index) ||
     json.meshes?.some((mesh) => mesh.primitives.some((primitive) => primitive.targets?.length)) ||
     ['KHR_draco_mesh_compression', 'KHR_texture_transform', 'EXT_texture_webp', 'EXT_texture_avif'].some(uses);
-  if (!adjust) return { ...(await compileScene(input, output, compileOptions)), dropped: [], clips: [], leftOut, materials };
+  if (!adjust) return { ...(await compileScene(input, output, compileOptions)), dropped: [], clips: [], animated: false, leftOut, materials };
   if (uses('KHR_draco_mesh_compression')) {
     const draco = (await import('draco3dgltf')).default;
     io.registerDependencies({ 'draco3d.decoder': await draco.createDecoderModule() });
@@ -406,15 +407,17 @@ async function importGltf(input, output, options) {
     return [...new Set([...dropped, ...(await packGlow(doc, { PNG, decodeJPEG, decodeKTX2 }))])];
   };
   let frozen;
-  if (json.animations?.length) {
+  const living = isLiving(json) || (options.animated && json.skins?.length > 0);
+  if (json.animations?.length || living) {
     const doc = await read(), clips = keepClips(doc);
-    if (clips.length)
+    if (clips.length || living)
       try {
         for (const node of shownNodes(doc))
           if (node.getMesh() && !node.getSkin() && mirrored(node.getWorldMatrix())) throw new Error(`Bake mirrored transforms on ${node.getName()}`);
         const dropped = await maps(doc);
         if (doc.getRoot().listMeshes().some((mesh) => mesh.listPrimitives().some((p) => !p.getAttribute('NORMAL')))) await doc.transform(normals());
-        return { ...(await compileRig(await io.writeBinary(doc), output, compileOptions)), dropped, clips, leftOut, materials };
+        if (!clips.length) dropped.unshift('living');
+        return { ...(await compileRig(await io.writeBinary(doc), output, compileOptions)), dropped, clips, animated: true, leftOut, materials };
       } catch (error) {
         frozen = String(error.message || error).split('\n')[0]; // Show the model anyway and say why it stands still.
       }
@@ -424,7 +427,7 @@ async function importGltf(input, output, options) {
     const doc = await read();
     const dropped = [...settle(doc), ...(await maps(doc))];
     await io.write(still, doc);
-    return { ...(await compileScene(still, output, compileOptions)), dropped, clips: [], frozen, leftOut, materials };
+    return { ...(await compileScene(still, output, compileOptions)), dropped, clips: [], animated: false, frozen, leftOut, materials };
   } finally {
     rmSync(still, { force: true });
   }
@@ -433,7 +436,7 @@ async function importGltf(input, output, options) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
-  let textures = 'fast', basisDirectory, virtualGeometry = 'auto', detail = true, stream = false, fallback;
+  let textures = 'fast', basisDirectory, virtualGeometry = 'auto', detail = true, stream = false, fallback, animated = false;
   const uncompressedTextures = [];
   const positional = [];
   for (let i = 0; i < args.length; ++i) {
@@ -446,18 +449,19 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     else if (args[i] === '--no-virtual-geometry') virtualGeometry = false;
     else if (args[i] === '--no-detail-levels') detail = false;
     else if (args[i] === '--stream') stream = true;
+    else if (args[i] === '--animated') animated = true;
     else if (args[i] === '--fallback') fallback = Number(args[++i]);
     else positional.push(args[i]);
   }
   const [input, output, ...extra] = positional;
   if (!input || !output || extra.length) {
-    console.error('Usage: node engine/animation/model.mjs <model> out/model [--textures fast|compressed] [--uncompressed-texture <name>] [--virtual-geometry|--no-virtual-geometry|--no-detail-levels] [--stream [--fallback 0.05]]');
+    console.error('Usage: node engine/animation/model.mjs <model> out/model [--textures fast|compressed] [--uncompressed-texture <name>] [--virtual-geometry|--no-virtual-geometry|--no-detail-levels] [--stream [--fallback 0.05]] [--animated]');
     process.exit(2);
   }
   try {
-    const named = extname(output) !== '', result = await importModel(input, named ? output : output + '.pack', { textures, basisDirectory, uncompressedTextures, detail, virtualGeometry, stream, fallback });
-    const file = named || !result.clips.length ? (named ? output : output + '.pack') : output + '.rig';
-    if (!named && result.clips.length) renameSync(output + '.pack', file);
+    const named = extname(output) !== '', result = await importModel(input, named ? output : output + '.pack', { textures, basisDirectory, uncompressedTextures, detail, virtualGeometry, stream, fallback, animated });
+    const file = named ? output : output + (result.animated ? '.rig' : '.pack');
+    if (!named && result.animated) renameSync(output + '.pack', file);
     for (const line of report(input, result)) console.log(line);
     console.log(`Wrote ${file}`);
   } catch (error) {

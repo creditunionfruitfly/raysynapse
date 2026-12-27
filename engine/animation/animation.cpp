@@ -320,6 +320,31 @@ bool Rig::validate(std::string& error) const {
             }
         }
     }
+    for (const auto& one : face.expressions) {
+        if (one.name.empty() || !(one.blink >= 0 && one.blink <= 1) || !(one.gaze >= 0 && one.gaze <= 1) || !(one.speech >= 0 && one.speech <= 1))
+            return fail("Invalid expression");
+        for (const auto& part : one.shapes)
+            if (!std::isfinite(part.weight) || std::ranges::none_of(morphs, [&](const Morph& m) { return m.name == part.shape; }))
+                return fail("An expression names a shape key that does not exist");
+    }
+    for (const auto& [name, bone] : face.joints)
+        if (bone >= bones.size())
+            return fail("A named joint does not exist");
+    for (const auto& range : face.gaze)
+        if (!(range.most > 0) || !(range.turn >= 0) || !std::isfinite(range.most) || !std::isfinite(range.turn))
+            return fail("Invalid gaze range");
+    for (const auto& body : swing.bodies)
+        if (body.bone >= bones.size() || !finite(body.a) || !finite(body.b) || !(body.radius >= 0) || !std::isfinite(body.radius))
+            return fail("Invalid body of a swinging part");
+    for (const auto& chain : swing.chains) {
+        if (chain.joints.empty() || !finite(chain.tip) || std::ranges::any_of(chain.bodies, [&](uint32_t id) { return id >= swing.bodies.size(); }))
+            return fail("Invalid swinging part");
+        for (const auto& joint : chain.joints)
+            if (joint.bone >= bones.size() || !finite(joint.down) || !(joint.stiffness >= 0) || !(joint.drag >= 0 && joint.drag <= 1) ||
+                !(joint.radius >= 0) || !(joint.limit >= 0) || !std::isfinite(joint.stiffness) || !std::isfinite(joint.gravity) ||
+                !std::isfinite(joint.radius))
+                return fail("Invalid joint of a swinging part");
+    }
     return true;
 }
 

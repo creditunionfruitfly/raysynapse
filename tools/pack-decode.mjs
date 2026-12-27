@@ -283,17 +283,38 @@ export function decodeRigPack(buf) {
     }
     clips.push({ name, duration, tracks });
   }
+  const tags = [];
+  let living = null;
+  const many = (count, each) => Array.from({ length: count }, each);
+  // What livingChunk() in engine/animation/pack.mjs wrote.
+  const readLiving = (length) => {
+    const end = pos + length;
+    const expressions = many(u32(), () => ({ name: str(), shapes: many(u32(), () => [str(), f32()]), blink: f32(), gaze: f32(), speech: f32() }));
+    const joints = many(u32(), () => [str(), u32()]);
+    const gaze = u32() ? many(4, () => [f32(), f32()]) : null;
+    const bodies = many(u32(), () => ({ bone: u32(), a: many(3, f32), b: many(3, f32), radius: f32() }));
+    const chains = many(u32(), () => {
+      const chain = { name: str(0), joints: many(u32(), () => ({ bone: u32(), stiffness: f32(), drag: f32(), gravity: f32(), radius: f32(), limit: f32(), down: many(3, f32) })) };
+      Object.assign(chain, { bodies: many(u32(), u32), tip: many(3, f32) });
+      const flags = u32();
+      return Object.assign(chain, { shaped: !!(flags & 1), anchored: !!(flags & 2) });
+    });
+    assert.equal(pos, end, 'Invalid notes on the face and loose parts');
+    return { expressions, joints, gaze, bodies, chains };
+  };
   if (version >= 2) {
     const extCount = u32();
     for (let i = 0; i < extCount; ++i) {
-      pos += 4; // tag
+      tags.push(String.fromCharCode(...bytes.subarray(pos, pos + 4)));
+      pos += 4;
       assert(u32() >= 1, 'Invalid extension chunk version');
       assert.equal(u32() & ~1, 0, 'Unsupported extension chunk flags');
       // Read the length first: `pos += u32()` would add it to the offset before the read.
       const length = u32();
-      pos += length;
+      if (tags.at(-1) === 'LIFE') living = readLiving(length);
+      else pos += length;
     }
   }
   const scene = decodeScenePack(bytes, pos);
-  return { magic, version, requiredFeatures, toolRevision, bones, bindings, influences, morphs, clips, scene };
+  return { magic, version, requiredFeatures, toolRevision, bones, bindings, influences, morphs, clips, living, scene };
 }

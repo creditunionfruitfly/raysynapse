@@ -43,14 +43,18 @@ namespace engine::animation {
 // applies them before it skins. Give the result to render::Skinning::reshape when the
 // weights changed, then write the palette of the actor yourself: writePose refuses a
 // player with active shape keys. False for another rig or a weight that is not finite.
-[[nodiscard]] inline bool morphRest(const Rig& rig, const Player& player, std::vector<render::Vertex>& out) {
+// With `runs` only those vertices of `out` are written.
+[[nodiscard]] inline bool morphRest(const Rig& rig, const Player& player, std::vector<render::Vertex>& out,
+                                    std::span<const render::SkinRun> runs) {
     const auto weights = player.weights();
     if (!player.boundTo(rig) || weights.size() != rig.morphs.size())
         return false;
     for (const float w : weights)
         if (!std::isfinite(w))
             return false;
-    out.assign(rig.vertices.begin(), rig.vertices.end());
+    out.resize(rig.vertices.size());
+    for (const auto& run : runs)
+        std::copy_n(rig.vertices.begin() + run.first, run.count, out.begin() + run.first);
     for (size_t i = 0; i < weights.size(); ++i) {
         const float w = weights[i];
         if (w == 0)
@@ -63,6 +67,29 @@ namespace engine::animation {
         }
     }
     return true;
+}
+
+[[nodiscard]] inline bool morphRest(const Rig& rig, const Player& player, std::vector<render::Vertex>& out) {
+    const render::SkinRun all{0, uint32_t(rig.vertices.size())};
+    return morphRest(rig, player, out, std::span(&all, 1));
+}
+
+// The vertices that shape keys can move. Give them to morphRest and Skinning::reshape as well, and only they are
+// written and sent. Runs with a small gap between them are joined.
+[[nodiscard]] inline std::vector<render::SkinRun> morphRuns(const Rig& rig, uint32_t gap = 64) {
+    std::vector<bool> moved(rig.vertices.size());
+    for (const auto& morph : rig.morphs)
+        for (const auto& delta : morph.deltas)
+            moved[delta.vertex] = true;
+    std::vector<render::SkinRun> runs;
+    for (uint32_t i = 0; i < moved.size(); ++i)
+        if (moved[i]) {
+            if (!runs.empty() && i - runs.back().first <= runs.back().count + gap)
+                runs.back().count = i + 1 - runs.back().first;
+            else
+                runs.push_back({i, 1});
+        }
+    return runs;
 }
 
 enum class GpuPose {

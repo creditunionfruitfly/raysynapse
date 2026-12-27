@@ -1231,7 +1231,7 @@ test('Draco geometry and WebP textures import without another export', converter
 
 test('the same words say what an import will do before it runs', converter, async (t) => {
   const robot = glbJson(readFileSync(join(template, 'models/robot.glb')));
-  assert.deepEqual(foresee(robot), { clips: ['Idle', 'Walk', 'Turn'], refused: [], notes: [], leftOut: [] });
+  assert.deepEqual(foresee(robot), { clips: ['Idle', 'Walk', 'Turn'], refused: [], notes: [], leftOut: [], animated: true });
   assert.deepEqual(foreseeLines('robot.glb', robot), ['robot.glb plays Idle, Walk, Turn']);
   assert.equal(glbJson(new Uint8Array(40)), null);
   // The names match what the import gives duplicate, unnamed and unshown clips.
@@ -1244,7 +1244,7 @@ test('the same words say what an import will do before it runs', converter, asyn
     extensionsUsed: ['KHR_materials_clearcoat', 'KHR_materials_iridescence', 'KHR_materials_transmission', 'KHR_lights_punctual'],
     materials: [{ emissiveTexture: { index: 0 } }] };
   // Transmission and clear coat are drawn (Quality::lobes). Iridescence and lights are not.
-  assert.deepEqual(foresee(json), { clips: [], refused: [], notes: ['skeleton', 'shapes'], leftOut: ['iridescence', 'lights'] });
+  assert.deepEqual(foresee(json), { clips: [], refused: [], notes: ['living'], leftOut: ['iridescence', 'lights'], animated: true });
   assert.deepEqual(foreseeLines('vase.glb', json).slice(-2), ['vase.glb: Its glow texture is kept as a pattern in one colour.',
     'vase.glb: It also asks for iridescence, lights. Those are not shown.']);
   // Lobe maps on UV0 without a transform are drawn and not listed. One on UV1, one with a
@@ -1585,6 +1585,9 @@ test('a detailed model leaves its detail beside it when the project streams', co
   assert.deepEqual(settingsOf(project), { stream: false });
   rules((x) => x.replace('GAME_STREAM_MODELS OFF', 'GAME_STREAM_MODELS ON'));
   assert.deepEqual(settingsOf(project), { stream: true });
+  rules((x) => x.replace('GAME_KEEP_SKELETONS OFF', 'GAME_KEEP_SKELETONS ON'));
+  assert.deepEqual(settingsOf(project), { stream: false, animated: true });
+  rules((x) => x.replace('GAME_STREAM_MODELS OFF', 'GAME_STREAM_MODELS ON'));
   // A hill with 20,000 triangles.
   const { Document, NodeIO } = await import('@gltf-transform/core');
   const doc = new Document(), buffer = doc.createBuffer(), n = 100, position = [], index = [];

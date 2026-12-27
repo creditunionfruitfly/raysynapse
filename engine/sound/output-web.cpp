@@ -28,7 +28,7 @@ EM_JS(int, engine_sound_open, (const void* script, int scriptBytes, const void* 
   const all = Module['engineSound'] ||= [];
   const url = URL.createObjectURL(new Blob([HEAPU8.slice(script, script + scriptBytes)], { type: 'text/javascript' }));
   const bytes = HEAPU8.slice(wasm, wasm + wasmBytes).buffer;
-  const s = { url, loaded: [], news: [], spare: [], failure: "", ready: false, ran: false, session: 0, tries: 0, seen: 0, moved: 0 };
+  const s = { url, loaded: [], heard: [], news: [], spare: [], failure: "", ready: false, ran: false, session: 0, tries: 0, seen: 0, moved: 0 };
   const fail = (why) => { s.failure ||= why; };
   s.wake = () => {
     if (s.context && s.context.state !== 'running' && s.context.state !== 'closed') s.context.resume().catch(() => {});
@@ -85,7 +85,7 @@ EM_JS(int, engine_sound_open, (const void* script, int scriptBytes, const void* 
   } else {
     try {
       s.worker = new Worker(url);
-      s.worker.onmessage = ({ data }) => s.loaded.push(data);
+      s.worker.onmessage = ({ data }) => (data['shapes'] ? s.heard : s.loaded).push(data);
       s.worker.onerror = (event) => fail('The browser refused the worker that reads sounds: ' + (event.message || 'blocked by the page'));
       s.worker.postMessage({ 'wasm': bytes });
       s.connect(false);
@@ -112,6 +112,18 @@ EM_JS(void, engine_sound_load, (int id, int sound, int version, const void* file
 });
 EM_JS(void, engine_sound_forget, (int id, int sound, int version), {
   Module['engineSound'][id].worker?.postMessage({ 'forget': sound, 'version': version });
+});
+EM_JS(void, engine_sound_hear, (int id, int sound, int version), {
+  Module['engineSound'][id].worker?.postMessage({ 'hear': sound, 'version': version });
+});
+// The bytes of the next mouth shapes, or 0. With a place for them it copies and forgets them.
+EM_JS(int, engine_sound_spoken, (int id, unsigned* numbers, unsigned char* shapes), {
+  const { heard } = Module['engineSound'][id], part = heard[0];
+  if (!part) return 0;
+  const bytes = new Uint8Array(part['shapes']);
+  if (shapes) HEAPU8.set(bytes, shapes), heard.shift();
+  else HEAPU32[numbers >> 2] = part['sound'], HEAPU32[(numbers >> 2) + 1] = part['version'], HEAPU32[(numbers >> 2) + 2] = part['first'];
+  return bytes.length;
 });
 // Copies the next answer of the worker. 0: none. 1: samples. 2: a problem.
 EM_JS(int, engine_sound_loaded, (int id, void* numbers, char* text, int room), {
@@ -191,6 +203,14 @@ class Page final : public Backend {
             if (auto why = readFile(file.path, file.bytes); !why.empty())
                 file.bytes.clear(); // The worker says that it is empty.
         engine_sound_load(id, int(sound), int(version), file.bytes.data(), int(file.bytes.size()), file.whole);
+    }
+    void hear(std::uint32_t sound, std::uint32_t version) override { engine_sound_hear(id, int(sound), int(version)); }
+    void spoken(std::vector<Spoken>& out) override {
+        unsigned n[3]{};
+        while (const int bytes = engine_sound_spoken(id, n, nullptr)) {
+            out.push_back({n[0], n[1], n[2], std::vector<std::uint8_t>(std::size_t(bytes))});
+            engine_sound_spoken(id, n, out.back().shapes.data());
+        }
     }
     void send(std::vector<std::uint32_t>& words) override {
         if (engine_sound_send(id, words.data(), int(words.size())))
