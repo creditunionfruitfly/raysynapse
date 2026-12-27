@@ -143,6 +143,14 @@ export const TARGETS = Object.freeze({
     native: {make: "toy-town", exe: "out/toy-town/player/toy-town.exe"},
     web: {make: "toy-town-web", player: "out/toy-town-web/player", server: "site"},
   },
+  "first-words": {
+    title: "First Words",
+    summary: "A woman walks up a boardwalk at sunset, looks at you, smiles and says something",
+    aliases: ["words", "face", "speech"],
+    guide: "examples/first-words/README.md",
+    native: {make: "first-words", exe: "out/first-words/player/first-words.exe"},
+    web: {make: "first-words-web", player: "out/first-words-web/player", server: "site"},
+  },
   hills: {
     title: "Hills",
     summary: "The robot walks over generated hills with a painted path, ground layers and tracks it leaves",

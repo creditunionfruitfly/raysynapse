@@ -11,6 +11,7 @@ Notable changes to the RaySynapse developer preview are recorded here.
 - [Hair and straps that swing](docs/swinging-parts.md). Name the joint where a ponytail, an ear, a tail or a strap starts. It follows the body, takes wind and stays out of the body.
 - `.vrm` avatars keep their expressions, gaze and swinging parts. A model with a skin and shape keys keeps its joints without a clip, and `--animated` keeps any skeleton.
 - All of it is in TypeScript too: `hero.face`, `hero.swing` and `sounds.mouth(voice)`.
+- [First Words](examples/first-words/README.md), a small scene with all of the above. A woman walks up a boardwalk at sunset, looks at you, smiles and speaks. [Play it](https://raysynapse.com/first-words/).
 
 ### Changed
 
