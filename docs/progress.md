@@ -6,7 +6,7 @@
 
 27 December 2026 · [Open sky](open-sky.md) · [How it works](engineering/how-it-works.md) · Chromium WebGPU · MacBook Air M5
 
-**Outcome.** Eight steps, each measured against the state before it, together leave about a quarter of the time that rays through clouds took, with no difference that a person saw side by side. Clouds became richer meanwhile, so the first state and the last were not compared directly. `low` works out the clouds of each view as the other tiers do. When the weather changes, one whole picture goes over to the next, where tiles of old and new clouds used to stand side by side with straight cuts and jumps. A change costs more than the limit set for it before it could be measured, 1.5 ms at `medium` and 0.7 at `low`. **That limit is missed.**
+**Outcome.** Eight steps, each measured against the state before it, together leave about a quarter of the time that rays through clouds took. One of them, half of the rays, was judged blind in four films on a phone, and all four looked the same. The other seven were compared only in pictures, during the work on them. Clouds became richer meanwhile, so the first state and the last were not compared directly. `low` works out the clouds of each view as the other tiers do. When the weather changes, one whole picture goes over to the next, where tiles of old and new clouds used to stand side by side with straight cuts and jumps. A change costs more than the limit set for it before it could be measured, 1.5 ms at `medium` and 0.7 at `low`. **That limit is missed.**
 
 What each step saved in the rays at `medium`, 1920 × 1080, against the state before it. The machine was busy, so only the shares count.
 
