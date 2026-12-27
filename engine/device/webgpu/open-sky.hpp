@@ -5,6 +5,7 @@
 // docs/open-sky.md.
 
 #include "compute.hpp"
+#include "parts.hpp"
 #include "scene-pass.hpp"
 #include "sky-graph.hpp"
 #include "../hud.hpp"
@@ -15,14 +16,12 @@
 
 namespace engine::webgpu {
 
-class OpenSkyPass {
+class OpenSkyPass final : public OpenSkyPart {
   public:
-    using Load = ComputePrograms::Load;
-
     // `side`: texels along a tile of the atlas. `local`: the lower half of an atlas with a second one from
     // Quality::probeEnvironment, or empty. `backwards`: the scene has reversed depth.
     void create(const Device& device, const Load& load, const wgpu::BindGroupLayout& scene, std::initializer_list<unsigned> samples,
-                unsigned side, std::span<const std::uint16_t> local, bool backwards) {
+                unsigned side, std::span<const std::uint16_t> local, bool backwards) override {
         using namespace wgpu;
         gpu = device;
         work.tile = tile = side;
@@ -156,47 +155,44 @@ class OpenSkyPass {
         work.track = gpu::detail::SkyTrack(1 + unsigned(gpu::maxTargets));
         blank = true;
     }
-    [[nodiscard]] bool ready() const { return bool(runs.through); }
     // The atlas that surfaces read while the sky is on.
-    [[nodiscard]] const wgpu::TextureView& atlas() const { return shown; }
+    [[nodiscard]] const wgpu::TextureView& atlas() const override { return shown; }
     // The light of the sky for others, in elements of 16 bytes: four values for probes in the unit of the atlas, then
     // the light from everywhere in the unit of the scene, plain and for fog.
-    [[nodiscard]] const wgpu::Buffer& shares() const { return distant; }
-    static constexpr std::uint64_t EVERYWHERE = 64, FOG = 80;
+    [[nodiscard]] const wgpu::Buffer& shares() const override { return distant; }
     // The atlas holds light times this.
-    [[nodiscard]] float scale() const { return work.stored; }
-    [[nodiscard]] std::uint64_t memory() const { return bytes + graph.memory(); }
+    [[nodiscard]] float scale() const override { return work.stored; }
+    [[nodiscard]] std::uint64_t memory() const override { return bytes + graph.memory(); }
     // The light of a flash at this moment around the camera, from everywhere, for drops. Fog, smoke and haze have it in shares().
-    [[nodiscard]] glm::vec3 lightning() const { return work.lightning(); }
+    [[nodiscard]] glm::vec3 lightning() const override { return work.lightning(); }
     // A bolt may strike at any moment.
-    [[nodiscard]] bool mayFlash() const { return work.clouds.mayFlash; }
+    [[nodiscard]] bool mayFlash() const override { return work.clouds.mayFlash; }
     // The channel of a bolt below the cloud.
-    [[nodiscard]] gpu::detail::FlashHead strike() const { return flashHead(work.clouds.lightning); }
+    [[nodiscard]] gpu::detail::FlashHead strike() const override { return flashHead(work.clouds.lightning); }
     // The map of what the clouds leave of the sun, as fog.slang reads it, or nothing without clouds.
-    [[nodiscard]] wgpu::Buffer shadow() const { return work.clouds.on ? graph.buffer(gpu::detail::CLOUD_SHADOW) : wgpu::Buffer{}; }
+    [[nodiscard]] wgpu::Buffer shadow() const override { return work.clouds.on ? graph.buffer(gpu::detail::CLOUD_SHADOW) : wgpu::Buffer{}; }
     // This view has clouds of its own, which over() draws after its surfaces.
-    [[nodiscard]] bool marched() const { return work.clouds.marched; }
-    [[nodiscard]] float carried() const { return work.clouds.carried(); }
+    [[nodiscard]] bool marched() const override { return work.clouds.marched; }
+    [[nodiscard]] float carried() const override { return work.clouds.carried(); }
     // Clouds are in the picture, also those that the game took away a moment ago.
-    [[nodiscard]] bool cloudy() const { return work.clouds.on; }
+    [[nodiscard]] bool cloudy() const override { return work.clouds.on; }
     // Clouds are wanted, and what draws them is still on its way.
-    [[nodiscard]] bool waits() const { return work.clouds.coming || work.clouds.grows; }
-    [[nodiscard]] bool arrives(unsigned slot) const { return work.clouds.arrives(slot); }
-    [[nodiscard]] std::string fault() const { return waits() ? graph.fault() : std::string(); }
-    [[nodiscard]] unsigned age() const { return work.track.age(); }
-    void release(unsigned slot) {
+    [[nodiscard]] bool waits() const override { return work.clouds.coming || work.clouds.grows; }
+    [[nodiscard]] bool arrives(unsigned slot) const override { return work.clouds.arrives(slot); }
+    [[nodiscard]] std::string fault() const override { return waits() ? graph.fault() : std::string(); }
+    [[nodiscard]] unsigned age() const override { return work.track.age(); }
+    void release(unsigned slot) override {
         work.track.release(slot);
         work.clouds.release(slot);
     }
 
-    using Inputs = gpu::detail::SkyWork::Inputs;
     // What this frame of a view has to do. After it scale() is known, and encode() must follow.
-    void plan(unsigned slot, const render::OpenSky& sky, const render::Perspective& camera, Inputs in) {
+    void plan(unsigned slot, const render::OpenSky& sky, const render::Perspective& camera, Inputs in) override {
         in.ready = work.clouds.wants(sky) && graph.want([this](ComputePrograms& to, const Load& load) { covers(to, load); });
         work.plan(slot, sky, camera, in);
     }
     // First in the frame of a view: whatever else reads the light of the sky comes after it.
-    void encode(const wgpu::Queue& queue, const wgpu::CommandEncoder& encoder) {
+    void encode(const wgpu::Queue& queue, const wgpu::CommandEncoder& encoder) override {
         const auto& now = work.now;
         queue.WriteBuffer(frames, 0, &now.frame, sizeof(now.frame));
         const auto& shine = now.shine;
@@ -284,7 +280,7 @@ class OpenSkyPass {
         pass.End();
     }
     // The clear air of the view that begin() started, behind the froxels of `air`.
-    void farAir(const wgpu::Queue& queue, const wgpu::CommandEncoder& encoder, const wgpu::Buffer& air, const gpu::detail::AirTable& table) {
+    void farAir(const wgpu::Queue& queue, const wgpu::CommandEncoder& encoder, const wgpu::Buffer& air, const gpu::detail::AirTable& table) override {
         const auto frame = gpu::detail::airFarFrame(table);
         queue.WriteBuffer(parts, 0, &frame, sizeof(frame));
         auto pass = beginPass(encoder, wgpu::ComputePassDescriptor{.label = "Far air"});
@@ -296,7 +292,7 @@ class OpenSkyPass {
     }
     // After the opaque draws, with the scene's group set. Later draws bind their own maps again. `plain`: a view that
     // has no clouds of its own, such as the one in a mirror, shows those of the whole sky.
-    void draw(const wgpu::RenderPassEncoder& pass, unsigned samples, bool reversed, bool plain) {
+    void draw(const wgpu::RenderPassEncoder& pass, unsigned samples, bool reversed, bool plain) override {
         const auto& clouds = work.clouds;
         const bool own = clouds.on && clouds.own && !plain;
         pass.SetPipeline(paints[samples == 4]);
@@ -314,7 +310,7 @@ class OpenSkyPass {
     }
     // The clouds of this view, once its surfaces have written `depth`. `scene`: the group of the scene.
     void over(const wgpu::CommandEncoder& encoder, const wgpu::BindGroup& scene, const wgpu::TextureView& colour, const wgpu::TextureView& motion,
-              const wgpu::TextureView& depth, glm::uvec2 size, unsigned samples, bool reversed) {
+              const wgpu::TextureView& depth, glm::uvec2 size, unsigned samples, bool reversed) override {
         const auto& clouds = work.clouds;
         graph.give(gpu::detail::CLOUD_DEPTH, depth);
         graph.run(encoder, clouds.list.after, "Clouds");
