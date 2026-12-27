@@ -4,6 +4,7 @@
 #include "open-sky-high.hpp"
 #include "open-sky-optics.hpp"
 #include "open-sky-rain.hpp"
+#include "../render/weather-state.hpp"
 #include <cstdio>
 #include <fstream>
 #include <functional>
@@ -228,8 +229,18 @@ void rain() {
     for (double scale : {1., .125, 4., .5})
         expect(std::fmod(scale * gpu::rainRepeats, 256) == 0, "no jump where the drift wraps");
     expect(std::abs(b.streaks.x - a.streaks.x - .01f) < 3e-4f && std::abs(b.streaks.z - a.streaks.z - .001f) < 3e-4f, "small steps after years");
+    // Around the eye: as the air holds it, for half of what the drops scatter, less only where hardly anything falls.
+    r.humidity = 1, r.snow = 0;
+    f = gpu::rainFrame(r, 0, {});
+    for (const float rate : {5.f, 40.f})
+        expect(std::abs(gpu::rainNear(f, rate, .8f) / (1000 * weather::rainLoss(rate)) - 1) < .03f, "near rain hides as much as in the air");
+    expect(gpu::rainNear(f, 10, -.4f) == 0 && gpu::rainNear(f, 10, 0) < gpu::rainNear(f, 10, .2f), "none above the clouds");
+    r.humidity = .4f;
+    expect(gpu::rainNear(gpu::rainFrame(r, 0, {}), 10, .7f) == 0, "none where it has dried up");
+    r.snow = 1, r.humidity = 1;
+    expect(gpu::rainNear(gpu::rainFrame(r, 0, {}), 5, .8f) > 4 * gpu::rainNear(f, 5, .8f), "snow hides far more");
     r.any = false;
-    expect(gpu::rainFrame(r, 0, {}).streaks.w == 0, "off when nothing falls");
+    expect(gpu::rainFrame(r, 0, {}).streaks.w == 0 && gpu::rainNear(gpu::rainFrame(r, 0, {}), 10, .8f) == 0, "off when nothing falls");
 }
 
 // The table that ships is data. After a change of the formulas or of the colours of the sky write it anew with

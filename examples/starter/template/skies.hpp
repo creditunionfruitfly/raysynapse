@@ -1,5 +1,5 @@
 #pragma once
-// Fifteen skies with their weather, ready to use and yours to change. Turn the open sky on first (docs/open-sky.md in
+// Sixteen skies with their weather, ready to use and yours to change. Turn the open sky on first (docs/open-sky.md in
 // the RaySynapse repository), and Quality::weather for what falls near the camera (docs/rain-and-snow.md). Each frame:
 //   const auto now = skies::blend(skies::fairWeather(), skies::downpour(), t); // t from 0 to 1 over 20 s or more
 //   skies::show(now, fx, engine::render::SkyTier::medium, seconds);
@@ -169,6 +169,17 @@ inline State deepBlueNight() {
     s.darkest = -9.1f;
     return finished(s);
 }
+// A dark place far from any town, as a photographer shows it. For space, wonder and quiet endings.
+inline State brightGalaxy() {
+    State s;
+    s.sky.sun = toward(-40, 60), s.sky.moon = toward(-30, 240);
+    s.sky.starTurn = 4.9f, s.sky.stars = 10;
+    s.sky.look = {.nightLight = .6f, .galaxy = 3.6f, .starGlow = 2, .starColor = 1.4f, .galaxyContrast = 1.2f};
+    s.sky.air.visibility = 200000;
+    s.weather.temperature = 5;
+    s.darkest = -9.1f;
+    return finished(s);
+}
 // Stealth and ghosts, with enough light to play by.
 inline State moonlitClouds() {
     State s;
@@ -195,10 +206,10 @@ struct Named {
     const char* name;
     State (*make)();
 };
-inline constexpr std::array<Named, 15> all{{{"clear day", clearDay}, {"fair weather", fairWeather}, {"towers", towers}, {"broken evening", brokenEvening},
+inline constexpr std::array<Named, 16> all{{{"clear day", clearDay}, {"fair weather", fairWeather}, {"towers", towers}, {"broken evening", brokenEvening},
     {"overcast", overcast}, {"sun shower", sunShower}, {"downpour", downpour}, {"thunderstorm", thunderstorm}, {"snowfall", snowfall}, {"blizzard", blizzard},
     {"mist at dawn", [] { return mistAtDawn(); }}, {"dust", dust}, {"deep blue night", deepBlueNight}, {"moonlit clouds", moonlitClouds},
-    {"high clouds at sunset", highCloudsAtSunset}}};
+    {"high clouds at sunset", highCloudsAtSunset}, {"bright galaxy", brightGalaxy}}};
 
 // From any of them to any other. Rain waits for its clouds and stops before they are gone. For a change that the player
 // lives through, take 20 seconds or more and let the ground follow by itself:

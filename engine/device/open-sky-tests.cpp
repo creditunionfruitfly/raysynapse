@@ -273,6 +273,11 @@ void packing() {
     const auto night = gpu::detail::skyFrame(sky);
     near(night.stars[0].w * detail::sunLux / sky.sunlight, .25 * 2.54e-6, 1e-12, "a quarter of the lux of a star of magnitude 0");
     expect(gpu::detail::skyStarCount(night, SkyTier::high) > gpu::detail::skyStarCount(night, SkyTier::low), "more stars for a fast card");
+    for (const auto tier : {SkyTier::low, SkyTier::medium, SkyTier::high}) {
+        sky.tier = tier;
+        expect(gpu::detail::skyFrame(sky).optics.z == (tier == SkyTier::low ? 0 : 1), "the faintest stars above the low tier alone");
+    }
+    sky.tier = OpenSky{}.tier;
     near(f.haze.w, 1.2, 1e-6, "haze height in kilometres");
     near(f.ground.w, 6360, 1e-3, "radius in kilometres");
     near(f.ozone.w, 25, 1e-6, "ozone height in kilometres");
@@ -299,6 +304,24 @@ void packing() {
     auto v = f;
     sky.air.seaLevel = 500;
     gpu::detail::skyView(v, sky, view, nullptr, {640, 480}, {.25f, -.25f}, {0, 0}, .016f, 70000, 2);
+    // The faintest stars fade in a picture that is too wide for its pixels, by the pixel in its middle.
+    const auto faintest = [&](float fov, unsigned width, unsigned height, SkyTier tier) {
+        const float t = std::tan(glm::radians(fov) / 2);
+        gpu::detail::FogBasis eye = view;
+        eye.right = {t * float(width) / float(height), 0, 0}, eye.up = {0, t, 0};
+        sky.tier = tier;
+        auto one = gpu::detail::skyFrame(sky);
+        gpu::detail::skyView(one, sky, eye, nullptr, {width, height}, {0, 0}, {0, 0}, .016f, 1, 1);
+        sky.tier = OpenSky{}.tier;
+        return one.optics.z;
+    };
+    near(faintest(74, 1920, 1080, SkyTier::medium), 1, 1e-6, "all of them in a wide picture of full size");
+    const float some = faintest(74, 1280, 720, SkyTier::medium);
+    expect(some > .2f && some < .9f && faintest(100, 960, 540, SkyTier::high) == 0, "fewer in a small one and none in a tiny one");
+    expect(faintest(40, 1920, 1080, SkyTier::low) == 0, "none on the low tier");
+    view.orthographic = true; // Its size is one in metres, and all its pixels look the same way.
+    expect(faintest(40, 1920, 1080, SkyTier::high) == 0, "none in a parallel view, however small");
+    view.orthographic = false;
     near(v.eye.w, 1, 1e-6, "height above the sea");
     expect(v.previousEye.w == 0 && glm::vec3(v.previousForward) == view.forward, "a first frame has no history");
     near(v.clock.z, 70000 % 65536, 0, "the frame number wraps");
@@ -368,6 +391,67 @@ void slices() {
     }
 }
 
+void tiers() {
+    using enum engine::render::SkyTier;
+    gpu::detail::SkyTiers one;
+    expect(one.choose(0, medium, false) == medium && one.choose(1, low, false) == medium && one.choose(0, medium, false) == medium, "a target has the tier of the window");
+    expect(one.choose(1, off, false) == off && one.choose(0, medium, false) == medium, "or no sky");
+    expect(one.choose(1, high, false) == medium && one.choose(0, high, true) == medium, "a frame that has recorded a view keeps its tier");
+    expect(one.choose(1, high, false) == high && one.choose(0, high, true) == high, "and the next frame has the new one");
+    gpu::detail::SkyTiers first;
+    expect(first.choose(2, low, false) == low && first.choose(0, medium, true) == low, "a target may draw first");
+    expect(first.choose(2, low, false) == medium && first.choose(0, medium, true) == medium, "and follows the window from the next frame on");
+    unsigned views = 0;
+    while (first.choose(2, low, false) != low && views < 1000)
+        ++views;
+    expect(views > 30 && views < 100, "a target decides once no window draws any more");
+    expect(first.choose(3, high, false) == low && first.choose(2, low, false) == low && first.choose(3, high, false) == low, "and only one of them");
+}
+
+// Both devices make a picture again when its entry in the list changes. A window at medium and a small view beside it that
+// asks for low must change none. Without SkyTiers they do, so this counts what it is meant to count.
+void sharedPictures() {
+    using namespace gpu::detail;
+    using engine::render::SkyTier;
+    const auto changes = [](bool shared, bool batched, bool weather = false) {
+        OpenSky from;
+        from.clouds.cover = .5f, from.highClouds.cirrus = .4f;
+        auto to = from, sky = from;
+        to.clouds.cover = .9f;
+        engine::render::Perspective camera;
+        camera.eye = {0, 2, 0};
+        SkyWork work;
+        work.track = SkyTrack(2), work.clouds = CloudWork(2);
+        SkyTiers tiers;
+        std::vector<SkyItem> had;
+        int count = 0;
+        bool seen = true;
+        for (int frame = 0; frame < (weather ? 700 : 40); ++frame)
+            for (const unsigned slot : {1u, 0u}) {
+                const auto asked = slot ? SkyTier::low : SkyTier::medium;
+                const double time = sky.time + (slot ? 1 / 60. : 0);
+                sky = engine::render::blend(from, to, weather ? std::clamp((frame - 200) / 300.f, 0.f, 1.f) : 0.f);
+                sky.time = time;
+                sky.tier = shared ? tiers.choose(slot, asked, batched && slot == 0) : asked;
+                SkyWork::Inputs in{.size = slot ? glm::uvec2(320, 180) : glm::uvec2(960, 540), .cut = work.clouds.arrives(slot)}; // As the pipeline does.
+                in.ready = true;
+                work.plan(slot, sky, camera, in);
+                seen &= frame < 30 || work.clouds.on;
+                const auto& items = work.clouds.items;
+                for (std::size_t i = 0; frame >= 30 && i < items.size(); ++i)
+                    count += !had[i].same(items[i]);
+                had = items;
+            }
+        expect(seen, "both views have clouds");
+        return count;
+    };
+    expect(changes(true, false) == 0 && changes(true, true) == 0, "ten frames with a second view of another tier make no picture again");
+    expect(changes(false, false) >= 20, "which each view of its own tier would do");
+    // The next clouds have 7 pictures. The mix has 9 for both views, which are given back in the end.
+    const int changed = changes(true, false, true);
+    expect(changed == 7 + 9 + 9, "a change of weather makes each of its pictures once: " + std::to_string(changed));
+}
+
 void track() {
     gpu::detail::SkyTrack track(4);
     OpenSky sky;
@@ -426,11 +510,28 @@ void track() {
     sky.sun = {1, -.3f, 0};
     for (int i = 0; i < 80; ++i) {
         const auto s = step(0);
-        expect(s.strips <= 1 && s.strip + s.strips <= gpu::detail::skyGalaxyStrips, "one strip in a frame");
+        expect(s.strips <= 1 && (s.strip + s.strips) * gpu::detail::skyGalaxyStrip <= s.galaxy.y, "one strip in a frame");
         strips += s.strips;
     }
-    expect(strips == gpu::detail::skyGalaxyStrips, "all of the milky way");
-    expect(gpu::detail::SkyTrack(1).step(0, sky, camera, {64, 64}, {0, 0}, 1, false).strips == gpu::detail::skyGalaxyStrips, "at once in a first frame");
+    const auto rows = [](SkyTier tier) { return gpu::detail::skyGalaxySize(tier).y / gpu::detail::skyGalaxyStrip; };
+    expect(strips == rows(sky.tier), "all of the milky way");
+    expect(gpu::detail::SkyTrack(1).step(0, sky, camera, {64, 64}, {0, 0}, 1, false).strips == rows(sky.tier), "at once in a first frame");
+    const auto before = sky.tier;
+    for (const auto tier : {SkyTier::low, SkyTier::medium, SkyTier::high}) {
+        const auto size = gpu::detail::skyGalaxySize(tier);
+        expect(size.x % 8 == 0 && size.y % gpu::detail::skyGalaxyStrip == 0, "whole strips");
+        if (size == gpu::detail::skyGalaxySize(sky.tier))
+            continue;
+        sky.tier = tier;
+        strips = 0;
+        for (int i = 0; i < 40; ++i) {
+            const auto s = step(0);
+            expect(s.galaxy == size, "a picture of the size for this quality");
+            strips += s.strips;
+        }
+        expect(strips == rows(tier), "and drawn again when that changes");
+    }
+    sky.tier = before;
     sky.sun = {.45f, .8f, .4f};
     gpu::detail::SkyTrack alone(4);
     unsigned drove = 0;
@@ -546,7 +647,7 @@ void cloudMaps() {
                 read(p.uses[1].id, shape);
                 const std::uint32_t set = p.uses[3].id - CLOUD_NEAR;
                 if (seen++ == 0) {
-                    const float now = work.clouds.over.spot.z;
+                    const float now = work.clouds.over.spot.w;
                     if (!in.cut) // It goes over evenly, and a set that comes after another one is that which was seen.
                         odd += set == at ? std::abs(now - share) > float(beat) / 3 + 1e-4f : share < 1 - float(beat) / 3 - 1e-4f;
                     share = now, density = shape.matter.x, at = set;
@@ -864,7 +965,7 @@ void cloudPace() {
                     std::memcpy(&shape, work.clouds.list.constants.data() + p.uses[1].id, sizeof(shape));
                     density.push_back(shape.matter.x / 120 - 1);
                 }
-            return density.empty() ? -1 : glm::mix(density.front(), density.back(), work.clouds.over.spot.z);
+            return density.empty() ? -1 : glm::mix(density.front(), density.back(), work.clouds.over.spot.w);
         };
         const auto rest = [&](float share, float seconds) {
             float last = 0;
@@ -1334,7 +1435,11 @@ void look() {
         Field{"airReach", [](SkyLook& l) -> float& { return l.airReach; }, .05f, 20}, Field{"cloudColor", [](SkyLook& l) -> float& { return l.cloudColor.y; }, 0, 8},
         Field{"cloudShade", [](SkyLook& l) -> float& { return l.cloudShade.z; }, 0, 8}, Field{"cloudContrast", [](SkyLook& l) -> float& { return l.cloudContrast; }, 0, 4},
         Field{"silver", [](SkyLook& l) -> float& { return l.silver; }, 0, 10}, Field{"halo", [](SkyLook& l) -> float& { return l.halo; }, 0, 10},
-        Field{"rainbow", [](SkyLook& l) -> float& { return l.rainbow; }, 0, 10}};
+        Field{"rainbow", [](SkyLook& l) -> float& { return l.rainbow; }, 0, 10}, Field{"faintStars", [](SkyLook& l) -> float& { return l.faintStars; }, 0, 10},
+        Field{"starSize", [](SkyLook& l) -> float& { return l.starSize; }, .5f, 4}, Field{"starGlow", [](SkyLook& l) -> float& { return l.starGlow; }, 0, 10},
+        Field{"starColor", [](SkyLook& l) -> float& { return l.starColor; }, 0, 3}, Field{"galaxyColor", [](SkyLook& l) -> float& { return l.galaxyColor.y; }, 0, 8},
+        Field{"galaxyContrast", [](SkyLook& l) -> float& { return l.galaxyContrast; }, 0, 3}, Field{"nebulae", [](SkyLook& l) -> float& { return l.nebulae; }, 0, 10},
+        Field{"aureole", [](SkyLook& l) -> float& { return l.aureole; }, 0, 10}, Field{"sunEdge", [](SkyLook& l) -> float& { return l.sunEdge; }, 0, 4}};
     const auto refused = [](const OpenSky& s) -> std::string {
         try {
             validateOpenSky(s);
@@ -1365,7 +1470,7 @@ void look() {
             expect(c.sky == detail::skyPlain && c.own == detail::skyPlain, "a neutral look changes no bit of the colours");
             const auto f = skyFrame(at(height), h);
             expect(f.own[0].w == 0 && f.airTint == glm::vec4(0, 0, 0, 1) && f.glow == glm::vec4(0, 1, 0, 0) && f.cloudColor == glm::vec4(1) &&
-                       f.cloudShade == glm::vec4(1) && f.optics == glm::vec4(1, 1, 0, 0),
+                       f.cloudShade == glm::vec4(1) && f.optics == glm::vec4(1, 1, 0, 0) && f.starLook == glm::vec4(1) && f.galaxyLook == glm::vec4(1) && f.nightLook == glm::vec4(1, 1, 1, 0),
                    "nor of the constants");
         }
     // The night comes with the end of dusk, and never where the sun still shines.
@@ -1444,7 +1549,7 @@ void look() {
         auto& v = f.value(s.look);
         v = v == 0 ? .5f : 1.5f * v;
         const std::string name = f.name;
-        const bool gathered = name != "galaxy" && !name.starts_with("air") && !name.starts_with("cloud") && name != "silver" && name != "halo" && name != "rainbow" && name != "dusk";
+        const bool gathered = name != "sunEdge" && !name.starts_with("air") && !name.starts_with("cloud") && name != "silver" && name != "halo" && name != "rainbow" && name != "dusk";
         expect(skyKey(s, 0).same(skyKey(at(-30), 0)) != gathered, "the light of the sky follows " + name);
     }
 }
@@ -1456,7 +1561,7 @@ void blending() {
     a.air.visibility = 100000, a.clouds.cover = .3f, a.clouds.rain = 0;
     b.tier = SkyTier::low, b.starTurn = float(2 * detail::skyPi - .1), b.moonlight = 100, b.air.visibility = 1000, b.air.hazeTop = 300;
     b.clouds.cover = 1, b.clouds.heaps = 0, b.clouds.rain = 16, b.clouds.height = 500, b.highClouds.cirrus = .5f;
-    b.look.nightVision = 1, b.look.airReach = 4, b.look.nightLight = 16;
+    b.look.nightVision = 1, b.look.airReach = 4, b.look.nightLight = 16, b.look.starSize = 3, b.look.galaxyColor = {3, 1, 0}, b.shootingStars = 100;
     expect(blend(a, b, 0) == a, "a share of 0 is the first one");
     OpenSky end = b;
     end.tier = a.tier, end.time = a.time, end.driftX = a.driftX, end.driftZ = a.driftZ;
@@ -1468,9 +1573,10 @@ void blending() {
     near(half.moonlight, 10, 1e-4, "faint light by ratio");
     near(half.look.nightLight, 4, 1e-4, "the glow too");
     near(half.look.airReach, 1.6, 1e-5, "reach by the air that counts");
+    expect(half.look.starSize == 2 && half.look.galaxyColor == glm::vec3(2, 1, .5f) && half.shootingStars == 50, "stars and milky way go along");
     // A new field needs a line in sky-blend.hpp, or it jumps. Then write its new size here.
-    expect(sizeof(OpenSky) == 1232 && sizeof(SkyAir) == 80 && sizeof(SkyClouds) == 232 && sizeof(SkyStorm) == 40 && sizeof(SkyHighClouds) == 168 &&
-           sizeof(SkyLook) == 96 && sizeof(LightningLook) == 72, "blend knows every field of a sky");
+    expect(sizeof(OpenSky) == 1288 && sizeof(SkyAir) == 80 && sizeof(SkyClouds) == 232 && sizeof(SkyStorm) == 40 && sizeof(SkyHighClouds) == 168 &&
+           sizeof(SkyLook) == 140 && sizeof(LightningLook) == 72, "blend knows every field of a sky");
     auto wild = a, still = a;
     wild.lightning = {.color = {3, 1, 1}, .strength = 3, .bolts = .75f, .width = 4, .duration = 2, .flicker = true}, still.lightning.flicker = false;
     const auto flash = blend(still, wild, .5f).lightning;
@@ -1553,6 +1659,8 @@ int main() {
     air();
     packing();
     slices();
+    tiers();
+    sharedPictures();
     track();
     bindings();
     cloudMaps();

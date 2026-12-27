@@ -1366,9 +1366,9 @@ void Pipeline::checkShaders(const render::Scene& scene) const {
     detail::checkShaders(scene, shaderCount);
 }
 
-Lighting Pipeline::skyLighting(const Lighting& given, const Effects& effects, glm::vec3 eye, unsigned target) {
-    activeSky.asked = activeSky.tier = effects.openSky.tier;
-    activeSky.reason.clear();
+Lighting Pipeline::skyLighting(const Lighting& given, const Effects& effects, glm::vec3 eye, unsigned target, render::SkyTier asked) {
+    activeSky.asked = asked, activeSky.tier = effects.openSky.tier;
+    activeSky.reason = asked == activeSky.tier ? "" : "The sky has one tier for all views of a frame, that of the window";
     if (!effects.openSky.enabled()) {
         activeSky.light = {};
         return given;

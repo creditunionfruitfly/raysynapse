@@ -59,20 +59,27 @@ CloudResult psCloudsWhole(SkyVarying i) {
 #else
 #include "open-sky-cloud-rays.slang"
 // The clouds between the eye and something `far` kilometres away along the ray: light, and what is left behind them.
-float4 cloudsOver(Texture2D<uint2> clouds,Texture2D<float4> places,float2 uv,float far) {
+// falls: extinction per kilometre of the rain around the eye.
+float4 cloudsOver(Texture2D<uint2> clouds,Texture2D<float4> places,float2 uv,float far,float falls) {
     float ends; float4 c=cloudMix(clouds,uv,over.rays.xy,over.rays.zw,far>RAY_LAND && far<1e5 ? 1. : 0.,ends), p=places.SampleLevel(smooth,uv+over.spot.xy,0);
-    c.rgb+=p.z*over.flash.rgb;
-    if(far>=1e5 || c.a>=1.) return c;
+    if(far>=1e5 || c.a>=1.) return float4(c.rgb+p.z*over.flash.rgb,c.a);
     // Thinned evenly from the first cloud on, so that the mean place is right.
     // A ray that ended at the land knows it already.
-    float share=lerp(saturate(1.02-1.02*exp(-max(0.,far-p.y)/max(.01,p.x-p.y))),1.,ends);
-    return float4(c.rgb*share,lerp(1.,c.a,share));
+    float thin=saturate(1.02-1.02*exp(-max(0.,far-p.y)/max(.01,p.x-p.y))), share=lerp(thin,1.,ends);
+    float3 flash=p.z*over.flash.rgb*share;
+    // Before what stands near, rays go on into the clouds or end a little behind it, half of what they found on each side of
+    // their mean place. Neither tells what the rain in between hides. That is even so close to the eye, so it is known.
+    if(far<RAY_LAND && falls>0.) {
+        float own=1.-exp(-falls*far);
+        share=max(lerp(thin,saturate(.5*(far-p.y)/max(.01,p.x-p.y)),ends),own/max(own,1.-c.a));
+    }
+    return float4(c.rgb*share+flash,lerp(1.,c.a,share));
 }
 float4 cloudsOver(float2 uv,float far) {
-    float4 c=cloudsOver(clouds,places,uv,far);
-    [branch] if(over.spot.z>0.) {
-        float4 next=cloudsOver(cloudsNext,placesNext,uv,far); float open=skyBehind();
-        c=lerp(c,next,evenShare(c.g+c.a*open,next.g+next.a*open,over.spot.z));
+    float4 c=cloudsOver(clouds,places,uv,far,over.spot.z);
+    [branch] if(over.spot.w>0.) {
+        float4 next=cloudsOver(cloudsNext,placesNext,uv,far,over.moved.z); float open=skyBehind();
+        c=lerp(c,next,evenShare(c.g+c.a*open,next.g+next.a*open,over.spot.w));
     }
     return c;
 }
@@ -89,7 +96,7 @@ CloudResult psCloudsPlane(SkyVarying i) {
     float2 uv=(i.position.xy-sky.jitter.xy)*sky.screen.zw;
     float4 c=cloudsOver(uv,1e6);
     float place=1e4;
-    [branch] if(c.a<.98) { uv+=over.spot.xy; place=over.spot.z>.5 ? placesNext.SampleLevel(smooth,uv,0).x : places.SampleLevel(smooth,uv,0).x; }
+    [branch] if(c.a<.98) { uv+=over.spot.xy; place=over.spot.w>.5 ? placesNext.SampleLevel(smooth,uv,0).x : places.SampleLevel(smooth,uv,0).x; }
     CloudResult o;
     o.hdr=cloudsBehindFog(c,i.position.xy,3.4e38);
     float3 d=normalize(i.direction);

@@ -44,11 +44,13 @@ static_assert(sizeof(HighWork) == 48);
 struct CloudOver {
     glm::vec4 depth{0}; // As CloudLamp::depth.
     glm::vec4 whole{0}; // xy: exposure of this view over that of the two pictures of the whole sky. z: share of the second.
-    glm::vec4 moved{0}; // Kilometres that the clouds have moved since the last frame, x and z.
+    glm::vec4 moved{0}; // Kilometres that the clouds have moved since the last frame, x and z. z: as spot.z, for the second picture.
     glm::vec4 flash{0}; // Light of lightning now, exposed.
     glm::vec4 used{0};  // Texels that belong to this view: of the high clouds, of the shafts of light.
     glm::vec4 rays{0};  // Places that keep a ray, across and down, and how many pixels one spans.
-    glm::vec4 spot{0};  // From a point of the view to where the rays of this frame hold their distances. z: share of the second picture.
+    // xy: from a point of the view to where the rays of this frame hold their distances. z: extinction per kilometre of what falls around the
+    // eye. w: how far the picture has gone over to the second one.
+    glm::vec4 spot{0};
 };
 static_assert(sizeof(CloudOver) == 112);
 
@@ -333,10 +335,11 @@ class CloudWork {
         place(s, frame, in, view.drifted ? view.drift : drift);
         // Not before the maps are made: they hold how dense the clouds are in the end.
         const float dense = cloudGrown(low.grown, 10);
-        const auto add = [&](CloudFrame f) {
+        const auto grown = [&](CloudFrame f) {
             f.matter.x *= dense, f.rain.x *= dense * (1 - held), f.rain.y *= dense;
-            return list.add(f);
+            return f;
         };
+        const auto add = [&](const CloudFrame& f) { return list.add(grown(f)); };
         Shared with{list.add(frame), add(cloud), list.add(lamp), highs ? list.add(thin(s, frame)) : 0u, lows, highs};
         // Each weather is lit as if it was alone, so rays through it stay right while the picture goes over.
         for (std::uint32_t set = 0; set < 2 && lows; ++set) {
@@ -388,6 +391,11 @@ class CloudWork {
         }
         if (lows)
             march(slot, s, with, in, in.cut || began != low.begun);
+        for (std::uint32_t second = 0; second < 2 && marched && (second == 0 || low.share > 0); ++second) { // Each picture has rain of its own.
+            const std::uint32_t set = second == 0 ? low.at : 1 - low.at;
+            const auto f = grown(low.change > LIT ? shape(set, s, drift) : cloud);
+            (second == 0 ? over.spot.z : over.moved.z) = fallsHere(falling(low.maps[set].clouds, s, 1 - held), f, glm::vec3(frame.eye) / 1000.f, frame.eye.w);
+        }
         for (std::size_t i = 0; i < s.clouds.storms.size() && marched && bolts.empty() && flash.color != glm::vec4(0); ++i)
             bolts = boltPieces(render::skyStorm(s, i), s.time, glm::dvec3(frame.eye));
     }
@@ -767,6 +775,22 @@ class CloudWork {
         r.snow = c.snow, r.speed = glm::mix(rainSpeed(rate), 1.2f, c.snow);
         r.any = rate > 0;
         return rainFrame(r, s.time, {s.driftX, s.driftZ});
+    }
+    // What of that falls around the eye, as rainTrace() finds it: extinction per kilometre. The rays read the rain of a cloud
+    // from a map with texels of half a kilometre and more, so this mixes the same four places.
+    static float fallsHere(const RainFrame& rain, const CloudFrame& cloud, glm::vec3 eye, float height) {
+        if (rain.streaks.w <= 0)
+            return 0;
+        const render::detail::CloudReader read{cloud};
+        const glm::vec2 air = glm::vec2(eye.x, eye.z) + glm::vec2(cloud.place);
+        const float fallen = read.at(air).base / 1000 - height, texel = cloud.highPlace.z / cloud.highPlace.w;
+        const glm::vec2 from = (air - glm::vec2(rain.lean) * (fallen * std::abs(fallen)) + glm::vec2(cloud.highPlace)) / texel - .5f, cell = glm::floor(from);
+        float rate = 0;
+        for (int i = 0; i < 4; ++i) {
+            const glm::vec2 at(float(i & 1), float(i >> 1)), share = glm::mix(1.f - (from - cell), from - cell, at);
+            rate += share.x * share.y * read.at((cell + at + .5f) * texel - glm::vec2(cloud.highPlace)).rain;
+        }
+        return rainNear(rain, rate, fallen);
     }
     // What the light in clouds and the pictures of the whole sky are made for.
     struct Seen {
@@ -1214,7 +1238,7 @@ class CloudWork {
                 picture[k] = base + free, distances[k] = spots;
         }
         over.rays = {kept, glm::vec2(in.size) / glm::vec2(kept)};
-        over.spot = {(.5f - glm::vec2(l.trace.z, l.trace.w)) / glm::vec2(traces), low.share, 0};
+        over.spot = {(.5f - glm::vec2(l.trace.z, l.trace.w)) / glm::vec2(traces), 0, low.share};
         marched = true;
         ++view.frames;
     }

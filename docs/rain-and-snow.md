@@ -4,6 +4,10 @@ Rain, snow, fog and dust around the camera, wet streets with puddles, and snow t
 
 ## Turn it on
 
+![Rain falls on a street in the blue hour. Streaks light up below the lamps and before dark houses, and the wet road mirrors the windows](rain-blue-hour.webp)
+
+*Browser player of the [weather check](../examples/kit-check/weather.cpp) at 1920 × 1080, 10 mm of rain an hour, sky and reflections at medium. The sun stands 2.8 degrees below the horizon, where the sky gives about half as much light as the lamps.*
+
 **Weather is off** because rain needs a sky, a sun and a clock that fit it. Add `engine_stage_weather(game)` to CMakeLists.txt. In `raster.hpp` include `engine/render/weather-sky.hpp` and add `q.weather = true;` after `q.shaders = looks::shaders;` in `prepared`. In `effects` add `fx.weather.precipitation = 10;`, `fx.groundWater.wetness = 1;` and `fx.openSky = engine::render::weatherSky(fx.openSky, fx.weather, fx.groundWater);` before `return fx;`. The last one closes the clouds of an [open sky](open-sky.md) over the rain. Set `fx.weather.seconds` to your game time each frame, or the drops hang still. Take the two numbers away for a dry day.
 
 ### Use your own loop

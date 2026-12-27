@@ -37,4 +37,13 @@ struct RainFall {
     f.streaks = {wrap(drift.x / 1000), wrap(drift.y / 1000), wrap(seconds * speed / 1000), r.any ? 1.f : 0.f};
     return f;
 }
+// What rainAt() in open-sky-rain.slang gives close to the eye, which sees no veins there: extinction per kilometre. rate:
+// millimetres an hour below the cloud that it comes from. fallen: kilometres from the base of that cloud down to the eye.
+[[nodiscard]] inline float rainNear(const RainFrame& f, float rate, float fallen) {
+    if (f.streaks.w <= 0 || rate <= 0)
+        return 0;
+    const auto ease = [](float a, float b, float x) { return glm::smoothstep(a, b, x); };
+    rate *= rate / (rate + .2f) * ease(0, .55f, 1 - std::max(0.f, fallen) * f.lean.z);
+    return glm::mix(.183f * std::pow(rate, .63f), .95f * std::pow(rate, .78f), f.lean.w) * ease(-.3f, .1f, fallen);
+}
 } // namespace engine::gpu::detail

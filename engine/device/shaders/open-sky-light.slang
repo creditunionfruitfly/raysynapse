@@ -46,17 +46,32 @@ float3 faceRay(uint face,float2 uv) {
 [[vk::binding(6,0)]] ConstantBuffer<SkyLightStep> work : register(b1);
 [[vk::binding(7,0)]] Texture2D<float4> clouds : register(t3); // The whole sky with clouds, see skyFold.
 [[vk::binding(9,0)]] Texture2D<float4> before : register(t4); // The picture before that one. Mirrors show the same mix.
+[[vk::binding(10,0)]] Texture2D<float4> galaxy : register(t5);
 [[vk::binding(8,0)]] [format("rgba16f")] WTexture2DArray<float4> wholeOut : register(u0);
+// Mirrors and calm water show the brightest stars too, as wide spots that do not twinkle.
+groupshared float3 starWay[64], starLight[64];
 // Without the discs of sun and moon, whose light has its own path to every surface. Below the horizon the tables show
 // the ground of OpenSky::air in the light of sun, moon and sky, so what faces down gets light from there.
 [numthreads(8,8,1)]
-void csWhole(uint3 id:SV_DispatchThreadID) {
+void csWhole(uint3 id:SV_DispatchThreadID,uint own:SV_GroupIndex) {
     uint width, height, faces;
     wholeOut.GetDimensions(width,height,faces);
-    if(id.x>=width || id.y>=height || id.z>=6u) return;
     float h=max(sky.eye.w,.0005);
+    bool night=sky.stars[0].w>0.;
+    [branch] if(night) {
+        Star s=starPlace(own);
+        starWay[own]=s.direction; starLight[own]=starShine(s,through,galaxy,smooth,h,0.);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if(id.x>=width || id.y>=height || id.z>=6u) return;
     float3 d=normalize(faceRay(id.z,(float2(id.xy)+.5)/float2(width,height)));
     float3 light=skyLight(view,haze,around,d,h)+nightAir(through,smooth,d,h)*sky.clock.w;
+    [branch] if(night && d.y>skyHorizon(h)) {
+        const float tight=5000.; // One over the square of their width in radians, which is about that of a texel.
+        float band; float3 far=milkyWay(galaxy,smooth,nightClear(through,smooth,d,h),starMap(d),band);
+        [loop] for(uint i=0u;i<64u;++i) far+=starLight[i]*(tight/(2.*SKY_PI)*exp(tight*min(0.,dot(starWay[i],d)-1.)));
+        light+=far*sky.clock.w;
+    }
     light=skyColour(light);
     [branch] if(work.tile.w>0.) {
         float4 a=before.SampleLevel(smooth,skyFold(d),0), b=clouds.SampleLevel(smooth,skyFold(d),0);

@@ -59,7 +59,7 @@ struct Settings {
 
 // What the pipeline is built with. Everything else changes from frame to frame.
 constexpr std::array reserved{"width", "height", "samples", "reversed", "scale", "fog", "volumes", "ao", "contact", "probes", "mirrors", "planes",
-                              "lobes", "cutouts", "joint", "motion", "patches", "cascades", "output", "baked", "nosky", "plain", "rare", "alternate", "pages", "targets", "outlines", "yard", "panes", "rooms", "cloth", "seeing", "mountains", "wires", "weather", "card", "rays"};
+                              "lobes", "cutouts", "joint", "motion", "patches", "cascades", "output", "baked", "nosky", "plain", "rare", "alternate", "pages", "targets", "outlines", "yard", "panes", "rooms", "cloth", "seeing", "mountains", "wires", "weather", "card", "rays", "second"};
 
 struct Check {
     fs::path shaders;
@@ -231,6 +231,8 @@ struct Check {
         pipeline = std::make_unique<gpu::Pipeline>(scene, gpu::Config{.width = width, .height = height, .shaderDirectory = shaders, .canvas = "#view", .debug = debug, .debugShaders = trace, .softwareAdapter = software, .repeatable = true}, q);
         if (s("alternate"))
             (void)pipeline->selectRaster(*q.alternateRaster);
+        if (s("second")) // A second view from above, with its own tier. It shows nowhere.
+            pipeline->setTargets(std::array{gpu::RenderTarget{320, 180}});
         if (s("patches")) {
             const std::array patches{gpu::IndirectSurface{{-8.9f, 1.5f, -2}, {0, 0, 3}, {0, 1.5f, 0}, glm::vec3(.8f)},
                                      gpu::IndirectSurface{{-6, 0, -2}, {3, 0, 0}, {0, 0, -3}, glm::vec3(.18f)}};
@@ -344,6 +346,14 @@ struct Check {
                 if (s("dry")) // No puddles or snow on the grey card.
                     e.groundWater = {};
             }
+            // The look of stars, milky way and sun, also over a sky of the starter.
+            auto& night = e.openSky.look;
+            const auto over = [&](const char* name, float& value) { value = now(name, value); };
+            over("stars-turn", e.openSky.starTurn), over("stars-light", e.openSky.stars), over("shooting", e.openSky.shootingStars);
+            over("galaxy-light", night.galaxy), over("night-glow", night.nightLight), over("faint-stars", night.faintStars), over("star-size", night.starSize);
+            over("star-glow", night.starGlow), over("star-color", night.starColor), over("galaxy-contrast", night.galaxyContrast), over("nebulae", night.nebulae);
+            over("galaxy-red", night.galaxyColor.x), over("galaxy-green", night.galaxyColor.y), over("galaxy-blue", night.galaxyColor.z);
+            over("haze-size", e.openSky.air.hazeSize), over("aureole", night.aureole), over("sun-edge", night.sunEdge), over("eyes", night.nightVision);
         }
 #endif
         if (s("fog"))
@@ -390,6 +400,16 @@ struct Check {
             v.id = 1;
             pipeline->setVolumes({&v, 1}, 1 / 60.);
         }
+#ifdef KIT_CHECK_OPEN_SKY
+        if (s("second")) {
+            auto above = view;
+            above.camera = {{0, 30, 60}, glm::normalize(glm::vec3(0, -.3f, -1)), .9f, 16 / 9.f, .1f, 1e5f};
+            above.width = 320, above.height = 180;
+            auto own = e;
+            own.openSky.tier = render::SkyTier(int(s("second")));
+            pipeline->renderTo(0, above, l, own);
+        }
+#endif
         pipeline->draw(view, l, e);
 #ifdef KIT_CHECK_OPEN_SKY
         const auto& state = pipeline->openSkyState();

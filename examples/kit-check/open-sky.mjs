@@ -121,8 +121,15 @@ const beside = (seams) => ({ width, data }) => seams.flatMap(([what, seam, top, 
   });
   return Math.abs(right / left - 1) < .02 ? [] : [`what blends ${what} has ${(right / left).toFixed(3)} of the brightness of what is solid (${left.toFixed(1)})`];
 });
+// The plate fills the picture. Dry it shows a brightness of 89, half wet 74 and wet 61.
+const wetPlate = (picture) => {
+  let sum = 0;
+  for (let y = 90; y < 180; ++y) for (let x = 180; x < 300; ++x) sum += luma(picture.data.subarray(4 * (y * picture.width + x)));
+  const now = sum / 90 / 120;
+  return [...beside([['in the rain', 240, 90, 180]])(picture), ...now > 50 && now < 68 ? [] : [`the plate has a brightness of ${now.toFixed(1)}, not that of a wet one (50 to 68)`]];
+};
 const wrong = {
-  panes: beside([['at 400 m', 146, 102, 122], ['at 1500 m', 240, 102, 122], ['at 5000 m', 334, 102, 122]]), 'wet-panes': beside([['in the rain', 240, 90, 180]]),
+  panes: beside([['at 400 m', 146, 102, 122], ['at 1500 m', 240, 102, 122], ['at 5000 m', 334, 102, 122]]), 'wet-panes': wetPlate,
   bounce: even, grid: even, patches: even,
   turning: (picture) => { const { dots, share } = marks(picture); return [dots > 9 && `${dots} dots`, !(share > .5) && `the pattern that hides steps is not in it (${share.toFixed(2)})`].filter(Boolean); },
 };
@@ -225,7 +232,7 @@ async function onWindows(players, out, ...names) {
     try {
       const drawn = PNG.sync.read(readFileSync(join(folder, `${name}.png`))), picture = lookAt(drawn);
       found.push(...wrong[shot]?.(drawn) ?? []);
-      if ((picture.colours < 1000 && wrong[shot] !== even) || picture.brightness < 3 || picture.brightness > 95) found.push(`it has ${picture.colours} colours and a brightness of ${picture.brightness}%`);
+      if ((picture.colours < 1000 && ![even, wetPlate].includes(wrong[shot])) || picture.brightness < 3 || picture.brightness > 95) found.push(`it has ${picture.colours} colours and a brightness of ${picture.brightness}%`);
     } catch { found.push('it was not drawn'); }
     console.log(`${found.length ? 'FAILED' : 'ok'}  sky on Windows, ${name}, ${Math.round((Date.now() - began) / 1000)} s`);
     for (const line of new Set(found)) console.log(`  ${line.slice(0, 1500)}`);

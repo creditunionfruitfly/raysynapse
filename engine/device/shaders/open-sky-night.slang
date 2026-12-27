@@ -51,7 +51,7 @@ float3 sunDisc(Texture2D<float4> through,SamplerState smooth,float3 d,float h,fl
     float cover=discCover(at.z,radius,pixel);
     if(cover<=0.) return 0;
     // Its edge is darker than its middle, and redder.
-    static const float3 fall=float3(.456,.518,.626);
+    float3 fall=float3(.456,.518,.626)*sky.nightLook.z;
     float3 limb=pow(max(.02,1.-min(1.,at.z*at.z)),.5*fall)*(1.+.5*fall);
     return sky.sunLight.rgb*sky.sunLight.w/(SKY_PI*radius*radius)*limb*cover*aboveGround(d,h,pixel)
         *skyThrough(through,smooth,h,max(d.y,skyHorizon(h)+1e-4));
@@ -166,12 +166,17 @@ float3 nightClear(Texture2D<float4> through,SamplerState smooth,float3 d,float h
 }
 float3 nightAir(float3 clear,float3 d,float h) {
     if(sky.stars[1].w<=0.) return 0;
-    float path=(shellLength(h,d.y,100.)-shellLength(h,d.y,85.))/15.;
+    float path;
+    [branch] if(h<60.) { // From below the layer counts as thin.
+        float at=(sky.ground.w+h)/(sky.ground.w+92.5);
+        path=skyGround(h,d.y)>0. ? 0. : 1./sqrt(max(1e-4,1.-at*at*(1.-d.y*d.y)));
+    } else path=(shellLength(h,d.y,100.)-shellLength(h,d.y,85.))/15.;
     // What the air takes out of the way it also adds from everywhere, and most of the blue. So not all is lost near the
     // horizon, and the glow keeps its colour.
     float3 left=skyGround(h,d.y)>0. ? float3(h>85. ? 1. : 0.) : .25+.75*sqrt(lerp(clear,clear.ggg,.75));
     float faint=d.y<skyHorizon(h) && h<85. ? .15 : 0.;
-    float3 light=sky.stars[1].w*float3(.9,1.,.92)*(path*left+faint);
+    // To the eye it is grey, and a little greener low down, where the way through the layer is long.
+    float3 light=sky.stars[1].w*lerp(float3(.95,1.,1.06),float3(.98,1.,.84),smoothstep(2.4,5.,path))*(path*left+faint);
     return sky.glow.x!=0. ? light*skyBand(h,d) : light; // A neutral look changes no bit.
 }
 float3 nightAir(Texture2D<float4> through,SamplerState smooth,float3 d,float h) {
@@ -184,47 +189,58 @@ static const float3 GALAXY[3]={float3(-.0548756,-.8734371,-.4838350),float3(.494
 float3 starMap(float3 d) { return float3(dot(sky.stars[0].xyz,d),dot(sky.stars[1].xyz,d),dot(sky.stars[2].xyz,d)); }
 float3 fromStarMap(float3 m) { return sky.stars[0].xyz*m.x+sky.stars[1].xyz*m.y+sky.stars[2].xyz*m.z; }
 
-// The milky way as a picture, 1 where it is brightest: once around from left to right, 40 degrees up and down, finer
-// near its middle line. csGalaxy draws it once. The way around counts quarters of a turn along a square instead of a
-// circle, which needs no arc tangent.
-static const float GALAXY_HIGH=.644; // Sine of those 40 degrees.
-static const float GALAXY_PEAK=1.6; // Root of the most that the picture can hold. Its brightest place has 1.56 in red.
+// The milky way as a picture: once around from left to right, 40 degrees up and down, finer near its middle line.
+// csGalaxy draws it once. The way around counts quarters of a turn along a square instead of a circle, which needs no
+// arc tangent. Alpha holds the red gas apart, so that its strength is no reason to draw again.
+static const float GALAXY_HIGH=.644, GALAXY_LOW=.3; // Sine of those 40 degrees. Step at the middle line beside an even one.
+static const float GALAXY_PEAK=1.9, GALAXY_GAS=2.;  // Roots of the most that the picture can hold.
 float2 galaxyPlace(float3 g) {
-    float t=g.y/max(1e-6,abs(g.x)+abs(g.y)), turn=g.x>=0. ? t : (g.y<0. ? -2. : 2.)-t, b=g.z/GALAXY_HIGH;
-    return float2(.5-.25*turn,.5-.5*sign(b)*sqrt(min(1.,abs(b))));
+    float t=g.y/max(1e-6,abs(g.x)+abs(g.y)), turn=g.x>=0. ? t : (g.y<0. ? -2. : 2.)-t, b=min(1.,abs(g.z)/GALAXY_HIGH);
+    float k=(sqrt(GALAXY_LOW*GALAXY_LOW+4.*(1.-GALAXY_LOW)*b)-GALAXY_LOW)/(2.*(1.-GALAXY_LOW));
+    return float2(.5-.25*turn,.5-.5*sign(g.z)*k);
 }
 float3 galaxyWay(float2 uv) { // And back.
-    float turn=2.-4.*uv.x, k=1.-2.*uv.y, z=sign(k)*k*k*GALAXY_HIGH;
+    float turn=2.-4.*uv.x, k=1.-2.*uv.y, z=k*(GALAXY_LOW+(1.-GALAXY_LOW)*abs(k))*GALAXY_HIGH;
     float2 around=normalize(float2(1.-abs(turn),abs(turn)<1. ? turn : sign(turn)*(2.-abs(turn))));
     return float3(around*sqrt(1.-z*z),z);
 }
-float3 milkyWay(Texture2D<float4> galaxy,SamplerState smooth,float3 clear,float3 d,float h) {
-    if(sky.stars[2].w<=0. || skyGround(h,d.y)>0.) return 0;
-    float3 m=starMap(d);
-    float2 at=galaxyPlace(float3(dot(GALAXY[0],m),dot(GALAXY[1],m),dot(GALAXY[2],m)));
-    // The seam lies opposite to its middle, where the filter must not go around.
-    float2 size; galaxy.GetDimensions(size.x,size.y);
-    at.x=clamp(at.x,.5/size.x,1.-.5/size.x);
-    float3 c=galaxy.SampleLevel(smooth,at,0).rgb;
-    c*=GALAXY_PEAK;
-    return sky.stars[2].w*c*c*clear;
+float4 galaxyRead(Texture2D<float4> galaxy,SamplerState smooth,float3 g) {
+    float2 at=galaxyPlace(g), size; galaxy.GetDimensions(size.x,size.y);
+    at.x=clamp(at.x,.5/size.x,1.-.5/size.x); // The seam lies opposite to its middle, where the filter must not go around.
+    float4 c=galaxy.SampleLevel(smooth,at,0)*float4(GALAXY_PEAK,GALAXY_PEAK,GALAXY_PEAK,GALAXY_GAS);
+    return c*c;
+}
+// `m`: the direction in the star map. `band`: its natural brightness there, 0 to about 1.
+float3 milkyWay(Texture2D<float4> galaxy,SamplerState smooth,float3 clear,float3 m,out float band) {
+    band=0.;
+    if(sky.stars[2].w<=0.) return 0;
+    float4 c=galaxyRead(galaxy,smooth,float3(dot(GALAXY[0],m),dot(GALAXY[1],m),dot(GALAXY[2],m)));
+    band=c.g;
+    // More contrast makes the dust darker and the clouds of stars brighter.
+    if(sky.galaxyLook.w!=1.) c.rgb*=pow((c.g+.03)/.23,sky.galaxyLook.w-1.);
+    // Red hydrogen, nearly white where it is brightest.
+    float3 gas=c.a*sky.nightLook.x*lerp(float3(.42,.13,.19),float3(.45,.32,.38),c.a/(1.+c.a));
+    return sky.stars[2].w*sky.galaxyLook.rgb*(c.rgb+gas)*clear;
 }
 
 // A star by its number. The first is the brightest. How many there are of each brightness, how they gather toward the
 // milky way and in clusters, and their colours follow the counts of real ones.
 struct Star {
     float3 direction; // In the scene, as it is seen.
-    float3 light;     // Illuminance.
     float magnitude;
+    float3 inGalaxy;  // Its direction in the map of the milky way.
+    float4 a,b;       // Its chances.
 };
 float4 starChance(uint n) {
     uint4 v=n*uint4(1664525u,22695477u,1103515245u,2654435761u)+uint4(1013904223u,1u,12345u,907633515u);
     v^=v>>16; v+=v.yzwx*v.wxyz; v^=v>>15; v*=1597334673u; v^=v>>16;
     return float4(v>>8)/16777216.;
 }
-Star starAt(uint n,Texture2D<float4> through,SamplerState smooth,float h) {
+// First where it stands, for most stars lie outside the picture, then how it shines.
+Star starPlace(uint n) {
     float4 a=starChance(n), b=starChance(n+0x9e3779b9u);
     Star s;
+    s.a=a; s.b=b;
     s.magnitude=3.+log2((float(n)+.7)/171.)/(.49*3.3219281);
     float3 g;
     if(b.w<.018 && n>30u) { // In one of 40 open clusters.
@@ -246,61 +262,151 @@ Star starAt(uint n,Texture2D<float4> through,SamplerState smooth,float h) {
     float3 d=fromStarMap(GALAXY[0]*g.x+GALAXY[1]*g.y+GALAXY[2]*g.z);
     if(d.y<.9 && d.y>-.03) d=normalize(d+(float3(0,1,0)-d*d.y)*skyLift(d.y+skyLift(d.y))); // As the air lifts it.
     s.direction=d;
+    s.inGalaxy=g;
+    return s;
+}
+// Its illuminance. `wink`: how much it twinkles, 1 as in nature.
+float3 starShine(Star s,Texture2D<float4> through,Texture2D<float4> galaxy,SamplerState smooth,float h,float wink) {
+    float3 d=s.direction; float4 a=s.a, b=s.b; float low=skyHorizon(h);
+    if(d.y<=low || (sky.moonLight.g>0. && dot(d,sky.moon.xyz)>cos(sky.moon.w))) return 0; // Behind the earth or the moon.
+    float3 g=s.inGalaxy; float shown=1.;
+    [branch] if(s.magnitude>4.5 && abs(g.z)<.2 && sky.stars[2].w>0.) { // Most faint ones lie behind the dark clouds.
+        float x=max(0.,g.x), clear=galaxyRead(galaxy,smooth,g).g/(.05+.2*x*x*x*x);
+        shown=saturate(1.5-6.*(a.w-clear));
+    }
     // Colour index, then temperature after Ballesteros, then a black body at the three wavelengths beside the sun.
     float t=b.x, index=t<.38 ? -.2+.75*t : t<.68 ? .1+2.*(t-.38) : .75+2.6*(t-.68);
     float heat=4600.*(1./(.92*index+1.7)+1./(.92*index+.62));
     float3 color=float3(11.84,21.78,54.2)/float3(1.6965,1.8515,2.0347)/(exp(min(40.,float3(23587.,26644.,31973.)/heat))-1.);
-    color=lerp(1.,color/color.g,.85*saturate(1.2-.22*s.magnitude)); // An eye sees colours in the brightest only.
+    // An eye sees colours in the brightest only.
+    color=pow(color/color.g,.95*saturate(1.25-.17*s.magnitude)*sky.starLook.z);
     // Twinkling: more, slower and in colours where the way through the air is long.
     float way=1./max(.08,d.y), much=min(.55,.06*pow(way,1.4)), turn=sky.clock.x*(9.+7.*b.y)+a.w*40.;
     float3 shift=saturate(.12*(way-2.))*float3(0,1.3,2.6);
-    float3 blink=1.+much*(.6*sin(turn+shift)+.4*sin(2.17*turn+1.7*shift+a.z*9.));
-    if(sky.glow.y!=1.) blink=1.+(blink-1.)*sky.glow.y;
-    float low=skyHorizon(h);
-    s.light=0;
-    if(d.y>low) s.light=sky.stars[0].w*exp2(-1.3287713*s.magnitude)*color*blink*skyThrough(through,smooth,h,max(d.y,low+1e-4));
-    if(sky.moonLight.g>0. && dot(d,sky.moon.xyz)>cos(sky.moon.w)) s.light=0; // Behind the moon.
-    return s;
+    float3 blink=1.+much*wink*(.6*sin(turn+shift)+.4*sin(2.17*turn+1.7*shift+a.z*9.));
+    float own=sky.stars[0].w*exp2(-1.3287713*s.magnitude)*sky.starLook.y*sky.starLook.y
+        *pow(max(1e-6,sky.starLook.x),saturate(.25*s.magnitude-.5)); // Beside bright ones, from the second magnitude to the sixth.
+    return own*shown*color*blink*skyThrough(through,smooth,h,max(d.y,low+1e-4));
 }
-// A star is a soft spot of the same size whatever its brightness: this share of its light for each square pixel, at a
-// distance in pixels. Its sum does not change while the spot moves by parts of a pixel, so nothing shimmers.
-static const float STAR_SIZE=3.;
-float starSpot(float2 away) { return exp(-dot(away,away)/(2.*.6*.6))/(2.*SKY_PI*.6*.6); }
+// A star is a soft spot, the same for all, with the faint wings that every lens and eye adds. They only show around
+// bright ones, which look larger by them. This is the share of its light for each square pixel, at a distance in
+// pixels. Its sum does not change while the spot moves by parts of a pixel, so nothing shimmers. `wings`: their share.
+float starSpot(float2 away,float wings,float reach) {
+    float r=dot(away,away), edge=saturate(1.-r/(reach*reach)), wide=1.+.25*r;
+    return exp(-r/(2.*.6*.6))/(2.*SKY_PI*.6*.6)+wings*edge*edge/(4.*SKY_PI*wide*wide);
+}
+
+// Stars that are too many and too faint to draw one by one, from magnitude 6.8 to 10: one in each cell of a cube around
+// the earth. A pixel looks at the four cells that can reach it, so the cost is the same for every pixel. An eye sees no
+// colour in them. `m`: the direction in the star map, `f`: that of the camera in it. `size`: solid angle of the pixel.
+// optics.z lets them fade in a picture so wide that a cell is only a few pixels large, all over it alike.
+static const float CARPET=264.; // Cells along an edge of the cube, as skyView() has it.
+struct Carpet {
+    float2 inside,wide;   // From the pixel to its first cell, in cells, and their size on the face of the cube.
+    float2 along,stretch; // What a way on that face loses toward the eye, and what the edge of a flat picture adds.
+    float scale,flat,some;
+};
+float carpetStar(Carpet k,uint n,float2 cell) {
+    n^=n>>15; n*=1597334673u; n^=n>>16;
+    float3 c=float3(uint3(n,n>>8,n>>16)&255u)/255.;
+    float2 v=k.wide*(k.inside+cell+c.xy); // To the star.
+    float a=dot(k.along,v), b=dot(k.stretch,v), spot=saturate(1.-k.scale*(k.flat*dot(v,v)-a*a+b*b)); // As wide as that of a single star.
+    float z=saturate(1.-k.some*c.z), z2=z*z, z4=z2*z2; // Three times as many in each magnitude.
+    spot*=spot;
+    return spot*spot*(.1*z+.9*z4*z4);
+}
+float starCarpet(float3 m,float3 f,float size,float band) {
+    float facing=dot(m,f);
+    float3 a=abs(m); bool x=a.x>=max(a.y,a.z), y=a.y>=a.z;
+    float3 q=x ? m : y ? m.yzx : m.zxy, g=x ? f : y ? f.yzx : f.zxy;
+    // The place on a face of the cube in cells, which all have nearly the same size in the sky.
+    float2 t=q.yz/q.x, at=((1.2-.2*t*t)*t*.5+.5)*CARPET, first=clamp(floor(at-.5),0.,CARPET-2.);
+    Carpet k;
+    k.inside=first-at; k.wide=2./(CARPET*(1.2-.6*t*t));
+    k.flat=q.x*q.x; k.along=k.flat*t; k.stretch=q.x/facing*g.yz-k.along;
+    k.scale=facing/(3.6*size); k.some=1./(.55+.45*saturate(5.*band)); // Fewer beside the band and before its dark clouds.
+    uint row=uint(CARPET), n=(row*row*((x ? 0u : y ? 2u : 4u)+(q.x<0. ? 1u : 0u))+uint(first.x+CARPET*first.y));
+    const uint odd=2654435761u;
+    float sum=carpetStar(k,n*odd,0.)+carpetStar(k,(n+1u)*odd,float2(1,0))+carpetStar(k,(n+row)*odd,float2(0,1))+carpetStar(k,(n+row+1u)*odd,1.);
+    // In the band many stand so close that they add up.
+    return sky.stars[0].w*1.9e-3*sky.starLook.x*sky.starLook.y*sky.starLook.y*(1.+2.*saturate(2.*band-.2))*sky.optics.z*sum/(.72*SKY_PI*size);
+}
 
 #ifdef GALAXY_PASS
 #include "types.slang"
-static const uint GALAXY_STRIP=16u;
+static const uint GALAXY_STRIP=32u;
 [[vk::binding(8,0)]] [format("rgba8")] WTexture2D<float4> galaxyOut : register(u0);
-// Looks through a disc of stars from the place of the sun, 8 kiloparsec from its middle. Dust lies in a thinner sheet,
-// in arms and clouds, and most of the dark lanes are near. That is what gives the band its shape.
+// The large shapes that everybody knows, as soft spots in degrees: along the band and off its middle line, half their
+// size both ways, strength. Noise gives each its edge. First ten bright clouds of stars and near galaxies, then
+// fourteen dark clouds, then the red gas around young stars.
+static const float GALAXY_SPOTS[215]={
+    13,-1.6,2.2,1,.24, 27,-3,5,2.4,.12, 74,2.5,13,3.6,.08, -30,-1,11,2.6,.19, -72,-.6,9,2.8,.13, -79.5,-32.9,3.4,2.8,.26, 121.2,-21.6,1.5,.5,.12,
+    -57,-44.3,1.3,1.6,.12, -104,-2,14,4,.04, 133,-4,6,2.5,.02,
+    -57,-.3,3.2,2.6,1, -7,16,6,3.2,.77, -2,10.5,8,2,.72, 82,1.6,4.5,2.4,.81, 108,13,9,4,.45, 170,-14,10,5,.5, -95,1.5,8,2.2,.5, -22,11,6,3,.45,
+    140,4,12,3,.4, -152,-12,6,4,.36, 1,-18,2.2,.7,.54, 22,-5,3.4,1.2,.45, 9,3.4,4,1,.45, -38,2.6,8,1.2,.45,
+    6,-1.2,.55,.4,1.2, 17,.8,.5,.45,.9, 15.1,-.7,.35,.3,1.2, -72.5,-.7,1,.8,1.5, 85,-.8,1.5,1.2,.8, 78,1.8,2.8,1.8,.35, 135,1,1.4,.9,.5,
+    -153.7,-2.1,.8,.7,.7, -151,-19.4,.34,.28,1.6, -153.5,-16.8,.45,.25,.5, 160.4,-12.4,1.6,.5,.4, -9,.6,.6,.5,.8, -6.8,.9,.6,.4,.9, -98,0,5,4,.1,
+    -55,-1.8,.6,.4,.4, -165,.2,.8,.8,.3, 7.5,-.2,.3,.3,.8, -25,1.2,1,.7,.5, 99,3.6,.9,.8,.3};
+float galaxySpots(float2 at,int first,int end) {
+    float sum=0.;
+    [loop] for(int i=5*first;i<5*end;i+=5) {
+        float x=at.x-GALAXY_SPOTS[i]; x-=360.*round(x/360.);
+        float2 p=float2(x,at.y-GALAXY_SPOTS[i+1])/float2(GALAXY_SPOTS[i+2],GALAXY_SPOTS[i+3]);
+        sum+=GALAXY_SPOTS[i+4]*exp(-min(30.,dot(p,p)));
+    }
+    return sum;
+}
+float galaxyThreads(float3 p) { // Lines where the noise goes through 0, and finer ones along them.
+    float sum=0., a=.62, w=1.;
+    [loop] for(int i=0;i<6;++i) {
+        float r=1.-min(1.,2.2*abs(nightNoise(p))); r*=r;
+        sum+=a*r*w; w=saturate(1.6*r); p=p.yzx*2.13+11.3; a*=.6;
+    }
+    return sum;
+}
+// As it stands in the sky around the earth: a disc of stars that we look along, the thick middle of it, and before both
+// the dust, whose great rift forks beside the middle. Dust takes most of the blue, so what shines through it is warm.
 [numthreads(8,8,1)]
 void csGalaxy(uint3 id:SV_DispatchThreadID) {
     uint2 size; galaxyOut.GetDimensions(size.x,size.y);
     id.y+=uint(sky.work.x)*GALAXY_STRIP; // A few rows in a frame, so that nothing stalls.
     if(any(id.xy>=size)) return;
     float2 uv=(id.xy+.5)/size;
-    float3 d=galaxyWay(uv), light=0, left=1.;
-    const int steps=72;
-    float from=.04;
-    [loop] for(int i=0;i<steps;++i) {
-        float to=.04*pow(550.,(i+1.)/steps), t=.5*(from+to);
-        float3 p=float3(-8,0,.02)+d*t; float around=length(p.xy), high=abs(p.z);
-        float arm=.5+.5*cos(2.*atan2(p.y,p.x)-2./.22*log(max(.3,around)/3.));
-        float rough=nightClouds(p*float3(1.1,1.1,2.4)+3.,5), fine=nightClouds(p*float3(4.3,4.3,9.)+40.,5);
-        float stars=exp(-around/2.8-high/(.24+.02*around))*(.6+.8*arm*arm)*(1.+1.3*fine);
-        float3 bulge=3.2*exp(-length(p*float3(1,1.3,1.9))/.62)*float3(1.3,1.,.62);
-        float dust=exp(-high/.085-around/6.)*smoothstep(1.2,3.5,around)*(.35+.9*arm);
-        float cloud=max(0.,rough*1.6+fine*1.2+.08); dust*=cloud*cloud*7.+.12;
-        float3 loss=dust*float3(1.55,1.9,2.55), step=exp(-loss*(to-from));
-        float birth=max(0.,nightNoise(p*1.7+90.)-.42)*arm*exp(-high/.05)*6.; // Red gas around young stars.
-        light+=left*(stars*(1.+birth*float3(3.2,.2,.9))*float3(1.02,1.,.93)+bulge)*(to-from)*exp(-.5*loss*(to-from));
-        left*=step;
-        from=to;
-    }
-    light*=.62*(1.-smoothstep(.7,1.,abs(1.-2.*uv.y))); // Fades before the picture ends.
+    float3 g=galaxyWay(uv), p=6.*g;
+    float3 bent=g+float3(.1,.1,.08)*float3(nightClouds(p,6),nightClouds(p+float3(31,0,0),6),nightClouds(p+float3(67,0,0),6));
+    float turn=180./SKY_PI;
+    float2 own=turn*float2(atan2(g.y,g.x),asin(g.z)), at=turn*float2(atan2(bent.y,bent.x),asin(clamp(bent.z,-1.,1.)));
+    float close=exp(-abs(own.x)/55.), away=abs(at.y+.3), l=at.x;
+    float disc=(.045+close*(.3*close+.05))*(.75*exp(-away/(3.2+close))+.25*exp(-away/8.))+.003;
+    // Stars stand in clouds from one degree to six, and dust in small dark ones before them. Both thin out off the band.
+    float3 mild=g+.45*(bent-g); float side=at.y/9.; side=exp(-side*side);
+    float lump=(.3+.7*side)*(.4+.6*close)*nightClouds(mild*20.+float3(71,0,0),6);
+    float knots=exp(1.6*nightClouds(bent*9.+float3(3,0,0),6)+4.*lump);
+    disc=disc*knots+galaxySpots(at,0,10);
+    float r=length(float2(own.x/9.,(own.y+.9)/(own.y>-.9 ? 4.8 : 3.7))), core=.72*sqrt(knots)*exp(-1.25*r*r/(1.+.62*r));
+    // Two arms of the rift: middle line, half width, strength.
+    float x=(l-27.)/17.;
+    float3 high=float3(.8+4.7*smoothstep(0.,1.,(58.-l)/34.)+1.6*smoothstep(0.,1.,(12.-l)/18.),1.7+3.*exp(-x*x)+.6*smoothstep(0.,1.,(12.-l)/16.),
+                       1.05*smoothstep(0.,1.,(98.-l)/14.)*smoothstep(-26.,-2.,l));
+    float3 low=float3(.2+.9*smoothstep(0.,1.,(40.-l)/32.)-.7*smoothstep(0.,1.,(-10.-l)/30.),1.5+.5*close,
+                      .45+.5*smoothstep(0.,1.,(48.-l)/24.)*smoothstep(-110.,-20.,l));
+    float2 off=(at.y-float2(high.x,low.x))/float2(high.y,low.y), arms=float2(high.z,low.z)*exp(-off*off);
+    float across=at.y/(6.+3.*close), band=exp(-across*across);
+    float rough=nightClouds(bent*15.+float3(40,0,0),7), thread=galaxyThreads(bent*11.+float3(9,0,0)), small=(.15+.85*side)*(.3+.7*close)*nightClouds(mild*26.+float3(90,0,0),6);
+    float deep=max(0.,max(max(arms.x,arms.y),galaxySpots(at,10,24))+.75*rough+.45*thread-.57), thin=max(0.,.3*band+.7*rough+.4*thread+2.*small-.28);
+    float dust=6.5*deep*deep/(.22+deep)+3.2*thin*thin/(.12+thin)*(.35+.65*band);
+    float3 left=exp(-dust*float3(.78,1.,1.3)); // Some stars stand before the dust, so it is never black.
+    float3 light=disc*float3(.94,1.,1.2)*lerp(left,1.,.11)+core*float3(1.2,1.,.7)*lerp(left,1.,.05);
+    float gas=galaxySpots(at,24,43);
+    // Beside dark clouds, not in them, and frayed outside.
+    [branch] if(gas>.004) gas*=3.2*clamp(1.3*sqrt(min(1.,gas))-.3+3.*nightClouds(g*80.+float3(3,0,0),5),0.,1.6)*exp(-.8*dust);
+    // Stars that are too faint and too many to be single ones.
+    int2 cell=int2(floor(own*size.x/360.));
+    float grain=min(4.,-log(1.0001-starChance(uint(cell.x*4096+cell.y)).x))-.98;
+    light*=1.5*(1.+.1*grain)*(1.-smoothstep(.75,1.,abs(1.-2.*uv.y))); // Fades before the picture ends.
     // A root spends the 256 steps where eyes see them. Grain as wide as a step hides it.
-    float grain=frac(52.9829189*frac(dot(float2(id.xy),float2(.06711056,.00583715))))-.5;
-    galaxyOut.Store(id.xy,float4(sqrt(light)/GALAXY_PEAK+grain/255.,1));
+    float hide=frac(52.9829189*frac(dot(float2(id.xy),float2(.06711056,.00583715))))-.5;
+    galaxyOut.Store(id.xy,sqrt(float4(light,max(0.,gas)))/float4(GALAXY_PEAK,GALAXY_PEAK,GALAXY_PEAK,GALAXY_GAS)+hide/255.);
 }
 #endif
 #endif
