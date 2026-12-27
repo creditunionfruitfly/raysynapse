@@ -297,19 +297,27 @@ bool airOn() {
 #if defined(BEHIND) || (defined(MATERIAL) && defined(LOBES))
 // The fog that psScene lays over a surface at the end, `path` metres from the eye: its light and what it lets through.
 #ifdef OPEN_AIR
-AirPath airBefore(float2 pixel,float depth,float path) {
-    AirPath before;
-    before.light=0;
-    before.left=1.;
-    if(frame.reserved[0].y==1.) return before;
+// The air in front of a surface, worked out once for all that needs it. Two copies of it in one program made
+// Apple's compiler for the graphics card stop, in a shader of a game with lobes.
+#define AIR_FIRST 1
+AirPath airOfSurface(float2 pixel,float depth) {
+    AirPath air;
+    air.light=0;
+    air.left=1.;
+#ifdef REFLECT
+    [branch] if(holds(PART_EFFECTS) && !(holds(PART_RARE) && frame.reserved[0].y==1) && frame.occlusion.y!=-2. && airOn())
+#else
+    [branch] if(holds(PART_EFFECTS) && !(holds(PART_RARE) && frame.reserved[0].y==1) && airOn())
+#endif
+        air=airPath(pixel,depth);
+    return air;
+}
+AirPath airBefore(AirPath air,float path) {
+    AirPath before=air;
     if(frame.fog.w>0.) {
-        before.left=exp(-frame.fog.w*path);
-        before.light=frame.fog.rgb*frame.reserved[1].x*(1.-before.left);
-    }
-    [branch] if(frame.occlusion.y!=-2. && airOn()) {
-        AirPath air=airPath(pixel,depth);
-        before.light=before.light*air.left+air.light;
-        before.left*=air.left;
+        float left=exp(-frame.fog.w*path);
+        before.light=frame.fog.rgb*frame.reserved[1].x*(1.-left)*air.left+air.light;
+        before.left=left*air.left;
     }
     return before;
 }
@@ -815,9 +823,14 @@ Result psScene(Varying i,bool front:SV_IsFrontFace
     behindPixel=cameraPixel;
     behindAway=frame.occlusion.y<0. ? 0. : axialDepth;
 #ifdef OPEN_AIR
-    AirPath airThere=airBefore(cameraPixel,axialDepth,parallel ? max(0.,axialDepth) : length(i.position-frame.eyeTime.xyz));
-    behindAir=airThere.light;
-    behindLeft=airThere.left;
+    AirPath air=airOfSurface(cameraPixel,axialDepth);
+    behindAir=0;
+    behindLeft=1.;
+    [branch] if(frame.reserved[0].y!=1. && frame.occlusion.y!=-2.) {
+        AirPath airThere=airBefore(air,parallel ? max(0.,axialDepth) : length(i.position-frame.eyeTime.xyz));
+        behindAir=airThere.light;
+        behindLeft=airThere.left;
+    }
 #else
     behindFog=fogBefore(cameraPixel,axialDepth,parallel ? max(0.,axialDepth) : length(i.position-frame.eyeTime.xyz));
 #endif
@@ -1491,12 +1504,15 @@ Result psScene(Varying i,bool front:SV_IsFrontFace
 #ifdef SCATTER
     lit=lit*frame.reserved[1].x+exposedBounce/max(s.base.rgb,1e-3);
 #endif
+#if defined(OPEN_AIR) && defined(MATERIAL) && defined(LOBES) && !defined(BEHIND)
+    AirPath air=airOfSurface(cameraPixel,axialDepth);
+#endif
 #ifdef MATERIAL
 #ifdef LOBES
     // What glass lets through belongs to `lit`. The fog in front of it comes later, for both.
     [branch] if(s.lobe.transmission>0 && a.detail.w==0 && !meter && frame.occlusion.y!=-2.) {
 #ifdef OPEN_AIR
-        AirPath before=airBefore(cameraPixel,axialDepth,parallel ? max(0.,axialDepth) : length(i.position-frame.eyeTime.xyz));
+        AirPath before=airBefore(air,parallel ? max(0.,axialDepth) : length(i.position-frame.eyeTime.xyz));
         float gain=frame.reserved[1].w;
         light+=lobeTransmission(s.lobe,a,s.base.rgb,s.rough,s.metal,s.n,v,i.position,cameraPixel,axialDepth,
                                 before.light*gain)/max(before.left*gain,1e-8);
@@ -1522,6 +1538,12 @@ Result psScene(Varying i,bool front:SV_IsFrontFace
 #endif
 #ifdef OPEN_AIR
     // The air in front of this surface, transparent or not: blending keeps the order right.
+#ifdef AIR_FIRST
+    light=light*air.left+air.light;
+#ifdef SCATTER
+    lit*=air.left;
+#endif
+#else
     AirPath air;
     air.light=0;
     air.left=1.;
@@ -1536,6 +1558,7 @@ Result psScene(Varying i,bool front:SV_IsFrontFace
         lit*=air.left;
 #endif
     }
+#endif
 #elif defined(VOLUME_FOG)
     // The fog in front of this surface, transparent or not: blending keeps the order right.
     float4 volume=float4(0,0,0,1);
