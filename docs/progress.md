@@ -2,6 +2,55 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## A crowd without holes
+
+27 December 2026 · [Virtual geometry](virtual-geometry.md) · Direct3D 12 and Chromium WebGPU on an RTX 4090 · Rendering
+
+**Outcome.** When a large crowd comes into view at once at very fine detail, every model is there from the first frame. Before, whole models could be missing for four frames, and others turned into large shards. At `stage.detail(0.25)` and coarser nothing was missing before either.
+
+**What was wrong.** Three things, all in what a picture does whose lists are too short:
+
+- *The last try was a guess.* It took the square of what seemed to be missing. With detail much finer than a pixel the finest pieces stay the finest ones while the error grows, so the square could still be too little. What did not fit was left out.
+- *The second round misread the first.* It counted what the first round had drawn as something that it had to draw again, against the room that was left. When the first round had filled its lists, next to nothing was left. The guess came out as 1.6e28 times the error, and the next frames began with it.
+- *The state forgot.* The second round cleared `full` of the first.
+
+**What changed.** The processor adds up the most that each model can need at its distance, as it did before, and now also finds the error with which all of it is sure to fit. The last try takes that error and no try takes more. See [how it works](engineering/how-it-works.md#virtual-geometry).
+
+**Counted.** Models from above, half rings of 61,440 triangles and half crowns of 18,000, that all come into view in one frame. A wall goes away, the camera cuts to them, or they are added to an empty scene. A model counts as missing when fewer than half of its pixels in the frame with every triangle are there. Frames 1 to 6, 8 and 12 were looked at, each in a run of its own. Missing models on Direct3D 12, the most in one frame:
+
+| Detail | Window and models | A wall goes, before | Now | A cut, before | Now | They are added, before | Now |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 0.02 | 640 × 360, 48 | 24 | 0 | 24 | | 24 | |
+| 0.02 | 1920 × 1080, 192 | 73 | 0 | 75 | | 75 | |
+| 0.02 | 1920 × 1080, 768 | 143 | 0 | 149 | to come | 145 | to come |
+| 0.1 | 1920 × 1080, 192 | 73 | 0 | 75 | | 75 | |
+| 0.25 and 1 | All | 0 | 0 | 0 | to come | 0 | to come |
+
+They were missing in frames 1 to 3 or 4. In frames 5 to 12 up to 94 of 192 models, or 363 of 768, had turned into shards. An empty field was not counted again: a cut and added models ran once more only for 768 models in the large window, where most were missing. In a browser no model is missing after a wall goes, at any of the four details, with 48, 192 or 768 models and in both windows. After a cut and when they are added: to come. `full` was false in all of these frames.
+
+**Covered pixels alone mislead.** Models of 17 pixels, 768 of them in 640 × 360 at detail 0.1, on Direct3D 12. Here more of them cover less than 90% of their pixels now than before. In the first frame the picture before took three times the error and drew shards across the neighbours, and a shard on top of a model counts as covered. So the pixels that are lit where nothing should be belong beside it:
+
+| Frame | 1 | 2 | 3 | 4 | 6 | 8 | 12 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Models below 90%, before | 454 | 176 | 105 | 42 | 58 | 2 | 0 |
+| Models below 90%, now | 400 | 395 | 386 | 358 | 339 | 30 | 2 |
+| Lit where nothing should be, before | 54% | 24% | 20% | 19% | 14% | 12% | 6% |
+| Lit where nothing should be, now | 22% | 18% | 17% | 16% | 12% | 10% | 6% |
+| Mean distance to every triangle in codes, before | 22.6 | 11.1 | 9.5 | 9.0 | 7.8 | 6.2 | 3.8 |
+| Mean distance to every triangle in codes, now | 15.2 | 10.9 | 9.7 | 9.2 | 8.0 | 5.4 | 3.6 |
+
+In frames 2, 3 and 5 both draw about 450,000 triangles with the same error. The smoothing over time keeps what the first frame drew.
+
+**Lists.** They grow with what a frame asked for, so in some rows they have another length than before. In frame 12 they took 107 MB in place of 54 at detail 0.1 and 0.02 with 768 models in the small window, and 154 in place of 184 MB at the default in the large one.
+
+**Time.** to come
+
+**What stays.**
+
+- *Thin crowns in the first frames.* They were counted at 640 × 360 only, with 768 models of 17 pixels at the default detail. On Direct3D 12 383 of them covered less than 90% of their pixels in frame 1, 261 in frame 6, 44 in frame 8 and none in frame 12, the same before and after the change. In a browser it is 383, 29, 4 and none now. The lists begin short and grow only when the counts of a frame are back, so the first frames are coarse.
+- *One rare case.* The eye is inside a large model, there are more objects than a quarter of the lists holds, and there is no memory for longer ones. Something that was hidden the frame before can then be missing for a frame. `full` says so three frames later.
+- *No picture shows that the new check fails on the old state.* `kit-check --clusters` has twelve new shots of such a crowd, which did not run there. What does fail there are the counts above, the unit test and `cluster-steps`, a test that runs the program on numbers alone.
+
 ## Go on after a frame without memory
 
 27 December 2026 · [Go on after a frame without memory](graphics-failures.md#go-on-after-a-frame-without-memory), [how it works](engineering/how-it-works.md#the-report-of-a-stopped-graphics-card) · Direct3D 12 on an RTX 4090 · 480 × 270 · Compared with `985d2c16`

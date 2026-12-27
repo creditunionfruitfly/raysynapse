@@ -1458,7 +1458,7 @@ class Pipeline final {
     const char* geometryWaits(unsigned slot, glm::uvec2 pixels, std::uint64_t detail, std::size_t objects, bool early);
     bool geometryBegun() const;
     // How many objects one of its lists can take now, for a view or some shadow pages with up to so many.
-    unsigned geometryHolds(std::size_t objects);
+    unsigned geometryHolds(std::size_t objects, unsigned share = 1);
     const clusters::Room& geometryRoom() const;
     std::uint64_t geometryBytes() const; // Of its working buffers.
     void prepareShadows(Packet&, const Lighting&, const Effects&, const render::Perspective&, unsigned target);

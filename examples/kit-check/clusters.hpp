@@ -37,6 +37,8 @@ struct Check {
         bool sheet = false;  // A solid host surface before the models that shows what is behind it.
         int lobes = 0;       // Glass rings and cloth crowns. 1 draws them as they are, 2 through a host shader that changes nothing.
         bool cuts = false;   // Objects of one material with a DrawStyle::cutoffScale each.
+        int crowd = 0;       // So many models from above that all come into view in the frame CROWD: 1 a wall goes away, 2 the camera
+                             // cuts to them, 3 they are added. The graphics card has told nothing about them yet.
         int beside = 0;      // Pipeline::draw beside a target that looks from elsewhere. 1 keeps the window, 2 shows the target.
     };
     struct Shot {
@@ -191,6 +193,37 @@ struct Check {
         pipeline = std::make_unique<gpu::Pipeline>(
             place->scene(), gpu::Config{.width = width, .height = height, .shaderDirectory = shaders, .canvas = canvas.c_str(), .debug = debug, .repeatable = repeatable}, q);
     }
+    // Look::crowd. All of its triangles are 1.3 times what the lists of this window hold. clusters.mjs knows where each model is.
+    static constexpr int CROWD = 20, ACROSS = 10, DOWN = 5;
+    static constexpr float ABOVE = 17;
+    void fill() {
+        for (int k = 0; k < ACROSS * DOWN; ++k)
+            (void)place->spawn(models_[unsigned(k + k / ACROSS) & 1u], glm::scale(glm::translate(glm::mat4(1), {2.4f * (float(k % ACROSS) - .5f * (ACROSS - 1)), .5f, 2.4f * (float(k / ACROSS) - .5f * (DOWN - 1))}), glm::vec3(.8f)));
+    }
+    void crowd(const Look& look) {
+        ground();
+        auto one = look;
+        one.things = 0;
+        things(one);
+        if (look.crowd != 3)
+            fill();
+        if (look.crowd == 1)
+            walls = {place->spawn(load("plate"), glm::scale(glm::translate(glm::mat4(1), {0, .6f * ABOVE, 0}), glm::vec3(2)))};
+        make(look);
+    }
+    void arrive(const Look& look, int i, const gpu::Lighting& l, const gpu::Effects& e) {
+        if (i == CROWD && look.crowd == 1)
+            (void)place->remove(walls.back()), walls.pop_back();
+        if (i == CROWD && look.crowd == 3)
+            fill();
+        place->update(1 / 60.f);
+        (void)place->sync(*pipeline);
+        const float side = look.crowd == 2 && i < CROWD ? 900.f : 0.f;
+        render::ViewInput view{.camera = {{side, ABOVE, .02f}, glm::normalize(glm::vec3(0, -1, -.001f)), .8f, float(width) / height, .05f, 400},
+                               .width = width, .height = height, .time = 2.5f, .sampling = render::Sampling::temporal};
+        view.cut = i == 0 || (look.crowd == 2 && i == CROWD);
+        pipeline->draw(view, l, e, place->policy());
+    }
     void frame(const Look& look, int i) {
         gpu::Lighting l;
         l.direction = glm::normalize(glm::vec3(.45f, .62f, .35f));
@@ -209,6 +242,8 @@ struct Check {
             e.ambientOcclusion.enabled = true;
             e.indirect = e.reflections = 1;
         }
+        if (look.crowd)
+            return arrive(look, i, l, e);
         if (look.stirs && i == 3)
             (void)place->move(walls.back(), glm::rotate(glm::translate(glm::mat4(1), {.01f, 1.5f, 3}), 1.5707963f, {1, 0, 0}));
         if (!walls.empty() && !look.jumps && !look.swings && i + int(walls.size()) == 40)
@@ -295,6 +330,12 @@ struct Check {
             other.full = true;
             shot(name + "-full", other);
         }
+        for (const auto& [name, how] : {std::pair<std::string, int>{"wall", 1}, {"cut", 2}, {"added", 3}})
+            for (const int after : {2, 12})
+                for (const bool full : {false, true}) {
+                    const Look look{.most = full ? 0u : 256u, .full = full, .error = .02f, .crowd = how};
+                    shots.push_back({"crowd-" + name + "-" + std::to_string(after) + (full ? "-full" : ""), look, [this, look] { crowd(look); }, CROWD + after});
+                }
         shot("jump", {.jumps = true});
         shots.back().frames = JUMP + 10;
         shot("swing", {.swings = true});

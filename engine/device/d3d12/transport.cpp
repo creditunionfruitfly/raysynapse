@@ -3927,7 +3927,7 @@ const char* Pipeline::geometryWaits(unsigned slot, glm::uvec2 pixels, std::uint6
 }
 bool Pipeline::geometryBegun() const { return impl_->picks.begun(); }
 const clusters::Room& Pipeline::geometryRoom() const { return impl_->picks.lists(); }
-unsigned Pipeline::geometryHolds(std::size_t objects) { return impl_->picks.holds(impl_->context, objects, Impl::PAUSE); }
+unsigned Pipeline::geometryHolds(std::size_t objects, unsigned share) { return impl_->picks.holds(impl_->context, objects, Impl::PAUSE, share); }
 std::uint64_t Pipeline::geometryBytes() const { return impl_->picks.bytes() + impl_->farthest.bytes(); }
 const char* Pipeline::cullingWaits() {
     return impl_->hidePause && --impl_->hidePause ? "The graphics card has too little free memory for occlusion culling" : nullptr;

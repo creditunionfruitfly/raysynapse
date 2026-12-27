@@ -8,6 +8,7 @@ Notable changes to the RaySynapse developer preview are recorded here.
 
 - On Windows a game goes on when the [graphics card has no memory](docs/graphics-failures.md#go-on-after-a-frame-without-memory) for one frame. That frame still throws, and the error now names what was missing. Before, a refusal for a new body, a painted picture, a fire, fog, clouds or rain meant that no later frame could draw.
 - On Windows the clouds of an [open sky](docs/open-sky.md) could look slightly different from one start of a game to the next. Now they look the same at every start.
+- With [virtual geometry](docs/virtual-geometry.md) at very fine detail, `stage.detail(0.1)` or less, models of a large crowd could be missing for a moment or turn into large shards. Now each of them is always there, at first with less detail.
 
 ## [0.1.0-alpha.12](https://github.com/georgevibing/raysynapse/releases/tag/v0.1.0-alpha.12) · 2026-12-27
 

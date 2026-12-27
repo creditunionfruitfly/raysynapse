@@ -15,7 +15,7 @@ struct Frame {
     uint4 tree;    // Where the meshes, the records and the page table start in tree, in uint4. The triangles to aim for while
                    // the error is at most SPARED times what was asked.
     uint4 asks;    // Where the pages start in counters, 0 while all of them are there. Then where the matrices of the
-                   // bodies start in tree.
+                   // bodies start in tree, and two floats: Lists::sure(), 0 for shadows.
     float4 screen; // Drawn pixels or texels, 1 with reversed depth, and 1 when the depth of the last frame is of use. -1 for
                    // shadows, which have one round.
     uint4 mips[16]; // Of the pyramid: start, width, height.
@@ -24,6 +24,10 @@ struct Frame {
 };
 [[vk::binding(0,0)]] ConstantBuffer<Frame> frame : register(b0);
 
+// A test on the processor brings a plain number. See tools/cluster-steps.
+#ifndef COUNTER
+#define COUNTER Atomic<uint>
+#endif
 // Numbers in `counters`. ../clusters.hpp has the same list.
 static const uint QUEUE_FROM=0,QUEUE_COUNT=1,QUEUE_NEXT=2,QUEUE_TAIL=3;
 static const uint GROUP_FROM=4,GROUP_COUNT=5,GROUP_NEXT=6,GROUP_TAIL=7;
@@ -39,7 +43,9 @@ static const uint SERIAL=20; // The number of the frame, for the processor.
 static const uint SEEDS=21;  // Entries of the first queue, for the processor.
 static const uint SHOWN=22;  // Triangles that the draws got, for the processor.
 static const uint LACKED=23; // Clusters that stand for finer ones that are not there yet, for the processor.
-static const uint BINS=24;
+static const uint TRIED=24;  // A float: the error of the try before the one that takes the simplest of everything, for the processor.
+static const uint BINS=25;
+static const float LAST=1e12; // The error of that one.
 // Places in `args`, in words.
 static const uint RECORD_ARGS=0,GROUP_ARGS=4,LATER_ARGS=8,INDEX_ARGS=12;
 // Copies of the counters that every thread of a step reads. A browser turns each read of an atomic number into a
@@ -74,7 +80,7 @@ struct Drawn {
 [[vk::binding(2,0)]] StructuredBuffer<uint4> tree : register(t1);
 [[vk::binding(3,0)]] StructuredBuffer<uint> pool : register(t2);
 [[vk::binding(4,0)]] StructuredBuffer<float> pyramid : register(t3);
-[[vk::binding(5,0)]] RWStructuredBuffer<Atomic<uint>> counters : register(u0);
+[[vk::binding(5,0)]] RWStructuredBuffer<COUNTER> counters : register(u0);
 [[vk::binding(6,0)]] RWStructuredBuffer<uint4> items : register(u1);
 [[vk::binding(7,0)]] RWStructuredBuffer<Drawn> drawn : register(u2);
 [[vk::binding(12,0)]] StructuredBuffer<uint> now : register(t7); // The start of `args`.
@@ -199,6 +205,7 @@ bool gone(uint view,Entry e,float4 bounds,Joints j,out bool later) {
     return false;
 }
 bool replaced(uint view,Entry e,float4 sphere,float error,Joints j) {
+    if(and(error<1e20,asfloat(now[NOW_COARSER])>=LAST)) return true; // Also around the eye, where no error is small enough.
     float seen=error*(view==0 ? e.scale.x : e.scale.y)/asfloat(now[NOW_COARSER]);
     [branch] if(j.count>0) {
         float3 to=reaches(frame.views[view],e,sphere,j);
@@ -317,7 +324,7 @@ void clusterLater(uint3 at:SV_GroupID,uint thread:SV_GroupIndex) {
 #endif
 
 #if defined(STEP) || defined(PLAN) || defined(BIN) || defined(DRAWS) || defined(AGAIN) || defined(RETRY)
-[[vk::binding(5,0)]] RWStructuredBuffer<Atomic<uint>> counters : register(u0);
+[[vk::binding(5,0)]] RWStructuredBuffer<COUNTER> counters : register(u0);
 [[vk::binding(8,0)]] RWStructuredBuffer<uint> args : register(u3);
 void groups(uint at,uint count) {
     args[at]=min(count,WIDE);
@@ -358,6 +365,8 @@ void clusterPlan() {
 [numthreads(1,1,1)]
 void clusterAgain() {
     counters[ROUND].store(1);
+    counters[TRIES].store(0);
+    counters[FULL].store(counters[FULL].load()<<8); // The second round clears its own bits when it begins again.
     uint tail=min(counters[QUEUE_TAIL].load(),frame.lists.x),group=min(counters[GROUP_TAIL].load(),frame.lists.y-frame.lists.x);
     counters[QUEUE_TAIL].store(tail);
     counters[GROUP_TAIL].store(group);
@@ -399,15 +408,21 @@ void clusterRetry() {
         over=max(over,float(counters[DRAWN_TAIL].load())/float(max(frame.sizes.z-min(from,frame.sizes.z),1)));
     }
     // Twice the error leaves about half of the triangles, but fewer go where even the finest ones show little of it.
-    // The last try takes more, because a picture or a shadow that is coarser for a frame is better than one with holes. A
-    // shadow has that try only where it asks for finer detail than usual. See Lists::tries().
-    bool last=frame.screen.w<0 ? counters[TRIES].load()>1 : second || counters[TRIES].load()!=0;
+    // The later tries take more, because a picture or a shadow that is coarser for a frame is better than one with holes. A
+    // shadow has a third try only where it asks for finer detail than usual. See Lists::tries(). That of the picture takes
+    // what is sure to fit, and no try takes more than that.
+    uint tries=counters[TRIES].load();
+    float sure=asfloat(second ? frame.asks.w : frame.asks.z);
+    bool last=frame.screen.w<0 ? tries>1 : second || tries!=0;
     float most=max(over,float(wanted)/max(aim,1.)),least=max(over,float(wanted)/max(room,1.));
     float slim=more*1.25*(last ? most*max(most,1.) : most);
     if(slim>SPARED) slim=max(SPARED,more*1.25*(last ? least*max(least,1.) : least));
-    counters[COARSER].store(asuint(max(slim,1.15*more)));
-    counters[TRIES].add(1);
-    counters[FULL].store(0);
+    slim=max(slim,1.15*more);
+    if(sure>0) slim=tries>1 ? sure : min(slim,sure);
+    counters[TRIED].store(asuint(slim<LAST ? 0. : more));
+    counters[COARSER].store(asuint(slim));
+    counters[TRIES].store(tries+1);
+    counters[FULL].store(second ? counters[FULL].load()&~255u : 0);
     counters[LACKED].store(0);
     [loop] for(uint k=0;k<frame.sizes.x;++k) counters[BINS+first+k].store(0);
     uint tail=counters[QUEUE_BASE].load(),group=counters[GROUP_BASE].load();
@@ -467,7 +482,7 @@ void clusterDraws() {
 [[vk::binding(1,0)]] StructuredBuffer<Instance> instances : register(t0);
 [[vk::binding(2,0)]] StructuredBuffer<uint4> tree : register(t1);
 [[vk::binding(3,0)]] StructuredBuffer<uint> pool : register(t2);
-[[vk::binding(5,0)]] RWStructuredBuffer<Atomic<uint>> counters : register(u0);
+[[vk::binding(5,0)]] RWStructuredBuffer<COUNTER> counters : register(u0);
 [[vk::binding(7,0)]] StructuredBuffer<Drawn> drawn : register(t5);
 [[vk::binding(9,0)]] RWStructuredBuffer<uint> indices : register(u4);
 [[vk::binding(12,0)]] StructuredBuffer<uint> now : register(t7);

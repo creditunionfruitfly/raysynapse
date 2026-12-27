@@ -3393,7 +3393,7 @@ std::span<const clusters::Counts> Pipeline::geometryFinished(unsigned) const { r
 const char* Pipeline::geometryWaits(unsigned, glm::uvec2, std::uint64_t, std::size_t, bool) { return impl_->wakeClusters(); }
 bool Pipeline::geometryBegun() const { return true; } // Its buffers come with its programs.
 const clusters::Room& Pipeline::geometryRoom() const { return impl_->picks.lists(); }
-unsigned Pipeline::geometryHolds(std::size_t) { return impl_->picks.queue(); }
+unsigned Pipeline::geometryHolds(std::size_t, unsigned) { return impl_->picks.queue(); }
 std::uint64_t Pipeline::geometryBytes() const { return impl_->picks.bytes() + impl_->farthest.bytes(); }
 const char* Pipeline::cullingWaits() { return impl_->cullingWaits(); }
 std::span<const unsigned> Pipeline::cullingCounts(unsigned slot) const { return impl_->hiding.last(slot); }

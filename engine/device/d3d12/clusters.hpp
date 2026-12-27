@@ -100,9 +100,10 @@ class ClusterPass {
     // Whether the longest list is there, so that a frame can make the rest and draw.
     [[nodiscard]] bool begun() const { return indices || longest; }
     // After reserve(), and while the frame still chooses what draws from clusters: how many objects a first queue can
-    // take, of the `seeds` that a turn may want. Where longer lists find no memory it asks again after `pause` frames.
-    [[nodiscard]] unsigned holds(Context& context, std::size_t seeds, unsigned pause) {
-        if (!listPause && !lengthen(context, seeds))
+    // take, of the `seeds` that a turn may want, each with a `share` of places. Where longer lists find no memory it asks again
+    // after `pause` frames.
+    [[nodiscard]] unsigned holds(Context& context, std::size_t seeds, unsigned pause, unsigned share) {
+        if (!listPause && !lengthen(context, seeds, share))
             listPause = pause;
         return room.queue;
     }
@@ -144,7 +145,7 @@ class ClusterPass {
         UINT64 bytes = aligned(lists.entries.size() * sizeof(clusters::Entry)) + aligned(lists.bodies.rows.size() * sizeof(glm::vec4)) + aligned(now.askBytes);
         for (unsigned turn = 0; turn < lists.turns(); ++turn) {
             const auto& part = lists.parts[turn];
-            seeds = (std::max)(seeds, part.seeds.size());
+            seeds = (std::max)(seeds, part.wants());
             bytes += aligned(sizeof(clusters::Constants)) + aligned(part.seeds.size() * sizeof(glm::uvec4)) + aligned(4 * clusters::Lists::counters(part));
         }
         for (const auto& c : store.copies)
@@ -160,10 +161,18 @@ class ClusterPass {
                 throw std::logic_error("A view has more objects with clusters than holds() said");
             guessed = true;
         }
+        const auto begins = [&](unsigned turn) { return lists.plan(turn, store, room, views, eye.last[turn]); };
+        auto picture = begins(clusters::PICTURE);
+        if (picture.triangles && !listPause) {
+            if (widen(context, picture.triangles))
+                picture = begins(clusters::PICTURE);
+            else
+                listPause = pause;
+        }
         for (unsigned turn = 0; turn < clusters::TURNS; ++turn) {
             auto& from = now.turns[turn];
-            from.tries = lists.tries(turn, store, room, views);
-            from.last = turn != clusters::PICTURE || (!lists.parts[turn].hides && !from.tries);
+            from.plan = turn == clusters::PICTURE ? picture : begins(turn);
+            from.last = turn != clusters::PICTURE || (!lists.parts[turn].hides && !from.plan.tries);
         }
         if (!now.upload || now.upload->GetDesc().Width < bytes)
             now.upload = context.buffer((std::max)(bytes, UINT64(1) << 20), D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_HEAP_TYPE_UPLOAD,
@@ -182,10 +191,8 @@ class ClusterPass {
         constants.mips = seen.mips;
         constants.before = seen.before;
         const auto entryBytes = lists.entries.size() * sizeof(clusters::Entry), bodyBytes = lists.bodies.rows.size() * sizeof(glm::vec4);
-        for (unsigned turn = 0; turn < lists.turns(); ++turn) {
-            const auto& part = lists.parts[turn];
-            lists.start(start[turn], turn, turn == clusters::PICTURE ? clusters::coarser(eye.last[turn], room, part.seeds.size()) : part.error, seen.cut);
-        }
+        for (unsigned turn = 0; turn < lists.turns(); ++turn)
+            lists.start(start[turn], turn, now.turns[turn].plan.error, seen.cut);
         bool pooled = former != nullptr, treed = entryBytes || bodyBytes;
         if (former) {
             list.CopyBufferRegion(pool.Get(), 0, former.Get(), 0, former->GetDesc().Width);
@@ -206,7 +213,7 @@ class ClusterPass {
             };
             for (unsigned turn = 0; turn < lists.turns(); ++turn) {
                 const auto& part = lists.parts[turn];
-                lists.describe(constants, turn, store, room, {glm::vec2(pixels), reversed ? 1.f : 0.f, seen.fresh ? 1.f : 0.f}, samples);
+                lists.describe(constants, turn, store, room, {glm::vec2(pixels), reversed ? 1.f : 0.f, seen.fresh ? 1.f : 0.f}, samples, now.turns[turn].plan.sure);
                 auto& from = now.turns[turn];
                 from.constants = put(&constants, offsetof(clusters::Constants, views) + part.views * sizeof(clusters::View), sizeof(constants));
                 from.seedBytes = part.seeds.size() * sizeof(glm::uvec4);
@@ -263,7 +270,7 @@ class ClusterPass {
         opened = true;
 
         bind(list, eye, now, turn, instances);
-        for (unsigned t = 0; t <= from.tries; ++t) {
+        for (unsigned t = 0; t <= from.plan.tries; ++t) {
             if (t)
                 run(list, retry);
             for (unsigned i = 0; i < from.steps; ++i)
@@ -288,7 +295,7 @@ class ClusterPass {
         transition(list, *drawn.Get(), READABLE, WRITTEN);
         transition(list, *indices.Get(), D3D12_RESOURCE_STATE_INDEX_BUFFER, WRITTEN);
         transition(list, *args.Get(), D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, WRITTEN);
-        for (unsigned t = 0; t <= now.turns[clusters::PICTURE].tries; ++t) {
+        for (unsigned t = 0; t <= now.turns[clusters::PICTURE].plan.tries; ++t) {
             run(list, t ? retry : next);
             indirect(list, later, clusters::LATER_ARGS);
             indirect(list, records, clusters::RECORD_ARGS);
@@ -324,7 +331,8 @@ class ClusterPass {
     static constexpr auto WRITTEN = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
     struct Source { // Of one turn, in the upload buffer.
         UINT64 constants = 0, seeds = 0, seedBytes = 0, counters = 0, counterBytes = 0;
-        unsigned steps = 0, tries = 0; // How often it may begin again.
+        unsigned steps = 0;
+        clusters::Plan plan;
         bool last = false;             // It has no second round.
     };
     struct Flight {
@@ -370,9 +378,9 @@ class ClusterPass {
         return true;
     }
     // Whether a first queue holds `seeds`, or as many of them as one can, now or with longer lists.
-    [[nodiscard]] bool lengthen(Context& context, std::size_t seeds) {
-        seeds = (std::min)(seeds, std::size_t(queue()));
-        return seeds <= room.queue || widen(context, growth.before(room.triangles, seeds, 0, {})) || widen(context, growth.least(seeds));
+    [[nodiscard]] bool lengthen(Context& context, std::size_t seeds, unsigned share = 1) {
+        const auto places = (std::min)(share * seeds, std::size_t(queue()));
+        return places <= room.queue || widen(context, growth.before(room.triangles, seeds, 0, {})) || widen(context, growth.least(places));
     }
     [[nodiscard]] bool deepen(Context& context, UINT64 bytes) {
         if (!bytes || (pool && pool->GetDesc().Width >= bytes)) // None of the meshes has found room.

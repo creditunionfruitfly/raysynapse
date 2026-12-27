@@ -10,6 +10,8 @@
 //    measured how coarse the leaves are (9.04%, up to 43.2, without a hole).
 //  - a board whose images stream looks as it does with the images in its pack: at most .1% of the pixels differ by more
 //    than 2 codes. Without its file it is there and blurred. Blocks do not show that, for their average stays.
+//  - of a crowd that comes into view at once each model covers at least 90% of its pixels, 2 and 12 frames later. The
+//    graphics card counts what a frame needs, and the first counts come back three frames later.
 //  - what stands in the way is named, and what the browser still compiles draws from detail levels meanwhile.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -48,6 +50,25 @@ export function checkClusters(dir, web) {
     if (technique !== 'clusters' || reason || draws !== (['reveal', 'stir'].includes(name) ? 96 : 24) || !used || missing || full) failures.push(`${name}: ${JSON.stringify(states[name])}`);
     if (states[`${name}-full`].technique !== 'off') failures.push(`${name}-full: ${JSON.stringify(states[`${name}-full`])}`);
     near(name, `${name}-full`, `${name}-levels`);
+  }
+  // The grid of Check::fill, from above.
+  for (const how of ['wall', 'cut', 'added']) for (const after of [2, 12]) {
+    const name = `crowd-${how}-${after}`, ours = image(name), full = image(`${name}-full`), { width, height } = full;
+    const scale = height / 2 / Math.tan(.4) / 16.5, half = .92 * scale, shares = [];
+    const lit = ({ data }, at) => Math.max(data[at], data[at + 1]) > data[at + 2] + 12;
+    for (let k = 0; k < 50; ++k) {
+      const x = width / 2 + 2.4 * scale * (k % 10 - 4.5), y = height / 2 + 2.4 * scale * (Math.floor(k / 10) - 2);
+      let there = 0, same = 0;
+      for (let v = Math.round(y - half); v < y + half; ++v) for (let u = Math.round(x - half); u < x + half; ++u) {
+        const at = 4 * (v * width + u);
+        if (lit(full, at)) ++there, same += lit(ours, at) ? 1 : 0;
+      }
+      assert(there > 500, `${name}-full does not show model ${k}`);
+      shares.push(same / there);
+    }
+    const low = shares.filter((share) => share < .9).length, state = states[name];
+    console.log(`${name.padEnd(14)} ${low} of 50 models cover less than 90%, the least ${(100 * Math.min(...shares)).toFixed(1)}%, ${state.coarser.toFixed(1)} times the error`);
+    if (low || state.full) failures.push(`${name}: ${low} models lack something: ${JSON.stringify(state)}`);
   }
   const expect = (name, technique, reason) => {
     const state = states[name];

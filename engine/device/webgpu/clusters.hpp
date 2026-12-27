@@ -114,7 +114,13 @@ class ClusterPass {
         askBytes = store.askBytes();
         if (askBytes)
             store.looks();
-        const bool moved = fit(queue, store, lists, pixels) | std::exchange(fed, false);
+        bool moved = fit(queue, store, lists, pixels) | std::exchange(fed, false);
+        const auto begins = [&](unsigned turn) { return lists.plan(turn, store, room, constants.views, eye.last[turn]); };
+        auto picture = begins(clusters::PICTURE);
+        if ((wanted = picture.triangles)) {
+            moved |= fit(queue, store, lists, pixels);
+            picture = begins(clusters::PICTURE);
+        }
         if (!eye.walk[0] || eye.instances.Get() != instances.Get() || eye.pyramid.Get() != pyramid.Get()) {
             eye.instances = instances;
             eye.pyramid = pyramid;
@@ -136,12 +142,12 @@ class ClusterPass {
         turns = {};
         for (unsigned turn = 0; turn < lists.turns(); ++turn) {
             const auto& part = lists.parts[turn];
-            lists.start(start[turn], turn, turn == clusters::PICTURE ? clusters::coarser(eye.last[turn], room, part.seeds.size()) : part.error, seen.cut);
             auto& from = turns[turn];
             from.steps = part.steps;
-            from.tries = lists.tries(turn, store, room, constants.views);
+            from.plan = turn == clusters::PICTURE ? picture : begins(turn);
+            lists.start(start[turn], turn, from.plan.error, seen.cut);
             // The first round leaves room for what the second may add, so only lists that hold everything go without it.
-            from.last = turn != clusters::PICTURE || (!from.tries && (!part.hides || !eye.second.looks(store.streams())));
+            from.last = turn != clusters::PICTURE || (!from.plan.tries && (!part.hides || !eye.second.looks(store.streams())));
             from.seeds = bytes;
             from.seedBytes = part.seeds.size() * sizeof(glm::uvec4);
             from.counters = from.seeds + from.seedBytes;
@@ -154,7 +160,7 @@ class ClusterPass {
             gpu.replace(waiting, gpu.CreateBuffer(&desc));
         }
         for (unsigned turn = 0; turn < lists.turns(); ++turn) {
-            lists.describe(constants, turn, store, room, {glm::vec2(pixels), reversed ? 1.f : 0.f, seen.fresh && again() ? 1.f : 0.f}, samples);
+            lists.describe(constants, turn, store, room, {glm::vec2(pixels), reversed ? 1.f : 0.f, seen.fresh && again() ? 1.f : 0.f}, samples, turns[turn].plan.sure);
             // Only the views in use. They stand last.
             send(frame[turn], 0, &constants, offsetof(clusters::Constants, views) + lists.parts[turn].views * sizeof(clusters::View));
             send(waiting, turns[turn].seeds, lists.parts[turn].seeds.data(), turns[turn].seedBytes);
@@ -180,7 +186,7 @@ class ClusterPass {
         encoder.CopyBufferToBuffer(waiting, from.counters, counters, 0, from.counterBytes);
         const wgpu::ComputePassDescriptor label{.label = turn == clusters::PICTURE ? "Pick clusters" : "Pick clusters for shadows"};
         auto pass = beginPass(encoder, label);
-        for (unsigned t = 0; t <= from.tries; ++t) {
+        for (unsigned t = 0; t <= from.plan.tries; ++t) {
             if (t)
                 run(pass, retry, turn);
             for (unsigned i = 0; i < from.steps; ++i)
@@ -204,7 +210,7 @@ class ClusterPass {
         const auto& eye = eyes.at(slot);
         const wgpu::ComputePassDescriptor label{.label = "Pick clusters again"};
         auto pass = beginPass(encoder, label);
-        for (unsigned t = 0; t <= turns[clusters::PICTURE].tries; ++t) {
+        for (unsigned t = 0; t <= turns[clusters::PICTURE].plan.tries; ++t) {
             constexpr auto turn = clusters::PICTURE;
             run(pass, t ? retry : next, turn);
             indirect(pass, eye, hidden, clusters::LATER_ARGS, turn);
@@ -241,7 +247,8 @@ class ClusterPass {
     };
     struct Source { // Of one turn, in `waiting`.
         std::uint64_t seeds = 0, seedBytes = 0, counters = 0, counterBytes = 0;
-        unsigned steps = 0, tries = 0; // How often it may begin again.
+        unsigned steps = 0;
+        gpu::clusters::Plan plan;
         bool last = false;             // It has no second round.
     };
     struct Eye {
@@ -292,7 +299,7 @@ class ClusterPass {
         }
         std::size_t seeds = 0;
         for (const auto& part : lists.parts)
-            seeds = std::max(seeds, part.seeds.size());
+            seeds = std::max(seeds, part.wants());
         const auto triangles = std::max(wanted, growth.before(room.triangles, seeds, lists.detail, pixels));
         if (triangles > room.triangles) {
             room = clusters::Room(triangles);

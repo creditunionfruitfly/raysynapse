@@ -28,12 +28,13 @@ using render::clusters::NONE;
 enum Counter : unsigned {
     QUEUE_FROM, QUEUE_COUNT, QUEUE_NEXT, QUEUE_TAIL, GROUP_FROM, GROUP_COUNT, GROUP_NEXT, GROUP_TAIL,
     LATER_RECORDS, LATER_CLUSTERS, DRAWN_FROM, DRAWN_COUNT, DRAWN_TAIL, TRIANGLES, ROUND, FULL,
-    COARSER, QUEUE_BASE, GROUP_BASE, TRIES, SERIAL, SEEDS, SHOWN, LACKED, BINS
+    COARSER, QUEUE_BASE, GROUP_BASE, TRIES, SERIAL, SEEDS, SHOWN, LACKED, TRIED, BINS
 };
 enum Argument : unsigned { RECORD_ARGS = 0, GROUP_ARGS = 4, LATER_ARGS = 8, INDEX_ARGS = 12, DRAW_ARGS = 24 };
 constexpr unsigned VIEWS = 512, MOST_BINS = 4096;
 using pyramid::MIPS;
 constexpr unsigned RETRIES = 2; // How often a round that does not fit begins again with more error. See Lists::tries().
+constexpr float LAST = 1e12f;   // This much error leaves the simplest version of everything. See Lists::sure().
 constexpr float SPARED = 3;       // The most error that shadows take to stay below their aim.
 constexpr unsigned AIM = 6u << 20; // Triangles for the shadow pages of one turn. More would show little and cost much.
 // The passes take turns with the same lists: first the shadow pages that change, a few in each turn, and then the
@@ -72,6 +73,8 @@ inline float coarser(std::span<const unsigned> last, const Room& room, std::size
     const float used = std::bit_cast<float>(last[COARSER]);
     if (!(used > 1) || !last[SEEDS])
         return 1;
+    if (used >= LAST) // How full its lists were says nothing about the error that would have been enough.
+        return 2 * (std::max)(1.f, std::bit_cast<float>(last[TRIED]));
     // How full the lists would be. Twice the error leaves about half.
     const float least = used * share(last, room) * (std::min)(1.f, float(seeds) / float(last[SEEDS])) / FILLED;
     // Keep what fits, unless there is room to spare, so that a steady scene keeps a steady error.
@@ -167,6 +170,11 @@ struct Need {
         return *this;
     }
 };
+// Whether so many quarters of the lists hold that and a first queue of `seeds`. A turn may aim for fewer `triangles` than fit.
+inline bool holds(const Room& room, const Need& all, std::size_t seeds, unsigned quarters, unsigned triangles) {
+    return 4 * all.triangles <= std::uint64_t(quarters) * triangles && 4 * all.clusters <= std::uint64_t(quarters) * room.drawn && all.clusters <= room.laterClusters &&
+           seeds + all.nodes <= room.queue && all.groups <= room.groups && all.nodes + all.groups <= room.laterRecords;
+}
 // What a mesh may need, by the error that a view allows where it allows least. Elsewhere something coarser draws.
 class Needs {
   public:
@@ -214,6 +222,9 @@ class Needs {
         for (const auto& r : mesh.records)
             for (std::size_t k = 0; k < of.size() && (!k || r.error > at(k)); ++k)
                 ++(r.group() ? of[k].groups : of[k].nodes);
+        // The lists hold 32 triangles and half a cluster for each place in the first queue. See Room.
+        const auto& end = simplest();
+        places = (std::max)({1.f, float(end.triangles) / 96, float(end.clusters) * 2 / 3, float(end.nodes + end.groups) / 2});
         // Around all places where an error is measured.
         const auto roots = std::span(mesh.records).first((std::min)(std::size_t(mesh.head.roots), mesh.records.size()));
         for (const auto& r : roots)
@@ -226,7 +237,12 @@ class Needs {
         const auto k = step(error);
         return of[error > 0 && k >= first ? (std::min)(std::size_t(k - first) + 1, of.size() - 1) : 0];
     }
+    // Its simplest version, which nothing replaces.
+    [[nodiscard]] const Need& simplest() const { return of.back(); }
     glm::vec4 sphere{0};
+    // A view whose objects have so many places together, and at most a quarter of its first queue, holds the simplest version
+    // of all of them in three quarters of its lists.
+    float places = 1;
 
   private:
     // Four steps for each doubling. The first one of `of` stands for no error at all.
@@ -1013,6 +1029,21 @@ class Current {
     std::vector<unsigned> binOf, marked;
 };
 
+// With how much more error than asked the picture is sure to fit its lists, whatever hides or does not. The last try of a
+// round takes it, so that no model is ever left out, and no try takes more. The first round has three quarters of the lists.
+// The second one may have to draw everything once more in the last quarter. LAST where no error is known to be enough, as
+// around an eye inside a large model.
+struct Sure {
+    float first = 0, second = 0;
+};
+// How a turn begins: with how much more error than asked, and how often it may begin again.
+struct Plan {
+    float error = 1;
+    unsigned tries = 0;
+    Sure sure;
+    unsigned triangles = 0; // Not 0 where the second round is sure to fit only once the lists hold so many. See Room.
+};
+
 // One frame: the draws with clusters leave the lists of the frame. One of each kind stays and stands for the
 // others. A device draws it with the triangles that the graphics card collected for all of them.
 class Lists {
@@ -1032,7 +1063,10 @@ class Lists {
         float error = 1;     // For shadows: to start with. See coarser() for the picture.
         bool hides = false;  // Something in it may be hidden. Nothing hides a body yet.
         bool fine = false;   // For shadows: something in it asks for less error than usual.
+        float places = 0;    // For the picture: see Needs::places.
         [[nodiscard]] bool active() const { return !seeds.empty(); }
+        // How long a first queue it wants. See Growth.
+        [[nodiscard]] std::size_t wants() const { return (std::max)(seeds.size(), std::size_t(std::ceil(places))); }
     };
     std::array<Part, TURNS> parts;
     unsigned serial = 0; // See PageWatch.
@@ -1091,6 +1125,7 @@ class Lists {
     void begin(std::size_t draws, std::size_t materials, std::size_t joints = 0) {
         entries.clear();
         spheres.clear();
+        worlds.clear();
         bodies.begin(draws, joints);
         crowded = 0;
         casts = false;
@@ -1098,6 +1133,7 @@ class Lists {
             part.seeds.clear();
             part.bins.clear();
             part.steps = part.views = 0;
+            part.places = 0;
             part.error = 1;
             part.hides = part.fine = false;
         }
@@ -1132,7 +1168,9 @@ class Lists {
                     continue;
                 }
                 const auto key = scene.draws[id].material * KINDS + kind(id);
-                if (entries.size() >= store.entries() || seeds.size() >= most || (binOf[key] == NONE && bins.size() == MOST_BINS)) {
+                // The picture never takes more objects than those whose simplest versions fit, so none of them is left out.
+                const float wanted = view == CAMERA ? part.places + store.needs(choice.mesh).places : 0;
+                if (entries.size() >= store.entries() || seeds.size() >= most || 4 * wanted > float(most) || (binOf[key] == NONE && bins.size() == MOST_BINS)) {
                     crowded += view == CAMERA;
                     ids[kept++] = id;
                     continue;
@@ -1143,6 +1181,7 @@ class Lists {
                     keys.push_back(key);
                     ids[kept++] = id;
                 }
+                part.places = wanted;
                 const auto& data = store.data(choice.mesh);
                 part.steps = (std::max)(part.steps, data.head.depth);
                 part.views = view + 1;
@@ -1172,15 +1211,10 @@ class Lists {
     }
     // How often a turn may have to begin again with more error: never when its lists are long enough for anything that its
     // objects can need in these views. The steps for that cost time even when they find nothing to do. Shadows of finer
-    // detail have one more. The finest pieces stay the finest ones while their error grows, so the usual tries can be too few.
+    // detail have one more, and so has the picture, whose last one is sure to fit. The finest pieces stay the finest ones while
+    // their error grows, so the usual tries can be too few.
     [[nodiscard]] unsigned tries(unsigned turn, const Store& store, const Room& room, std::span<const View> views) const {
         const auto& part = parts[turn];
-        // The first round of the picture leaves a quarter for its second.
-        const std::uint64_t whole = turn == PICTURE ? 3 : 4;
-        const auto fits = [&](const Need& all) {
-            return 4 * all.triangles <= whole * aim(turn, room) && 4 * all.clusters <= whole * room.drawn && all.clusters <= room.laterClusters &&
-                   part.seeds.size() + all.nodes <= room.queue && all.groups <= room.groups && all.nodes + all.groups <= room.laterRecords;
-        };
         Need all;
         for (const auto& seed : part.seeds) {
             const auto& one = entries[seed.x];
@@ -1188,18 +1222,78 @@ class Lists {
             // Joints may stretch a body, so it may need all it has.
             const float error = store.data(one.place.y).body ? 0 : .99f * allowed(views[view], spheres[seed.x], view == CAMERA ? one.scale.x : one.scale.y);
             all += store.needs(one.place.y).most(error);
-            if (!fits(all))
-                return RETRIES + part.fine;
+            // The first round of the picture leaves a quarter for its second.
+            if (!holds(room, all, part.seeds.size(), turn == PICTURE ? 3 : 4, aim(turn, room)))
+                return RETRIES + (part.fine || turn == PICTURE);
         }
         return 0;
     }
-    // Fill in what the shader reads apart from the views and the depth. `screen` is that of the picture.
-    void describe(Constants& out, unsigned turn, const Store& store, const Room& room, glm::vec4 screen, unsigned samples) const {
+    // What a turn begins with, after one that needed `last`.
+    [[nodiscard]] Plan plan(unsigned turn, const Store& store, const Room& room, std::span<const View> views, std::span<const unsigned> last) const {
+        const auto& part = parts[turn];
+        Plan out{part.error, tries(turn, store, room, views), {}, 0};
+        if (turn != PICTURE)
+            return out;
+        out.error = coarser(last, room, part.seeds.size());
+        if (!out.tries)
+            return out;
+        out.sure = sure(store, room, views);
+        if (out.sure.second == LAST) {
+            Need simplest;
+            for (const auto& seed : part.seeds)
+                simplest += store.needs(entries[seed.x].place.y).simplest();
+            const auto quarter = [&](unsigned triangles) { return holds(Room(triangles), simplest, part.seeds.size(), 1, triangles); };
+            // Where a quarter does not even hold the simplest of everything the first round takes what is sure to fit, until
+            // the lists are longer. The second one then adds only what was hidden.
+            if (!quarter(room.triangles)) {
+                if (out.sure.first < LAST)
+                    out.error = out.sure.first;
+                for (auto longer = room.triangles; longer < Room::MOST && !quarter(longer); out.triangles = longer)
+                    longer = (std::min)(2 * longer, Room::MOST);
+            }
+        }
+        if (out.error >= out.sure.first) // Then nothing can overflow.
+            out.error = out.sure.first, out.tries = 0, out.sure = {};
+        return out;
+    }
+    [[nodiscard]] Sure sure(const Store& store, const Room& room, std::span<const View> views) const {
+        const auto& seeds = parts[PICTURE].seeds;
+        limits.clear();
+        for (const auto& seed : seeds) {
+            const auto& one = entries[seed.x];
+            const auto mesh = one.place.y;
+            const auto joints = store.data(mesh).body;
+            limits.push_back({&store.needs(mesh), .99f * (joints ? reached(views[CAMERA], seed.x, store.needs(mesh).sphere, joints) : allowed(views[CAMERA], spheres[seed.x], one.scale.x))});
+        }
+        const auto fits = [&](float error, unsigned quarters) {
+            Need all;
+            return std::ranges::all_of(limits, [&](const auto& one) { return holds(room, all += one.first->most(one.second * error), seeds.size(), quarters, room.triangles); });
+        };
+        const auto find = [&](float from, unsigned quarters) {
+            float error = from;
+            while (!fits(error, quarters))
+                if ((error *= 2) > 1e6f)
+                    return LAST;
+            // Back in steps as fine as those of Needs.
+            for (const float step : {.70710678f, .84089642f})
+                if (error > from && fits(step * error, quarters))
+                    error *= step;
+            return error;
+        };
+        Sure out;
+        out.first = find(1, 3);
+        out.second = out.first < LAST ? find(out.first, 1) : LAST;
+        return out;
+    }
+    // Fill in what the shader reads apart from the views and the depth. `screen` is that of the picture, and so is `sure`.
+    void describe(Constants& out, unsigned turn, const Store& store, const Room& room, glm::vec4 screen, unsigned samples, Sure sure = {}) const {
         const auto& part = parts[turn];
         out.sizes = {unsigned(part.bins.size()), room.triangles, room.drawn, turn == PICTURE ? samples : 1};
         out.lists = {room.queue, room.queue + room.groups, room.queue + room.groups + room.laterRecords, room.items()};
         out.tree = {store.meshBase(), store.recordBase(), store.pageBase(), aim(turn, room)};
-        out.asks = {store.streams() ? Room::counters() : 0, 2 * unsigned(entries.size()), 0, 0};
+        if (turn != PICTURE)
+            sure = {};
+        out.asks = {store.streams() ? Room::counters() : 0, 2 * unsigned(entries.size()), std::bit_cast<unsigned>(sure.first), std::bit_cast<unsigned>(sure.second)};
         out.screen = turn == PICTURE ? screen : glm::vec4(side, side, 1, -1); // Shadows have one round.
     }
 
@@ -1241,10 +1335,31 @@ class Lists {
                            {now / choice.pixels, now / choice.texels, now, before}});
         const auto& local = store.needs(choice.mesh).sphere;
         spheres.emplace_back(glm::vec3(instance.world * glm::vec4(glm::vec3(local), 1)), (local.w + choice.reach) * now);
+        if (posed(id))
+            worlds.push_back({entryOf[id], instance.world});
         return entryOf[id];
     }
     std::vector<unsigned> entryOf, jointOf, binOf, keys;
+    // As allowed(), for a body. Each joint takes every sphere of the mesh to a place inside of the one around all of
+    // them, moved alike. So nothing is nearer to the eye than the nearest of those. See `reaches` in shaders/clusters.slang.
+    [[nodiscard]] float reached(const View& view, unsigned entry, const glm::vec4& local, unsigned joints) const {
+        const auto& world = std::ranges::lower_bound(worlds, entry, {}, &std::pair<unsigned, glm::mat4>::first)->second;
+        const auto& one = entries[entry];
+        const auto w = glm::vec4(view.vp[0][3], view.vp[1][3], view.vp[2][3], view.vp[3][3]) * world;
+        float closest = 3e38f, furthest = -3e38f, longest = 0;
+        for (const auto* m = &bodies.rows[std::size_t(one.place.z / JOINT) * Bodies::ROWS]; joints--; m += Bodies::ROWS) {
+            const glm::vec3 x(m[0]), y(m[1]), z(m[2]);
+            const float xy = std::abs(glm::dot(x, y)), xz = std::abs(glm::dot(x, z)), yz = std::abs(glm::dot(y, z));
+            const float longer = std::sqrt((std::max)({glm::dot(x, x) + xy + xz, xy + glm::dot(y, y) + yz, xz + yz + glm::dot(z, z)}));
+            const float at = glm::dot(w, glm::vec4(x * local.x + y * local.y + z * local.z + glm::vec3(m[0].w, m[1].w, m[2].w), 1));
+            const float spread = view.depths.w * local.w * longer * one.scale.z;
+            closest = (std::min)(closest, at - spread), furthest = (std::max)(furthest, at + spread), longest = (std::max)(longest, longer);
+        }
+        return (closest > 0 ? closest : furthest < 0 ? -furthest : 0) / (view.depths.z * one.scale.x * (std::max)(longest, 1e-20f));
+    }
     std::vector<glm::vec4> spheres; // Around each entry, in the world.
+    std::vector<std::pair<unsigned, glm::mat4>> worlds; // Of the bodies, by entry.
+    mutable std::vector<std::pair<const Needs*, float>> limits; // Only sure() uses it, and keeps its memory: what each object may need, and the error that the camera allows there.
     struct Place { // Of the bins of a view.
         unsigned turn = 0, first = 0, count = 0;
     };

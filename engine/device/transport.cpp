@@ -612,7 +612,7 @@ void Pipeline::prepareGeometry(Packet& packet, const Effects& effects, bool refl
     // What the view has of them.
     bool must = false, seen = false, ready = true;
     std::uint64_t triangles = 0, detail = 0;
-    std::size_t objects = 0;
+    float places = 0; // In the lists, for the simplest versions of all of them.
     posedDraws.clear();
     for (const auto id : packet.opaque) {
         const auto mesh = packet.choices[id].mesh;
@@ -620,7 +620,7 @@ void Pipeline::prepareGeometry(Packet& packet, const Effects& effects, bool refl
         if (!clusterStore->has(mesh))
             continue;
         detail += clusterStore->triangles(mesh);
-        ++objects;
+        places += clusterStore->needs(mesh).places;
         must |= !clusterStore->data(mesh).body || clusterStore->streams();
         if (clusterStore->data(mesh).body) {
             triangles += (packet.ranges.empty() ? scene.draws : packet.ranges)[id].indexCount / 3;
@@ -653,6 +653,7 @@ void Pipeline::prepareGeometry(Packet& packet, const Effects& effects, bool refl
         }
         clusterStore->hold(joints);
     }
+    const auto objects = std::size_t(std::ceil(places));
     geometryWait = alone && !wants ? nullptr : geometryWaits(slot, {packet.temporal.width, packet.temporal.height}, detail, objects, early && coming);
     if (!geometryWait && effects.finish.debug == Finish::layers)
         geometryWait = "Finish::layers counts the detail levels";
@@ -707,7 +708,7 @@ void Pipeline::prepareGeometry(Packet& packet, const Effects& effects, bool refl
         const float limit = effects.screenReflections.maxRoughness;
         const detail::Holes holes(packet.instances, std::ranges::any_of(effects.cutaways, &Cutaway::opens));
         // Whether it cuts holes or can reflect decides which program draws it.
-        packet.picked.add(*clusterStore, geometryHolds(objects), scene, packet.instances, packet.choices, packet.opaque, [&](unsigned id) {
+        packet.picked.add(*clusterStore, geometryHolds(objects, 4), scene, packet.instances, packet.choices, packet.opaque, [&](unsigned id) {
             const auto& instance = packet.instances[id];
             return unsigned(holes(id)) +
                    2u * unsigned(reflecting && detail::canReflect(scene, instance, id, limit, !mapState.empty(),

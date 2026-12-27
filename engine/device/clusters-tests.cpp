@@ -601,7 +601,9 @@ void lists() {
     expect(f.add({6}) == std::vector<unsigned>{6} && shadows.seeds.size() == 4, "a full list leaves the draw as it is");
     f.lists.begin(8, 2);
     expect(!f.lists.active(), "a new frame begins without any");
-    expect(f.add({0, 1, 2, 3}, 2) == std::vector<unsigned>{0, 1, 2, 3} && picture.seeds.size() == 2 && !shadows.active(), "a short queue leaves the rest");
+    expect(f.store.needs(0).places == 1.5f && picture.places == 0, "a small mesh takes places for its three records");
+    expect(f.add({0, 1, 2, 3}, 12) == std::vector<unsigned>{0, 1, 2, 3} && picture.seeds.size() == 2 && picture.places == 3 && picture.wants() == 3 && !shadows.active(),
+           "a short queue leaves the rest, so that the simplest versions of all that it takes fit");
     expect(f.lists.crowded == 2, "and says how many the view has to draw from their triangles");
     f.lists.page(0, 10, 1000);
     expect(f.add({4, 5}, 0) == std::vector<unsigned>{4, 5} && f.lists.crowded == 2, "a shadow page does not count");
@@ -980,13 +982,78 @@ void needs() {
     const auto all = unsigned(2 * Needs(tree.data).most(0).triangles);
     for (const unsigned turn : {PICTURE, SHADOWS}) {
         const unsigned room = turn == PICTURE ? all / 3 * 4 + 200 : all + 200; // The lists of clusters have a place for 64 triangles.
-        expect(tries(3, turn, 4 * room) == 0 && tries(3, turn, all / 2) == RETRIES && tries(900, turn, all / 2) == 0, "a turn begins again only where its lists may be too short");
+        expect(tries(3, turn, 4 * room) == 0 && tries(3, turn, all / 2) == RETRIES + (turn == PICTURE) && tries(900, turn, all / 2) == 0,
+               "a turn begins again only where its lists may be too short, and the picture once more");
         for (auto& choice : f.choices)
             choice.texels = .5f * SHADOW;
-        expect(tries(3, turn, 4 * room) == 0 && tries(3, turn, all / 2) == RETRIES + (turn == SHADOWS), "shadows of finer detail have one more try");
+        expect(tries(3, turn, 4 * room) == 0 && tries(3, turn, all / 2) == RETRIES + 1, "shadows of finer detail have one more try");
         for (auto& choice : f.choices)
             choice.texels = SHADOW;
     }
+    // The last try of the picture takes an error that is sure to fit, and hardly more than it has to. Here only the last group
+    // has nothing simpler.
+    Tree lean = tree;
+    for (auto& record : lean.data.records)
+        if (record.group() && record.error > 1e20f && &record != &lean.data.records.back())
+            record.error = .05f;
+    f.scene.clusters.meshes[0] = std::make_shared<Data>(lean.data);
+    f.store.follow(f.scene.clusters);
+    const auto sure = [&](float away, unsigned triangles) {
+        (void)tries(away, PICTURE, triangles);
+        return f.lists.sure(f.store, Room(triangles), views);
+    };
+    const auto needed = [&](float away, float error) { return 2 * Needs(lean.data).most(.99f * error * allowed(views[0], {0, 0, -away, 5}, 1 / f.choices[0].pixels)).triangles; };
+    expect(sure(8, 8 * all).first == 1 && sure(8, 8 * all).second == 1, "where all of it fits no try needs more");
+    for (const unsigned part : {2u, 4u, 8u}) {
+        const auto most = sure(8, all / part);
+        expect(most.first > 1 && most.first < 1e6f && 4 * needed(8, most.first) <= 3 * (all / part), "what it takes fits the first round");
+        expect(most.second >= most.first && most.second < 1e6f && 4 * needed(8, most.second) <= all / part, "and once more the second");
+    }
+    expect(sure(2, all / 4).first == LAST && sure(2, all / 4).second == LAST, "around an eye inside a model only the simplest of everything is sure to fit");
+    // What the picture begins with, after a frame that says nothing.
+    const auto plan = [&](float away, unsigned triangles, float used = 0) {
+        (void)tries(away, PICTURE, triangles);
+        std::vector<unsigned> last(BINS);
+        last[COARSER] = std::bit_cast<unsigned>(used), last[SEEDS] = 2, last[TRIANGLES] = triangles * 3 / 4;
+        return f.lists.plan(PICTURE, f.store, Room(triangles), views, last);
+    };
+    const auto most = sure(8, all / 4);
+    const auto cold = plan(8, all / 4), warm = plan(8, all / 4, 1.5f), full = plan(8, all / 4, 2 * most.first), roomy = plan(8, 8 * all);
+    expect(cold.error == 1 && cold.tries == RETRIES + 1 && cold.sure.first == most.first && cold.sure.second == most.second && !cold.triangles, "it asks for all detail and has three more tries");
+    expect(warm.error == 1.5f && warm.tries == RETRIES + 1, "or goes on with the error of the last frame");
+    expect(full.error == most.first && !full.tries && !full.sure.first, "with an error that is sure to fit it needs no other try, and never takes more");
+    expect(roomy.error == 1 && !roomy.tries, "nor where all of it fits");
+    // A quarter of these lists does not hold the simplest of both. The first round then takes what is sure to fit, and around an
+    // eye, where nothing is, the lists have to be longer.
+    const auto simplest = 2 * Needs(lean.data).simplest().triangles;
+    const auto tight = unsigned(4 * simplest - 4);
+    const auto far = plan(8, tight), eye = plan(2, tight);
+    expect(far.sure.second == 0 && far.error > 1 && far.error < LAST && !far.tries && far.triangles > tight, "a first round that takes what is sure to fit leaves the second one nothing to give up");
+    expect(eye.error == 1 && eye.tries == RETRIES + 1 && eye.triangles > tight && 4 * simplest <= eye.triangles, "or the lists get longer at once");
+    expect(4 * Needs(tree.data).places >= float(Needs(tree.data).simplest().triangles) / 24 && Needs(lean.data).places < 4, "the places of a mesh stand for its simplest version");
+    // A body, by the places to which its joints take it.
+    Tree own = lean;
+    own.data.body = 2;
+    own.data.joints.assign(own.data.records.size(), unsigned(own.data.records.size()) | 1u << 24);
+    own.data.joints.push_back(1);
+    Frame g(100);
+    g.scene.clusters.meshes[1] = std::make_shared<Data>(own.data);
+    g.store.follow(g.scene.clusters);
+    for (unsigned id = 4; id < 6; ++id)
+        g.choices[id].joints = true, g.instances[id].world = glm::translate(glm::mat4(1), glm::vec3(0, 0, -8));
+    const auto body = [&](const glm::mat4& joint) {
+        const std::vector<glm::mat4> palette{glm::mat4(1), joint};
+        g.lists.begin(8, 2, 100);
+        for (unsigned id = 4; id < 6; ++id)
+            expect(!g.lists.pose(g.store, id, g.choices[id], palette, false), "it takes its matrices");
+        (void)g.add({4, 5});
+        expect(g.lists.parts[PICTURE].seeds.size() == 2, "both draw from clusters");
+        return g.lists.sure(g.store, Room(all / 4), views);
+    };
+    const auto rest = body(glm::mat4(1)), near = body(glm::translate(glm::mat4(1), glm::vec3(0, 0, 1.5f))), wide = body(glm::scale(glm::mat4(1), glm::vec3(1.2f)));
+    expect(rest.first == sure(8, all / 4).first && rest.second == sure(8, all / 4).second, "a body at rest needs what a still model needs");
+    expect(near.first > rest.first && wide.first > rest.first && near.first < LAST && wide.first < LAST, "and more where a joint brings it nearer or makes it larger");
+    expect(body(glm::translate(glm::mat4(1), glm::vec3(0, 0, 6))).first == LAST, "up to all of it around the eye");
     // Nobody knows how many triangles a page has that is still in a file.
     const auto here = Needs(tree.data).most(0);
     tree.data.words.clear();
@@ -1060,6 +1127,9 @@ void room() {
     expect(coarser(std::array<unsigned, BINS>{}, room, 9) == 1, "a view that never drew asks for all detail");
     expect(next(1, .6f) == 1 && next(1, .74f) == 1 && next(6, .72f) == 6, "a steady scene keeps its error");
     expect(next(6, .1f) == 1 && next(6, .5f) < 6 && next(6, .5f) > 3, "room to spare brings detail back at once");
+    // How full the lists were says nothing when only the simplest of everything was left.
+    last[TRIED] = std::bit_cast<unsigned>(7.f);
+    expect(next(LAST, .001f) == 14 && next(LAST, .9f) == 14, "after the last resort a view goes on from the error before it");
     expect(aim(PICTURE, room) == room.triangles && aim(SHADOWS, room) == AIM && aim(TURNS - 1, Room(Room::LEAST)) == Room::LEAST, "each turn has its aim");
     Frame early; // The first frame of a browser plans its pages before there are lists.
     early.lists.begin(8, 2);

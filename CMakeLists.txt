@@ -71,6 +71,7 @@ endif()
 
 if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING AND WIN32 AND ENGINE_BUILD_DEVICE)
     add_subdirectory(tools/light-shape)
+    add_subdirectory(tools/cluster-steps)
 endif()
 
 # The skies and weathers that a new game can start with.
