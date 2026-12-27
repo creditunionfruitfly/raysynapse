@@ -173,7 +173,7 @@ class OpenSkyPass final : public OpenSkyPart {
     [[nodiscard]] wgpu::Buffer shadow() const override { return work.clouds.on ? graph.buffer(gpu::detail::CLOUD_SHADOW) : wgpu::Buffer{}; }
     // This view has clouds of its own, which over() draws after its surfaces.
     [[nodiscard]] bool marched() const override { return work.clouds.marched; }
-    [[nodiscard]] float carried() const override { return work.clouds.carried(); }
+    [[nodiscard]] glm::vec2 carried() const override { return work.clouds.carried(); }
     // Clouds are in the picture, also those that the game took away a moment ago.
     [[nodiscard]] bool cloudy() const override { return work.clouds.on; }
     // Clouds are wanted, and what draws them is still on its way.

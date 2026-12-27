@@ -476,7 +476,7 @@ void clearing() {
             work.plan(0, sky, camera, in);
             const auto& clouds = work.clouds;
             if (frame == 199)
-                expect(clouds.on && clouds.carried() == 1, called + "clouds stand first");
+                expect(clouds.on && clouds.carried().x == 1, called + "clouds stand first");
             if (frame < 200)
                 continue;
             seen += clouds.on, back |= gone && clouds.on, gone |= !clouds.on;
@@ -1515,11 +1515,13 @@ void clouds() {
     expect(wait(60) && work.clouds.on && memory() > 0, "clouds come again");
     held = 1;
     step(0, {1280, 720}, true);
-    expect(work.clouds.marched && work.clouds.carried() == 0, "the air can hold the rain of a closed sky");
+    expect(work.clouds.marched && work.clouds.carried() == glm::vec2(0), "the air can hold the rain of a closed sky");
     sky.clouds.cover = .5f;
     step(0, {1280, 720}, true);
-    near(work.clouds.carried(), 1, 1e-5, "but not the curtains below single clouds");
+    near(work.clouds.carried().x, 1, 1e-5, "but not the curtains below single clouds");
     held = 0;
+    step(0, {200, 300}, true);
+    expect(!work.clouds.marched && work.clouds.carried() == glm::vec2(0, 1), "a small picture has them on the far plane alone");
 
     // The conversion of depth, for both directions of it.
     const auto vp = glm::perspectiveRH_ZO(1.f, 1.5f, .1f, 5000.f) * glm::lookAt(glm::vec3(3, 4, 5), glm::vec3(2, 4, -5), glm::vec3(0, 1, 0));

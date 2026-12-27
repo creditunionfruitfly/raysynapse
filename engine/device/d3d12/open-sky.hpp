@@ -159,7 +159,7 @@ class OpenSkyPass {
     [[nodiscard]] ID3D12Resource* shadow() const { return work.clouds.on ? &graph.resource(detail::CLOUD_SHADOW) : nullptr; }
     // This view has clouds of its own, which over() draws after its surfaces.
     [[nodiscard]] bool marched() const { return work.clouds.marched; }
-    [[nodiscard]] float carried() const { return work.clouds.carried(); }
+    [[nodiscard]] glm::vec2 carried() const { return work.clouds.carried(); }
     // Clouds are in the picture, also those that the game took away a moment ago.
     [[nodiscard]] bool cloudy() const { return work.clouds.on; }
     // Clouds are wanted, and what draws them is still on its way.

@@ -32,7 +32,7 @@ struct OpenSkyPart {
     [[nodiscard]] virtual const wgpu::TextureView& atlas() const = 0;
     [[nodiscard]] virtual const wgpu::Buffer& shares() const = 0;
     [[nodiscard]] virtual float scale() const = 0;
-    [[nodiscard]] virtual float carried() const = 0;
+    [[nodiscard]] virtual glm::vec2 carried() const = 0;
     [[nodiscard]] virtual std::uint64_t memory() const = 0;
     [[nodiscard]] virtual wgpu::Buffer shadow() const = 0;
     [[nodiscard]] virtual bool marched() const = 0;

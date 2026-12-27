@@ -228,8 +228,12 @@ class CloudWork {
     float held = 0; // Share of their rain that the air of the view shows.
     // Whether a sky needs the programs of the clouds, also for those that are on their way out of it.
     [[nodiscard]] bool wants(const render::OpenSky& s) const { return s.clouds.any() || s.highClouds.any() || leaves(); }
-    // How much of the low clouds, and of what falls out of them, the rays of the view show.
-    [[nodiscard]] float carried() const { return marched ? cloudGrown(low.grown, 10) * (1 - held) : 0; }
+    // How much of the low clouds, and of what falls out of them, the rays of the view show. y: the picture of the whole sky, which
+    // lies on the far plane alone.
+    [[nodiscard]] glm::vec2 carried() const {
+        const float falls = on && low.begun ? cloudGrown(low.grown, 10) * (1 - held) : 0;
+        return marched ? glm::vec2(falls, 0) : glm::vec2(0, own ? 0 : falls);
+    }
 
     explicit CloudWork(unsigned slots = 1) : items(CLOUD_VIEWS + CLOUD_OWN * slots), views(slots) {
         for (std::uint32_t i = 0; i < CLOUD_GIVEN; ++i)

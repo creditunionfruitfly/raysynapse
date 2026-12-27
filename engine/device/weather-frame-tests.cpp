@@ -138,7 +138,14 @@ void air() {
     auto white = detail::weatherAir(flakes, weather::derive(flakes), true, nullptr);
     wet = {}, wet.clouds.cover = 1, wet.clouds.rain = 3, wet.clouds.snow = 1;
     detail::WeatherWork both{.medium = {.air = white}, .misty = true};
-    expect(white.fall.y > 0 && !both.beside(wet, 1).misty && both.beside(wet, 0).misty && both.misty, "nor is snow, and then nothing is left in the air");
+    expect(white.fall.y > 0 && !both.beside(wet, {1, 0}).misty && both.beside(wet, {0, 0}).misty && both.misty, "nor is snow, and then nothing is left in the air");
+    // A small picture shows them in the picture of the whole sky, on the far plane. Land before it still needs the rain in the air.
+    wet = {}, wet.clouds.cover = .5f, wet.clouds.rain = 4;
+    detail::WeatherWork small{.medium = {.air = f}, .misty = true};
+    const auto once4 = small.beside(wet, {0, 1}), whole = small.beside(wet, {0, 0});
+    expect(once4.medium.air == f && whole.medium.forward.w == 0, "its air keeps the rain before land");
+    near(f.fall.x * (1 - once4.medium.forward.w), n.rain - weather::rainLoss(4), 1e-7, "and only the rest of it before the sky");
+    expect(small.beside(wet, {1, 0}).medium.forward.w == 0, "rays through clouds leave nothing to take away");
     expect(!detail::weatherInAir(detail::weatherAir({.wind = {9, 0}}, weather::derive({.wind = {9, 0}}), true, &far.air)), "wind alone is in no air");
 }
 void drops() {

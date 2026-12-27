@@ -2227,7 +2227,7 @@ struct Pipeline::Impl {
             in.around = &openSky.shares();
             in.aroundAt = OpenSkyPass::FOG;
         }
-        const auto weather = packet.weather.beside(effects.openSky, effects.openSky.enabled() && openSky.ready() ? openSky.carried() : 0);
+        const auto weather = packet.weather.beside(effects.openSky, effects.openSky.enabled() && openSky.ready() ? openSky.carried() : glm::vec2(0));
         if (falling.ready() && weather.misty) {
             in.weather = weather.medium.air;
             in.weather.more.w = effects.fog.distance;
@@ -2591,7 +2591,7 @@ struct Pipeline::Impl {
             }
             transition(list, *localData.Get(), D3D12_RESOURCE_STATE_COPY_DEST, READ);
         }
-        const auto weather = packet.weather.beside(effects.openSky, opened ? openSky.carried() : 0);
+        const auto weather = packet.weather.beside(effects.openSky, opened ? openSky.carried() : glm::vec2(0));
         const bool misty = falling.ready() && weather.misty, wetted = falling.ready() && packet.weather.ground;
         const bool fogged = fog.ready() && (effects.fog.enabled() || misty) && effects.measurement != Measurement::illuminance &&
                             effects.finish.debug != Finish::layers;

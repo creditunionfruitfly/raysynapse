@@ -144,10 +144,18 @@ struct WeatherWork {
     std::array<std::uint32_t, 16> header{};     // Of AIR_GROUND.
     glm::vec3 ambient{0};
 
-    // The same for a view that draws the clouds of `sky` itself. See rainOfClouds.
-    [[nodiscard]] WeatherWork beside(const render::OpenSky& sky, float shown) const {
+    // The same for a view that draws the clouds of `sky` itself. See rainOfClouds. shown.y: how much of them it takes from the
+    // picture of the whole sky instead. That has their rain on the far plane alone, so before surfaces the air keeps it.
+    [[nodiscard]] WeatherWork beside(const render::OpenSky& sky, glm::vec2 shown) const {
         auto work = *this;
-        rainOfClouds(work.medium.air, sky, {medium.eye.x, medium.eye.z}, shown);
+        auto& air = work.medium.air;
+        const glm::dvec2 place(medium.eye.x, medium.eye.z);
+        rainOfClouds(air, sky, place, shown.x);
+        if (const float falls = air.fall.x + air.fall.y; shown.y > 0 && falls > 0) {
+            auto behind = air;
+            rainOfClouds(behind, sky, place, shown.y);
+            work.medium.forward.w = 1 - (behind.fall.x + behind.fall.y) / falls;
+        }
         work.misty = misty && weatherInAir(work.medium.air);
         return work;
     }

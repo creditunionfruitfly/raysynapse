@@ -214,7 +214,9 @@ AirPath airWeather(float2 pixel,float depth) {
     w.layer=airWord(at+10u); w.fall=airWord(at+12u); w.dust=airWord(at+14u);
     if(frame.finishBloom.w>=4.) pixel-=frame.jitter.xy*frame.screen.xy;
     float2 ndc=pixel*frame.screen.zw*float2(2.,-2.)+float2(-1.,1.);
-    float3 across=airWord(at+6u).xyz*ndc.x+airWord(at+8u).xyz*ndc.y, eye=airWord(at+2u).xyz, ray=airWord(at+4u).xyz;
+    float4 front=airWord(at+4u);
+    if(depth>1e30) w.fall.xy*=1.-front.w; // The far plane shows that part of it already.
+    float3 across=airWord(at+6u).xyz*ndc.x+airWord(at+8u).xyz*ndc.y, eye=airWord(at+2u).xyz, ray=front.xyz;
     if(ambient.w>0.) eye+=across; else ray+=across;
     float stretch=length(ray);
     ray/=stretch;

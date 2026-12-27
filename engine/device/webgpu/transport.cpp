@@ -2432,7 +2432,7 @@ fn gone(p: vec3<f32>) -> f32 {
                 queue.WriteBuffer(images.frames[i], 0, &uniforms, sizeof(uniforms));
         webgpu::PassTimer::Submission timed(timing);
         auto encoder = gpu.CreateCommandEncoder();
-        const auto weather = packet.weather.beside(effects.openSky, opened ? openSky->carried() : 0);
+        const auto weather = packet.weather.beside(effects.openSky, opened ? openSky->carried() : glm::vec2(0));
         const bool misty = falling && weather.misty;
         const bool fogged = fog.ready() && (effects.fog.enabled() || misty) && effects.measurement != Measurement::illuminance &&
                             effects.finish.debug != Finish::layers;
