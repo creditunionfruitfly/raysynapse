@@ -149,6 +149,8 @@ inline void validateStorm(const Storm& s) {
         f.strength = float(.35 * std::pow(6., dice()));
         const double which = dice(), tall = s.top - s.base, up = dice();
         f.kind = which < s.look.bolts ? FlashKind::bolt : which < s.look.bolts + (1 - s.look.bolts) * s.look.crawlers ? FlashKind::crawler : FlashKind::inside;
+        if (f.kind == FlashKind::inside) // The towers stand in the middle of a storm. Beside them it would be seen in clear air.
+            f.place = s.centre + .3 * (f.place - s.centre);
         // Most of the charge lies low in the cloud and some of it high up.
         f.height = float(s.base + tall * (f.kind == FlashKind::bolt ? .1 + .12 * up : up < .65 ? .08 + .35 * up : .45 + .3 * up));
         if (f.kind == FlashKind::crawler && detail::crawlsAbove(s)) // Where the storm feeds its anvil.
@@ -315,7 +317,7 @@ struct BoltPath {
     }
     // On the level through the cloud. A bolt leaves it from its end.
     const bool bolt = f.kind == FlashKind::bolt;
-    const float half = std::max(300.f, std::min(bolt ? 1800.f : 2600.f, .8f * s.radius)) * between(.5, 1);
+    const float half = std::max(300.f, std::min(bolt ? 1800.f : 2600.f, (bolt ? .8f : .4f) * s.radius)) * between(.5, 1);
     if (!bolt) {
         const auto line = broken(middle - half * along, middle + half * along + glm::vec3(0, half * between(-.4, .4), 0), 45, .3f, .5f);
         quarters(line);

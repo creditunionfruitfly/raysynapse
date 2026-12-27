@@ -223,6 +223,12 @@ void layers() {
     expect(patchy(.4f, 1) > .95 && patchy(.55f, 1) > .7, "between heaps a layer starts as single clouds");
     const auto domes = [](float cover, float heaps, float thickness) { return render::detail::cloudNumbers(day(cover, heaps, thickness).clouds).domes; };
     expect(domes(.55f, 0, 1200) == 1 && domes(.55f, 0, 400) == 0 && domes(1, 0, 1200) == 0 && domes(.55f, 1, 2000) == 0, "only a thick layer with gaps is a field of domes");
+    // Deep and open at once would be pillars.
+    const auto thick = [](float cover, float thickness, bool mapped = false) { return render::detail::cloudNumbers(day(cover, 0, thickness).clouds, mapped).sheetThick; };
+    expect(thick(.6f, 6000) == 1.2 && thick(.9f, 6000) == 1.2 && thick(1, 6000) == 6, "a layer grows deep only when it is nearly closed");
+    expect(thick(.95f, 6000) > 1.5 && thick(.95f, 6000) < thick(.98f, 6000) && thick(.98f, 6000) < 6, "bit by bit");
+    expect(thick(.6f, 1200) == 1.2 && thick(.6f, 400) == .4, "and thinner ones stay as they are");
+    expect(thick(.1f, 6000, true) == 6, "a map of the game closes it where it wants");
     expect(patchy(.9f, 1) == 0 && patchy(1, 1) == 0 && patchy(.4f, 0) == 0, "a deck, and a layer without heaps, is none of that");
 }
 

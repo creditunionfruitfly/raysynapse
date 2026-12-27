@@ -981,7 +981,8 @@ export interface SkyClouds {
    */
   height: number;
   /**
-   * Metres to the highest tops. 300 are small fair-weather clouds, 4000 great towers. [50, 15000].
+   * Metres to the highest tops. 300 are small fair-weather clouds, 4000 great towers. A layer stays
+   * below 1200 while it has gaps. [50, 15000].
    * @defaultValue 1200
    */
   thickness: number;

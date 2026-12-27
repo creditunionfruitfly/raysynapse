@@ -95,14 +95,14 @@ Heights are metres above `air.seaLevel`. When you change a number, the clouds go
 
 ### Start from a finished sky
 
-The starter brings sixteen skies with their weather in [skies.hpp](../examples/starter/template/skies.hpp), from a clear day to a thunderstorm, a blizzard and a bright galaxy. Copy the file into any game.
+The starter brings seventeen skies in [skies.hpp](../examples/starter/template/skies.hpp), from a clear day to a blizzard, a storm at dusk and a bright galaxy. Copy the file into any game and change it.
 
 ```cpp
 const auto now = skies::blend(skies::fairWeather(), skies::downpour(), t); // t goes from 0 to 1 over the change.
 skies::show(now, fx, render::SkyTier::medium, seconds);
 ```
 
-Rain waits for its clouds and stops before they are gone. `show` also limits automatic exposure, so that a night stays dark and snow white. The starter's `low` level has none: turn on `autoExposure` in its line of [raster.hpp](../examples/starter/template/raster.hpp). Nights are brighter than real ones, so that your lamps do not blind the camera.
+Rain begins a little after the middle of the change and stops before its clouds are gone. `show` also limits automatic exposure, so that a night stays dark and snow white. The starter's `low` level has none: turn on `autoExposure` in its line of [raster.hpp](../examples/starter/template/raster.hpp). Nights are brighter than real ones, so that your lamps do not blind the camera.
 
 ### Go from one sky to another
 
@@ -124,7 +124,7 @@ A storm is a tower with an anvil, rain below it and lightning. Place up to four.
 sky.clouds.storms[0] = {.x = 0, .z = -20000, .radius = 5000, .age = .5f, .rain = 40, .flashes = 6};
 ```
 
-A `radius` of 5000 or more, seen from 15 km or more, reads as a storm at once. Move `x` and `z` with the drift and let `age` run from 0 to 1 over the life of the storm.
+From near and below, a narrow storm looks like a funnel. A `radius` of 5000 or more, seen from 15 km or more, reads as a storm at once. Turn `clouds.wind` across your view to see its whole anvil, and keep `cover` low. Move `x` and `z` with the drift and let `age` run from 0 to 1 over the life of the storm. Rain hangs below it, with a rainbow when the sun is low behind the camera.
 
 The thunder comes from the same storm. Call this once a frame.
 

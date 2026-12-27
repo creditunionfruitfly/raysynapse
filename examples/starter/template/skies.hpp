@@ -1,5 +1,5 @@
 #pragma once
-// Sixteen skies with their weather, ready to use and yours to change. Turn the open sky on first (docs/open-sky.md in
+// Seventeen skies with their weather, ready to use and yours to change. Turn the open sky on first (docs/open-sky.md in
 // the RaySynapse repository), and Quality::weather for what falls near the camera (docs/rain-and-snow.md). Each frame:
 //   const auto now = skies::blend(skies::fairWeather(), skies::downpour(), t); // t from 0 to 1 over 20 s or more
 //   skies::show(now, fx, engine::render::SkyTier::medium, seconds);
@@ -95,30 +95,41 @@ inline State sunShower() {
 inline State downpour() {
     State s;
     s.sky.sun = toward(35, 60);
-    s.sky.clouds.height = 400, s.sky.clouds.heaps = .2f, s.sky.clouds.ragged = 1;
+    s.sky.clouds.height = 400, s.sky.clouds.heaps = .2f, s.sky.clouds.ragged = 1, s.sky.clouds.thickness = 6000;
     s.sky.look.cloudContrast = .08f; // Lighter and darker places in a closed layer.
     s.weather = {.temperature = 14, .humidity = .9f, .visibility = 60000, .precipitation = 15, .wind = {7, 2}, .gustiness = .3f};
     s.ground = {.wetness = 1, .puddles = 1};
     s.stops = .9f;
     return finished(s);
 }
-// A threat on its way, for sailing or before a great fight. The storm stands 19 km from the middle of the world toward -Z
-// and the wind brings it. Move storms[0] to where your player looks, and blend to a downpour when it arrives.
+// A threat far off, for sailing or before a great fight. The storm stands 26 km from the middle of the world toward -Z, and
+// its anvil blows across the view. Move storms[0] to where your player looks. To bring it, turn the wind toward the player
+// and blend to a downpour when it arrives.
 inline State thunderstorm() {
     State s;
     s.sky.sun = toward(10, 120);
-    s.sky.clouds.cover = .3f, s.sky.clouds.thickness = 1500;
-    s.sky.clouds.storms[0] = {.x = -2000, .z = -19000, .radius = 6000, .rain = 60, .flashes = 8};
-    s.weather = {.temperature = 19, .humidity = .7f, .visibility = 60000, .wind = {1, 9}, .gustiness = .35f};
+    s.sky.clouds.cover = .12f, s.sky.clouds.thickness = 900, s.sky.clouds.size = .3f; // More of them would hide the storm.
+    s.sky.clouds.storms[0] = {.x = -7500, .z = -25000, .radius = 6000, .age = .6f, .anvil = 50000, .rain = 60, .flashes = 8};
+    s.weather = {.temperature = 19, .humidity = .7f, .visibility = 60000, .wind = {9, -3}, .gustiness = .35f};
     s.stops = 1.4f;
+    return finished(s);
+}
+// The same storm just after sunset: its tower and its anvil still stand in the sun, and the land lies in blue shade.
+inline State stormAtDusk() {
+    State s;
+    s.sky.sun = toward(-.5f, 230);
+    s.sky.clouds.cover = .12f, s.sky.clouds.thickness = 900, s.sky.clouds.size = .3f;
+    s.sky.clouds.storms[0] = {.x = -7500, .z = -25000, .radius = 6000, .age = .6f, .anvil = 50000, .rain = 60, .flashes = 8};
+    s.weather = {.temperature = 19, .humidity = .7f, .visibility = 80000, .wind = {9, -3}, .gustiness = .35f};
+    s.stops = 1;
     return finished(s);
 }
 // Quiet winter: villages, holidays, tracks in fresh snow.
 inline State snowfall() {
     State s;
     s.sky.sun = toward(18, 60);
-    s.sky.clouds.height = 350, s.sky.clouds.heaps = .2f, s.sky.clouds.ragged = 1;
-    s.sky.look.cloudContrast = .15f;
+    s.sky.clouds.height = 350, s.sky.clouds.heaps = .2f, s.sky.clouds.ragged = 1, s.sky.clouds.thickness = 4000;
+    s.sky.look.cloudContrast = .05f;
     s.weather = {.temperature = -3, .humidity = .9f, .visibility = 60000, .precipitation = .8f, .wind = {1.5f, .5f}, .gustiness = .15f};
     s.ground = {.snowWater = 12};
     s.stops = 1.2f + render::weather::snowExposure(s.ground);
@@ -206,10 +217,10 @@ struct Named {
     const char* name;
     State (*make)();
 };
-inline constexpr std::array<Named, 16> all{{{"clear day", clearDay}, {"fair weather", fairWeather}, {"towers", towers}, {"broken evening", brokenEvening},
+inline constexpr std::array<Named, 17> all{{{"clear day", clearDay}, {"fair weather", fairWeather}, {"towers", towers}, {"broken evening", brokenEvening},
     {"overcast", overcast}, {"sun shower", sunShower}, {"downpour", downpour}, {"thunderstorm", thunderstorm}, {"snowfall", snowfall}, {"blizzard", blizzard},
     {"mist at dawn", [] { return mistAtDawn(); }}, {"dust", dust}, {"deep blue night", deepBlueNight}, {"moonlit clouds", moonlitClouds},
-    {"high clouds at sunset", highCloudsAtSunset}, {"bright galaxy", brightGalaxy}}};
+    {"high clouds at sunset", highCloudsAtSunset}, {"bright galaxy", brightGalaxy}, {"storm at dusk", stormAtDusk}}};
 
 // From any of them to any other. Rain waits for its clouds and stops before they are gone. For a change that the player
 // lives through, take 20 seconds or more and let the ground follow by itself:

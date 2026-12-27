@@ -27,6 +27,7 @@ struct SkyCloudsHere {
 namespace detail {
 inline constexpr double cloudUnit = 24; // CLOUD_UNIT: what repeats in the moving air repeats after so many kilometres.
 inline constexpr std::array<float, 4> cloudCells{.6f, 1.2f, 2.4f, 4.8f};
+inline constexpr double cloudOpen = 1.2;  // Kilometres that a layer with gaps is thick at most.
 inline constexpr double cloudHeaped = .34; // The most of the ground that heaps cover. What is left becomes a layer.
 
 inline double cloudMod(double a, double b) { return a - b * std::floor(a / b); }
@@ -79,7 +80,8 @@ inline double cloudShare(double heaps, const CloudNumbers& n, const SkyClouds& c
         }
     return sum * (1 - .36 * sum);
 }
-inline CloudNumbers cloudNumbers(const SkyClouds& c) {
+// `mapped`: a map of the game closes the layer in places of its own, so its cover here says nothing about gaps.
+inline CloudNumbers cloudNumbers(const SkyClouds& c, bool mapped = false) {
     CloudNumbers n;
     const double deep = c.thickness / 1000., large = cloudEase(.3, 3, deep), shift = c.size * 2. - 1;
     constexpr std::array<double, 4> flat{.45, .8, 1.1, .25}, tall{.15, .35, .9, 1.3};
@@ -103,6 +105,9 @@ inline CloudNumbers cloudNumbers(const SkyClouds& c) {
     n.heaps = heaped > 0 ? demand(heaped) : 0;
     n.full = demand(most);
     n.sheetThick = std::lerp(std::max(.28, deep), std::clamp(.3 * deep, .28, .45), double(c.heaps)); // Thinner ones would never close.
+    // While it has gaps it stays lower than its parts are wide, or they would be pillars with walls kilometres high.
+    if (!mapped && n.sheetThick > cloudOpen)
+        n.sheetThick = std::lerp(cloudOpen, n.sheetThick, cloudEase(.92, 1, n.sheet));
     // It begins as small flat clouds near the base of the heaps and grows into the layer above them.
     n.patchy = c.heaps * (1 - cloudEase(.2, .7, n.sheet));
     n.sheetThick *= 1 - .5 * n.patchy * (1 - cloudEase(0, .25, n.sheet));
@@ -150,7 +155,8 @@ struct StormForm {
 // most exact around it. `known`: cloudNumbers() of its clouds, for who asks often.
 inline CloudFrame cloudState(const OpenSky& s, glm::dvec2 eye, const SkyCoverMap* map = nullptr, const CloudNumbers* known = nullptr) {
     const auto& c = s.clouds;
-    const auto n = known ? *known : cloudNumbers(c);
+    const bool mapped = map && map->width > 0 && map->weight > 0;
+    const auto n = known ? *known : cloudNumbers(c, mapped);
     CloudFrame f;
     const glm::dvec2 air = glm::dvec2(-s.driftX, -s.driftZ) / 1000., e = eye / 1000. + air; // The camera in endless air.
     const glm::dvec2 unit = glm::floor(e / cloudUnit), place = air - unit * cloudUnit, at = e - unit * cloudUnit;
@@ -167,7 +173,6 @@ inline CloudFrame cloudState(const OpenSky& s, glm::dvec2 eye, const SkyCoverMap
     const auto way = [&](double i) { const double a = std::fmod(i, 8) * part; return glm::vec2(std::cos(a), std::sin(a)); };
     f.wind = {along, 1 - (turn - first), turn - first};
     f.streets = {way(first), way(first + 1)};
-    const bool mapped = map && map->width > 0 && map->weight > 0;
     const double base = c.height / 1000., tall = c.thickness / 1000.;
     const double heaps = mapped ? std::max(.001, n.heaps) : n.heaps, sheet = mapped ? std::max(.001, n.sheet) : n.sheet;
     double low = 1e3, top = .5;
