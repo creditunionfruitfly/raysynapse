@@ -128,20 +128,25 @@ struct Card {
 struct Scene {
     const char* name;
     bool bodies = false, pictures = false, fire = false, mirror = false, target = false, beside = false, haze = false, bounce = false, traced = false, all = false;
+    bool contact = false; // Contact shade follows rays, from light points and then from every pixel, which takes a larger buffer.
     // Under an open sky with clouds. What changes in the frame that is refused something, for good or for that one frame.
     // `wide`: the window gets larger.
     bool storm = false, dark = false, tier = false, wide = false, once = false;
     int lost = 1;      // Frames in a row that are refused something, the second one from the other end of the list.
     int from = 0;      // The first moment to refuse something.
+    int small = 0;     // Frames for which the window is smaller. Something is refused in the last of them.
     // One body stands still. It moves once, in the frame that is refused something, so only that frame knows of it.
     [[nodiscard]] bool still() const { return bounce || traced; }
     [[nodiscard]] bool sky() const { return storm || dark || tier || wide; }
+    [[nodiscard]] bool sized() const { return wide || contact || small; }
 };
 constexpr int GROWS = 7; // The slot of this frame has only ever sent small pictures.
 constexpr Scene scenes[]{{.name = "bodies", .bodies = true}, {.name = "pictures", .pictures = true}, {.name = "fire", .fire = true},
                          {.name = "mirror", .mirror = true}, {.name = "target", .bodies = true, .pictures = true, .target = true},
                          {.name = "beside", .bodies = true, .beside = true}, {.name = "haze", .bodies = true, .haze = true},
                          {.name = "bounce", .bounce = true}, {.name = "traced", .traced = true},
+                         {.name = "contact", .bounce = true, .contact = true}, {.name = "narrow", .haze = true, .from = GROWS, .small = 1},
+                         {.name = "back", .haze = true, .from = GROWS, .small = 2},
                          {.name = "storm", .fire = true, .mirror = true, .storm = true}, {.name = "flicker", .fire = true, .mirror = true, .storm = true, .once = true},
                          {.name = "dusk", .dark = true}, {.name = "tier", .tier = true, .once = true},
                          {.name = "again", .fire = true, .storm = true, .lost = 2, .from = 2}, {.name = "wider", .wide = true, .from = GROWS},
@@ -202,6 +207,8 @@ struct Run {
         const gpu::ReflectionPlane ground{{0, 0, 0}, {0, 1, 0}, {1, 0, 0}, {12, 12}, .5f};
         if (scene.mirror)
             q.screenReflections = true, q.reflectionPlanes = {&ground, 1};
+        if (scene.contact)
+            q.ambientOcclusion = true;
         if (scene.haze) // Fog and shade then keep a history that does not begin again with the picture.
             q.ambientOcclusion = true, q.fogTile = 16, q.temporalScale = gpu::TemporalScale::off;
         if (scene.sky())
@@ -272,6 +279,10 @@ struct Run {
             e.reflections = scene.mirror ? 1.f : 0.f;
             if (scene.bounce)
                 e.indirect = 1, e.bounceRadius = 1.5f, e.diffuseLight = gpu::DiffuseLight::enhanced;
+            if (scene.contact) {
+                e.diffuseLight = gpu::DiffuseLight::probes, e.ambientOcclusion = {.enabled = true, .quality = gpu::OcclusionQuality::traced};
+                e.lightPoints = frame < GROWS ? gpu::LightPoints::automatic : gpu::LightPoints::everyPixel;
+            }
             if (scene.haze)
                 e.ambientOcclusion.enabled = true, e.fog.extinction = .05f;
             if (scene.sky()) {
@@ -308,9 +319,9 @@ struct Run {
                 const render::GlyphQuad quads[]{{{0, 0, 16, 16}, {0, 0, .0625f, .0625f}}, {{20, 0, 36, 16}, {.125f, .125f, .1875f, .1875f}}};
                 pipeline.setHud(gpu::Hud().glyphs(letters, quads, {8, 8}));
             }
-            const bool larger = scene.wide && (scene.once ? frame == GROWS : frame >= GROWS);
-            const unsigned across = larger ? WIDE * 3 / 2 : WIDE, down = larger ? HIGH * 3 / 2 : HIGH;
-            if (scene.wide)
+            const bool larger = scene.contact || (scene.wide && (scene.once ? frame == GROWS : frame >= GROWS)), smaller = frame <= GROWS && frame > GROWS - scene.small;
+            const unsigned across = larger ? WIDE * 3 / 2 : smaller ? WIDE / 2 : WIDE, down = larger ? HIGH * 3 / 2 : smaller ? HIGH / 2 : HIGH;
+            if (scene.sized())
                 attempt([&] { pipeline.resize(across, down); });
             const glm::vec3 eye(.8f, 1.5f, 4), aim(0, .8f, 0);
             render::ViewInput view{.camera = {eye, glm::normalize(aim - eye), 1.f, float(WIDE) / HIGH, .05f, 200}, .width = across, .height = down,
@@ -327,6 +338,8 @@ struct Run {
             Card::open = false;
             if (text.empty() && (scene.traced || scene.bounce) && !pipeline.tracing() && pipeline.diffuseLight() != gpu::DiffuseTechnique::rayTraced)
                 text = "No rays draw here";
+            if (text.empty() && scene.contact && (!pipeline.occlusionTraced() || pipeline.lightPoints().occlusion != (frame < GROWS)))
+                text = "Contact is not traced here";
             if (scene.target)
                 attempt([&] { pipeline.present(gpu::Hud().target(0, {0, 0, WIDE, HIGH})); });
             if (scene.sky() && (frame == 0 || (frame == 1 && moment == 0 && Card::programs == 0)))
@@ -338,7 +351,7 @@ struct Run {
                 (void)Card::names();
             said.push_back(text);
             text.clear();
-            auto* const picture = frame + 1 == moment ? &before : now && moment && !scene.wide ? &held : frame == moment + scene.lost ? &next : frame == moment + AFTER ? &last : nullptr;
+            auto* const picture = frame + 1 == moment ? &before : now && moment && !scene.sized() ? &held : frame == moment + scene.lost ? &next : frame == moment + AFTER ? &last : nullptr;
             if (picture && (now || said.back().empty()))
                 attempt([&] {
                     const auto file = out / "picture.png";
@@ -430,7 +443,7 @@ int main(int argc, char** argv) try {
                     wrong.push_back(std::to_string(lost) + " of the next ten frames do not draw, first: " + *std::find_if(after, run.said.end(), [](const auto& s) { return !s.empty(); }));
                 if (!now.empty() && !all && !now.contains(what))
                     wrong.push_back("does not name what it missed");
-                if (up == (1 << scene.lost) - 1 && !scene.wide && run.held != run.before) // Another size has nothing to keep.
+                if (up == (1 << scene.lost) - 1 && !scene.sized() && run.held != run.before) // Another size has nothing to keep.
                     wrong.push_back("the window does not keep the last picture");
                 if (!lost && run.state.empty() && !same(&Run::last, scene.fire || scene.sky()))
                     wrong.push_back("still another picture after ten frames");

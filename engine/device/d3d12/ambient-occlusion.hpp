@@ -67,6 +67,8 @@ class OcclusionPass {
         const bool resize = view.width != width || view.height != height;
         const auto words = detail::occlusionRaw(width, height, raysAtPoints, resize ? 0 : view.rawWords);
         const auto uav = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+        if (resize)
+            view.width = view.height = 0; // A failed allocation starts again.
         if (resize || words > view.rawWords) {
             if (view.raw)
                 context.drain();
