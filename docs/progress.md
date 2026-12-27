@@ -128,6 +128,15 @@ All of them are at `stage.detail(0.02)`. The one on Direct3D 12 comes from 1,000
 
 Until then `full` is true. The last list has a place for 2,048 pieces, and each crown needs at least one. So no error helps. The page rests at the largest error, asks once in 300 frames, and `full` stays true. With 524,288 triangles 4.2% of the blocks differed from the same frame with all the room while the holes were there, by up to 30 codes. Some of that is the coarser shadow and not the hole. After 60 frames it was 0.7% and 16 codes.
 
+The renderer before this change closes the holes of the first two rows with the next draw too, and with less error: 1.5 to 9.6 times what was asked for, where it is 30 to 38 times now. With 262,144 triangles one of its holes comes back every 24 frames, and now none does. In the third row it never closes them either. With 16,000 crowns the first page keeps its hole with 524,288 triangles, before and now. After 60 frames the 4,000 crowns beside every triangle:
+
+| Room in triangles | Before | Now |
+|---|---:|---:|
+| 524,288 | 4.91%, 31.9 | 3.77%, 27.0 |
+| 262,144 | 7.71%, 34.8 | 7.21%, 34.3 |
+
+With all the room it is 3.30% and 25.3.
+
 **Which frame it is.** A page that is drawn again within four frames leaves out the casters that nobody sees. So how soon the counts of a frame come back decides whether a scene takes the second way. On the RTX 4090 the shot `reveal` draws its page again in the sixth frame, with every caster, and always passed. In Chromium on an M5 it failed in three of three runs of the renderer before this change, with 0.24% up to 23.3 and pixels that lie in the shadow. Nothing had to force it there. That fits a card whose counts come back sooner, but the frame was not looked at. With this change `reveal`, `stir` and `joined-2` give 0.00% up to 1.1 on the M5 too.
 
 **The first form, dropped.** At first the second try took the square, with no third. That closed the holes too. But at `stage.detail(1)`, with 1,000 crowns that appear at once, one shadow page came to rest at 3.5 times the error in place of 1.9 to 3.0, and the picture was up to 17.5 codes from every triangle in place of 11.0. So the usual detail keeps its two tries.
@@ -156,6 +165,18 @@ In Chromium the town at `stage.detail(1)` was drawn in two sets, both renderers 
 | Close | 0.355 (8) | 0.343 (8) | -3.3% | -5.1% |
 
 The two do the same work there, so these differences are noise. The first set alone had the street at +3.6%, and the second at -3.5%.
+
+**In a browser the scan at `stage.detail(0.5)` missed its limit of 3.1%.** The town passed. Medians in milliseconds, with the number of runs that count:
+
+| Place | Town before | Town now | | Scan before | Scan now | |
+|---|---:|---:|---:|---:|---:|---:|
+| Street | 0.651 (8) | 0.651 (4) | 0.0% | 1.427 (5) | 1.508 (5) | **+5.7%** |
+| Roofs | 0.485 (8) | 0.486 (4) | +0.1% | 1.292 (5) | 1.351 (5) | **+4.6%** |
+| Close | 0.456 (8) | 0.455 (4) | -0.2% | 1.255 (4) | 1.298 (4) | **+3.4%** |
+
+That is 0.04 to 0.08 ms of a frame of 2.4 to 3.1 ms. Something else used the card in two runs of the scan before the change. Their frames in the street took 3.67 and 3.80 ms, where the other three took 3.00 to 3.07, and one of them took 2.84 ms in the close place in place of 2.39 to 2.48. The table still counts them. They pull the means so far up that those would show the change as 4% to 5% faster. Without these three values it is +7.3% in the street and +4.2% in the close place.
+
+The likely cause is the third try. The shadow passes of the street start 53 steps a frame in place of 42, and a browser pays for each one, also when it finds nothing to do. Nobody has measured it with the third try alone taken out.
 
 ## Sun shadows on very wide land
 
