@@ -64,7 +64,7 @@ struct Storm {
 }
 
 enum class FlashKind : std::uint8_t {
-    inside,  // It stays in the cloud, which shines. Its channels are seen where the cloud has gaps.
+    inside,  // It stays in the cloud, which shines. Its channels are not drawn.
     bolt,    // It strikes the ground.
     crawler, // It runs along the underside of the cloud in long arms.
 };

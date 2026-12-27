@@ -170,6 +170,14 @@ void bolts() {
         }
     }
     expect(lit > 100 && lit < frames, "it comes and goes");
+    s.look.bolts = 0, s.look.crawlers = 0;
+    std::size_t shines = 0;
+    for (int f = 0; f < 1200; ++f) {
+        expect(gpu::boltPieces(s, f / 30., eye).empty(), "a flash inside the cloud has no line");
+        shines += gpu::flashPlaces(s, f / 30., 0).color.y > 0;
+    }
+    expect(shines > 100, "only its light");
+    s.look.bolts = 1;
     // What the game chooses: no line, no glow, no light on clouds.
     const auto lines = [&] {
         std::array<double, 2> sum{};
