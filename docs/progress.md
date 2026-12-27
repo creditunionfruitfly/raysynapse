@@ -36,6 +36,42 @@ In the browser the whole frame of the yard with lamp shadows takes 1.139 ms in p
 
 **What is left.** Materials with [lobes](surfaces.md) and the shadows of lamps still look at the middle of the pixel. Steep ground under a high sun is [parked](roadmap.md#parked-issues).
 
+## Time a laptop with one line
+
+27 December 2026 · [Shadows of lamps in kit check](../examples/kit-check/README.md#shadows-of-lamps) · Chromium WebGPU on an RTX 4090 at 1920 × 1080
+
+**Outcome.** `node examples/kit-check/laptop.mjs` builds what it needs, measures lamp shadows and virtual geometry and writes one file. From a fresh clone it was ready after 4 minutes on a Ryzen 9 7900X, downloads included, and it measured for 5.6 minutes.
+
+**Marks that a Mac accepts.** The time of a frame runs from the end of an empty pass in front of it to the beginning of an empty pass behind it. That order gave times on a MacBook Air on 22 December 2026. On the RTX 4090 it makes no difference: in eight alternating runs of the scene `open` the medians of its six rows lie within 0.015 ms of the older order. `bodies.html` still has the older order and was not tried on a Mac.
+
+**A clock that gives nothing.** With a browser whose times stay empty, the run stops at its first quick look and says that the graphics card gave no usable time.
+
+**Rows that jump.** Now and then a row reads up to 1.9 times as much as in the other runs. One row of the scanned town went from 1.33 to 2.30 ms, and four repeats gave 1.33 or 1.34 again. The median and the 95th percentile rose by the same factor of 1.7, and in the blocks for lamps at Low the rows without shadows rose as much as those with them. That fits a card that lowers its clock when it has little to do. The odd row itself was not caught: the clock stood at 2,760 MHz in all four repeats. But another scene timed the same way read 0.42 and 0.56 ms in two runs, and with some milliseconds of copies between the frames it read 0.261 to 0.264 in six. The page does not make such copies yet. So compare rows of the same block, and believe the lower of two blocks.
+
+## What the shadows of lamps cost
+
+27 December 2026 · [Shadows of lamps in every view](display.md#cast-spotlight-shadows-in-every-view), [limits and failed trials](engineering/shadows.md#the-cost-of-lamp-shadows) · Direct3D 12 and Chromium WebGPU on an RTX 4090 at 1920 × 1080
+
+**Outcome.** The lamps of Night Shift were to take a third less time for their shadows. **That limit is missed.** Two ways were tried and neither is in the code. What is new is that we know where the time goes.
+
+`kit-check --lamps-cost` and its page in the browser, what the shadows add to the same lamps without them, in ms. The middle of two runs on Direct3D 12 and of six in the browser:
+
+| | Low, D3D12 | Low, browser | Medium, D3D12 | Medium, browser | High, D3D12 | High, browser |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 spot of 4 | 0.12 | 0.13 | 0.20 | 0.19 | 0.21 | 0.16 |
+| 2 spots of 4 | 0.14 | 0.22 | 0.28 | 0.32 | 0.28 | 0.26 |
+| 4 spots | 0.17 | 0.32 | 0.40 | 0.55 | 0.41 | 0.43 |
+| 8 spots | 0.19 | 0.46 | 0.42 | 0.59 | 0.43 | 0.45 |
+| 1 round lamp of 2 | 0.14 | 0.22 | 0.24 | 0.23 | 0.25 | 0.20 |
+
+- **Shading takes nearly all of it.** Drawing the pages takes nothing while lamps and things stand still, and at most 0.05 ms when a ball moves in the light of each of four lamps.
+- **The size of a page changes the memory and not the time.** 256 and 512 texels a side at Low, and 512 and 1,024 at Medium, agree within 0.02 ms on Direct3D 12.
+- **The first lamp costs the most.** On Direct3D 12 one spot takes 0.12 ms at Low and three more only 0.05 together.
+- **Medium costs more than Low.** Up to four lamps get [contact shadows](contact-shadows.md) there as well.
+- **Night Shift.** On Direct3D 12 its lamp shadows add 0.4 ms to a whole frame of 3.9, and 0.8 in the view that costs most. In the browser they add 0.3 and 0.5 ms to 5.8 and 8.2.
+
+**Found on the way.** On Direct3D 12 Night Shift draws faster with a pool of shadow pages than without one: its scene pass takes 3.10 ms with a pool and no lamp shadow, 3.35 with the shadows, and 4.74 without a pool. Only the programs for pages draw the depth of solid things before their colour. This is [parked](roadmap.md#parked-issues) as the most promising next step.
+
 ## Leave out empty steps of virtual geometry in a browser
 
 27 December 2026 · [Virtual geometry](virtual-geometry.md) · Chromium WebGPU · 1920 × 1080 · RTX 4090
