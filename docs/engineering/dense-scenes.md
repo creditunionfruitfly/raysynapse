@@ -52,7 +52,7 @@ The same frames in Chromium with WebGPU, on the same card. No shipped engine dra
 | Scan, detail levels, hidden objects skipped | 2.87 | 3.91 | 2.09 |
 | Scan, virtual geometry | **2.26** | **2.41** | **1.76** |
 
-Both have the test for hidden objects, as in a new game. In the street and along the wall of the town virtual geometry takes 0.35 and 0.20 ms more, so it misses its limit on two of the six paths, also after [its empty steps went](../progress.md#leave-out-empty-steps-of-virtual-geometry-in-a-browser). A whole frame still takes less time with it in the town, by 3 to 13%, because the script and the browser have less to do. The rows that stood here until 26 December were too high, because [the clock counted waits of the browser](../progress.md#time-a-browser-without-its-waits). No slower card has been measured in a browser.
+Both have the test for hidden objects, as in a new game. In the street and along the wall of the town virtual geometry takes 0.35 and 0.20 ms more, so it misses its limit on two of the six paths, also after [its empty steps went](../progress.md#leave-out-empty-steps-of-virtual-geometry-in-a-browser). A whole frame of the town still takes no more time with it, and up to 13% less, because the script and the browser have less to do. The rows that stood here until 26 December were too high, because [the clock counted waits of the browser](../progress.md#time-a-browser-without-its-waits). No slower card has been measured in a browser.
 
 A fast picture is only worth something if it is the same picture. So the first 60 frames of each path are compared with the same frames drawn from every triangle, by the same renderer. The number is the share of blocks of 8 × 8 pixels whose mean differs by more than 2 of 255 in any colour.
 

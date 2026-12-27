@@ -34,17 +34,59 @@ Median of the path on the graphics card in ms at High, before and after in the s
 
 **What still misses the limit.** The street of the town takes 0.35 ms more than detail levels and its wall 0.20. The open field takes 0.05, 0.50 and 0.11 ms more. No path is slower than before. From one frame to the next, script and browser included, the town takes 3 to 13% less time than with detail levels. The open field takes 1%, 17% and 3% more.
 
-**While pieces stream every frame looks.** A frame without a look also asks for pieces that are hidden, and where memory is short those would keep out what shows. Two pieces can come late there all the same. With room for three quarters of the pieces they came a second after a jump of the camera in 7 of 216 pictures before this work and in 8 of 216 after it, and the picture then strays by up to 22 of 255. Pieces of the view before keep their place until nobody has asked for them for 60 frames. This is open. One picture after this work strayed by up to 101 of 255. It did not come again in 216 more, and its cause is not known.
+**Again after the merge.** With the shadows of animated models from main, two scenes were timed once more. Before is main at `51aa4ee1`, and each number is the mean of two runs, on the graphics card in ms:
 
-**Tried and taken out.** A browser that draws detail levels where few triangles are in view. The number of triangles in view does not tell which way is faster: the street of the town has 14 to 17 million and is slower from clusters, because the test for hidden objects leaves most of them out of the other way too.
+| | Detail levels | Before | After |
+|---|---:|---:|---:|
+| Town, street | 1.56 | 1.74 | 1.70 |
+| Town, roofs | 2.17 | 2.10 | 2.05 |
+| Town, close | 1.21 | 1.47 | 1.42 |
+| Open field, street | 1.25 | 1.45 | 1.31 |
+| Open field, roofs | 1.38 | 1.80 | 1.67 |
+| Open field, close | 1.12 | 1.38 | 1.22 |
 
-**A view of nothing but bodies** has one round on both players, because nothing hides a body yet.
+The saving is the same. Most rows are up to 0.2 ms higher than in the first table, detail levels too. That is the computer on that night and not main: the player from before this work took 1.25 and 1.45 ms in the street of the open field in the same hour, and main the same. Whole frames took 3%, 17% and 3% more than detail levels in the open field again. In the town they took the same time in the street, 5% less over the roofs and 2% less close by, but single runs lie up to 25% apart there.
 
-**Animated models in a browser** still draw from simpler versions. The number of triangles from which clusters pay there [was measured again](engineering/virtual-characters.md#clusters-or-simpler-versions), with these changes and [the right clock](#time-a-browser-without-its-waits). It falls from 1,200,000 to 350,000 and has no effect yet.
+**While pieces stream every frame looks.** A frame without a look also asks for pieces that are hidden, and where memory is short those would keep out what shows. Two pieces can come late there all the same. With room for three quarters of the pieces they came a second after a jump of the camera in 7 of 216 pictures before this work and in 8 of 216 after it, and the picture then strays by up to 22 of 255. Pieces of the view before keep their place until nobody has asked for them for 60 frames. This is open, and it is the same before and after this work.
 
-**What it costs.** Adding up what a model may need happens once when it loads, about 0.4 ms for each 100,000 triangles.
+**One picture that strayed by up to 101 of 255** came from the check, not from this work. The pieces had come late from the disk, and the crowns were still fading from their coarser version when the check took its picture. Nothing was missing in it. Pieces that are held back until eight frames before the end give such a picture before this work too: 9,794 pixels of 518,400 and up to 104 of 255, against 9,826 and 104 after it. The check now waits until no piece has come or gone for 64 frames. In 120 more pictures with pieces from a file or a server, and in four with pieces held back on purpose, none strays by more than 2 of 255.
 
-**Checks.** `kit-check --clusters` opens three doors in three frames and brings the camera round from the side in three frames, once with every look and three times with a browser that looks in two of three frames. One of the three pictures comes from a frame that did not look. All must be the same byte for byte. The tests of the lists take 2,240 random views of 40 random models and compare what they take with what the processor expects.
+**No list ran over.** Where the steps for a second start are left out, a list that is too short would lose pieces. A build for this check alone counted on the graphics card what each such round took:
+
+| | Rounds without the steps, of all | Ran over | Most of a list in use |
+|---|---:|---:|---:|
+| Browser, the shots of `kit-check` | 2,408 of 2,648 | 0 | 50% |
+| Browser, 180 pictures while pieces stream, with room for three quarters | 17,980 of 22,780 | 0 | 24% |
+| Browser, animated models and their shadows | 2,827 of 2,869 | 0 | 51% |
+| Browser, quick turns to a wall with 150 to 2,400 models behind it | 449 of 641 | 0 | 73% |
+| Browser, the twelve paths | 5,538 of 8,371 | 0 | 86% |
+| Direct3D 12, shots, animated models, town and open field | 10,310 of 12,272 | 0 | 86% |
+
+No round took more than the processor had expected, and some took just as much.
+
+**A cut and a quick turn.** The second round first went on resting over both. A view that came from the open to a wall then drew everything behind it for up to 14 frames. Now a cut brings the second round back at once, and so does a frame that draws more clusters than the last look left, by as many as would pay for a look. A turn within ten frames from the open to a wall with models behind it, as many as the lists hold for sure, two runs each on the graphics card in ms:
+
+| | Longest frame, median | Slowest frame |
+|---|---:|---:|
+| Before this work | 1.28, 1.29 | 1.46, 1.68 |
+| Resting on through the turn | 1.32, 1.22 | 1.50, 1.63 |
+| Now | 1.21, 1.21 | 1.40, 1.58 |
+
+Before the turn a frame takes 0.54 ms, where it took 0.66, and after it 0.74 instead of 0.78.
+
+**A turn to a crowd without clusters.** Models without clusters stand behind a wall too, and [occlusion culling](culling.md) leaves them out with the depth of the second round. While that rested, the longest frame of such a turn took 3.9 ms instead of 3.5. So the triangles without clusters now count as well, 100 of them as one cluster and by the same measure. The processor knows them before the frame begins, so the frame that brings them into view looks already. A turn within ten frames to a wall with 4,000 such models behind it, in ms on the graphics card:
+
+| | Longest frame, median | Before the turn |
+|---|---:|---:|
+| Before this work | 3.46, 3.55, 3.53 | 0.66 |
+| Resting on through the turn | 3.92, 3.94 | 0.57, 0.55 |
+| Now | 3.47, 3.47 | 0.55, 0.55 |
+
+One more run of the player before this work had a graphics card that ran slower, 2,235 MHz instead of 2,760, and does not count. The first run with this rule had one frame of 13.6 ms and was slow in all of its worst frames. The second had none above 4.1. The cause is not proven. After the turn frames take 0.86 or 1.06 ms with and without this rule, and 0.90 or 1.10 before this work. The step between the two is a wait in front of the temporal pass. All passes take the same time with and without the rule. The turn to models with clusters above keeps its times too, frame by frame to 0.01 ms.
+
+**What it costs.** Adding up what a model may need happens once, in the frame that places it, on both players. For a model of 1.7 million triangles it takes 3.3 to 5.1 ms on Direct3D 12 and 7.8 to 8.8 ms in a browser, three runs each. That is 2 to 3% and 5 to 8% of the time that it takes to read the pack from the disk, or in a browser from memory, and to load it. So it stays there.
+
+**Checks.** `kit-check --clusters` opens three doors in three frames and brings the camera round from the side in eight, once with every look and three times with a browser that looks in two of three frames. One of the three pictures comes from a frame that did not look. At the doors all must be the same byte for byte. The way round may differ by 1 of 255: two runs of it with every look do so in some 50 pixels. Three more shots go from the open to a wall, one by a cut, one by a turn to models with clusters behind it and one by a turn to models without, and count the frames that did not look there. A build without these rules has 4, 6 and 3 such frames and fails all three. With hidden pieces held back and no second look the doors stray by up to 146 of 255 in 2 to 8% of the picture, and the way round by up to 126, so those fail too. The tests of the lists take 2,240 random views of 40 random models and compare what they take with what the processor expects. Two shots of the browser do not repeat to the byte, before this work and after it. `late-2` has two states that lie up to 15 of 255 apart in some 2,400 pixels, probably by how many frames pass until the browser has compiled. `cutaway` strays by up to 17 of 255 in some hundred pixels between two runs of one player.
 
 ## Dense scans at half a pixel of error, timed again
 

@@ -80,12 +80,12 @@ The starter writes `technique` and `reason` to its [state](agents.md) as `render
 
 ## Cost
 
-- **Time.** The cost follows the picture and hardly the model. A town of 1.6 billion triangles takes 1.4 to 1.9 ms on an RTX 4090 at 1920 × 1080. Detail levels take 1.9 to 3.8, even with [hidden objects](culling.md) skipped. [All times](engineering/dense-scenes.md#where-we-stand). In a browser a frame of that town takes 3 to 13% less time than with detail levels. In an open field with little to skip it takes up to 17% more. `q.virtualGeometry = 0;` draws the detail levels for such a game. The graphics card itself can take longer than with detail levels, by up to 0.35 ms in a town and 0.5 in an open field. No slower card has been measured in a browser yet.
+- **Time.** The cost follows the picture and hardly the model. A town of 1.6 billion triangles takes 1.4 to 1.9 ms on an RTX 4090 at 1920 × 1080. Detail levels take 1.9 to 3.8, even with [hidden objects](culling.md) skipped. [All times](engineering/dense-scenes.md#where-we-stand). In a browser a frame of that town takes up to 13% less time than with detail levels, and one of an open field up to 17% more. The graphics card alone can take longer in both, by up to 0.35 and 0.5 ms. No slower card has been measured in a browser yet.
 - **Graphics memory.** It follows the scene, and a game without such models pays nothing. A million triangles take about 27 MB. The lists take about 25 MB in a small scene and up to 232 MB in a forest.
 - **Animated models.** Each copy of 210,000 triangles keeps about 48 MB in main memory, much for a phone. [Its file grows too](lod.md#cost). When a crowd comes into view, one frame [takes the processor 1.5 ms longer](engineering/virtual-characters.md#a-crowd-that-comes-into-view), and more on a slow one. A body out of view whose shadow you see sends 96 bytes a joint each frame.
 - **Streaming.** A pack shrinks to about a twentieth, and its detail lies beside it. A new view starts coarse and is sharp within half a second from a fast disk. Pieces and images each move at most 8 MB a frame, so no frame waits. Compressed images take twice their size on the disk.
 - **Files.** The file of a model with pieces grows by about 85%, and its import takes about twice as long. The shaders add 10 KB to a compressed browser download.
-- **Start.** A scene that begins with such models starts up to half a second later in a browser.
+- **Start.** A scene that begins with such models starts up to half a second later in a browser. Placing a model takes 0.3 ms for each 100,000 triangles, 0.5 in a browser.
 - **Processor.** Hidden pieces cost it nothing. It still visits every object once a frame.
 
 ## Limits
