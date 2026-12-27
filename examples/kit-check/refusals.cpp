@@ -106,7 +106,7 @@ struct Run {
 
     std::vector<std::string> said; // What each frame threw. Empty for one that drew.
     std::vector<std::string> names;
-    std::vector<char> next, last; // The pictures of the frame after and of the last one.
+    std::vector<char> before, held, next, last; // What the window shows before that frame and after it, in the next one and in the last.
     std::string state;
     int asked = 0;
 
@@ -225,14 +225,18 @@ struct Run {
             place.scene().materials[0].wireframe = false;
             if (now)
                 asked = Card::asked, names = Card::names();
-            if ((frame == moment + 1 || frame == moment + AFTER) && text.empty())
+            said.push_back(text);
+            text.clear();
+            auto* const picture = frame + 1 == moment ? &before : now && moment ? &held : frame == moment + 1 ? &next : frame == moment + AFTER ? &last : nullptr;
+            if (picture && (now || said.back().empty()))
                 attempt([&] {
                     const auto file = out / "picture.png";
                     pipeline.capture(file);
                     std::ifstream in(file, std::ios::binary);
-                    (frame == moment + 1 ? next : last).assign(std::istreambuf_iterator<char>(in), {});
+                    picture->assign(std::istreambuf_iterator<char>(in), {});
                 });
-            said.push_back(text);
+            if (!text.empty())
+                said.back() = text;
         }
         for (const auto& why : {std::string(pipeline.volumeState().reason), pipeline.virtualGeometry().reason, pipeline.occlusionCulling().reason,
                                 std::string(pipeline.rayShadows().drawn ? "" : pipeline.rayShadows().reason)})
@@ -338,6 +342,8 @@ int main(int argc, char** argv) try {
                     wrong.push_back(std::to_string(lost) + " of the next ten frames do not draw, first: " + *std::find_if(run.said.begin() + moment + 1, run.said.end(), [](const auto& s) { return !s.empty(); }));
                 if (!now.empty() && !all && !now.contains(what))
                     wrong.push_back("does not name what it missed");
+                if (!now.empty() && run.held != run.before)
+                    wrong.push_back("the window does not keep the last picture");
                 if (!lost && run.state.empty() && run.last != end.last)
                     wrong.push_back("still another picture after ten frames");
                 else if (!lost && run.state.empty() && !scene.all && run.next != control.next) // There trees and clusters come a frame apart.
