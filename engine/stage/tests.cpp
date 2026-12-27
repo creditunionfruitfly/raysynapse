@@ -1722,7 +1722,7 @@ void distant() {
     // A shadow page picks for itself, so it gets every version and the limit.
     const auto offered = [&](unsigned id) {
         render::DrawStyle style{};
-        stage.policy().configure(id, stage.scene().materials[scene[id].material], style);
+        stage.policy().configure(id, stage.scene().materials[stage.scene().draws[id].material], style); // `scene` is older than the mirrored copy.
         return style;
     };
     const auto style = offered(idAt(-3));
