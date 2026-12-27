@@ -25,7 +25,7 @@ The names of what ended a game: the poses of bodies, painted pictures, flames, s
 |---|---|
 | States of images and buffers | Images begin and end each list in the same state, and buffers fall back to `COMMON`. Nothing to take back |
 | History of the picture | The two images change places only after the submission. The view starts without a history |
-| History of shade in corners, fog and reflections | Shade and fog are forgotten. The mirror stores its camera only after the submission |
+| History of shade in corners, fog and reflections | Shade and fog are forgotten. When their size was changing, all their buffers are made again. The mirror stores its camera only after the submission |
 | Exposure | Takes back the value from before the frame. The reading that it waited for is given up |
 | Shadow pages | All are drawn again |
 | Poses of bodies | The next frame sends all rows and poses all vertices. A body that was posed in the lost frame counts as not posed |
