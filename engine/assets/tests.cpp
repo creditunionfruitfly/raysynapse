@@ -54,6 +54,35 @@ void verify(const std::filesystem::path& path) {
     std::ifstream input(path, std::ios::binary);
     std::string bytes(std::istreambuf_iterator<char>(input), {});
     const auto invalid = path.string() + ".invalid";
+    const auto memory = std::as_bytes(std::span(bytes));
+    const ReadOptions defer{.deferTextureBytes = image.bytes.size()};
+    require(loadScene(memory, defer).textures.front().bytes == image.bytes, "A borrowed input must remain independent");
+    require(loadScene(path, {.deferTextureBytes = image.bytes.size() + 1}).textures.front().bytes == image.bytes,
+            "Small textures stay resident");
+    auto other = loadScene(path, defer).textures.front();
+#ifdef __EMSCRIPTEN__
+    require(!other.source && other.bytes == image.bytes, "A browser keeps the complete image");
+#else
+    require(other.source && other.bytes.empty() && other.byteCount() == image.bytes.size(), "Expected an image source");
+    for (int pass = 0; pass < 2; ++pass) {
+        auto copy = other;
+        copy.materialize();
+        require(copy.bytes == image.bytes && !copy.source, "Every mip must survive a repeat upload");
+    }
+    {
+        std::atomic<bool> stop{true};
+        CancelScope cancel(stop);
+        rejects([&] { other.materialize(); });
+        require(other.source && other.bytes.empty(), "Cancelled image must stay reloadable");
+    }
+    other.materialize();
+    require(other.bytes == image.bytes, "Retry after cancellation");
+    std::filesystem::copy_file(path, invalid, std::filesystem::copy_options::overwrite_existing);
+    auto missed = loadScene(invalid, defer).textures.front();
+    std::filesystem::remove(invalid);
+    rejects([&] { missed.materialize(); });
+    require(missed.source && missed.bytes.empty(), "Failed restore must not replace the source");
+#endif
     auto corrupt = [&](const std::string& data, bool strict = false) {
         std::ofstream(invalid, std::ios::binary)
             .write(data.data(), static_cast<std::streamsize>(data.size()));

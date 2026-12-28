@@ -2,6 +2,22 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Keep less data while uploading a scene
+
+28 December 2026 · [Loading](loading.md#leave-large-textures-in-the-pack) · [Memory](memory.md#check-a-scene-upload) · [GPU skinning](skinning.md)
+
+**Pose playback.** A player bound with `bindPose` no longer precomputes per-vertex CPU skinning runs, colours, active influences or morph scratch. The [animation test](../engine/animation/tests.cpp) compares palettes and weights, rejects a bad rig, checks the untouched CPU output and binds back to CPU skinning.
+
+**Scene textures.** A native file reader can keep an immutable range in place of each large mip chain. A new pipeline reads the range again. The default, byte inputs, loads with a page source and browser packs own the pixels. The [asset test](../engine/assets/tests.cpp) checks both sides of the threshold, repeated reads, cancellation, retry and a missing pack.
+
+**Scene buffers.** The Direct3D 12 upload used to end a batch before a single buffer above 96 MiB, then stage that whole buffer. It now reuses the bounded allocation after a fence. Baked light fills that memory directly, removing a separate 12 bytes per vertex. The [software adapter test](../engine/device/d3d12/failure-tests.cpp) reads indices across the split in a 99 MiB buffer, checks the allocation peak and the neutral light tail, and compares a deferred texel before and after a failed read.
+
+**Rest vertices.** A fixed `Skinning` setup with `Rest::scene` reuses a byte-identical scene tail until the first valid reshape. The default still owns a copy. See the [probe](../examples/skin-probe/main.cpp) and [portable tests](../engine/animation/skinning-tests.cpp).
+
+**Initial skin upload.** For a large fixed setup the Direct3D 12 pass used to stage 128 bytes per vertex in a frame slot. It now reuses a 32 MiB buffer during pipeline creation and allocates exactly 192 bytes of device storage per vertex before alignment. The software adapter test checks both streams across the batch boundary, a short final copy, rejection of a stale scene, and that small and editable setups skip early submission.
+
+**Scope.** These changes reduce temporary and duplicate CPU data. The final texture resolution and graphics buffers are unchanged. Extra fence waits and repeated file opens can affect startup time. Measure setup and recovery separately from steady drawing.
+
 ## Reverse scene depth before contact shadows in WebGPU
 
 28 December 2026 · [Contact shadows](contact-shadows.md)

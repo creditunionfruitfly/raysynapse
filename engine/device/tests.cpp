@@ -2652,6 +2652,19 @@ void lobes() {
         require(gpu::detail::packLobePair(nullptr, &alpha).bytes[0] == 255 &&
                     gpu::detail::packLobePair(&tint, nullptr).bytes[11] == 255 && tint.bytes[11] == 12,
                 "Missing lobe maps must multiply by one without editing source data");
+        struct Deferred final : render::TextureSource {
+            std::size_t size() const noexcept override { return 12; }
+            void read(std::span<std::uint8_t> dst) const override { std::fill(dst.begin(), dst.end(), 27); }
+        };
+        auto fromFile = alpha;
+        fromFile.bytes.clear();
+        fromFile.source = std::make_shared<Deferred>();
+        const auto mixed = gpu::detail::packLobePair(&tint, &fromFile);
+        const auto single = gpu::detail::packLobePair(nullptr, &fromFile);
+        const auto coat = gpu::detail::packCoatPair(alpha, fromFile);
+        require(mixed.bytes[11] == 27 && single.bytes[0] == 255 && single.bytes[3] == 27 &&
+                    !single.source && coat.bytes[9] == 27 && fromFile.bytes.empty(),
+                "Deferred channels must keep the original source for the next upload");
         alpha.levels = 1;
         require(!gpu::detail::packable(&tint, &alpha), "Do not replace an independent mip chain");
         alpha.levels = 2;

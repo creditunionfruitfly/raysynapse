@@ -3563,7 +3563,7 @@ export interface TextureStats {
    */
   readonly gpuBytes: number;
   /**
-   * Stored CPU texture bytes in the scene.
+   * Logical source bytes, including mip chains read from a pack at upload.
    * @defaultValue 0
    */
   readonly sourceBytes: number;

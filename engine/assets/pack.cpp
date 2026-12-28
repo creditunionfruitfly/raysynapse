@@ -120,7 +120,39 @@ void validateSurface(const Scene& scene) {
     }
 }
 
-Texture readTexture(Reader& file) {
+#ifndef __EMSCRIPTEN__
+// Per-read handles let multiple workers resolve images from one pack independently.
+// The file belongs to the caller. Never keep a borrowed stream, path view or file lock.
+class PackImage final : public TextureSource {
+    std::filesystem::path path;
+    std::filesystem::file_time_type modified;
+    std::uint64_t length, offset;
+    std::size_t count;
+
+    void check() const {
+        std::error_code ec;
+        if (std::filesystem::last_write_time(path, ec) != modified || ec)
+            throw std::runtime_error("Missing or changed texture pack: " + path.string());
+    }
+  public:
+    PackImage(const Reader& reader, std::size_t bytes)
+        : path(std::filesystem::absolute(reader.path())), modified(std::filesystem::last_write_time(path)),
+          length(reader.position() + reader.left()), offset(reader.position()), count(bytes) {}
+
+    std::size_t size() const noexcept override { return count; }
+    void read(std::span<std::uint8_t> destination) const override {
+        check();
+        Reader input(path);
+        if (destination.size() != count || input.left() != length || offset > SIZE_MAX)
+            throw std::runtime_error("Bad texture range in " + path.string());
+        input.skip(static_cast<std::size_t>(offset));
+        input.read(destination.data(), count);
+        check();
+    }
+};
+#endif
+
+Texture readTexture(Reader& file, [[maybe_unused]] std::size_t defer) {
     Texture t;
     t.name = file.name();
     t.width = file.count(16384);
@@ -135,6 +167,14 @@ Texture readTexture(Reader& file) {
         throw std::runtime_error("Misaligned " + formatName(t.format) + " image: " + t.name);
     const uint64_t bytes = textureByteSize(t.format, t.width, t.height, t.levels);
     require(bytes <= 512ULL * 1024 * 1024, "Texture too large for scene pack");
+#ifndef __EMSCRIPTEN__
+    if (defer && bytes >= defer && !file.path().empty()) {
+        file.requireBytes(bytes);
+        t.source = std::make_shared<PackImage>(file, static_cast<std::size_t>(bytes));
+        file.skip(static_cast<std::size_t>(bytes));
+        return t;
+    }
+#endif
     file.array(t.bytes, static_cast<size_t>(bytes));
     return t;
 }
@@ -580,7 +620,7 @@ static Scene readSceneImpl(Reader& file, ReadOptions options) {
         require(i < vertices, "Vertex index outside scene mesh");
     scene.textures.reserve(textures);
     for (uint32_t i = 0; i < textures; ++i)
-        scene.textures.push_back(readTexture(file));
+        scene.textures.push_back(readTexture(file, options.pages ? 0 : options.deferTextureBytes));
     if (version >= 2)
         info.skippedOptionalExtensions =
             readExtensions(file, options.sourceName, version, rebuild, scene, textures, options);

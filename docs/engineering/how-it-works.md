@@ -1003,6 +1003,8 @@ Guide: [Hair and straps that swing](../swinging-parts.md).
 
 Guide: [GPU skeletal skinning](../skinning.md).
 
+**Fixed setup on Direct3D 12.** When rest vertices and joint influences together exceed 32 MiB, the [skin pass](../../engine/device/d3d12/skinning.hpp) allocates all three buffers at the exact vertex count before the first frame. A dedicated command list copies both streams in batches through one upload buffer. The queue fence protects each refill. Completed buffers return to the common state between submissions and promote to shader reads on first use. A failed initialization releases the local buffers. A later abandoned frame only invalidates uploads made in that frame. Edits continue to record copies in their own frame slot.
+
 **Tests.** [skinning-tests.cpp](../../engine/animation/skinning-tests.cpp) exercises the adapter in `animation/skinning.hpp`. The portable test compares a CPU reference of the GPU data layout with `Player::skin`. It does not run the shader. The [skinning probe](../../examples/skin-probe/README.md) runs it on hardware with one fixed scene. The [stage check](../../examples/stage-check/README.md) runs a setup that grows, moves and shrinks, through the window, a render target and the second raster profile, and compares every frame with CPU skinning. Neither covers ray tracing. The [motion replay](../../examples/kit-check/README.md#reproject-the-previous-pose) checks two cameras with one crowd.
 
 **Why linear blend skinning.** Each palette matrix is the joint transform times its inverse bind matrix, as in the [glTF skinning tutorial](https://github.khronos.org/glTF-Tutorials/gltfTutorial/gltfTutorial_020_Skins.html). Blending these matrices linearly follows the same method as `Player::skin`. It can lose volume under large rotations, as described in the [direct methods course notes](https://skinning.org/direct-methods.pdf). [Dual quaternions](https://dcgi.felk.cvut.cz/home/zara/papers/KavanEtAll-TOG08.pdf) avoid that loss for rigid joints but need two phases to support scale and shear (§4.2). Linear blending handles both in one pass.
@@ -2271,6 +2273,10 @@ Mac, phone, tablet, Linux and laptop graphics remain unverified. Touch was tried
 Guide: [Load packs from memory or in the background](../loading.md).
 
 **Decoder ownership.** `sceneDecoder` copies `magic` before it returns. You can change or free your string straight away and copy or move the decoder.
+
+**Deferred mip chains.** The [file reader](../../engine/assets/pack.cpp) checks the range at load time and keeps the absolute path, file size, modification time and byte range. It opens a fresh handle per read and checks the timestamp on both sides of the read. Keep the pack immutable. Matching length and timestamp alone cannot establish equal content. The [upload](../../engine/device/transcode.cpp) materializes a temporary copy. Universal textures also need the resolved image. The read-ahead queue charges for both, with a 256 MiB budget and room to handle a single larger image. The image being consumed, temporary transcoder storage and device uploads have separate lifetimes.
+
+**Large scene buffers.** [Direct3D 12](../../engine/device/d3d12/geometry.cpp) copies an oversized vertex or index buffer into its final allocation in pieces. It waits for the copy fence before refilling the same 96 MiB staging buffer. Smaller buffers still share submissions. Baked light goes directly into staging with a neutral value for vertices past the supplied range. Texture footprints and in-flight edits use their own staging rules.
 
 **Scopes and readers.** `CancelScope` applies to every read on its thread while it is alive, including reads from a `Reader` opened earlier. A `Reader` that leaves the scope no longer observes the flag.
 

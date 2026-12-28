@@ -6,6 +6,10 @@ Use `engine::assets` to load a validated [render scene](../render/scene.hpp). Th
 
 For loading packs in a game player, see [Loading](../../docs/loading.md). [Night Shift](../../examples/game/README.md) reads the Night Line station pack.
 
+For a fixed scene uploaded directly to a Pipeline, [leave large mip chains in the pack](../../docs/loading.md#leave-large-textures-in-the-pack) with `ReadOptions::deferTextureBytes`. Keep the file unchanged while a new upload is possible. The scene keeps its source even after a successful upload. Use `Texture::byteCount()` to include deferred pixels in the logical size.
+
+For your own storage, supply a shared immutable [`render::TextureSource`](../render/scene.hpp). Leave `Texture::bytes` and `finer` empty. Return the complete packed mip size from `size()`. In `read` fill the entire destination, starting with the largest level, or throw. The span expires on return. Images can be read concurrently and again on another upload. Call `texture.materialize()` to move to owned pixels before CPU access or editing. This reads the chain once and releases that texture's source on success.
+
 ## Try it without an exporter
 
 In a developer shell, from the directory containing `engine`, run the following with CMake, Ninja, a C++23 compiler and Node 24. This fixture uses only built-in Node modules. The build reuses an existing `glm::glm` target or downloads the pinned version.
