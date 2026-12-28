@@ -14,7 +14,7 @@ Run the [light room](../examples/light-room/README.md#run), turn bloom off with 
 
 *Windows player at 1920 × 1080, High, experimental shared visibility. The panel is the only light. Bloom is off.*
 
-Compare daylight and contact shadows or [replay a sun turn in Intel Sponza](../examples/sponza-gi/README.md#replay-a-light-change).
+[Replay a sun turn in Intel Sponza](../examples/sponza-gi/README.md#replay-a-light-change). Probes refresh two levels for 16 draws after a sharp turn.
 
 ### In your own loop
 

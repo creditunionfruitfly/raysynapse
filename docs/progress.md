@@ -2,6 +2,27 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Refresh probes after a sun turn
+
+29 December 2026 · P4.1 · [Replay](../examples/sponza-gi/README.md#replay-a-light-change) · [Baseline and rejection rules](#replay-a-sun-turn-in-sponza)
+
+A source can move a shadow without changing power. [DDGI](https://jcgt.org/published/0008/02/01/) amortizes transport over time. Its [production extensions](https://jcgt.org/published/0010/02/01/) and [RTXGI blending](https://github.com/NVIDIAGameWorks/RTXGI-DDGI/blob/main/rtxgi-sdk/shaders/ddgi/ProbeBlendingCS.hlsl) address changes in illumination. [Lumen](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-global-illumination-and-reflections-in-unreal-engine#lumenlightingupdatespeed) also trades GPU work for faster updates. Here the problem starts before blending. A level can wait 64 draws for all 256 rays. Reweighting cannot uncover a light path that has yet to be sampled.
+
+Against 6579b47c, renew two adjacent levels per leading draw for 16 draws. Giving the first eight to the near pair alone raised the peak on the second camera from 75 to 81. Instead, visit the far pair on draws 3 and 7. Reverse the priority for draws 9–16. Power changes and camera refills still take priority. Only submitted leading draws spend a turn. No new GPU storage or shader variant.
+
+Use the documented route at 960 × 540 and repeat with `--eye -8.7 1.65 0 --target 4.5 2.45 0 --sun -0.31 1 -0.23 --ambient 1.2 --energy 21`. On the RTX 4090, D3D12 software probes, the first 25 route images per mode and every GI-off image matched byte for byte. Single-sample mean absolute RGB8 differences against each run's tick 353 follow. Parentheses give the worst channel.
+
+| View | Draw 8 before | Draw 8 after | Draw 16 before | Draw 16 after |
+|---|---:|---:|---:|---:|
+| Reverse | 5.46 (83) | 3.09 (49) | 2.97 (68) | 0.42 (9) |
+| Aisle | 5.54 (75) | 3.16 (73) | 3.21 (71) | 0.36 (8) |
+
+With native temporal sampling and filtered normals the reverse view improved from 4.14 to 1.94 on draw 16, or 3.93 to 1.94 with traced contact. Independent review found earlier recovery of red and blue folds on the right. A bright patch inside the arch at x420–439, y220–239 arrived earlier too. On draw 8 its mean bias grew from +5.5 to +8.9, then fell to +2.2 on draw 16 versus +9.5 before. Check consecutive frames around this overshoot. The spaced screenshots cannot rule out flashes.
+
+Three pairs of runs in AB, BA, AB order reproduced every single-sample PNG. Across the 48 turn draws per version, mean serialized GPU time grew from 3.34 to 3.84 ms, p95 from 4.47 to 5.95, p99 from 5.02 to 6.97 and worst from 5.45 to 7.42. Median by run ranged from 3.07–3.23 to 3.62–3.72 ms. Mean light time grew from 2.44 to 2.94 ms. Ordinary walk means were 3.39 and 3.37 ms. Capture and CPU work are excluded. This screen measures recovery on one GPU. Continuous fast turns can sustain the extra work.
+
+The closed-house sky and repeated room controls gave peak zero on D3D12 and hardware Chromium WebGPU on the RTX 4090. D3D12 also returned to software probes after hardware traversal. These checks cover isolation and fallback. The turn itself still needs WebGPU and DXR captures.
+
 ## Replay a sun turn in Sponza
 
 29 December 2026 · P4.1 · [Run the route](../examples/sponza-gi/README.md#replay-a-light-change) · [Earlier stills](#inspect-sponza-curtain-detail)

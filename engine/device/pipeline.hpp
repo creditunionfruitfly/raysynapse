@@ -1434,8 +1434,6 @@ class Pipeline final {
     std::vector<Mover> fieldMovers;
     bool moversPending = false; // Already aged for a leading draw which has not submitted yet.
     std::vector<std::pair<unsigned, std::array<glm::vec3, 2>>> fieldPlaces; // Each draw a frame ago.
-    unsigned fieldHaste = 0;                 // Quick updates left after the light jumped.
-    float fieldLight = 0;
     render::OpenSky cloudsSeen; // Of the last bounce light, and frames until clouds count as standing still.
     unsigned cloudsMoved = 0;
     unsigned cloudsShown = 0; // Frames until the light has forgotten the last clouds of the picture.

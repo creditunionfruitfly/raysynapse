@@ -421,6 +421,48 @@ void mirroredViews() {
     require(trace.mirror.w == 0, "Zero strength disables a previously requested mirror");
 }
 
+void probeSunTurn() {
+    using namespace engine::gpu::detail;
+    static_assert(probeSnapshotBytes(4096) == 4390912);
+    const glm::vec3 up(0, 1, 0), side(0, 0, 1);
+    ProbeLight light;
+    light.observe(up, 40, 44, true, false);
+    light.observe(up * 5.f, 40, 44, false, false);
+    light.observe({.1f, 1, 0}, 40, 44, false, false);
+    require(!light.turn && !light.haste, "Magnitude and gradual motion leave the stagger alone");
+    auto next = light;
+    next.observe(side, 40, 44, false, false);
+    require(next.turn == 16 && !next.haste && !light.turn, "An equal-power turn belongs to the submitted draw");
+    unsigned visits[4]{};
+    for (unsigned i = 0; i < 16; ++i) {
+        const auto work = probeSchedule(i, 0, false, false, 0, next.turn);
+        require(work.levels == 2 && work.passes == 1 && (work.level == 0 || work.level == 2),
+                "A turn snapshots two adjacent levels");
+        ++visits[work.level];
+        ++visits[work.level + 1];
+        if (i == 7)
+            require(visits[0] == 6 && visits[2] == 2, "Both pairs respond early");
+        advanceProbeLight(next, work, false);
+        if (i < 15)
+            next.observe(i % 2 ? side : up, 40, 44, false, false);
+    }
+    require(!next.turn && visits[0] == 8 && visits[1] == 8 && visits[2] == 8 && visits[3] == 8,
+            "Repeated turns cannot starve the far probes");
+    next.observe(up, 0, 4, false, false);
+    require(next.haste == 24 && !next.turn, "Power jumps retain the full-field schedule");
+    next.observe(side, 1, 40, true, false);
+    next.observe(up, 1, 40, false, false);
+    require(!next.haste && !next.turn, "A dim source cannot trigger the burst");
+    next.observe(side, 1, 40, false, true);
+    require(next.haste == 24, "Late clouds still renew the field");
+    light.observe(side, 40, 44, false, false);
+    const auto refill = probeSchedule(2, 0, false, false, 5, light.turn);
+    advanceProbeLight(light, refill, false);
+    require(refill.levels == 4 && light.turn == 16, "Refills take priority over a pending turn");
+    advanceProbeLight(light, probeSchedule(3, 0, true, false, 0, light.turn), true);
+    require(!light.turn, "A replacement discards old directional work");
+}
+
 void probeFieldCuts() {
     using engine::gpu::detail::disjointProbeFields;
     using engine::gpu::detail::probeSchedule;
@@ -446,31 +488,31 @@ void probeFieldCuts() {
         for (unsigned draw = 1; draw <= 10; ++draw) {
             const auto update = phase + draw - 1;
             const auto work = probeSchedule(update, 0, draw == 1, phase == 7, refill);
-            require(work.passes * (work.all ? 4 : 1) == 4 && work.level == 0,
+            require(work.passes * work.levels == 4 && work.level == 0,
                     "Refill spends at most one full field of work per draw");
             if (draw == 1)
-                require(work.all, "Every replacement overwrites every slot before another generation can reuse it");
-            for (unsigned k = 0; k < (work.all ? 4u : 1u); ++k)
+                require(work.levels == 4, "Every replacement overwrites every slot before another generation can reuse it");
+            for (unsigned k = 0; k < work.levels; ++k)
                 visits[k] += work.passes;
             require((visits[0] >= 8) == (draw >= 3), "Stationary near probes finish their first sweep on draw three");
             if (draw == 2 || draw == 8) {
                 const auto cut = probeSchedule(update, 0, true, false, refill);
-                require(cut.all && cut.passes == 1 && cut.refill == 9, "A new cut restarts the bounded refill");
+                require(cut.levels == 4 && cut.passes == 1 && cut.refill == 9, "A new cut restarts the bounded refill");
             }
             refill = work.refill;
         }
         require(!refill && visits[0] == 16 && visits[1] == 8 && visits[2] == 8 && visits[3] == 8,
                 "Finish the distant levels too, then stop accelerating");
         const auto resumed = probeSchedule(phase + 10, 0, false, false, refill);
-        require(!resumed.all && resumed.level == levels[(phase + 10) % 8] && resumed.passes == 1,
+        require(resumed.levels == 1 && resumed.level == levels[(phase + 10) % 8] && resumed.passes == 1,
                 "A completed refill rejoins the existing stagger");
     }
     for (unsigned passes : {10u, 32u}) {
         const auto settle = probeSchedule(0, passes, true, false, 9);
-        require(settle.all && settle.passes == passes && !settle.refill, "A full settle supersedes pending work");
+        require(settle.levels == 4 && settle.passes == passes && !settle.refill, "A full settle supersedes pending work");
     }
     const auto lighting = probeSchedule(3, 0, false, true, 0);
-    require(lighting.all && lighting.passes == 1 && !lighting.refill, "A light change still visits all four levels");
+    require(lighting.levels == 4 && lighting.passes == 1 && !lighting.refill, "A light change still visits all four levels");
 
     engine::gpu::detail::ProbeView submitted;
     require(submitted.select(UINT32_MAX, 100, eye, false, true), "The window owns a fresh field");
@@ -3406,6 +3448,7 @@ int main() try {
     bends();
     mirroredViews();
     probeFieldCuts();
+    probeSunTurn();
     diffuseTextureMips();
     diffuseReservations();
     diffuseTreeRelocation();

@@ -558,10 +558,8 @@ void Pipeline::prepareDiffuse(Packet& packet, const Lighting& lighting, const Ef
             // An open sky follows its sun. Its own brightness here is an estimate.
             const vec3 distant = heaven.enabled() ? vec3(float(detail::skyGlow(heaven, render::detail::skyHeight(heaven.air, next.eye.y)))) : distantLight[0];
             const vec3 sum = lighting.radiance + lighting.ambient + lighting.pointIntensity + distant;
-            const float now = sum.x + sum.y + sum.z;
-            if (appeared || (!first && std::abs(now - fieldLight) > .25f * std::max(now, fieldLight)))
-                fieldHaste = 24;
-            fieldLight = now;
+            const auto sun = lighting.radiance;
+            next.light.observe(lighting.direction, sun.x + sun.y + sun.z, sum.x + sum.y + sum.z, first, appeared);
         }
         // Rays at something that moves go on every update, or old ones would draw specks on it.
         // The nearest few that a probe can miss count. A posed character is not in the field.
@@ -635,10 +633,12 @@ void Pipeline::prepareDiffuse(Packet& packet, const Lighting& lighting, const Ef
             put(words, info + 36 + 8 * k, to + .02f, 0);
             ++words[info + 31];
         }
-        const auto schedule = detail::probeSchedule(fieldUpdate, settle, replace, fieldHaste != 0, probeView.refill);
-        fieldHaste -= leads && fieldHaste;
+        const auto schedule = detail::probeSchedule(fieldUpdate, settle, replace, next.light.haste != 0,
+                                                    probeView.refill, next.light.turn);
+        if (leads)
+            detail::advanceProbeLight(next.light, schedule, settle || replace);
         words[start + 1] = fieldCount * schedule.level;
-        packet.diffuseCells = schedule.all ? fieldCount * fieldLevels : fieldCount;
+        packet.diffuseCells = fieldCount * schedule.levels;
         words[start + 5] = packet.diffuseCells; // Only the updated levels need a snapshot.
         // Rest once nothing near the camera has changed for long enough to settle every bounce.
         // A still scene then costs no update at all.
