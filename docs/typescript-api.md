@@ -4801,6 +4801,11 @@ export interface LightPointState {
     readonly probes: boolean;
     /** @defaultValue false */
     readonly occlusion: boolean;
+    /**
+     * The traced pass sampled the rectangular emitter separately from the other bounce light.
+     * @defaultValue false
+     */
+    readonly panel: boolean;
 }
 /** What the window actually presents. */
 export interface OutputState {

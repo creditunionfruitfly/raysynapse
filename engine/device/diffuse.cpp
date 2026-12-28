@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "pipeline.hpp"
+#ifdef RAYSYNAPSE_EXPERIMENTAL_PANEL_GI
+#include "panel.hpp"
+#endif
 #include "diffuse-cache.hpp"
 #include <algorithm>
 #include <utility>
@@ -516,6 +519,18 @@ void Pipeline::prepareDiffuse(Packet& packet, const Lighting& lighting, const Ef
         // The nearest probes update every second frame, the next every fourth, the far ones every eighth.
         constexpr unsigned levels[]{0, 1, 0, 2, 0, 1, 0, 3};
         words[start + 10] |= 8;
+#ifdef RAYSYNAPSE_EXPERIMENTAL_PANEL_GI
+        // The split estimate covers the panel and sun only.
+        if (emitters == 1 && sources.empty() && lighting.pointIntensity == vec3(0) && !packet.diffuseLimited) {
+            const unsigned id = words[start + 12];
+            const unsigned source = chosen(id).draw;
+            const auto at = start + header + stride * id;
+            if (!skinned(source) && words[at + 31] > missing && words[at + 23] &&
+                detail::rectangularPanel(scene, meshSources[id].mesh, scene.draws[source],
+                                         glm::mat3(packet.instances[source].world), words[at + 19]))
+                words[start + packet.bounceFlags] |= packet.bouncePanel;
+        }
+#endif
         words[start + 23] = tiles;
         words[start + 27] = fieldBegin(diffuseMost) / 4;
         const auto info = unsigned(words.size());
@@ -555,11 +570,27 @@ void Pipeline::prepareDiffuse(Packet& packet, const Lighting& lighting, const Ef
                 if (turn)
                     m.low[1] = m.low[0], m.high[1] = m.high[0], m.low[0] = vec3(1.e30f), m.high[0] = vec3(-1.e30f);
             }
+#ifdef RAYSYNAPSE_EXPERIMENTAL_PANEL_GI
+            detail::PanelTranslation motion(packet.view, window && !settle && !repack && !packet.hostCut &&
+                                             (words[start + packet.bounceFlags] & packet.bouncePanel) &&
+                                             fieldPlaces.size() == count);
+#endif
             auto last = fieldPlaces.begin();
             for (unsigned id = 0; id < count; ++id) {
                 const auto draw = chosen(id).draw;
                 while (last != fieldPlaces.end() && last->first < draw)
                     ++last;
+#ifdef RAYSYNAPSE_EXPERIMENTAL_PANEL_GI
+                if (motion.eligible) {
+                    if (last == fieldPlaces.end() || last->first != draw)
+                        motion.eligible = false;
+                    else
+                        motion.observe(id, packet.instances[draw], diffuseRoots[id].root == solid,
+                                       draw < scene.deform.firstDraw, packet.masks[draw], diffuseRoots[id].probeMask,
+                                       last->second, places[id]);
+                }
+                diffuseRoots[id].probeMask = window ? packet.masks[draw] : 255;
+#endif
                 if (last == fieldPlaces.end() || last->first != draw || draw >= scene.deform.firstDraw)
                     continue;
                 const auto [from, to] = places[id];
@@ -574,6 +605,9 @@ void Pipeline::prepareDiffuse(Packet& packet, const Lighting& lighting, const Ef
                 m->low[0] = glm::min(m->low[0], glm::min(from, last->second[0]));
                 m->high[0] = glm::max(m->high[0], glm::max(to, last->second[1]));
             }
+#ifdef RAYSYNAPSE_EXPERIMENTAL_PANEL_GI
+            motion.write(std::span(words).subspan(start));
+#endif
             std::erase_if(fieldMovers, [](const Mover& m) { return m.age > 16; });
             const auto far = [&](const Mover& m) {
                 const auto from = glm::min(m.low[0], m.low[1]), to = glm::max(m.high[0], m.high[1]);

@@ -1218,7 +1218,7 @@ class Pipeline final {
         static constexpr unsigned distantScale = 21; // Words from there to the scale of that light.
         // The word of flags in the header of bounce light, and the flag for a map of what clouds leave of the sun. The
         // transport sets it once it has that map. See shaders/cloud-shade.slang.
-        static constexpr unsigned bounceFlags = 10, bounceClouds = 16;
+        static constexpr unsigned bounceFlags = 10, bounceClouds = 16, bouncePanel = 32;
         bool lampMoved = false;    // A mesh light moved in the last frames. Traced occlusion forgets faster.
         bool diffuseMasks = false;
         bool hasLocalLights() const { return (shadeOffset ? shadeOffset : lobeOffset ? lobeOffset : diffuseOffset ? diffuseOffset : patchOffset ? patchOffset : lightWords.size()) > 4; }
@@ -1386,6 +1386,7 @@ class Pipeline final {
         unsigned root = 0;
         glm::vec3 minimum{}, maximum{};
         bool round = false;
+        std::uint8_t probeMask = 255; // Last leading view. An unobserved draw cannot predict a shadow.
     };
     struct DiffuseTriangles {
         detail::DiffuseSource mesh;
@@ -1994,6 +1995,8 @@ class Pipeline final {
                 activeDiffuseLimited = packet.diffuseLimited;
                 activeTraced = effects.ambientOcclusion.enabled && packet.diffuseField &&
                                effects.ambientOcclusion.quality == OcclusionQuality::traced;
+                activePoints.panel = activeTraced && activePoints.probes && activePoints.occlusion &&
+                                     (packet.lightWords[packet.diffuseOffset + packet.bounceFlags] & packet.bouncePanel);
                 surfaceBytes = packet.diffuseOffset ? packet.diffuseStorage : 0;
                 if (target == UINT32_MAX)
                     windowLight = packet.diffuseOffset ? effects.diffuseLight : DiffuseLight::off;

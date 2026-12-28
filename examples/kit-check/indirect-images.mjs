@@ -113,31 +113,29 @@ function checkMerged(channel, reference, check) {
 
 function checkSlide(read, check) {
   const scale = 6, history = [];
+  const green = (image, cx, cy) => {
+    let sum = 0;
+    for (let y = cy - 8; y < cy + 8; ++y) for (let x = cx - 8; x < cx + 8; ++x)
+      sum += image[4 * (y * width * scale + x) + 1];
+    return sum / 256;
+  };
   for (let tick = 0; tick <= 17; ++tick) {
     const image = read('traced-slide-' + tick, scale);
-    const green = (cx, cy) => {
-      let sum = 0;
-      for (let y = cy - 8; y < cy + 8; ++y) for (let x = cx - 8; x < cx + 8; ++x)
-        sum += image[4 * (y * width * scale + x) + 1];
-      return sum / 256;
-    };
-    history.push({ wall: green(1450, 766), floor: green(1128, 920) });
+    history.push({ wall: green(image, 1450, 766), floor: green(image, 1128, 920) });
   }
   // The wall should change slowly. The floor revealed by the block must brighten enough to fail that limit.
   const control = history[8].floor - history[5].floor;
   for (const tick of [9, 17])
     check('room traced slide wall ' + (tick - 1) + ' to ' + tick,
       Math.abs(history[tick].wall - history[tick - 1].wall), 4, control);
-  const exposed = name => {
-    const image = read(name, scale);
-    let floor = 0;
-    for (let y = 912; y < 928; ++y) for (let x = 1120; x < 1136; ++x)
-      floor += image[4 * (y * width * scale + x) + 1];
-    return floor / 256;
-  };
-  // The host checks where rays started. Catch a dark frame while each slot is in use.
-  for (let i = 0; i < 4; ++i)
-    assert(exposed('traced-path-' + i) > history[5].floor + 4, 'Lost the exposed floor after changing the ray path at frame ' + i);
+  const exposed = name => green(read(name, scale), 1128, 920);
+  // Both slots must retain the lit floor and the stationary sphere's contact shadow.
+  // Losing the previous field for one frame lights the patch directly under the sphere.
+  for (let i = 0; i < 4; ++i) {
+    const image = read('traced-path-' + i, scale);
+    assert(green(image, 1128, 920) > history[5].floor + 4, 'Lost the exposed floor after changing the ray path at frame ' + i);
+    assert(2 * green(image, 840, 936) < green(image, 840, 988), 'Lost sphere contact after changing the ray path at frame ' + i);
+  }
   // This patch is lit by indirect light alone. Also require the mode and ray checks in the player.
   for (const method of ['mode', 'strength', 'geometry']) {
     assert(exposed('off-' + method) <= 1, 'Indirect light survived disabling ' + method);

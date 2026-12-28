@@ -1,6 +1,7 @@
 #include "transport.hpp"
 #include "raster-options.hpp"
 #include "diffuse-cache.hpp"
+#include "panel.hpp"
 #include "lobe-packing.hpp"
 #include "scatter.hpp"
 #include "../materials/sky.hpp"
@@ -590,6 +591,129 @@ void diffuseMeshes() {
             "How far a version may stray");
     draw.maximum.z = 0;
     require(near(diffuseTolerance(draw, one, DIFFUSE_ERROR, false), DIFFUSE_ERROR), "A card has no other side");
+}
+
+// The two faces must cover exactly the rectangle that the point rays sample.
+void panelFaces() {
+    using namespace engine;
+    using namespace engine::gpu::detail;
+    render::Scene scene;
+    for (const glm::vec3 p : {glm::vec3(-2, 1, 3), {2, 1, 3}, {-2, 4, 3}, {2, 4, 3}})
+        scene.vertices.push_back({.position = p});
+    const render::Draw draw{0, 0, 0, 6, {-2, 1, 3}, {2, 4, 3}};
+    const glm::mat3 basis(glm::vec3(0, 2, 0), glm::vec3(-3, 0, 0), glm::vec3(0, 0, 1));
+    const auto accepts = [&](std::array<std::uint32_t, 6> indices) {
+        return rectangularPanel(scene, {indices}, draw, basis, 2);
+    };
+    require(accepts({0, 1, 3, 0, 3, 2}) && accepts({0, 1, 2, 1, 3, 2}), "Either diagonal can split a panel");
+    require(!accepts({0, 1, 3, 0, 1, 2}), "Overlapping halves can have the right total area");
+    require(!accepts({0, 1, 3, 0, 2, 3}), "Both panel triangles must face the same way");
+    require(!accepts({0, 1, 3, 0, 3, 3}) && !accepts({0, 1, 3, 0, 3, 4}), "Degenerate or missing panel corner");
+    const std::uint32_t indices[]{0, 1, 3, 0, 3, 2};
+    const DiffuseSource mesh{indices};
+    const render::clusters::Data clusters;
+    require(!rectangularPanel(scene, {mesh.indices.first(3)}, draw, basis, 2) &&
+                !rectangularPanel(scene, {indices, &clusters}, draw, basis, 2) &&
+                !rectangularPanel(scene, {indices, nullptr, 0, false}, draw, basis, 2),
+            "The selected mesh must supply two valid triangles");
+    require(!rectangularPanel(scene, mesh, draw, basis, 3) && !rectangularPanel(scene, mesh, draw, basis, 1),
+            "A panel needs a valid axis with zero thickness");
+    auto invalid = basis;
+    invalid[1].y = .25f;
+    require(!rectangularPanel(scene, mesh, draw, invalid, 2), "Sheared panel");
+    invalid[1] = glm::vec3(0);
+    require(!rectangularPanel(scene, mesh, draw, invalid, 2), "Collapsed panel");
+    invalid[1].x = std::numeric_limits<float>::infinity();
+    require(!rectangularPanel(scene, mesh, draw, invalid, 2), "Nonfinite panel transform");
+    scene.vertices[3].position.x = 1;
+    require(!rectangularPanel(scene, mesh, draw, basis, 2), "One corner lies inside the bounding rectangle");
+}
+
+void panelTranslation() {
+    using namespace engine;
+    using gpu::detail::PanelTranslation;
+    using glm::vec3;
+    render::FrameView view;
+    view.reset = false;
+    const vec3 centre(4, -5, 6), step(.5f, -1, 0), radius(.25f, .5f, .125f);
+    const std::array now{centre - radius, centre + radius};
+    const std::array before{now[0] - step, now[1] - step};
+    render::Instance box{};
+    box.previous = glm::mat4(1);
+    box.world = glm::translate(box.previous, step);
+    const auto stationary = render::Instance{.world = box.previous, .previous = box.previous};
+    const auto moving = [&](PanelTranslation& motion) { motion.observe(1, box, true, true, 3, 3, before, now); };
+
+    // Keep an unrelated shape on either side. The current centre need not coincide with the instance origin.
+    constexpr unsigned at = 36 + 48;
+    std::array<std::uint32_t, 36 + 3 * 48> grid;
+    grid.fill(0x7fc00000u); // A missing bound reads as NaN.
+    grid[0] = 3;
+    grid[3] = 1;
+    grid[7] = grid[11] = grid[12] = 0;
+    for (unsigned k = 0; k < 3; ++k)
+        grid[at + k] = std::bit_cast<std::uint32_t>(centre[k]);
+    PanelTranslation active(view, true);
+    active.observe(0, stationary, false, true, 3, 3, now, now);
+    moving(active);
+    auto stopped = active, two = active;
+    active.observe(2, stationary, true, true, 3, 3, now, now);
+    auto packed = grid;
+    active.write(packed);
+    require(packed[11] == 2, "The translated shape uses a one-based slot");
+    const auto read = [&](unsigned i) { return std::bit_cast<float>(packed[i]); };
+    for (unsigned k = 0; k < 3; ++k) {
+        require(read(at + 45 + k) == centre[k] - step[k], "Previous centre of the moving box");
+        for (int phase = -2; phase <= 1; ++phase) {
+            const float p = centre[k] + float(phase) * step[k];
+            require(read(13 + k) < p - radius[k] && read(32 + k) > p + radius[k], "Cull bounds cover all four box poses");
+        }
+        packed[at + 45 + k] = grid[at + 45 + k];
+        packed[13 + k] = grid[13 + k];
+        packed[32 + k] = grid[32 + k];
+    }
+    packed[11] = grid[11];
+    require(packed == grid, "Translation left the other shapes and header words intact");
+
+    const auto untouched = [&](const PanelTranslation& motion) {
+        auto output = grid;
+        motion.write(output);
+        return output == grid;
+    };
+    for (auto mask : {2, 255}) {
+        PanelTranslation changed(view, true);
+        changed.observe(1, box, true, true, 3, std::uint8_t(mask), before, now);
+        require(untouched(changed), "The moving draw just began casting or has no history");
+    }
+    PanelTranslation open(view, true), posed(view, true), noncaster(view, true);
+    open.observe(1, box, false, true, 3, 3, before, now);
+    posed.observe(1, box, true, false, 3, 3, before, now);
+    noncaster.observe(1, box, true, true, 2, 2, before, now);
+    require(untouched(open) && untouched(posed) && untouched(noncaster), "Only a rigid shadow-casting solid can move");
+    stopped.observe(2, stationary, true, true, 2, 3, now, now);
+    require(untouched(stopped), "A stationary draw stopped casting after the moving box was selected");
+    two.observe(2, box, true, true, 3, 3, before, now);
+    require(untouched(two), "Two translated boxes");
+    PanelTranslation stale(view, true);
+    stale.observe(1, box, true, true, 3, 3, now, now);
+    require(untouched(stale), "Previous bounds disagree with the translation");
+    auto rotated = box;
+    rotated.world[0].x = rotated.world[1].y = -1;
+    PanelTranslation turning(view, true);
+    turning.observe(1, rotated, true, true, 3, 3, before, now);
+    require(untouched(turning), "Matching bounds do not prove a pure translation");
+    PanelTranslation reset(view, false);
+    moving(reset);
+    require(untouched(reset), "No box history after a change of resident draws");
+    view.reset = true;
+    PanelTranslation cut(view, true);
+    moving(cut);
+    require(untouched(cut), "No box history after a camera cut");
+    grid[7] = 1;
+    require(untouched(active), "The local light list owns the upper bound words");
+    grid[7] = 0;
+    grid[3] = 2;
+    require(untouched(active), "A second emitter owns the lower bound words");
 }
 
 // A scene with more draws than live light sees keeps the large ones near the camera, and every light its walls.
@@ -3140,6 +3264,8 @@ int main() try {
     diffuseTreeRelocation();
     diffuseMeshes();
     diffuseEdits();
+    panelFaces();
+    panelTranslation();
     diffuseSets();
     cameraVersions();
     transport();

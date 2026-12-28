@@ -150,6 +150,8 @@ This comparison executable is only for the reference run. Use the ordinary build
 
 ## Indirect light
 
+For the [experimental panel path](../../docs/ambient-occlusion.md#try-one-rectangular-light), add `-DRAYSYNAPSE_EXPERIMENTAL_PANEL_GI=ON` to both CMake configurations in fresh build directories. Run the same commands with those players. The slide checks that panel sampling ran, then switches to per-pixel rays and back. The sphere should keep its contact shadow while the floor behind the moving block brightens. Rebuild with the option off for the baseline.
+
 With the builds below, use fresh directories for each capture.
 
 ```sh

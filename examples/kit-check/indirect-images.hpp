@@ -295,6 +295,17 @@ struct Images {
         const bool contact = shot.traced && possible && shot.points == gpu::LightPoints::automatic && (off || shot.scale > 1);
         if (pipeline->lightPoints().occlusion != contact)
             throw std::runtime_error("Unexpected points for rays in " + shot.file);
+        // The slide has one rectangular mesh emitter and complete coverage. Both history
+        // slots must switch away from panel sampling at every pixel and when probes stop.
+        if (v == View::slide) {
+#ifdef KIT_CHECK_PANEL_GI
+            const bool panel = contact && !off;
+#else
+            const bool panel = false;
+#endif
+            if (pipeline->lightPoints().panel != panel)
+                throw std::runtime_error("Unexpected panel sampling in " + shot.file);
+        }
         const auto technique = pipeline->diffuseLight();
         const auto expected = off ? gpu::DiffuseTechnique::off
                               : shot.mode == Mode::probes ? gpu::DiffuseTechnique::probes : gpu::DiffuseTechnique::surface;

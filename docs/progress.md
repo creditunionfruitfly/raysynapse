@@ -2,6 +2,30 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Follow a shadow under a rectangular light
+
+28 December 2026 · P4.1 · [Experimental, off by default](ambient-occlusion.md#try-one-rectangular-light) · [Previous light-point trace](#trace-contact-from-light-points)
+
+The [moving block](../examples/kit-check/indirect-images.hpp) exposed an abrupt change on the green wall. The ordinary trace estimates a ratio against probe lighting. For a single rectangular mesh emitter the experiment integrates its unoccluded projected area at the pixel. Rays at light points estimate the visible fraction separately from the other bounce light. A partial shadow can borrow an unused second sample with [antithetic sampling](https://cim.mcgill.ca/~derek/files/publication-files/sva_egsr.pdf). The two point slots still share at most two primary panel rays per 4 × 4 block. Secondary rays and box tests add work.
+
+Swept bounds alone cannot tell whether a shadow opened or closed. Following [Schied et al.](https://cg.ivd.kit.edu/publications/2018/adaptive_temporal_filtering/adaptive_temporal_filtering.pdf) and [RTXDI confidence](https://github.com/NVIDIA-RTX/RTXDI/blob/main/Doc/Confidence.md), compare visibility along the same segment at consecutive poses. Only an unjittered fixed view and one translating solid box qualify. Reuse the static hit and test the box separately. Other motion retains the swept estimate. Unlike [neighbourhood history clipping](https://gpuopen.com/manuals/fidelityfx_sdk/techniques/denoiser/), this estimates the direction of change. Overlapping motion and disocclusion remain limitations.
+
+Compared with `e7c4766b` in a Release CMake parent using the kit's slide and path shots in order, 960 × 540, 16 warmup frames, fixed exposure, one sample, no jitter, traced probes and automatic light points. The first D3D12 trial reduced the largest green-wall step over ticks 0–17 from 13.56 to 2.22 display levels. Independent review found better moving contact, mottled surfaces at rest and a missing sphere shadow on the first per-pixel frame. The camera had discarded the last light-point field when the current trace changed. Read the stored format and emitter identity across the switch. Keep a fresh contact shadow when history restarts and round small secondary updates stochastically.
+
+The [room check](../examples/kit-check/README.md#indirect-light) now checks the shadow below the stationary sphere against the adjacent lit floor on both ray paths. The [device tests](../engine/device/tests.cpp) reject malformed rectangles, changing casters, rotations, multiple moving objects and incompatible views.
+
+On a GeForce RTX 4090, driver 616.92, the revised build selects `lightPoints().panel` for the slide, clears it for the two per-pixel draws and restores it on return. Chromium 160 reported a hardware NVIDIA Lovelace adapter. The wall number is the largest change between neighbours in the mean green code of the kit's wall patch, scaled with resolution. The still number is mean absolute RGB error in display codes on ticks 0–5 against a matching 1920 × 1080 Cycles front view, box averaged in linear light before the same display transform. These are short diagnostics, separate from the linear-light acceptance tests.
+
+| Backend and size | Warmup | Worst wall step before → after | Still error before → after |
+|---|---:|---:|---:|
+| D3D12 960 × 540 | 16 | 13.56 → 2.39 | 3.142 → 2.889 |
+| Chromium WebGPU 960 × 540 | 16 | 13.56 → 2.45 | 3.142 → 2.889 |
+| D3D12 1920 × 1080 | 60 | 13.88 → 1.85 | 3.121 → 2.825 |
+
+The 1080p run passed the two four-code checks, floor exposure, path switch, off and restart checks. Substituting unshadowed floor under the sphere failed as intended. Independent frame review confirmed restored contact on both switches. Fine stripes remain beneath the block. The experiment adds grain and the first returning panel image can show patches on the sphere and streaks on the wall. All 85 staged native shaders matched the baseline byte for byte with the option off. Separate off captures showed small pixel differences. No full-game timing claim.
+
+Keep the option off until full motion review, independent scenes, hardware cost and memory meet the [existing budgets](qualification.md). Check jittered camera travel and moving emitters next. A smaller mean error does not excuse a new flash or a lost contact shadow.
+
 ## Package large players without holding the archive in memory
 
 28 December 2026 · [Package a starter project](../examples/starter/README.md)

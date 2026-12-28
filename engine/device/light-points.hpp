@@ -15,6 +15,8 @@ enum class LightPoints {
 // What the last view read at light points. False for a term that is off or was read at every pixel.
 struct LightPointState {
     bool probes = false, occlusion = false;
+    // The traced pass sampled the rectangular emitter separately from the other bounce light.
+    bool panel = false;
     bool operator==(const LightPointState&) const = default;
 };
 
