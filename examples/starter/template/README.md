@@ -21,6 +21,10 @@ Move with WASD, the arrow keys or the left stick of a gamepad. Space, or the low
 
 The game picks a starting quality. On Windows press F5 for Auto, F6 for Low, F7 for Medium or F8 for High. In the browser use the quality list. Its selection survives a reload. On a touchscreen the left stick moves and the right button copies. A missing WebGPU adapter stops startup before the game downloads.
 
+For [upscaling](https://raysynapse.com/docs/upscaling/), change `GAME_UPSCALING` from `OFF` to `ON` in [CMakeLists.txt](CMakeLists.txt) and rebuild with `./dev --web --clean` or, on Windows, `./dev --clean`.
+The mode starts at Off and the technique at Automatic; the menus show what actually draws when you change them.
+Try Quality, Temporal reconstruction and Off while walking; backtick still enters and leaves free flight.
+
 ## Change it while it runs
 
 Leave `./dev` or `./dev --web` running and save a file. The game on screen follows.

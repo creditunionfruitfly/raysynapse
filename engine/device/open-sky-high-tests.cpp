@@ -4,6 +4,7 @@
 #include "open-sky-high.hpp"
 #include "open-sky-optics.hpp"
 #include "open-sky-rain.hpp"
+#include "upscaling/cloud-inputs.hpp"
 #include "../render/weather-state.hpp"
 #include <cstdio>
 #include <fstream>
@@ -381,6 +382,39 @@ int writeOptics(const char* path) {
     std::ofstream(path) << text;
     return 0;
 }
+void upscaleDriftConstants() {
+    using namespace engine::gpu::upscaling;
+    gpu::HighFrame before{};
+    before.ice = {10, 1, .5f, .7f};
+    before.iceWind = {1, 2, 1, 0};
+    before.body = {.2f, .8f, .1f, 1};
+    before.power = {4, 4, 4, 22};
+    before.bake = {0, 0, 2, 1};
+    auto now = before;
+    expect(cloudConstants(now, before, {160, 90}, false).mode.x == 0, "first frame or cut skips cloud drift compare");
+    expect(cloudConstants(now, before, {0, 90}, true).mode.x == 0, "empty high-cloud extent skips cloud drift compare");
+    expect(cloudConstants(now, before, {160, 90}, true).mode.x == 0, "unchanged high clouds during pure turn skip mask pass");
+    now.body = {.3f, .7f, .2f, 1};
+    now.power = {8, 7, 6, 22};
+    now.bake = {0, 0, 4, 2};
+    const auto lit = cloudConstants(now, before, {160, 90}, true);
+    expect(lit.mode.x == 0 && lit.previous.body == now.body && lit.previous.power == now.power && lit.previous.bake == now.bake,
+           "lighting/exposure changes alone skip cloud masks and copy current lighting");
+    now.iceWind.x = 1.5f;
+    const auto drifted = cloudConstants(now, before, {160, 90}, true);
+    expect(drifted.mode.x == 1 && drifted.previous.iceWind.x == 1.f && drifted.previous.body == now.body &&
+               drifted.previous.power == now.power && drifted.used.x == 160.f && drifted.used.y == 90.f,
+           "wind drift triggers mask pass with previous shape and current lighting");
+    now = before;
+    now.sheetsX.z = .25f;
+    expect(cloudConstants(now, before, {160, 90}, true).mode.x == 1, "sheet evolution triggers cloud drift compare");
+    now = before;
+    now.lines[0] = {1, 2, 3, 4};
+    expect(cloudConstants(now, before, {160, 90}, true).mode.x == 1, "contrail change triggers cloud drift compare");
+    now = before;
+    now.ice.w = .85f;
+    expect(cloudConstants(now, before, {160, 90}, true).mode.x == 1, "cloud cover change triggers cloud drift compare");
+}
 } // namespace
 
 int main(int count, char** words) {
@@ -393,6 +427,7 @@ int main(int count, char** words) {
     flashOnSurfaces();
     packing();
     maps();
+    upscaleDriftConstants();
     if (!failures)
         std::puts("open-sky-high: ok");
     return failures != 0;

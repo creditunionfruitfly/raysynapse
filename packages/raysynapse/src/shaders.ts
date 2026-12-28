@@ -10,6 +10,8 @@ export interface Packed {
   readonly of: readonly number[];
   readonly shared: readonly (readonly [set: number, from: number, count: number])[];
   readonly text: string;
+  /** Biased cameras share base plus the ordinary camera group loaded beside them. */
+  readonly parent?: Group;
   /** Only in base: which build of the package this is. */
   readonly id?: string;
 }
@@ -17,6 +19,42 @@ export interface Packed {
 // Bundlers find these files because each address is written out.
 export const addresses = {
   base: () => new URL('./shaders/base.json', import.meta.url),
+  upscaling: () => new URL('./shaders/upscaling.json', import.meta.url),
+  'upscale-base': () => new URL('./shaders/upscale-base.json', import.meta.url),
+  'upscale-plain': () => new URL('./shaders/upscale-plain.json', import.meta.url),
+  'upscale-grid-base': () => new URL('./shaders/upscale-grid-base.json', import.meta.url),
+  'upscale-ground': () => new URL('./shaders/upscale-ground.json', import.meta.url),
+  'upscale-grid-ground': () => new URL('./shaders/upscale-grid-ground.json', import.meta.url),
+  'upscale-occlusion': () => new URL('./shaders/upscale-occlusion.json', import.meta.url),
+  'upscale-grid-occlusion': () => new URL('./shaders/upscale-grid-occlusion.json', import.meta.url),
+  'upscale-indirect': () => new URL('./shaders/upscale-indirect.json', import.meta.url),
+  'upscale-filters': () => new URL('./shaders/upscale-filters.json', import.meta.url),
+  'upscale-grid-filters': () => new URL('./shaders/upscale-grid-filters.json', import.meta.url),
+  'upscale-refinement': () => new URL('./shaders/upscale-refinement.json', import.meta.url),
+  'upscale-grid-refinement': () => new URL('./shaders/upscale-grid-refinement.json', import.meta.url),
+  'upscale-motion': () => new URL('./shaders/upscale-motion.json', import.meta.url),
+  'upscale-grid-motion': () => new URL('./shaders/upscale-grid-motion.json', import.meta.url),
+  'upscale-lobes': () => new URL('./shaders/upscale-lobes.json', import.meta.url),
+  'upscale-grid-lobes': () => new URL('./shaders/upscale-grid-lobes.json', import.meta.url),
+  'upscale-scatter': () => new URL('./shaders/upscale-scatter.json', import.meta.url),
+  'upscale-grid-scatter': () => new URL('./shaders/upscale-grid-scatter.json', import.meta.url),
+  'upscale-air-base': () => new URL('./shaders/upscale-air-base.json', import.meta.url),
+  'upscale-air-grid-base': () => new URL('./shaders/upscale-air-grid-base.json', import.meta.url),
+  'upscale-air-lobes': () => new URL('./shaders/upscale-air-lobes.json', import.meta.url),
+  'upscale-air-grid-lobes': () => new URL('./shaders/upscale-air-grid-lobes.json', import.meta.url),
+  'upscale-air-scatter': () => new URL('./shaders/upscale-air-scatter.json', import.meta.url),
+  'upscale-air-grid-scatter': () => new URL('./shaders/upscale-air-grid-scatter.json', import.meta.url),
+  'upscale-air-ground': () => new URL('./shaders/upscale-air-ground.json', import.meta.url),
+  'upscale-air-grid-ground': () => new URL('./shaders/upscale-air-grid-ground.json', import.meta.url),
+  'upscale-air-occlusion': () => new URL('./shaders/upscale-air-occlusion.json', import.meta.url),
+  'upscale-air-grid-occlusion': () => new URL('./shaders/upscale-air-grid-occlusion.json', import.meta.url),
+  'upscale-air-indirect': () => new URL('./shaders/upscale-air-indirect.json', import.meta.url),
+  'upscale-air-filters': () => new URL('./shaders/upscale-air-filters.json', import.meta.url),
+  'upscale-air-grid-filters': () => new URL('./shaders/upscale-air-grid-filters.json', import.meta.url),
+  'upscale-air-refinement': () => new URL('./shaders/upscale-air-refinement.json', import.meta.url),
+  'upscale-air-grid-refinement': () => new URL('./shaders/upscale-air-grid-refinement.json', import.meta.url),
+  'upscale-air-motion': () => new URL('./shaders/upscale-air-motion.json', import.meta.url),
+  'upscale-air-grid-motion': () => new URL('./shaders/upscale-air-grid-motion.json', import.meta.url),
   sky: () => new URL('./shaders/sky.json', import.meta.url),
   plain: () => new URL('./shaders/plain.json', import.meta.url),
   direct: () => new URL('./shaders/direct.json', import.meta.url),
@@ -115,11 +153,19 @@ export function groupsFor(quality: Partial<Quality>, sky: boolean, ground = fals
   }
   // Cameras, fog and fire that know the air of a sky and the weather, under the names of the plain ones.
   if (quality.openSky || quality.weather) groups.push(...groups.map((group) => `air-${group}` as Group).filter((group) => group in addresses));
+  if (quality.upscale != null) {
+    const cameras = groups.map((group) => `upscale-${group}` as Group).filter((group) => group in addresses);
+    groups.push('upscaling', ...cameras);
+  }
   return groups;
 }
 
-export function unpack(group: Packed, base: Packed): [name: string, text: string][] {
-  const lines = group.text.split('\n'), shared = base.text.split('\n'), texts: string[][] = group.files.map(() => []);
+export function unpack(group: Packed, base: Packed, parent?: Packed): [name: string, text: string][] {
+  const lines = group.text ? group.text.split('\n') : [], shared = base.text ? base.text.split('\n') : [], texts: string[][] = group.files.map(() => []);
+  if (group.parent) {
+    if (!parent || parent.format !== 2) return fail('internal', 'The shader files are from different versions of raysynapse. Install the package again and clear the bundler cache');
+    if (parent.text) shared.push(...parent.text.split('\n'));
+  }
   const give = (set: number, some: readonly string[]): void => { for (const file of group.sets[set]!) texts[file]!.push(...some); };
   // A cache can hold a file of another version.
   if (group.format !== 2 || base.format !== 2 || group.shared.some(([, from, count]) => from + count > shared.length)) fail('internal', 'The shader files are from different versions of raysynapse. Install the package again and clear the bundler cache');

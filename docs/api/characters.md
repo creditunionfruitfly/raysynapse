@@ -39,8 +39,7 @@ Note: Ragdolls also need `engine::animation`.
 - `explicit operator bool() const noexcept`
 
 ### `engine::physics::Character`
-- `explicit Character(World& world, const CharacterSettings& settings = {})`
-- `Character(Character&&) noexcept`
+- `explicit Character(World& world, const CharacterSettings& settings = {})`; `Character(Character&&) noexcept`
 - `Character& operator=(Character&&) noexcept`
 - `void move(glm::vec3 velocity)` — What it wants.
 - `void jump(float height = 1.1f)` — Metres. Counts once, as soon as it can.
@@ -92,12 +91,10 @@ Note: Ragdolls also need `engine::animation`.
 
 ### `engine::physics::Ragdoll`
 - `enum class State : std::uint8_t { playing, limp, rising }`
-- `Ragdoll(World& world, const animation::Rig& rig, std::span<const RagdollPart> parts, const glm::mat4& at, const RagdollSettings& settings = {})` — `at` is where the character stands, as Stage::where gives it. The rig and the world must outlive the ragdoll.
-- `Ragdoll(Ragdoll&& other) noexcept`
+- `Ragdoll(World& world, const animation::Rig& rig, std::span<const RagdollPart> parts, const glm::mat4& at, const RagdollSettings& settings = {})` — `at` is where the character stands, as Stage::where gives it. The rig and the world must outlive the ragdoll.; `Ragdoll(Ragdoll&& other) noexcept`
 - `Ragdoll& operator=(Ragdoll&& other) noexcept`
 - `animation::Player& animation()` — Its clips.
-- `void place(const glm::mat4& at)` — Where the character stands.
-- `void place(const Pose& at)`
+- `void place(const glm::mat4& at)` — Where the character stands.; `void place(const Pose& at)`
 - `void limp(float muscles = 0, float seconds = 2)` — It lets go and falls, with the speed it has. They tire within `seconds`, and then it lies still.
 - `float muscles() const`
 - `bool hit(Body body, glm::vec3 impulse, glm::vec3 at, float seconds = .5f)` — A blow on one limb. Another flinches: that limb and all beyond the hips give way and find back within `seconds`, while it goes on standing. False when the body is none of its limbs.
@@ -155,8 +152,7 @@ Note: Ragdolls also need `engine::animation`.
 - `std::optional<glm::vec3> centre{}` — Of the weight, as the body sees it. Without it, low between the wheels.
 
 ### `engine::physics::Vehicle`
-- `Vehicle(World& world, Body body, const VehicleSettings& settings)` — The body must be a moving one, and goes on being yours. Throws std::invalid_argument for wheels that cannot be.
-- `Vehicle(Vehicle&&) noexcept`
+- `Vehicle(World& world, Body body, const VehicleSettings& settings)` — The body must be a moving one, and goes on being yours. Throws std::invalid_argument for wheels that cannot be.; `Vehicle(Vehicle&&) noexcept`
 - `Vehicle& operator=(Vehicle&&) noexcept`
 - `void drive(float throttle, float steer, float brake = 0, float handbrake = 0)` — What the driver does.
 - `void gear(std::optional<int> gear)` — 1 is the first gear, 0 idles and -1 is reverse.
@@ -181,8 +177,7 @@ Note: Ragdolls also need `engine::animation`.
 - `bool toppled() const` — Lies on its side or roof and hardly moves.
 - `void right()` — Puts it on its wheels where it is.
 - `Body body() const`
-- `const VehicleSettings& settings() const`
-- `void settings(const VehicleSettings& settings)` — At any time, with the same number of wheels.
+- `const VehicleSettings& settings() const`; `void settings(const VehicleSettings& settings)` — At any time, with the same number of wheels.
 - `void draw(render::DebugDraw& draws, const Picture& picture = {}) const` — Its wheels, green while they roll and red while they slide, what each one carries, and speed, gear and engine in words.
 
 ### `engine::physics::Piece`
@@ -197,9 +192,7 @@ Note: Ragdolls also need `engine::animation`.
 - `float strength = 1` — A factor. bondsOf() takes the area on which they touch, by the average.
 
 ### `engine::physics::Cracks` — The pieces of one thing and what holds them together. Make it once, on any thread, and use it for every copy of the thing.
-- `Cracks() = default`
-- `explicit Cracks(std::span<const Piece> pieces, float gap = .01f)`
-- `Cracks(std::span<const Piece> pieces, std::span<const Bond> bonds)` — With joints of yours.
+- `Cracks() = default`; `explicit Cracks(std::span<const Piece> pieces, float gap = .01f)`; `Cracks(std::span<const Piece> pieces, std::span<const Bond> bonds)` — With joints of yours.
 - `std::span<const Piece> pieces() const`
 - `std::span<const Bond> bonds() const`
 - `Shape whole() const` — All pieces as one.
@@ -227,8 +220,7 @@ Note: Ragdolls also need `engine::animation`.
 - `bool first = false` — It was whole until now.
 
 ### `engine::physics::Breakables` — All that can break in one world, which must outlive it.
-- `explicit Breakables(World& world, std::size_t most = 500)` — At most so many pieces lie around.
-- `Breakables(Breakables&&) noexcept`
+- `explicit Breakables(World& world, std::size_t most = 500)` — At most so many pieces lie around.; `Breakables(Breakables&&) noexcept`
 - `Breakables& operator=(Breakables&&) noexcept`
 - `Thing add(const Cracks& cracks, const BreakSettings& how, const BodySettings& body)` — Motion::still for a wall, Motion::moving for a vase.
 - `bool remove(Thing thing)` — With all pieces.
@@ -270,8 +262,7 @@ Note: Ragdolls also need `engine::animation`.
 - `bool entered = true` — Or it came out.
 
 ### `engine::physics::Water`
-- `explicit Water(World& world, const WaterSettings& settings = {})`
-- `Water(Water&&) noexcept`
+- `explicit Water(World& world, const WaterSettings& settings = {})`; `Water(Water&&) noexcept`
 - `Water& operator=(Water&&) noexcept`
 - `void level(float height)` — Of the surface: a tide, a lock, a cellar that fills up.
 - `void flow(glm::vec3 velocity)`

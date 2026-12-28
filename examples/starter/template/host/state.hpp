@@ -1,4 +1,5 @@
 #pragma once
+#include "upscaling.hpp"
 // On-demand JSON state snapshot for automated checks and ./dev shot.
 // Normal play leaves Observed::active false, so nothing is counted or serialized.
 
@@ -261,6 +262,20 @@ inline std::string serializeStateJson(Game& game, unsigned frame, double elapsed
     appendJsonString(out, locale);
     out += ",\"rendering\":{\"cascades\":";
     out += std::to_string(snap.cascades);
+    const auto upscale = game.renderer().upscaleState();
+    out += ",\"upscale\":{\"active\":";
+    appendJsonString(out, upscaling::active(upscale.active));
+    out += ",\"reason\":";
+    appendJsonString(out, upscaling::reason(upscale.reason));
+    out += ",\"detail\":";
+    appendJsonString(out, upscale.detail);
+    out += ",\"mode\":";
+    appendJsonString(out, upscaling::modes[unsigned(upscale.requested.mode)]);
+    out += ",\"technique\":";
+    appendJsonString(out, upscaling::techniques[unsigned(upscale.requested.technique)]);
+    out += ",\"width\":" + std::to_string(upscale.width) + ",\"height\":" + std::to_string(upscale.height) +
+           ",\"outputWidth\":" + std::to_string(upscale.outputWidth) + ",\"outputHeight\":" + std::to_string(upscale.outputHeight) +
+           ",\"heldLastPicture\":" + (upscale.heldLastPicture ? "true" : "false") + "}";
     out += ",\"autoExposure\":";
     out += snap.autoExposure ? "true" : "false";
     out += ",\"ambientOcclusion\":";

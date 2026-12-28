@@ -1,5 +1,6 @@
 #pragma once
 #include "upscale.hpp"
+#include "dlss-policy.hpp"
 #include <cmath>
 
 namespace engine::gpu::d3d12::upscale::detail {
@@ -36,6 +37,18 @@ inline bool validImage(const D3D12_RESOURCE_DESC& desc, UINT width, UINT height,
            desc.SampleDesc.Count == 1 && desc.Format == format &&
            (output ? (desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) != 0
                    : (desc.Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE) == 0);
+}
+
+// Subrectangle bounds use subtraction so hostile origins cannot wrap.
+inline bool validRectangle(const D3D12_RESOURCE_DESC& desc, UINT x, UINT y, UINT width, UINT height,
+                           DXGI_FORMAT format) {
+    return vendor::dlssPolicy::fitsRectangle(desc.Width, desc.Height, x, y, width, height) && desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D &&
+           desc.DepthOrArraySize == 1 && desc.MipLevels == 1 && desc.SampleDesc.Count == 1 &&
+           desc.Format == format && !(desc.Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE);
+}
+
+inline bool validExposure(float preExposure, float exposureScale) {
+    return vendor::dlssPolicy::validExposure(preExposure, exposureScale);
 }
 
 inline glm::mat4 stable(glm::mat4 matrix, glm::vec2 uvOffset) {

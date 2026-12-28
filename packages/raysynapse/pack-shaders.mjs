@@ -4,7 +4,8 @@
 // Each list names the programs of one group. The programs of a group share most of their text, so a
 // group stores every top-level declaration once, on a line of its own, and which programs use it. WGSL
 // takes declarations in any order. A group can also use lines of the base group, which the library
-// always loads. unpack in src/shaders.ts reads this.
+// always loads. A biased camera group also uses its ordinary camera group, named by parent.
+// unpack in src/shaders.ts reads this.
 //
 // The compiler numbers names through a whole program, so the same function has other names in every
 // program. Here each function counts its own, which makes most declarations equal. Then every name
@@ -252,7 +253,11 @@ export function packShaders(lists, output, namesFile) {
     groups.set('base', base.filter((one) => !some.includes(one)));
     groups.set(part, some);
   }
-  const order = ['base', ...[...groups.keys()].filter((name) => name !== 'base').sort()];
+  // A biased camera shares declarations with the ordinary group already selected by the game.
+  // Ordinary groups must be packed first; their own lines follow base in the shared index space.
+  const ordinary = [...groups.keys()].filter((name) => name !== 'base' && !name.startsWith('upscale-')).sort();
+  const biased = [...groups.keys()].filter((name) => name.startsWith('upscale-')).sort();
+  const order = ['base', ...ordinary, ...biased];
   const cut = new Map(order.map((group) => [group, groups.get(group).map(([name, text]) => cutProgram(name, text))]));
   const unique = (some) => [...new Set(some.flatMap((group) => cut.get(group).flatMap(([, lines]) => lines)))].join('\n');
   const names = shortNames([unique(['base']), unique(order)]);
@@ -260,8 +265,14 @@ export function packShaders(lists, output, namesFile) {
   mkdirSync(output, { recursive: true });
   if (namesFile) writeFileSync(namesFile, JSON.stringify(Object.fromEntries(names)));
   let base = [];
+  const packedGroups = new Map();
   return order.map((group) => {
-    const packed = packPrograms(cut.get(group), base, names), sources = groups.get(group);
+    const parent = group.startsWith('upscale-') ? group.slice('upscale-'.length) : undefined;
+    if (parent && !packedGroups.has(parent)) throw Error(`${group} has no ordinary camera group ${parent}`);
+    const shared = parent && parent !== 'base' ? [...base, ...linesOf(packedGroups.get(parent))] : base;
+    const packed = packPrograms(cut.get(group), shared, names), sources = groups.get(group);
+    if (parent && parent !== 'base') packed.parent = parent;
+    packedGroups.set(group, packed);
     if (group === 'base') base = linesOf(packed);
     const json = JSON.stringify(packed);
     writeFileSync(join(output, group + '.json'), json);

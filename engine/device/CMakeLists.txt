@@ -20,6 +20,7 @@ else()
 endif()
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/compile.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/upscaling.cmake")
 set(forward "${CMAKE_CURRENT_SOURCE_DIR}/shaders/forward.slang")
 set(dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 engine_shader(vs "${dir}" forward-vs "${forward}" vsMain vertex)

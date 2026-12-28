@@ -64,6 +64,10 @@ During an active take on an animated rig, **Shift+U** [keeps the camera and fram
 
 ## Controls
 
+Choose **Cinematic** to use the **Upscaling mode** and **Upscaling technique** menus, in the Windows menu bar or browser Quality Profile panel. Low, Standard and High keep their existing picture and explain that Cinematic is needed. The menus show what draws and its sizes; an unavailable choice gives a plain reason.
+
+Try Quality, Native anti-aliasing and Off while moving in backtick free flight, first with the built-in camera model and then an animated rig. Turning Off restores the saved profile; changing quality or loading another model keeps the request. The first use prepares programs and can take time. The viewer keeps drawing while a change is pending, then stops with a retry message if it cannot finish. See [upscaling](../../docs/upscaling.md) for supported effects, cost and recovery.
+
 Press **Y** to toggle Studio. While it is active, press **F** to [compare tone curves](../../docs/controls.md#compare-just-the-tone-curve) without changing exposure, sampling or bloom. **B** toggles bloom. **I** cycles luminance, motion, depth, history, HDR headroom, [shaded normals](../../docs/controls.md#check-a-shading-normal), Albedo mip estimate and off. **Shift+I** cycles backwards. **7** selects the estimate directly and **0** clears inspection.
 
 For a raster view of albedo detail, press **7** or start the native viewer with `--debug 7`. Zoom away from a textured surface. Cyan indicates mip 0, green 2, yellow 4, red 6 and magenta 8 or higher. Grey indicates no mip chain. The estimate describes the texture footprint. Hardware filtering can combine several levels.

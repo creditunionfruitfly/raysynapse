@@ -44,6 +44,30 @@ jobs:
           cmake --build out/core --config Release --parallel 4
           ctest --test-dir out/core -C Release --output-on-failure --no-tests=error
 
+      - name: Compile both native upscaler adapters and run their CPU tests
+        if: runner.os == 'Windows'
+        timeout-minutes: 6
+        shell: pwsh
+        env:
+          CMAKE_BUILD_PARALLEL_LEVEL: 2
+        run: |
+          # An isolated parent needs no renderer shaders, Slang, runtime DLLs or graphics card.
+          New-Item -ItemType Directory -Force out/upscale-ci-source | Out-Null
+          @'
+          cmake_minimum_required(VERSION 3.28)
+          project(UpscaleVendorChecks LANGUAGES CXX)
+          include(CTest)
+          add_subdirectory("../../engine" engine)
+          add_subdirectory("../../engine/device/d3d12/upscale" adapters)
+          add_subdirectory("../../examples/kit-check/upscaling" replay)
+          '@ | Set-Content out/upscale-ci-source/CMakeLists.txt
+          cmake -S out/upscale-ci-source -B out/upscale-ci -DBUILD_TESTING=ON -DENGINE_BUILD_DEVICE=OFF -DENGINE_ENABLE_STREAMLINE=ON -DENGINE_ENABLE_FSR_SIGNED=ON -DENGINE_BUILD_UPSCALE_PROOF=OFF -DKIT_CHECK_UPSCALING_ADAPTERS=ON -DKIT_CHECK_UPSCALING_REFERENCE=OFF
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build out/upscale-ci --config Release --parallel 2 --target engine-upscale upscaling-adapters engine-upscale-tests engine-upscale-vendor-tests
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --test-dir out/upscale-ci -C Release -R '^engine-upscale-(tests|vendor-tests)$' --parallel 2 --timeout 20 --output-on-failure --no-tests=error
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
       # vcpkg builds every module twice on Windows. The compiler warns of more in a debug build, and a warning is an error here.
       - name: Build the game modules for debugging
         if: runner.os == 'Windows'

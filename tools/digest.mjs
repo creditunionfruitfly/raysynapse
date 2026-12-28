@@ -54,6 +54,15 @@ export const MODULES = Object.freeze([
     skipSymbols: new Set(['lightView', 'InferredFlag']), // InferredFlag reads and writes like a bool.
   },
   {
+    id: 'upscaling',
+    title: 'Upscaling Settings and State',
+    target: 'engine::device',
+    include: '#include <engine/device/upscaling.hpp>',
+    summary: 'Optional per-view mode, technique, support, fallback reasons and owned completed-picture state.',
+    headers: ['engine/device/upscaling.hpp'],
+    skipSymbols: new Set(),
+  },
+  {
     id: 'volumes',
     title: 'Live Fire and Smoke',
     target: 'engine::device',
@@ -904,15 +913,26 @@ function renderType(typeItem, indent = '') {
     }
   }
   lines.push(`${heading}${typeComment ? ` — ${typeComment}` : ''}`);
-  for (const m of typeItem.members) {
+  for (let i = 0; i < typeItem.members.length; ++i) {
+    const m = typeItem.members[i];
     if (m.kind === 'type') {
       lines.push(...renderType(m, indent + '  '));
     } else if (m.kind === 'note') {
       lines.push(`${indent}*Note: ${m.comment}*`);
     } else {
-      const extra = memberExtraComment.get(m);
-      const combined = extra ? (m.comment ? `${m.comment} ${extra}` : extra) : m.comment;
-      lines.push(`${indent}${formatLine(m.signature, combined, m.winOnly)}`);
+      const entries = [];
+      let member = m;
+      do {
+        const extra = memberExtraComment.get(member);
+        const combined = extra ? (member.comment ? `${member.comment} ${extra}` : extra) : member.comment;
+        entries.push(formatLine(member.signature, combined, member.winOnly).slice(2));
+        // Adjacent overloads are one operation. Keep every exact signature,
+        // comment and platform tag; notes and unrelated members stay separate.
+        const next = typeItem.members[i + 1];
+        if (m.kind !== 'func' || next?.kind !== 'func' || next.name !== m.name) break;
+        member = typeItem.members[++i];
+      } while (true);
+      lines.push(`${indent}- ${entries.join('; ')}`);
     }
   }
   return lines;

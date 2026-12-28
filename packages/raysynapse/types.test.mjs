@@ -65,7 +65,12 @@ test('mistakes are errors in the editor', () => {
 import { createSounds, groups, type Sounds } from 'raysynapse/sound';
 import { createDevices, cross, type Actions } from 'raysynapse/input';
 export async function right(canvas: HTMLCanvasElement): Promise<Renderer> {
-  const renderer = await createRenderer({ canvas, quality: 'high', effects: { fog: { extinction: 0.01 } } });
+  const renderer = await createRenderer({ canvas, quality: 'high', pipeline: { upscale: { mode: 'off' } }, effects: { fog: { extinction: 0.01 } } });
+  renderer.setUpscale({ mode: 'quality', technique: 'fsr' });
+  renderer.setUpscale({});
+  const requested = renderer.upscaleState().requested.mode;
+  const modes = renderer.stats.upscale.support.fsr.modes;
+  if (requested === 'off' && modes[2]?.available) renderer.setUpscale({ mode: 'balanced' });
   renderer.effects.finish.bloomFilter = 'pyramid';
   renderer.lighting.direction = [1, 2, 3];
   renderer.lighting.direction = { x: 1, y: 2, z: 3 };
@@ -105,6 +110,16 @@ export function asked(player: Actions<typeof list>): void {
   player.bind('jump', ['Spcae']);
 }
 export async function wrong(renderer: Renderer, canvas: HTMLCanvasElement, sounds: Sounds): Promise<void> {
+  // @ts-expect-error
+  renderer.setUpscale({ mode: 'ultra' });
+  // @ts-expect-error
+  renderer.setUpscale({ technique: 'fsr4' });
+  // @ts-expect-error
+  renderer.upscaleState().support.fsr.modes[0]!.available = false;
+  // @ts-expect-error
+  renderer.upscaleState().requested.mode = 'off';
+  // @ts-expect-error
+  await createRenderer({ canvas, pipeline: { upscale: { technique: 'FSR' } } });
   // @ts-expect-error
   sounds.play('hum', { volum: 1 });
   // @ts-expect-error

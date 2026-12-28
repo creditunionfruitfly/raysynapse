@@ -6,6 +6,7 @@
 #include "resolution.hpp"
 #include "script.hpp"
 #include "state.hpp"
+#include "upscaling.hpp"
 
 #include <engine/device/capture-tool.hpp>
 #include <engine/render/console.hpp>
@@ -208,6 +209,8 @@ struct Window {
     std::optional<host::Preset> quality;
     HWND handle = nullptr;
     bool closing = false;
+    unsigned upscaleCommand = 0;
+    std::string upscaleProblem;
 };
 // host::Listener hears every message of the window first. Handle here what it has no action for.
 LRESULT CALLBACK onMessage(HWND handle, UINT message, WPARAM key, LPARAM data) {
@@ -215,6 +218,12 @@ LRESULT CALLBACK onMessage(HWND handle, UINT message, WPARAM key, LPARAM data) {
     if (!w)
         return DefWindowProcW(handle, message, key, data);
     switch (message) {
+    case WM_COMMAND:
+        if ((LOWORD(key) >= 300 && LOWORD(key) < 306) || (LOWORD(key) >= 310 && LOWORD(key) < 315)) {
+            w->upscaleCommand = LOWORD(key);
+            return 0;
+        }
+        break;
     case WM_CLOSE: // Only raise a flag. The renderer must go before its window.
         w->closing = true;
         return 0;
@@ -277,10 +286,20 @@ void play(const Options& options) {
     host::Listener listener(options.tour ? std::nullopt : std::optional(engine::input::Window{.window = window.handle}));
     host::detail::window = options.tour ? nullptr : window.handle;
     const auto game = start(options, window.handle);
+#ifdef GAME_UPSCALING
+    const auto menu = CreateMenu(), modes = CreatePopupMenu(), techniques = CreatePopupMenu();
+    for (unsigned i = 0; i < host::upscaling::modes.size(); ++i)
+        AppendMenuW(modes, MF_STRING, 300 + i, widen(host::upscaling::modes[i]).c_str());
+    unsigned upscaleTechniqueMask = 0;
+    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(modes), L"Upscaling mode");
+    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(techniques), L"Upscaling technique");
+    SetMenu(window.handle, menu);
+#endif
     window.quality = options.quality;
     const auto suggested = host::chooseResolution(game->renderer().localMemoryHeadroom());
     unsigned lastWidth = 0, lastHeight = 0;
     auto lastChoice = window.quality;
+    std::string lastUpscale;
     host::Live live(options.live);
     // After a restart by ./dev the window returns to its place and leaves the editor in front.
     const auto placement = options.live.wstring() + L".window";
@@ -315,6 +334,35 @@ void play(const Options& options) {
         }
         auto choice = window.quality.value_or(suggested);
         selectQuality(*game, choice);
+#ifdef GAME_UPSCALING
+        if (const auto command = std::exchange(window.upscaleCommand, 0u)) {
+            auto request = game->renderer().upscaleState().requested;
+            if (command < 306) request.mode = engine::gpu::UpscaleMode(command - 300);
+            else if (command >= 310) request.technique = engine::gpu::UpscaleTechnique(command - 310);
+            try {
+                game->renderer().setUpscale(request);
+                window.upscaleProblem.clear();
+            } catch (const std::exception& error) {
+                std::cerr << error.what() << '\n';
+                window.upscaleProblem = host::upscaling::changeFailed;
+            }
+        }
+        const auto upscale = game->renderer().upscaleState();
+        const auto mask = host::upscaling::techniqueMask(upscale.support);
+        if (mask != upscaleTechniqueMask) {
+            while (GetMenuItemCount(techniques) > 0) DeleteMenu(techniques, 0, MF_BYPOSITION);
+            for (unsigned i = 0; i < host::upscaling::techniques.size(); ++i)
+                if (mask & (1u << i)) AppendMenuW(techniques, MF_STRING, 310 + i,
+                                               widen(host::upscaling::techniques[i]).c_str());
+            upscaleTechniqueMask = mask;
+        }
+        CheckMenuRadioItem(modes, 300, 305, 300 + unsigned(upscale.requested.mode), MF_BYCOMMAND);
+        CheckMenuRadioItem(techniques, 310, 314, 310 + unsigned(upscale.requested.technique), MF_BYCOMMAND);
+        const auto upscaleText = host::upscaling::summary(upscale) +
+                                 (window.upscaleProblem.empty() ? "" : ". " + window.upscaleProblem);
+#else
+        const std::string upscaleText;
+#endif
         const float step = std::min(seconds, .1f);
         if (options.tour) {
             auto played = game->script(frame);
@@ -331,13 +379,15 @@ void play(const Options& options) {
         if (host::preset != choice)
             window.quality = choice = host::preset;
         const auto [w, h] = host::renderSize(width, height, choice);
-        if (w != lastWidth || h != lastHeight || window.quality != lastChoice) {
+        if (w != lastWidth || h != lastHeight || window.quality != lastChoice || upscaleText != lastUpscale) {
             const auto title = widen(GAME_TITLE) + (window.quality ? L" | " : L" | Auto ") + tierName(choice) +
-                               L" " + std::to_wstring(w) + L"x" + std::to_wstring(h) + L" | F5-F8";
+                               L" " + std::to_wstring(w) + L"x" + std::to_wstring(h) + L" | F5-F8" +
+                               (upscaleText.empty() ? L"" : L" | " + widen(upscaleText));
             SetWindowTextW(window.handle, title.c_str());
             lastWidth = w;
             lastHeight = h;
             lastChoice = window.quality;
+            lastUpscale = upscaleText;
         }
         game->draw(w, h);
         live.drawn();

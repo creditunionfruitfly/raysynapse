@@ -232,18 +232,9 @@ Note: Low-level track/morph asset structs (`Binding`, `Influence`, `Track`) rema
 - `explicit Animator(const Graph& graph)`
 - `void bind(const Graph& graph, float blendSeconds = .2f)` — Switch to another graph, for example after a live reload. The new graph must use the same rig.
 - `const Graph& graph() const`
-- `void set(int parameter, float value)` — Throw std::invalid_argument on an unknown index or name, a wrong kind or a nonfinite value.
-- `void set(std::string_view parameter, float value)`
-- `void set(int parameter, bool value)`
-- `void set(std::string_view parameter, bool value)`
-- `void set(int parameter, double value)` — Double and integer values convert to float, so set(speed, 1.5) and set(flag, 1) work.
-- `void set(int parameter, int value)`
-- `void set(std::string_view parameter, double value)`
-- `void set(std::string_view parameter, int value)`
-- `void trigger(int parameter)`
-- `void trigger(std::string_view parameter)`
-- `void reset(int trigger)` — Clear a trigger that has not fired, for example when the action it asked for is no longer possible.
-- `void reset(std::string_view trigger)`
+- `void set(int parameter, float value)` — Throw std::invalid_argument on an unknown index or name, a wrong kind or a nonfinite value.; `void set(std::string_view parameter, float value)`; `void set(int parameter, bool value)`; `void set(std::string_view parameter, bool value)`; `void set(int parameter, double value)` — Double and integer values convert to float, so set(speed, 1.5) and set(flag, 1) work.; `void set(int parameter, int value)`; `void set(std::string_view parameter, double value)`; `void set(std::string_view parameter, int value)`
+- `void trigger(int parameter)`; `void trigger(std::string_view parameter)`
+- `void reset(int trigger)` — Clear a trigger that has not fired, for example when the action it asked for is no longer possible.; `void reset(std::string_view trigger)`
 - `float get(int parameter) const`
 - `void reverseEvents(bool on)` — Fire markers when a state plays backward. Off by default.
 - `void reach(int limb, glm::vec3 target, glm::vec3 pole, float weight)` — IK goals in actor space.

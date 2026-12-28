@@ -43,7 +43,7 @@ class HudPass {
                                       .dimension = TextureDimension::e2D,
                                       .size = {1, 1, 1},
                                       .format = TextureFormat::RGBA8Unorm};
-        const auto texture = gpu.CreateTexture(&white);
+        const auto texture = blankTexture = gpu.CreateTexture(&white);
         const uint8_t pixel[4]{255, 255, 255, 255};
         const TexelCopyTextureInfo out{.texture = texture};
         const TexelCopyBufferLayout rows{.bytesPerRow = 4, .rowsPerImage = 1};
@@ -67,6 +67,22 @@ class HudPass {
         feedGroups.clear();
         for (const auto& view : views)
             feedGroups.push_back(textureGroup(view));
+    }
+
+    // A transactional target set may own a fresh, not-yet-visible HUD. Only
+    // that owner retires these resources; copies share the live pass's handles.
+    [[nodiscard]] std::uint64_t bytes() const {
+        std::uint64_t total = blankTexture ? 4 : 0;
+        for (const auto& set : sets)
+            for (const auto& buffer : {set.frame, set.records}) if (buffer) total += buffer.GetSize();
+        if (glyphs) total += std::uint64_t(glyphs.GetWidth()) * glyphs.GetHeight();
+        return total;
+    }
+    void retire() const {
+        gpu.retire(blankTexture);
+        gpu.retire(glyphs);
+        for (const auto& set : sets)
+            for (const auto& buffer : {set.frame, set.records}) gpu.retire(buffer);
     }
 
     // Validate quads first. A null clear loads the existing output.
@@ -158,7 +174,7 @@ class HudPass {
     unsigned turn = 0;
     wgpu::Sampler clamp;
     wgpu::BindGroup blank, glyphGroup;
-    wgpu::Texture glyphs;
+    wgpu::Texture glyphs, blankTexture;
     gpu::detail::GlyphUploads uploads;
 
     // Queue writes stay ordered before this frame's submission.

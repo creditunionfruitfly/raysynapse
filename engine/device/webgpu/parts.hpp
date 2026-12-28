@@ -9,6 +9,7 @@
 #include "../shelter.hpp"
 #include "../sky-work.hpp"
 #include "../weather.hpp"
+#include "../upscaling/cloud-inputs.hpp"
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -23,6 +24,7 @@ namespace engine::webgpu {
 struct OpenSkyPart {
     using Load = ComputePrograms::Load;
     using Inputs = gpu::detail::SkyWork::Inputs;
+    using CloudInputs = gpu::upscaling::CloudInputs<wgpu::TextureView, wgpu::Buffer>;
     // Where shares() has the light from everywhere: in the unit of the scene, plain and for fog.
     static constexpr std::uint64_t EVERYWHERE = 64, FOG = 80;
 
@@ -41,6 +43,7 @@ struct OpenSkyPart {
     [[nodiscard]] virtual bool arrives(unsigned slot) const = 0;
     [[nodiscard]] virtual std::string fault() const = 0;
     [[nodiscard]] virtual unsigned age() const = 0;
+    [[nodiscard]] virtual CloudInputs cloudInputs() const = 0;
     [[nodiscard]] virtual glm::vec3 lightning() const = 0;
     [[nodiscard]] virtual bool mayFlash() const = 0;
     [[nodiscard]] virtual gpu::detail::FlashHead strike() const = 0;

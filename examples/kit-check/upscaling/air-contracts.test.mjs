@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: MIT
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import test from 'node:test';
+
+const root = resolve(import.meta.dirname, '../../..');
+const read = path => readFileSync(join(root, path), 'utf8');
+const clean = text => text.replace(/\/\*[^]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+const web = clean(read('engine/device/webgpu/transport.cpp'));
+const native = clean(read('engine/device/d3d12/transport.cpp'));
+const shared = clean(read('engine/device/transport.cpp'));
+const cmake = read('engine/device/stage.cmake').replace(/#[^\n]*/g, '');
+const compilation = read('engine/device/compile.cmake').replace(/#[^\n]*/g, '');
+function between(text, start, end) {
+  const first = text.indexOf(start), last = text.indexOf(end, first + start.length);
+  assert.ok(first >= 0 && last > first, `Missing range: ${start} … ${end}`);
+  return text.slice(first, last);
+}
+function cmakeBody(text, name) {
+  const body = text.match(new RegExp(`function\\(${name}(?:\\s+[^)]*)?\\)([^]*?)endfunction\\(\\)`));
+  assert.ok(body, `Missing CMake function ${name}`);
+  return body[1];
+}
+function rainWeb(text) {
+  const call = 'falling->drops(queue, encoder, plan, in, feedback, linearTarget)';
+  assert.ok(text.includes('const auto feedback = fsr ? upPart->resultView() : images.history[images.write].view;') && text.includes(call));
+  assert.ok(text.indexOf('upPart->encode(encoder') < text.indexOf(call));
+  assert.ok(text.indexOf(call) < text.indexOf('mapping.encode(queue, encoder, finalPass'));
+}
+function rainNative(text) {
+  assert.match(text, /auto& feedback = fsr \? \*upPart->result\(\)/);
+  const before = 'transition(list, feedback, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, READ);';
+  const call = 'falling.drops(context, list, rain, in, feedback, linearTarget, &slot);';
+  const after = 'transition(list, feedback, READ, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);';
+  // One pair for all readers of the result. A second pair inside it would name a wrong state.
+  assert.equal(text.split(before).length, 2);
+  assert.equal(text.split(after).length, 2);
+  assert.ok(text.indexOf(before) < text.indexOf(call) && text.indexOf(call) < text.indexOf(after));
+  assert.match(text, /READ = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE/);
+}
+test('rain consumes the sharp RGB/depth result before output mapping on both backends', () => {
+  rainWeb(web); rainNative(native);
+  assert.throws(() => rainWeb(web.replace('const auto feedback = fsr ? upPart->resultView() : images.history[images.write].view', 'const auto feedback = images.history[images.write].view')));
+  const leave = 'transition(list, feedback, READ, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);';
+  assert.throws(() => rainNative(native.replace(leave, '')));
+  assert.throws(() => rainNative(native.replace('falling.drops(', `${leave} falling.drops(`)));
+});
+
+function stockFeedback(text) {
+  assert.ok(/view\.stockOnly = input\.spatialNeedsDepth \|\| \(!input\.allowSuperResolution/.test(text));
+  const condition = text.match(/const bool canSpatial = ([^;]*);/)?.[1] ?? '';
+  assert.ok(condition.includes('!view.stockOnly') ||
+    (condition.includes('!stockReaders') && text.includes('const bool stockReaders = view.stockOnly;')));
+}
+test('weather and atmosphere fallback preserve stock RGB/depth while successful FSR stays eligible', () => {
+  const input = between(shared, 'upscaling::PlanInput Pipeline::upscaleInput', 'void Pipeline::selectViews');
+  assert.match(input, /input\.spatialNeedsDepth = [^;]*\|\| weatherReserved \|\| atmosphereHeight > 0;/);
+  stockFeedback(web); stockFeedback(native);
+  assert.match(native, /if \(input\.spatialNeedsDepth && reason != UpscaleReason::none\) choice\.reason = reason;/);
+  assert.match(read('engine/device/upscaling/plan.hpp'), /bool spatialNeedsDepth = false;/);
+  assert.throws(() => stockFeedback(web.replace('input.spatialNeedsDepth || ', '')));
+  assert.throws(() => stockFeedback(native.replace(' && !view.stockOnly', '')));
+});
+
+function skyMotion(text) {
+  assert.match(text, /float4 motion\s*:\s*SV_Target1/);
+  assert.match(text, /before\s*=\s*frame\.previous\.apply\(float4\(d,0\)\)/);
+  assert.match(text, /motion\s*=\s*projectUV\(before\)-i\.position\.xy\*frame\.screen\.zw\+frame\.jitter\.zw/);
+  assert.match(text, /before\.w>1e-6\s*\?\s*float4\(motion,SKY_DEPTH,SKY_DEPTH\)/);
+}
+test('picture and clear open sky supply rotational motion with the existing jitter convention', () => {
+  for (const file of ['sky.slang', 'open-sky-picture.slang']) {
+    const source = clean(read(`engine/device/shaders/${file}`));
+    skyMotion(source);
+    assert.throws(() => skyMotion(source.replace('float4(d,0)', 'float4(d,1)')));
+    assert.throws(() => skyMotion(source.replace('float4(motion,SKY_DEPTH,SKY_DEPTH)', 'float4(0,0,SKY_DEPTH,SKY_DEPTH)')));
+  }
+});
+
+function webSkyTargets(text) {
+  assert.match(text, /std::array<ColorTargetState, 2> colors/);
+  assert.match(text, /colors\[0\]\.format = colors\[1\]\.format = /);
+  assert.match(text, /\.targetCount = colors\.size\(\)/);
+  assert.doesNotMatch(text, /colors\[1\]\.writeMask = ColorWriteMask::None/);
+}
+function nativeSkyTargets(text) {
+  assert.match(text, /desc\.NumRenderTargets = 2;/);
+  assert.match(text, /desc\.RTVFormats\[0\] = desc\.RTVFormats\[1\] = HDR_FORMAT/);
+  assert.doesNotMatch(text, /RenderTarget\[1\]\.RenderTargetWriteMask = 0/);
+}
+test('both sky backends write the existing motion attachment; only additive stars suppress it', () => {
+  const ws = clean(read('engine/device/webgpu/sky.hpp'));
+  const wo = between(clean(read('engine/device/webgpu/open-sky.hpp')), 'std::array<ColorTargetState, 2> colors', 'const BlendState adds');
+  const ns = between(clean(read('engine/device/d3d12/sky.hpp')), 'auto desc = graphics', 'pipeline = build');
+  const no = between(clean(read('engine/device/d3d12/open-sky.hpp')), 'static D3D12_GRAPHICS_PIPELINE_STATE_DESC screen', 'struct Covers');
+  webSkyTargets(ws); webSkyTargets(wo); nativeSkyTargets(ns); nativeSkyTargets(no);
+  assert.throws(() => webSkyTargets(wo.replace('ColorTargetState, 2', 'ColorTargetState, 1')));
+  assert.throws(() => nativeSkyTargets(ns.replace('NumRenderTargets = 2', 'NumRenderTargets = 1')));
+});
+
+function exclusions(text) {
+  const list = text.match(/foreach\(option IN ITEMS ([^)]+)\)/)?.[1].trim().split(/\s+/);
+  assert.deepEqual(list, ['UPSCALE_CAMERA', 'UPSCALE_BLEND', 'RAY', 'SURFACE_ONLY', 'SAMPLE_CUTOUTS', 'JOINT_FILTER']);
+}
+test('air camera recipes admit clouds and atmosphere; only clouds below 256 pixels remain refused', () => {
+  exclusions(compilation);
+  assert.throws(() => exclusions(compilation.replace('ITEMS UPSCALE_CAMERA', 'ITEMS SKY UPSCALE_CAMERA')));
+  assert.throws(() => exclusions(compilation.replace('RAY SURFACE_ONLY', 'RAY ATMOSPHERE SURFACE_ONLY')));
+  const refused = between(shared, 'input.compositeSnapshot =', 'const bool foreground');
+  assert.match(refused, /effects\.openSky\.clouds\.any\(\)\s*\|\|\s*effects\.openSky\.highClouds\.any\(\)\s*\|\|\s*cloudsShown > 0/);
+  assert.match(refused, /upscaling::renderSize\(\{w, h\}, up\.requested\.mode\)\.width < 256/);
+  assert.throws(() => exclusions(compilation.replace('RAY SURFACE_ONLY', 'RAY RAY_SHADOWS SURFACE_ONLY')));
+  assert.doesNotMatch(refused, /if \([^)]*activeViews\.screenReflections/, 'screen reflections and mirrors draw with FSR');
+  assert.doesNotMatch(refused, /atmosphereHeight > 0/, 'atmosphere draws through FSR rather than refusing');
+  assert.doesNotMatch(refused, /const bool clouded|clouded \|\| (?:activeViews\.)?screenReflections/);
+  assert.doesNotMatch(refused, /[^.]screenReflections/, 'reflections prepared for another level draw nothing in this one');
+  assert.match(shared, /input\.compositeSnapshot = [^;]*\|\| upscaleClouds;/);
+});
+
+test('atmosphere FSR sky reuses the scene atlas and sampler on both backends and stages only with atmosphere', () => {
+  const sky = clean(read('engine/device/shaders/sky.slang'));
+  assert.match(sky, /#ifdef UPSCALE_ATMOSPHERE[\s\S]*?#include "atmosphere\.slang"/);
+  assert.match(sky, /\[\[vk::binding\(11,0\)\]\]\s*Texture2D<float4>\s*atmosphereAtlas;/);
+  assert.match(sky, /Texture2D<float4>\s*atmosphereAtlas\s*:\s*register\(t4,space1\);/);
+  assert.match(sky, /atmosphereSky\(atmosphereAtlas,wrap,i\.position\.xy\)\*\(frame\.reserved\[1\]\.x\*frame\.reserved\[1\]\.w\)/);
+  const upCmake = read('engine/device/upscaling.cmake').replace(/#[^\n]*/g, '');
+  assert.match(upCmake, /upscale-camera-atmosphere-sky-vs[^]*-DUPSCALE_ATMOSPHERE=1/);
+  assert.match(upCmake, /upscale-camera-atmosphere-sky-ps[^]*-DUPSCALE_ATMOSPHERE=1/);
+  assert.match(cmakeBody(cmake, 'engine_stage_atmosphere'), /ENGINE_HAS_ATMOSPHERE TRUE/);
+  assert.match(cmakeBody(cmake, '_engine_upscale_programs'), /if\(hasAtmosphere\)[^]*engine-upscaling-atmosphere-shaders/);
+  assert.match(web, /atmosphereSky\.createAtmosphere\(gpu, shader\(dir, "upscale-camera-atmosphere-sky-vs"\),\s*shader\(dir, "upscale-camera-atmosphere-sky-ps"\), sceneLayout\)/);
+  assert.match(web, /fsr && atmosphereSky\.ready\(\)/);
+  assert.match(web, /atmosphereSky\.draw\(cmds, reverse\)/);
+  assert.match(native, /p\.atmosphereSky\.createAtmosphere\(p\.context, p\.shaderDirectory, \*p\.primary\.states\.mesh\.Get\(\)\)/);
+  assert.match(native, /fsr && atmosphereSky\.ready\(\)/);
+  assert.match(native, /atmosphereSky\.drawAtmosphere\(list, DRAW, reverse\)/);
+  assert.match(between(native, 'const auto rebind = [&]', 'if (const auto* const above'), /if \(atmosphere\)\s*list\.SetGraphicsRootDescriptorTable\(ATMOSPHERE, active\.gpu\(firstMaterial - 1\)\);/);
+  assert.doesNotMatch(read('examples/kit-check/upscaling/effects-air.hpp'), /"atmosphere"[^\n]*\.fallback/);
+});
+
+function deferredOrder(text, first) {
+  const queued = [], completed = [];
+  function invoke(name) {
+    if (name.endsWith('_programs')) { completed.push(name); return; }
+    const body = cmakeBody(text, name);
+    const call = body.match(/DEFER CALL ([a-z_]+)/)?.[1];
+    assert.ok(call, `Missing deferred call from ${name}`);
+    queued.push(call);
+  }
+  for (const name of first) invoke(name);
+  while (queued.length) invoke(queued.shift());
+  assert.deepEqual(completed, ['_engine_air_programs', '_engine_upscale_programs']);
+}
+test('optional cameras observe final air recipes regardless of the public call order', () => {
+  const order = ['engine_stage_upscaling', '_engine_air_later'];
+  deferredOrder(cmake, order); deferredOrder(cmake, order.toReversed());
+  const early = cmake.replace('DEFER CALL _engine_upscale_later', 'DEFER CALL _engine_upscale_last');
+  assert.throws(() => deferredOrder(early, order));
+});
+
+function finalRecipes(text) {
+  const assemble = cmakeBody(text, '_engine_upscale_programs'), chosen = cmakeBody(text, '_engine_last_named');
+  for (const list of ['cameras', 'blended']) assert.ok(assemble.includes(`_engine_last_named(${list})`));
+  assert.match(chosen, /if\(NOT EMSCRIPTEN\)\s*return\(\)/);
+  assert.match(chosen, /list\(REVERSE files\)[^]*cmake_path\(GET file FILENAME name\)\s*if\(NOT name IN_LIST names\)/);
+  assert.match(chosen, /list\(REVERSE chosen\)\s*set\(\$\{list\} \$\{chosen\} PARENT_SCOPE\)/);
+  const variants = cmakeBody(text, '_engine_camera_variants');
+  assert.match(variants, /if\(kind MATCHES "\^UPSCALE" AND EMSCRIPTEN\)\s*cmake_path\(GET name FILENAME name\)/);
+  const air = cmakeBody(text, '_engine_air_programs');
+  assert.match(air, /if\(EMSCRIPTEN AND kinds\)\s*set\(kinds WEATHER\)/);
+  assert.match(air, /set\(prefix \$\{name\}-\)\s*if\(EMSCRIPTEN\)\s*set\(prefix air\/\)/);
+}
+test('browser cameras select the last basename; native sky and weather names remain distinct', () => {
+  finalRecipes(cmake);
+  assert.throws(() => finalRecipes(cmake.replace('list(REVERSE files)', '')));
+  assert.throws(() => finalRecipes(cmake.replace('kind MATCHES "^UPSCALE" AND EMSCRIPTEN', 'kind STREQUAL "UPSCALE" AND EMSCRIPTEN')));
+});
+
+function bindings(code) {
+  const slots = [...code.matchAll(/@binding\((\d+)\)\s*@group\((\d+)\)/g)]
+    .map(([, binding, group]) => `${group}:${binding}`).sort();
+  assert.ok(slots.length);
+  return slots;
+}
+const built = process.env.RAYSYNAPSE_UPSCALING_DIAGNOSTIC;
+if (built) test('compiled optional cameras keep final air flags, material bindings and packed identities', () => {
+  const dir = resolve(root, built);
+  const files = readFileSync(join(dir, 'game-upscaling/programs.txt'), 'utf8').trim().split('\n');
+  const packed = JSON.parse(readFileSync(join(dir, 'player/upscaling/shaders.json'), 'utf8')).files;
+  const commands = readFileSync(join(dir, 'build.ninja'), 'utf8').split('\n').filter(line => /^  COMMAND = /.test(line));
+  assert.deepEqual(Object.keys(packed).sort(), files.map(file => basename(file)).sort());
+  for (const required of ['upscale-cloud-picture.wgsl', 'upscale-cloud-mask.wgsl',
+      'upscale-camera-atmosphere-sky-vs.wgsl', 'upscale-camera-atmosphere-sky-ps.wgsl'])
+    assert.ok(Object.hasOwn(packed, required), `Missing packed shader: ${required}`);
+  const cameras = files.filter(file => basename(file).startsWith('upscale-camera-'));
+  assert.ok(cameras.length > 0);
+  for (const file of cameras) {
+    const name = basename(file);
+    const code = readFileSync(file, 'utf8');
+    assert.equal(packed[name], code, name);
+    const command = commands.find(line => line.includes(`-o ${file} `));
+    if (name.startsWith('upscale-camera-atmosphere-sky-')) {
+      assert.ok(command?.includes('-DUPSCALE_ATMOSPHERE=1'), name);
+      continue;
+    }
+    const blended = name.startsWith('upscale-camera-blend-');
+    const ordinary = name.slice((blended ? 'upscale-camera-blend-' : 'upscale-camera-').length);
+    const isAtmosphere = ordinary.includes('atmosphere-');
+    assert.ok(command?.includes('-DUPSCALE_CAMERA=1'), name);
+    if (blended) assert.ok(command?.includes('-DUPSCALE_BLEND=1'), name);
+    if (isAtmosphere) assert.ok(command?.includes('-DATMOSPHERE=1'), name);
+    else assert.ok(command?.includes('-DWEATHER=1'), name);
+    const plain = readFileSync(join(dir, isAtmosphere ? 'game-shaders' : 'game-weather-cameras/air', ordinary), 'utf8');
+    assert.deepEqual(bindings(code), bindings(plain), name);
+    assert.match(code, /textureSampleBias\(/);
+    assert.match(code, /spare(?:_\d+)?\s*\[\s*(?:[iu]32\()?0(?:u)?\)?\s*\]\s*\.x/);
+  }
+});

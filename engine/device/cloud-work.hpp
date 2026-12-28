@@ -221,6 +221,7 @@ class CloudWork {
     std::array<std::uint32_t, 2> picture{CLOUD_NOTHING, CLOUD_NOTHING}, distances{CLOUD_NOTHING, CLOUD_NOTHING};
     unsigned flashes = 0;
     std::uint32_t high = CLOUD_NOTHING, shafts = CLOUD_NOTHING;       // What the sky itself reads: high clouds, shafts of light.
+    HighFrame highConstants{}; // The faded constants of the current view's high picture.
     bool mayFlash = false;                                            // A storm may flash at any moment.
     FlashLight lightning;                                             // What it brings to the camera and all around.
     std::vector<BoltPiece> bolts;                                     // Lightning over the clouds of the view. Empty most of the time.
@@ -247,6 +248,7 @@ class CloudWork {
         mayFlash = false;
         on = own = marched = false;
         picture = distances = {CLOUD_NOTHING, CLOUD_NOTHING}, high = shafts = CLOUD_NOTHING;
+        highConstants = {};
         held = 0;
         auto& view = views.at(slot);
         // Clouds that leave the sky take their time, but for a cut. Behind that nobody has seen them.
@@ -356,7 +358,8 @@ class CloudWork {
             return f;
         };
         const auto add = [&](const CloudFrame& f) { return list.add(grown(f)); };
-        Shared with{list.add(frame), add(cloud), list.add(lamp), highs ? list.add(thin(s, frame)) : 0u, lows, highs};
+        if (highs) highConstants = thin(s, frame);
+        Shared with{list.add(frame), add(cloud), list.add(lamp), highs ? list.add(highConstants) : 0u, lows, highs};
         // Each weather is lit as if it was alone, so rays through it stay right while the picture goes over.
         for (std::uint32_t set = 0; set < 2 && lows; ++set) {
             auto& look = with.sets[set] = {with.shape, 0, CLOUD_SKYLIGHT, CLOUD_SHADOW, cloud.heaps.y};

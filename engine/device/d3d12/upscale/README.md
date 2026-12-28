@@ -1,126 +1,201 @@
 # Optional D3D12 reconstruction
 
-Use [`engine::upscale`](upscale.hpp) with a D3D12 host that produces HDR, depth and motion. It provides
-DLSS Super Resolution (SR) or Ray Reconstruction (RR) for one presented view. The host chooses how to
-generate those inputs and how to display a frame when the feature is unavailable. The [forward
-pass](../README.md) alone does not generate them. [proof.cpp](proof.cpp) is a complete standalone host.
+[`engine::upscale`](vendor.hpp) exposes DLSS Super Resolution and AMD's signed upscaler through one
+caller-owned D3D12 interface. The host supplies HDR, depth, motion, exposure and presentation. These
+adapters are experimental; they are not yet wired into the stock renderer's transport. The existing
+[`Session`](upscale.hpp) API also supports one-view DLSS Ray Reconstruction.
 
-## Build and identity
+## Use it
 
-On Windows set `ENGINE_BUILD_DEVICE=ON` before adding the [engine directory](../../../README.md).
-Link `engine::upscale` and include `<engine/device/d3d12/upscale/upscale.hpp>`. Link `engine::device`
-too when using [Context](../context.hpp) or [Display](../display.hpp). With `ENGINE_ENABLE_STREAMLINE`
-off, the same interface compiles without vendor dependencies. `Session::compiled()` returns false
-and a feature request returns `Status::notBuilt`. The target is absent on WebGPU.
+On Windows set `ENGINE_BUILD_DEVICE=ON` before adding the [engine directory](../../../README.md),
+then link `engine::upscale`. Enable either optional provider or both:
 
-Enabling `ENGINE_ENABLE_STREAMLINE` fetches [hash-pinned](streamline.cmake) Streamline 2.14.16 interface
-headers and the [MIT notice](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/license.txt) only.
-Look for `licenses/streamline.txt` under `CMAKE_RUNTIME_OUTPUT_DIRECTORY` or the build root.
-For an offline configure pass `-DENGINE_STREAMLINE_INTERFACE_DIR=<cache>` with the pinned
-`include/` files and `license.txt` at that location. A missing file or hash mismatch stops the
-build without a network retry. Reuse an existing GLM checkout via `FETCHCONTENT_SOURCE_DIR_GLM`.
-Keep the adapter, proof and DLLs out of normal distributions. Review the
-[NVIDIA RTX SDK terms](https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt) separately before use.
+```cmake
+set(ENGINE_BUILD_DEVICE ON CACHE BOOL "")
+set(ENGINE_ENABLE_STREAMLINE ON CACHE BOOL "")
+set(ENGINE_ENABLE_FSR_SIGNED ON CACHE BOOL "")
+add_subdirectory(engine)
+add_executable(game main.cpp)
+target_link_libraries(game PRIVATE engine::upscale)
+engine_stage_upscale_notices(game)
+```
 
-For local testing with an authorized [2.14.16 release](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16),
-verify `streamline-sdk-v2.14.16.zip` against the [published release
-digest](https://api.github.com/repos/NVIDIA-RTX/Streamline/releases/tags/v2.14.16). Extract production
-`bin/x64` files to a dedicated trusted directory on a local fixed drive outside the source and build
-trees. SR needs `sl.interposer.dll`, `sl.common.dll`, `sl.dlss.dll` and `nvngx_dlss.dll`.
-For RR add `sl.dlss_d.dll` and `nvngx_dlssd.dll`. Keep unrelated DLLs out. The adapter checks the
-cached Windows trust chain and NVIDIA signer of every DLL, disables Streamline OTA and omits downloaded
-plugins. The host controls access to the directory. Use a compatible driver and GPU. RR also checks DXR 1.1.
+The switches fetch only the fixed-hash MIT interfaces: [Streamline 2.14.16](streamline.cmake) and
+[the four FidelityFX SDK v2.4.0 headers](amd.cmake), the latter pinned to commit
+`7539ae8b6568ad29ed78a753404351daf3b5cca7`. No vendor DLL is fetched. The build retains both full
+notices in `licenses/`; `engine_stage_upscale_notices` copies enabled providers' notices beside the
+actual executable, including multi-configuration builds. It is also called for the adapter tests
+and proof. Review the separate runtime redistribution terms before supplying vendor programs.
 
-Give `Config` an explicit `mode` and absolute `runtime` path. For a custom engine supply your own stable
-nonzero project GUID and `engineVersion` following [NVIDIA's project
-identification](https://github.com/NVIDIA/DLSS/blob/main/include/nvsdk_ngx.h#L173-L208). An assigned
-nonzero `applicationId` takes precedence. An explicit zero fails. The library reads no environment
-variables and contains no host identity.
+For an offline configure, set `ENGINE_STREAMLINE_INTERFACE_DIR` to a folder containing the pinned
+`include/` files and `license.txt`, or `ENGINE_FSR_SIGNED_INTERFACE_DIR` to the SDK's `Kits/FidelityFX`
+folder containing the four pinned headers. Every supplied file is checked before use. A missing file
+or hash mismatch stops configuration; a supplied folder is never repaired online. With no supplied
+folder, a verified build-cache copy is reused before fetching. An existing GLM checkout can be reused
+with `FETCHCONTENT_SOURCE_DIR_GLM`.
 
-## Integrate a view
+Include `<engine/device/d3d12/upscale/dlss.hpp>` or `<engine/device/d3d12/upscale/amd.hpp>` and use
+`engine::gpu::d3d12::upscale::vendor`. These public headers contain no vendor or Windows headers.
+With both switches off, the classes compile as portable stubs and report `UpscaleReason::notBuilt`.
+The ordinary WebGPU target does not link native adapters. A portable test parent can add `engine`
+with `ENGINE_BUILD_DEVICE=OFF`, then add `engine/device/d3d12/upscale` separately.
 
-1. Construct one `Session` **before** creating DXGI or D3D12 objects. Serialize use on the render thread.
-   A second owner reports `Status::busy`. Check each boolean return and inspect `status()` for failure.
-2. Call `bind(device)` once, then `attach(chain)` before first presentation. This replaces the
-   `ComPtr<IDXGISwapChain3>` with a proxy. Use that chain for every resize and Present. Keep the
-   session alive through destruction of the chain and all D3D12 objects.
-3. Call `configure(outputWidth, outputHeight, quality)` and allocate scene inputs at `renderSize()`.
-   Quality is the default. Balanced, Performance, Ultra Performance and DLAA also query the driver
-   for optimal extents. A rejected configuration leaves the feature inactive and permits retry.
-   RR selects transformer preset F for Quality. It dispatches RR in place of SR.
-4. Prepare the [frame](../../../render/README.md) at the queried input size with temporal sampling.
-   Pass `Camera::from(frame.view, lens.nearClip, lens.farClip)` and `Images` to `evaluate` once on
-   the open graphics list after HDR lighting, before tone mapping and overlays. A successful call
-   records GPU work. Transition the output for sampling and rebind the host's command state including
-   heaps, root signature and pipeline after every attempt. Submit and present through the proxy once.
-5. On a cut reset the renderer's history. `Camera::from` forwards its reset flag. After skipping
-   evaluation call `resetHistory()` for the next frame. Before resize or changing quality, drain the GPU,
-   resize the display, reconfigure and recreate your textures. A resize before the first evaluation
-   works too. Drain outstanding work before shutdown.
+### Supply an exact runtime lock
 
-On startup failure use native rendering. On `invalidFrame` or `evaluationFailed` ignore the output,
-display the input using a spatial resolve for that frame, then drain and rebuild native targets.
-`disable()` permanently opts out for this session. The proxy stays live for presentation until teardown.
-The library performs no implicit submission, fences, fallback draw or retries. Use a new session and
-device to change feature or recover after an evaluation failure.
+Both configurations accept a caller-owned `Runtime`: an absolute directory and one `RuntimeFile`
+per required DLL, with its exact filename, certificate display name, four-component Windows file
+version and SHA-256. Supply these values from the game's reviewed runtime lock. There is no runtime
+discovery, download, environment-variable lookup or automatic acceptance of vendor terms.
+
+| Provider | Required files |
+|---|---|
+| `Dlss` | `sl.interposer.dll`, `sl.common.dll`, `sl.dlss.dll`, `nvngx_dlss.dll` |
+| `Amd` | `amd_fidelityfx_loader_dx12.dll`, `amd_fidelityfx_upscaler_dx12.dll` |
+
+Use a dedicated directory on a local fixed drive. Verification requires embedded signatures and a
+cached Windows trust chain, then checks the exact signer, version and hash. Reparse paths, unexpected
+DLLs, conflicting loaded modules and same-name files beside the executable are refused. Verified
+files stay locked against replacement until their modules unload. Streamline OTA is disabled.
+The common verifier uses Windows embedded-signature and trust APIs; it does not depend on NVIDIA's
+optional signature-helper source.
+
+`DlssConfig` also needs the game's project UUID and engine version, or an assigned nonzero
+`applicationId`. Construct `Dlss` **before any DXGI or D3D call**, call `bind(device)` once, then
+`attach(chain)` before first Present. `attach` replaces the caller's owned `IDXGISwapChain3*` reference
+with a proxy; use that proxy for every resize and presentation. `AmdConfig` takes the borrowed device
+pointer at construction and needs no presentation proxy. Serialize adapter calls on one render thread.
+
+### Prepare and encode
+
+1. Call `query(outputSize)` for menu support and vendor-recommended scene dimensions. It creates no
+   view history. All six modes have an answer; `off` is menu state and is not passed to `prepare`.
+2. Give each target generation a nonzero `View` identifier. Call `prepare(view, settings)` before
+   allocating its scene inputs, then read `selected(view).render`. `selected` also reports that view's
+   actual provider and version. Unchanged settings return without rebuilding history. A changed size,
+   mode or depth convention requires affected work to be GPU-idle and the previous Present complete.
+3. Fill a [`Frame`](vendor.hpp) from caller-owned resources and camera data. Call
+   `encode(view, list, frame)` on a separate, open graphics list after HDR lighting, before tone mapping
+   and overlays. Check the return. On success submit that list and call `submitted(view)`; otherwise
+   discard the list and ignore its output. If a successfully encoded list is abandoned, call
+   `discarded(view)`. Rebind the host's heaps, root signature, pipeline and other graphics state.
+4. Use the same increasing `Frame::presentedFrame` serial for every subview of one presented frame.
+   DLSS acquires one token for that serial and supports at most four views, subject to the runtime's
+   reported cap. Present once through its proxy. Keep all borrowed resources alive through both
+   presentation and GPU completion.
+5. Call `reset(view)` after a skipped frame or discontinuity, or set `Frame::reset`. Before teardown,
+   drain outstanding work and call `shutdown()` **while the device and chain still exist**. Then
+   destroy native resources and proxies, and finally the adapter. `release(view)` requires the same
+   GPU-idle and presentation precondition for that view.
+
+Preparing a replacement is transactional: failure retains the old description and the caller's last
+completed picture. At the four-view DLSS cap, rebuilding an occupied slot may retire its idle vendor
+history first; recovery starts that history with a reset. Keep the last picture in a separate resource
+until the replacement has completed successfully. The adapter never submits, waits, presents or draws
+a fallback on the caller's behalf.
 
 ### Input contract
 
-Supply single-sample, one-layer, one-mip 2D textures on the bound device. Keep them alive through
-Present **and** GPU completion. Inputs need shader read access in `PIXEL_SHADER_RESOURCE`. The
-separate output needs `ALLOW_UNORDERED_ACCESS` and `UNORDERED_ACCESS` at display resolution.
-The adapter validates dimensions, formats and access flags. State transitions belong to the host.
+Supply single-sample, one-layer, one-mip 2D textures on the bound device. Inputs are in
+`PIXEL_SHADER_RESOURCE` for DLSS and `NON_PIXEL_SHADER_RESOURCE` for AMD. The distinct output is
+`UNORDERED_ACCESS` with `ALLOW_UNORDERED_ACCESS`. State transitions belong to the host.
 
-| Image | DXGI format | Meaning |
-|---|---|---|
-| `color`, `output` | `R16G16B16A16_FLOAT` | Exposed linear HDR before tone mapping |
-| `depth` | `R32_TYPELESS` | D32 device depth, near 0 and far 1 |
-| `velocity` | `R16G16_FLOAT` | Current minus previous top-left UV, including camera motion and jitter |
-| RR `diffuse`, `specular` | `R11G11B10_FLOAT` | Linear diffuse and specular albedo |
-| RR `normalRoughness` | `R16G16B16A16_FLOAT` | World normal xyz and roughness w |
-| RR `hitDistance` | `R16_FLOAT` | First specular hit distance in scene units, zero on miss |
-| RR `beforeTransparency` | `R16G16B16A16_FLOAT` | HDR before transparency, same exposure as `color` |
+| Input | Format and meaning |
+|---|---|
+| Colour and output | `R16G16B16A16_FLOAT`, exposed linear Rec.709 before tone mapping |
+| Depth | D32/R32 device depth, standard or reversed as specified in `Settings` |
+| Motion | `R16G16_FLOAT` or `R16G16B16A16_FLOAT`, current-to-previous top-left UV without jitter |
+| Exposure | A 1 × 1 `R32_FLOAT` texture containing 1; `preExposure` is the actual colour gain |
+| AMD reactive/composition | Separate optional `R8_UNORM` planes; a packed RG8 mask is not accepted |
 
-Supply all five `Guides` for RR. SR ignores them. For custom cameras use right-handed perspective,
-a finite positive clip interval, jittered current and previous GLM view-projection matrices and a
-world-space eye. Set `jitter.xy` to the current UV offset, `jitter.zw` to current minus previous UV
-offset and `screen` to input dimensions. The adapter derives stable clip transforms, applies motion
-sign conversion and updates both RR camera transforms each frame. See the [manual hooking
-guide](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/docs/ProgrammingGuideManualHooking.md),
-[SR guide](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/docs/ProgrammingGuideDLSS.md) and
-[RR guide](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/docs/ProgrammingGuideDLSS_RR.md).
+Depth and motion may be larger than the scene viewport; both adapters read their top-left
+`Frame::render` rectangle. AMD also accepts larger reactive and composition masks with that same
+rectangle. Colour matches the scene viewport, exposure is 1 × 1, and output matches the display
+extent. The output must never alias the last completed picture. Each adapter validates resource
+descriptions before recording work.
 
-## Verify from a copy of the engine
+Matrices are column-major, jittered GLM-compatible world-to-clip transforms for a finite perspective
+camera. `jitter` is the projected image's displacement in UV; `previousJitter` is the previous value.
+AMD receives that displacement in pixels. DLSS receives the opposite sample displacement. Camera
+motion belongs in motion vectors; jitter does not. Near/far distances, eye, field of view, frame time,
+pre-exposure and world-unit scale are explicit fields. See [vendor.hpp](vendor.hpp) for units and defaults.
 
-Use a Windows x64 developer PowerShell with CMake, Ninja and Slang on the path. From the parent of
-`engine`, test the default build first. [CPU tests](tests.cpp) exercise identity, absent runtime,
-descriptor validation, camera motion, clip transforms, jitter and invalid history without loading a DLL.
+### Existing one-view SR and RR hosts
 
-```powershell
-cmake -S engine -B out/plain -G Ninja -DCMAKE_BUILD_TYPE=Release -DENGINE_BUILD_DEVICE=ON -DBUILD_TESTING=ON
-cmake --build out/plain --target engine-upscale-tests
-ctest --test-dir out/plain -R engine-upscale-tests --no-tests=error --output-on-failure
-```
+The Windows-only [`Session`](upscale.hpp) interface remains available with its original `Config`,
+`configure`, `Camera`, `Images`, `Guides` and `evaluate` calls. Its legacy motion is **current minus
+previous UV including jitter**, and depth is `R32_TYPELESS`, standard near-zero/far-one. Do not mix that
+contract with the normalized adapter inputs above. RR requires all five guides: diffuse and specular
+albedo, world normal/roughness, specular hit distance and colour before transparency. The existing
+[proof](proof.cpp) shows that path and the normalized multi-view Session path.
 
-For the optional hardware check, use a separate build tree. `--debug` requires Windows Graphics
-Tools. The following GUID belongs to the standalone test. Use your own project identity in your host.
+Legacy `Config` uses a trusted runtime directory and NVIDIA signer checks without the common exact
+manifest. New integrations should use `DlssConfig` and its runtime lock. SR and RR preserve their
+existing identity requirements; the library supplies no application identity. Legacy hosts must also
+call `shutdown()` before releasing the device or proxy and keep the Session alive until they are gone.
+
+## Cost
+
+Construction verifies and locks runtime files and loads the enabled program. `query` performs support
+and size queries without view history. `prepare` may allocate history; a changed configuration can
+create replacement history. Steady `encode` records vendor GPU work and may trigger lazy allocation.
+No adapter creates a scene, command list, fence, presentation loop or input texture.
+
+`Memory` sets an admission limit and optional nonthrowing, thread-safe reserve/release callbacks.
+Providers serialize callback admission, but a vendor may invoke it from its own thread. Keep callback
+user data alive through adapter destruction. `bytes()` reports accounted live allocations or the
+larger available driver estimate; a zero estimate means unreported. Opaque runtime allocations can
+escape callbacks, so the host must also budget its own textures and observe total device memory.
+Support estimates are not allocation guarantees.
+
+## Limits
+
+These adapters require Windows D3D12 and caller-supplied signed programs. Menu support, provider
+selection and version are observable; hardware refusals are not hidden. AMD reports the actual
+provider selected by its runtime, including analytical FSR 3.1 or FSR 4. FSR 4 has **not been tried on
+a card that runs it**. No native image-quality or motion claim follows from portable tests or CI.
+Ray Reconstruction is available only through the existing one-view Session API. No frame generation
+is used. The [forward
+pass](../README.md) alone does not produce all required inputs.
+
+The host must retain a completed picture during edits and provide its own ordinary rendering or
+spatial resolve when a provider is unavailable. The renderer transport will own automatic fallback
+when these adapters are connected to it. A lost device requires device recovery; do not dispatch a
+fallback on that device.
+
+## When it fails
+
+Check every boolean result and read `reason()` plus `detail()`. File, signature and version refusals
+name the affected runtime input. A fifth DLSS view reports `viewLimit`. Invalid frame inputs or an
+unpaired submission report their named refusal before reuse. Fix caller inputs, retain the last
+completed picture, and reset temporal history before resuming. `selected(view)` remains the committed
+view description after a refused replacement.
+
+After an evaluation failure, discard the isolated list and its scratch output. A fatal vendor failure
+requires a new adapter after safe teardown. `deviceLost` is sticky and requires device recovery.
+Inspect shutdown errors too: failed vendor shutdown keeps its module and native objects resident to
+avoid unloading live runtime state. Such quarantined state is deliberately retained until process
+exit; do not treat it as a successful shutdown or reuse that session.
+
+### Verify from a copy of the engine
+
+For the portable recording tests, run `node --test tools/upscaling-vendors.test.mjs`. They exercise
+production conversion and lifecycle policy, refusals, header-cache checks and disabled adapters without
+vendor programs or a card. Windows CI additionally compiles both enabled adapters against the real
+pinned interfaces and runs `engine-upscale-tests` and `engine-upscale-vendor-tests` without a card.
+
+For the existing hardware proof, use Windows x64 with CMake, Ninja, Slang and authorized runtime files:
 
 ```powershell
 cmake -S engine -B out/neural -G Ninja -DCMAKE_BUILD_TYPE=Release -DENGINE_BUILD_DEVICE=ON -DBUILD_TESTING=ON `
     -DENGINE_ENABLE_STREAMLINE=ON -DENGINE_BUILD_UPSCALE_PROOF=ON
-cmake --build out/neural --target engine-upscale-tests engine-upscale-proof
-ctest --test-dir out/neural -R engine-upscale-tests --no-tests=error --output-on-failure
+cmake --build out/neural --parallel 2 --target engine-upscale-tests engine-upscale-vendor-tests engine-upscale-proof
+ctest --test-dir out/neural -R 'engine-upscale-(tests|vendor-tests)$' --no-tests=error --output-on-failure
 $env:ENGINE_STREAMLINE_PROJECT_ID = '86e6f4a1-8561-4abd-96d2-8b5a023dc5e2'
-$env:ENGINE_STREAMLINE_DIR = Read-Host 'Absolute path to the six signed DLLs'
-foreach ($mode in 'sr', 'rr') {
-    & .\out\neural\proof\engine-upscale-proof.exe $mode --debug
-    if ($LASTEXITCODE) { throw "$mode failed" }
-}
+$env:ENGINE_STREAMLINE_DIR = Read-Host 'Absolute path to the signed runtime DLLs'
+.\out\neural\proof\engine-upscale-proof.exe multi --debug
 ```
 
-The proof creates a hidden window, rejects concurrent ownership, configures before initial resize
-and runs ten evaluations each at 1600 × 900 Quality, 1920 × 1080 Balanced and 1600 × 900 Quality.
-It changes the color fields on a history reset halfway through each run. Require three `10/10` lines
-per mode, successful HDR readback on both sides, positive GPU timestamps and clean validation.
-A fallback fails. The synthetic timing includes cold dispatches. Use a real scene to judge frame cost,
-motion, disocclusion and image quality. Close the shell and return to `out/plain` for the default build.
+That GUID belongs only to the standalone proof; use your own identity in a game. `--debug` needs
+Windows Graphics Tools. Modes `sr` and `rr` retain the one-view tests. `multi` exercises four views,
+shared tokens, rejected inputs and fifth-view admission, size/mode changes, exposure and shutdown.
+Synthetic readback and timing checks establish plumbing; real scenes in motion are still required.

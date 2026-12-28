@@ -7,6 +7,7 @@ Notable changes to the RaySynapse developer preview are recorded here.
 ### Added
 
 - `PictureLayer::clusters` shows each cluster of [virtual geometry](docs/virtual-geometry.md) in its own colour and draws from triangles or detail levels in grey, on Windows and in the browser. See [picture layers](docs/picture-layers.md).
+- Experimental [upscaling](docs/upscaling.md) with FSR 3.1.6 built in, on Windows and in the browser. The renderer draws a smaller scene and rebuilds it at the screen's size, with a mode and a technique to offer in a menu, in C++ and TypeScript. It is off by default, and a combination that FSR cannot draw keeps the earlier reconstruction and says why.
 
 ### Fixed
 

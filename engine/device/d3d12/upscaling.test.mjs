@@ -1,0 +1,162 @@
+// Source contracts only. Windows compilation, DXIL reflection and GPU debug
+// validation remain separate required checks; this test does not claim them.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import test from 'node:test';
+
+const device = resolve(import.meta.dirname, '..');
+const read = (file) => readFileSync(resolve(device, file), 'utf8');
+const header = read('upscaling/fsr31.hpp');
+const callbacks = read('shaders/upscaling/fsr31-callbacks.slang');
+const graph = read('d3d12/upscaling.cpp');
+const bridge = read('d3d12/upscale-part.cpp');
+const clean = (text) => text.replace(/\/\*[^]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+
+const tables = new Map([...header.matchAll(/Binding\s+(\w+)\[\]\s*\{([^]*?)\};/g)].map(([, name, body]) =>
+  [name, [...body.matchAll(/([tub])\((\w+),\s*(\d+)(?:,\s*(\w+))?\)/g)].map(([, kind, resource, slot, access]) =>
+    ({ kind, resource, slot: Number(slot), access }))]));
+const passes = [...header.matchAll(/\{Pass::(\w+),\s*"([^"]+)",\s*(\w+),\s*\{(\d+),(\d+),(\d+)\},\s*(true|false),\s*(true|false)\}/g)]
+  .map(([, name, stem, table, x, y, z, sampler, reduction]) =>
+    ({ name, stem, bindings: tables.get(table), workgroup: [x, y, z].map(Number), sampler: sampler === 'true', reduction: reduction === 'true' }));
+const resources = new Map([...header.matchAll(/\{Resource::(\w+),\s*"[^"]+",\s*Format::(\w+),/g)].map(([, name, format]) => [name, format]));
+const aliases = { newAccumulation: 'previousAccumulation', currentLuma: 'previousLuma', newColorHistory: 'previousColorHistory', newLumaHistory: 'previousLumaHistory', instability: 'farthestDepth', shadingPyramid: 'shadingMip0' };
+const formats = { R8: 'r8Unorm', R16: 'r16Float', RG16: 'rg16Float', r32f: 'r32Float', rgba8: 'rgba8Unorm', rgba16f: 'rgba16Float' };
+
+function logical(kind, name) {
+  const camel = name.toLowerCase().replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());
+  if (camel === 'farthestMip1') return 'farthestDepthMip1';
+  if (['accumulation', 'lumaHistory', 'colorHistory'].includes(camel))
+    return (kind === 'TEX' ? 'previous' : 'new') + camel[0].toUpperCase() + camel.slice(1);
+  return camel;
+}
+function checkBindings(pass, shader) {
+  assert.ok(pass.bindings, `${pass.stem}: missing shared table`);
+  const actual = [];
+  for (const [, macro, kind, name, slot] of shader.matchAll(/^#define (FSR31_(TEX|OUT|RW|READ)_([A-Z0-9_]+))\s+(\d+)\s*$/gm)) {
+    const declaration = callbacks.split('\n').find((line) => !line.startsWith('#') && line.includes(`(${macro},`) && line.includes('[[vk::binding'))
+      ?? callbacks.split('\n').find((line) => /^FSR31_DECLARE_/.test(line) && line.includes(`,${macro},`));
+    assert.ok(declaration, `${pass.stem}: ${macro} has no resource declaration`);
+    const expectedMacro = kind === 'TEX' ? 'FSR31_SRV' : kind === 'READ' ? 'FSR31_BUFFER_SRV' : 'FSR31_UAV';
+    if (!declaration.startsWith('FSR31_DECLARE_'))
+      assert.ok(declaration.includes(`${expectedMacro}(${macro})`), `${pass.stem}: ${macro} register class`);
+    const resource = logical(kind, name);
+    const item = { group: kind === 'TEX' ? 1 : 2, register: kind === 'TEX' || kind === 'READ' ? 't' : 'u', slot: Number(slot), resource };
+    if (kind === 'OUT') {
+      const format = declaration.match(/^FSR31_DECLARE_(R8|R16|RG16)\(/)?.[1] ?? declaration.match(/\[format\("([^"]+)"\)\]/)?.[1];
+      assert.equal(formats[format], resources.get(aliases[resource] ?? resource), `${pass.stem}: ${resource} native store format`);
+    }
+    if (kind === 'RW' || kind === 'READ') {
+      const format = resources.get(resource);
+      assert.ok(declaration.includes(format === 'float4' ? 'float4' : 'uint'), `${pass.stem}: ${resource} buffer element`);
+    }
+    actual.push(item);
+  }
+  const expected = pass.bindings.map((b) => ({ group: b.kind === 't' ? 1 : 2,
+    register: b.kind === 't' || b.access === 'readBuffer' ? 't' : 'u', slot: b.slot, resource: b.resource }));
+  const sorted = (values) => values.toSorted((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  assert.deepEqual(sorted(actual), sorted(expected), `${pass.stem}: native register space/slot/resource differs from shared pass table`);
+  assert.deepEqual(shader.match(/\[numthreads\((\d+),(\d+),(\d+)\)\]/)?.slice(1).map(Number), pass.workgroup, `${pass.stem}: dispatch group`);
+  assert.equal(shader.includes('#define FSR31_LINEAR_SAMPLER 1'), pass.sampler, `${pass.stem}: sampler root`);
+  assert.equal(shader.includes('#define FSR31_REDUCTION 1'), pass.reduction, `${pass.stem}: reduction root`);
+  assert.ok(2 + (pass.reduction ? 2 : 0) + expected.length <= 64, `${pass.stem}: native root DWORD limit`);
+}
+
+test('all native pass registers, formats and workgroups match the shared graph contract', () => {
+  assert.equal(passes.length, 9);
+  assert.match(callbacks, /#define FSR31_SRV\(n\) : register\(FSR31_JOIN\(t,n\),space1\)/);
+  assert.match(callbacks, /#define FSR31_UAV\(n\) : register\(FSR31_JOIN\(u,n\),space2\)/);
+  assert.match(callbacks, /#define FSR31_BUFFER_SRV\(n\) : register\(FSR31_JOIN\(t,n\),space2\)/);
+  for (const pass of passes) checkBindings(pass, read(`shaders/upscaling/${pass.stem}.slang`));
+  const declarations = read('shaders/upscaling/fsr31-interface.slang');
+  assert.match(declarations, /ConstantBuffer<Fsr31Constants> fsr : register\(b0,space0\)/);
+  assert.match(declarations, /ConstantBuffer<Fsr31ReductionConstants> reduction : register\(b1,space0\)/);
+  assert.match(declarations, /SamplerState s_LinearClamp : register\(s0,space0\)/);
+});
+
+test('register contract rejects shifted slots, missing resources and wrong dispatch groups', () => {
+  const pass = passes.find((p) => p.name === 'prepareInputs');
+  const shader = read(`shaders/upscaling/${pass.stem}.slang`);
+  assert.throws(() => checkBindings(pass, shader.replace('#define FSR31_TEX_COLOR 0', '#define FSR31_TEX_COLOR 9')), /register space\/slot\/resource/);
+  assert.throws(() => checkBindings(pass, shader.replace('#define FSR31_TEX_DEPTH 2', '')), /register space\/slot\/resource/);
+  assert.throws(() => checkBindings(pass, shader.replace('[numthreads(8,8,1)]', '[numthreads(16,8,1)]')), /dispatch group/);
+});
+
+function body(source, signature) {
+  const start = source.indexOf(signature);
+  assert.ok(start >= 0, signature);
+  const open = source.indexOf('{', start);
+  let depth = 1;
+  for (let i = open + 1; i < source.length; ++i) {
+    if (source[i] === '{') ++depth;
+    if (source[i] === '}' && --depth === 0) return clean(source.slice(open + 1, i));
+  }
+  assert.fail(`Unclosed ${signature}`);
+}
+
+function sharedPrograms(graphSource, bridgeSource) {
+  const graphView = body(graphSource, 'struct Fsr31::Impl');
+  const bridgeView = body(bridgeSource, 'class Bridge final');
+  const prepareCall = /\b(?:build|signature|preparePrograms)\s*\(|\bShader\b|is_regular_file/;
+  assert.doesNotMatch(graphView, prepareCall, 'a graph view must borrow prepared programs');
+  assert.doesNotMatch(bridgeView, prepareCall, 'a bridge view must borrow prepared programs');
+  assert.match(graphView, /std::shared_ptr<const Programs> shared/);
+  assert.match(graphView, /programs\(shared->programs\)/);
+  assert.match(bridgeView, /std::shared_ptr<const Shared> shared/);
+  assert.match(bridgeView, /std::make_unique<Fsr31>\(shared->fsr\)/);
+  assert.match(body(graphSource, 'struct Fsr31::Programs'), /p\.pipeline = build\(context/);
+  assert.match(body(bridgeSource, 'class Shared final'), /Fsr31::preparePrograms\(gpu, directory\)/);
+  assert.match(body(bridgeSource, 'std::unique_ptr<UpscalePart> Shared::makeView('), /std::make_unique<Bridge>\(shared_from_this\(\)\)/);
+}
+test('all views borrow one immutable bridge and graph program set', () => {
+  sharedPrograms(graph, bridge);
+  assert.match(body(bridge, 'class Bridge final'), /failure\(shared->failure\), detail\(shared->detail\)/);
+  assert.match(body(graph, 'explicit Impl('), /if \(!programsReady\) status = shared->status/);
+  const movedCompile = bridge.replace('if (!fsr) fsr = std::make_unique<Fsr31>(shared->fsr);',
+    'if (!fsr) fsr = std::make_unique<Fsr31>(Fsr31::preparePrograms(*context, directory));');
+  assert.throws(() => sharedPrograms(graph, movedCompile), /a bridge view must borrow prepared programs/);
+});
+
+test('idle release and unchanged spatial inputs return before retirement or allocation', () => {
+  const spatial = body(bridge, 'void prepareSpatial(');
+  const release = body(bridge, 'void release(');
+  assert.match(spatial, /if \(fatal \|\| \(same && \(bound \|\| empty\)\)\) return;/);
+  assert.match(release, /if \(!images && !requestedRender.width && !requestedOutput.width &&[^]*?\) return;/);
+  const work = /\b(?:collect|release|make_unique|make_shared)\s*\(|retired\.push_back|\.create\s*\(/;
+  assert.doesNotMatch(spatial.slice(0, spatial.indexOf('return;')), work);
+  assert.doesNotMatch(release.slice(0, release.indexOf('return;')), work);
+  assert.doesNotMatch(release, /spatialHeap\s*=|inputs\s*=|std::move\(inputs\)|std::move\(spatialHeap\)/);
+  assert.match(body(graph, 'void Fsr31::release('), /if \(!impl->set\)[^]*?return;/);
+});
+
+test('native recording creates no resources, buffers, descriptors or programs', () => {
+  for (const [source, signature] of [[graph, 'Ticket encode('], [bridge, 'Ticket encode('], [bridge, 'void spatial(']]) {
+    assert.doesNotMatch(body(source, signature), /\b(?:tryCreate|tryBuffer|CreateCommittedResource|CreateDescriptorHeap|CreateGraphicsPipelineState|CreateComputePipelineState|make_unique|make_shared)\s*\(|\.create\s*\(/);
+  }
+  assert.match(body(graph, 'Ticket encode('), /for\s*\(const auto& info : fsr::passes\)/);
+  assert.match(body(graph, 'Ticket encode('), /change\(i, D3D12_RESOURCE_STATE_COMMON\)/);
+  assert.doesNotMatch(body(graph, 'Ticket encode('), /previous\s*(?:\^=|\+\+|=)/);
+  assert.match(body(graph, 'void Fsr31::submitted('), /previous\s*\^=\s*1/);
+  assert.doesNotMatch(body(graph, 'void Fsr31::discarded('), /previous\s*(?:\^=|\+\+|=)/);
+});
+
+test('spatial fallback samples borrowed scene inputs independently of FSR allocation', () => {
+  const spatial = body(bridge, 'void spatial(');
+  assert.match(spatial, /finish\(list, spatialHeap/);
+  assert.doesNotMatch(spatial, /images|fsr->|composeProgram/);
+  const source = read('shaders/upscaling/upscale-bridge.slang');
+  assert.match(source, /color\.rgb\s*\/=\s*frame\.reserved\[1\]\.w/);
+  assert.match(source, /sceneMotion\.Load[^\n]+\.w==0\./);
+});
+
+test('optional cameras reuse ordinary roots and load biased programs only on demand', () => {
+  const transport = clean(read('d3d12/transport.cpp'));
+  const camera = clean(read('d3d12/upscale-camera.cpp'));
+  assert.match(transport, /if\s*\(quality\.photometric\s*&&\s*quality\.upscale\s*&&\s*samples\s*==\s*1\)\s*upscaleCameras\s*=\s*std::make_shared<UpscaleCameras>/);
+  assert.doesNotMatch(camera, /CreateRootSignature|\bsignature\s*\(|tryCreate|tryBuffer|CreateCommittedResource|CreateDescriptorHeap/);
+  assert.doesNotMatch(body(camera, 'void UpscaleCameras::source('), /\bShader\s+\w+\s*\(/);
+  assert.doesNotMatch(body(camera, 'void UpscaleCameras::remember('), /CreateGraphicsPipelineState|\bShader\s+\w+\s*\(/);
+  assert.match(body(camera, 'void launch('), /entry\.requested\s*&&\s*!entry\.started/);
+  assert.match(body(camera, 'void launch('), /Shader pixel\(recipe->pixel->filename\)/);
+  assert.match(camera, /desc\.pRootSignature\s*=\s*root\.Get\(\)/);
+});

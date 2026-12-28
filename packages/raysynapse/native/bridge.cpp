@@ -62,6 +62,7 @@ template <class Handle> double pack(const Handle& handle) {
 
 void writeShader(const std::string& name, const std::string& text) {
     ::mkdir(shaderFolder, 0777); // Fails when it is there already.
+    if (name.starts_with("upscaling/")) ::mkdir((std::string(shaderFolder) + "/upscaling").c_str(), 0777);
     std::FILE* out = std::fopen((std::string(shaderFolder) + "/" + name).c_str(), "wb");
     const bool written = out && std::fwrite(text.data(), 1, text.size(), out) == text.size();
     if ((out && std::fclose(out) != 0) || !written)
@@ -71,6 +72,8 @@ std::string readString(Address text) { return *reinterpret_cast<const std::strin
 std::string readView(Address text) { return std::string(*reinterpret_cast<const std::string_view*>(text)); }
 void writeString(Address text, const std::string& value) { *reinterpret_cast<std::string*>(text) = value; }
 Address defaultsOf(unsigned index) { return reinterpret_cast<Address>(package::defaults(index)); }
+Address optionalValue(unsigned index, Address at) { return reinterpret_cast<Address>(package::optionalValue(index, reinterpret_cast<const void*>(at))); }
+Address optionalSet(unsigned index, Address at, bool present) { return reinterpret_cast<Address>(package::optionalSet(index, reinterpret_cast<void*>(at), present)); }
 Address layoutTable() { return address(package::layout); }
 unsigned layoutSize() { return unsigned(std::size(package::layout)); }
 
@@ -99,6 +102,8 @@ class Renderer : public package::Scenery {
     Address root(const std::string& name) {
         if (name == "quality")
             return address(quality);
+        if (name == "upscale")
+            return address(upscaleEdit);
         if (name == "effects")
             return address(effects);
         if (name == "lighting")
@@ -174,6 +179,12 @@ class Renderer : public package::Scenery {
     }
     void setSunCascades(unsigned cascades, float distance) { active->setSunCascades(cascades, distance); }
     void resetHistory() { active->reset(); }
+    void setUpscale() {
+        // Validate on the live pipeline before keeping a wish for future rebuilds.
+        if (active) active->setUpscale(upscaleEdit);
+        if (next) next->setUpscale(upscaleEdit);
+        quality.upscale = upscaleEdit;
+    }
 
     // What the current effects and materials need that the active pipeline did not reserve.
     // Names of Quality fields with commas between them.
@@ -687,6 +698,8 @@ class Renderer : public package::Scenery {
             return put(states.stage, stage.stats());
         if (name == "images")
             return put(states.images, stage.images());
+        if (name == "upscale")
+            return active ? put(states.upscale, active->upscaleState()) : next ? put(states.upscale, next->upscaleState()) : 0;
         if (!active)
             return 0;
         if (name == "lights")
@@ -846,6 +859,7 @@ class Renderer : public package::Scenery {
     std::optional<materials::Environment> light;
     std::optional<materials::SkyPicture> background;
     gpu::Quality quality;
+    gpu::Upscale upscaleEdit;
     gpu::Effects effects;
     gpu::Lighting lighting;
     render::ViewInput input{.camera = {{0, 0, 5}, {0, 0, -1}, .8f, 1, .05f, 1000}, .width = 1, .height = 1, .sampling = render::Sampling::temporal};
@@ -881,6 +895,7 @@ class Renderer : public package::Scenery {
         render::shadows::Stats shadows;
         render::shade::Stats shade;
         gpu::TemporalState temporal;
+        gpu::UpscaleState upscale;
         gpu::ReflectionState reflections;
         gpu::LightPointState points;
         gpu::OutlineState outlines;
@@ -911,6 +926,8 @@ EMSCRIPTEN_BINDINGS(raysynapse) {
     function("readView", &readView);
     function("writeString", &writeString);
     function("defaultsOf", &defaultsOf);
+    function("optionalValue", &optionalValue);
+    function("optionalSet", &optionalSet);
     function("layoutTable", &layoutTable);
     function("layoutSize", &layoutSize);
 #define METHOD(name) .function(#name, &Renderer::name)
@@ -933,7 +950,7 @@ EMSCRIPTEN_BINDINGS(raysynapse) {
         .constructor<bool>()
         METHOD(root) METHOD(useBudget) METHOD(clearDraft)
         METHOD(prepare) METHOD(preparing) METHOD(compiling) METHOD(started) METHOD(cancel) METHOD(adopt) METHOD(select)
-        METHOD(setSunCascades) METHOD(resetHistory) METHOD(missing) METHOD(firesToReserve) METHOD(setSky) METHOD(setSkyFile) METHOD(clearSky) METHOD(drawsSky)
+        METHOD(setSunCascades) METHOD(resetHistory) METHOD(setUpscale) METHOD(missing) METHOD(firesToReserve) METHOD(setSky) METHOD(setSkyFile) METHOD(clearSky) METHOD(drawsSky)
         METHOD(addPicture) METHOD(paint)
         METHOD(placeSky) METHOD(followWeather) METHOD(settleGround) METHOD(inspectWeather) METHOD(keepSky) METHOD(blendSky)
         METHOD(load) METHOD(createMesh) METHOD(createShape) METHOD(unload) METHOD(reserve) METHOD(materialNames) METHOD(materialAt)

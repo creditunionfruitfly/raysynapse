@@ -971,7 +971,19 @@ test('cli-output.schema.json validates complete success shapes for every command
     hud: { hostOverlay: true, problemChannel: true, lines: ['Hello!', 'WASD move'] },
     game: { score: 3 },
   };
+  sampleState.rendering.upscale = { active: 'Off', reason: 'Using the requested technique', detail: '', mode: 'Off', technique: 'Automatic',
+    width: 0, height: 0, outputWidth: 0, outputHeight: 0, heldLastPicture: false };
   assert.deepEqual(validateSchema(sampleState, stateSchema), []);
+  for (const field of Object.keys(sampleState.rendering.upscale)) {
+    const invalid = structuredClone(sampleState);
+    delete invalid.rendering.upscale[field];
+    assert(validateSchema(invalid, stateSchema).length, 'require rendering.upscale.' + field);
+  }
+  for (const [field, value] of [['width', -1], ['height', 0.5], ['active', 1], ['heldLastPicture', 'false']]) {
+    const invalid = structuredClone(sampleState);
+    invalid.rendering.upscale[field] = value;
+    assert(validateSchema(invalid, stateSchema).length, 'reject invalid rendering.upscale.' + field);
+  }
   sampleState.rendering.temporal = 'single';
   sampleState.rendering.internalSize = { width: 0, height: 0 };
   assert.deepEqual(validateSchema(sampleState, stateSchema), [], 'loading HUD before the first scene draw');

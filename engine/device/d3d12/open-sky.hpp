@@ -1,4 +1,5 @@
 #pragma once
+#include "../upscaling/cloud-inputs.hpp"
 // Quality::openSky of the D3D12 Pipeline: the tables of the air, the light that the sky gives to surfaces and the
 // picture on the far plane. Mirrors webgpu/open-sky.hpp. The views of a frame share the textures. Each view is a list
 // of its own that ends before the next one begins, so none reads what another one writes. Everything here exists only
@@ -167,6 +168,17 @@ class OpenSkyPass {
     [[nodiscard]] bool arrives(unsigned slot) const { return work.clouds.arrives(slot); }
     [[nodiscard]] std::string fault() const { return waits() ? graph.fault() : std::string(); }
     [[nodiscard]] unsigned age() const { return work.track.age(); }
+    using CloudInputs = upscaling::CloudInputs<ID3D12Resource*, GpuAddress>;
+    [[nodiscard]] CloudInputs cloudInputs() const {
+        const auto& c = work.clouds;
+        CloudInputs in;
+        if (!c.on || !c.own || c.high == detail::CLOUD_NOTHING) return in;
+        in.active = true; in.sky = frames; in.high = &c.highConstants; in.used = glm::vec2(c.over.used);
+        const std::array<std::uint32_t, CloudInputs::count> ids{c.high, detail::HIGH_AIR, detail::HIGH_FIBRES,
+            detail::HIGH_CELLS, detail::HIGH_WIDE, detail::HIGH_OPTICS};
+        for (unsigned i = 0; i != ids.size(); ++i) in.images[i] = &graph.resource(ids[i]);
+        return in;
+    }
     void release(unsigned slot) {
         work.track.release(slot);
         work.clouds.release(slot);

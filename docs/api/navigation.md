@@ -157,8 +157,7 @@ Headers: `engine/navigation/navigation.hpp`, `engine/navigation/crowd.hpp`, `eng
 - `std::uint8_t body = 0` — Whose ground. See Who::body.
 
 ### `engine::navigation::Map`
-- `explicit Map(const Settings& settings = {})`
-- `Map(Map&&) noexcept`
+- `explicit Map(const Settings& settings = {})`; `Map(Map&&) noexcept`
 - `Map& operator=(Map&&) noexcept`
 - `Ground add(const Triangles& triangles, const Pose& pose = {}, float scale = 1, Platform on = {})`
 - `void remove(Ground ground)`
@@ -199,8 +198,7 @@ Headers: `engine/navigation/navigation.hpp`, `engine/navigation/crowd.hpp`, `eng
 - `Hit line(const Spot& from, glm::vec3 to, const Who& who = {}) const` — Straight on the ground.
 - `Hit wall(const Spot& at, float within, const Who& who = {}) const` — The nearest one.
 - `Spot slide(const Spot& from, glm::vec3 to, const Who& who = {}) const` — As far as walls allow.
-- `std::optional<Spot> random(const std::function<float()>& roll, const Who& who = {}) const` — `roll` gives numbers from 0 up to 1.
-- `std::optional<Spot> random(const std::function<float()>& roll, glm::vec3 from, float within, const Who& who = {}) const` — The same where it can get to from here, and no further away than so many metres.
+- `std::optional<Spot> random(const std::function<float()>& roll, const Who& who = {}) const` — `roll` gives numbers from 0 up to 1.; `std::optional<Spot> random(const std::function<float()>& roll, glm::vec3 from, float within, const Who& who = {}) const` — The same where it can get to from here, and no further away than so many metres.
 - `const Settings& settings() const`
 - `std::uint32_t id() const` — To make a handle again from a number that was saved: Door{number, map.id()}.
 - `Stats stats() const`
@@ -259,14 +257,12 @@ Headers: `engine/navigation/navigation.hpp`, `engine/navigation/crowd.hpp`, `eng
 - `float sideways = .75f` — How much they like to pass each other on the right.
 
 ### `engine::navigation::Crowd`
-- `explicit Crowd(Map& map, const CrowdSettings& settings = {})` — The map has to stay where it is, as long as the crowd is used.
-- `Crowd(Crowd&&) noexcept`
+- `explicit Crowd(Map& map, const CrowdSettings& settings = {})` — The map has to stay where it is, as long as the crowd is used.; `Crowd(Crowd&&) noexcept`
 - `Crowd& operator=(Crowd&&) noexcept`
 - `Member add(const AgentSettings& settings)`
 - `void remove(Member member)`
 - `void change(Member member, const AgentSettings& settings)` — Everything but the place.
-- `void go(Member member, glm::vec3 goal, const Go& how = {})` — As often as you like, also in every step.
-- `void go(std::span<const Member> members, glm::vec3 goal, const Go& how = {})` — Together: each to its own place around the goal, at the pace of the slowest.
+- `void go(Member member, glm::vec3 goal, const Go& how = {})` — As often as you like, also in every step.; `void go(std::span<const Member> members, glm::vec3 goal, const Go& how = {})` — Together: each to its own place around the goal, at the pace of the slowest.
 - `void follow(Member member, Member whom, float distance = 1.5f)`
 - `void stop(Member member)` — On a link it goes on to the other end.
 - `void place(Member member, glm::vec3 at)` — Without walking.
@@ -310,8 +306,7 @@ Headers: `engine/navigation/navigation.hpp`, `engine/navigation/crowd.hpp`, `eng
 - `std::size_t bytes = 0`
 
 ### `engine::navigation::Volume`
-- `explicit Volume(Map& map, const VolumeSettings& settings)` — The map can move, but has to live as long.
-- `Volume(Volume&&) noexcept`
+- `explicit Volume(Map& map, const VolumeSettings& settings)` — The map can move, but has to live as long.; `Volume(Volume&&) noexcept`
 - `Volume& operator=(Volume&&) noexcept`
 - `Route path(glm::vec3 from, glm::vec3 to, float within = 2) const`
 - `Ticket find(glm::vec3 from, glm::vec3 to, float within = 2)` — The same for later: it waits its turn in Map::update().
@@ -359,14 +354,12 @@ Headers: `engine/navigation/navigation.hpp`, `engine/navigation/crowd.hpp`, `eng
 - `float sideways = .5f` — How much they like to pass each other on the right.
 
 ### `engine::navigation::Flock`
-- `explicit Flock(Volume& volume, const FlockSettings& settings = {})` — The volume has to live as long as the flock is used.
-- `Flock(Flock&&) noexcept`
+- `explicit Flock(Volume& volume, const FlockSettings& settings = {})` — The volume has to live as long as the flock is used.; `Flock(Flock&&) noexcept`
 - `Flock& operator=(Flock&&) noexcept`
 - `Member add(const FlyerSettings& settings)`
 - `void remove(Member member)`
 - `void change(Member member, const FlyerSettings& settings)` — Everything but the place.
-- `void go(Member member, glm::vec3 goal, const Go& how = {})` — As often as you like, also in every step.
-- `void go(std::span<const Member> members, glm::vec3 goal, const Go& how = {})` — Together: each to its own place around the goal, at the pace of the slowest.
+- `void go(Member member, glm::vec3 goal, const Go& how = {})` — As often as you like, also in every step.; `void go(std::span<const Member> members, glm::vec3 goal, const Go& how = {})` — Together: each to its own place around the goal, at the pace of the slowest.
 - `void follow(Member member, Member whom, float distance = 1.5f)`
 - `void stop(Member member)`
 - `void place(Member member, glm::vec3 at)` — Without flying.

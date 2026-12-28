@@ -112,14 +112,12 @@ Headers: `engine/render/profile.hpp`, `engine/render/profile-panel.hpp`, `engine
 - `static constexpr std::size_t maxNames = 1024`
 - `static constexpr std::size_t maxHitches = 32`
 - `static constexpr std::size_t maxCounts = 32`
-- `Profiler()`
-- `explicit Profiler(const Settings& chosen)`
+- `Profiler()`; `explicit Profiler(const Settings& chosen)`
 - `void start()` — Starts again from nothing. Throws while another profiler records.
 - `void stop() noexcept` — What was recorded stays readable.
 - `bool running() const noexcept`
 - `const Settings& settings() const noexcept`
-- `void frame()` — At the start of each frame, outside every zone.
-- `void frame(std::chrono::steady_clock::time_point began)` — The same for a loop that knows when its frame began.
+- `void frame()` — At the start of each frame, outside every zone.; `void frame(std::chrono::steady_clock::time_point began)` — The same for a loop that knows when its frame began.
 - `void skip() noexcept` — This frame does not count: the game was paused, hidden or waited for a debugger.
 - `void count(ProfileName name, double value)` — A number of this frame, such as bodies awake.
 - `ProfileName name(std::string_view text)` — Keeps a text that is made at run time, so that a zone can have it.
@@ -175,8 +173,7 @@ Headers: `engine/render/profile.hpp`, `engine/render/profile-panel.hpp`, `engine
 - `using Words = std::span<const std::string>`
   - **`struct Entry`**
   - `std::string help`
-  - `std::function<std::string()> read` — Of a setting. Commands have none.
-  - `std::function<std::string(Words)> run` — Changes the setting or does the work. Answers in words.
+  - `std::function<std::string()> read` — Of a setting. Commands have none.; `std::function<std::string(Words)> run` — Changes the setting or does the work. Answers in words.
   - `std::function<std::vector<std::string>()> choices` — For suggestions. May be empty.
   - `std::string kind` — "number", "switch", "text", "choice" or "command".
   - `std::string first`
@@ -185,11 +182,7 @@ Headers: `engine/render/profile.hpp`, `engine/render/profile-panel.hpp`, `engine
 - `void start()` — Lets tools outside the game reach it, such as window.game.console in the starter's page.
 - `void stop()`
 - `static Console* active()`
-- `void add(std::string name, bool& value, std::string help = {}, std::function<void()> changed = {})` — A setting is a variable of yours.
-- `void add(std::string name, float& value, std::string help = {}, ConsoleRange range = {}, std::function<void()> changed = {})`
-- `void add(std::string name, int& value, std::string help = {}, ConsoleRange range = {}, std::function<void()> changed = {})`
-- `void add(std::string name, std::string& value, std::string help = {}, std::function<void()> changed = {})`
-- `template <class T> void add(std::string name, T& value, std::vector<std::pair<std::string, T>> names, std::string help = {}, std::function<void()> changed = {})` — One of several, by name.
+- `void add(std::string name, bool& value, std::string help = {}, std::function<void()> changed = {})` — A setting is a variable of yours.; `void add(std::string name, float& value, std::string help = {}, ConsoleRange range = {}, std::function<void()> changed = {})`; `void add(std::string name, int& value, std::string help = {}, ConsoleRange range = {}, std::function<void()> changed = {})`; `void add(std::string name, std::string& value, std::string help = {}, std::function<void()> changed = {})`; `template <class T> void add(std::string name, T& value, std::vector<std::pair<std::string, T>> names, std::string help = {}, std::function<void()> changed = {})` — One of several, by name.
 - `void command(std::string name, std::string help, std::function<std::string(Words)> work, std::function<std::vector<std::string>()> choices = {})` — Does something and answers in words.
 - `void remove(std::string_view name)` — Before what it names goes away.
 - `std::string run(std::string_view line, bool* good = nullptr)` — Runs a line.
@@ -258,8 +251,7 @@ Headers: `engine/render/profile.hpp`, `engine/render/profile-panel.hpp`, `engine
 - `void pause(bool on = true) noexcept`
 - `bool paused() const noexcept`
 - `void step(unsigned frames = 1) noexcept` — Pauses, and goes on by this many frames, one with each advance().
-- `void speed(float value)` — 1 is as on a clock, 0.2 is slow motion.
-- `float speed() const noexcept`
+- `void speed(float value)` — 1 is as on a clock, 0.2 is slow motion.; `float speed() const noexcept`
 - `double seconds() const noexcept` — All game seconds so far.
 
 ### `engine::render::DebugHistory` — Keeps the shapes, values and notes of the last frames, to look at them again while the game stands still. The game itself does not go back: see docs/look-back.md.
@@ -326,8 +318,7 @@ Headers: `engine/render/profile.hpp`, `engine/render/profile-panel.hpp`, `engine
   - `bool shown = true`
 - `void frame(float seconds)` — Once at the start of each frame, with its length.
   - **`class Step`** — Around each fixed step. What the last step drew goes, and what is drawn while the result lives stays until the next step.
-  - `explicit Step(DebugDraw& to)`
-  - `Step(Step&& other) noexcept`
+  - `explicit Step(DebugDraw& to)`; `Step(Step&& other) noexcept`
 - `Step step()`
 - `void freeze(bool value)` — Keeps the shapes as they are and takes no new ones, to fly around them.
 - `bool frozen() const noexcept`

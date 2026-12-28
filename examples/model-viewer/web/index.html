@@ -437,6 +437,19 @@
             <button type="button" role="radio" aria-checked="false" data-quality="3" data-preset="cinematic">Cinematic</button>
           </div>
           <p class="quality-spec" id="quality-spec">Loading quality settings…</p>
+          <div class="control-row">
+            <div class="control-label-row"><label for="upscale-mode">Upscaling mode</label></div>
+            <select id="upscale-mode" class="panel-select" aria-describedby="upscale-status">
+              <option value="0">Off</option><option value="1">Native anti-aliasing</option><option value="2">Quality</option>
+              <option value="3">Balanced</option><option value="4">Performance</option><option value="5">Ultra Performance</option>
+            </select>
+          </div>
+          <div class="control-row">
+            <div class="control-label-row"><label for="upscale-technique">Upscaling technique</label></div>
+            <select id="upscale-technique" class="panel-select" aria-describedby="upscale-status">
+              <option value="0">Automatic</option></select>
+          </div>
+          <p class="quality-spec" id="upscale-status" role="status">Choose Cinematic to use upscaling</p>
           <p class="quality-offline" id="quality-reference-note">Reference is unavailable. It requires offline sampling.</p>
         </section>
 

@@ -147,6 +147,41 @@ function menu() {
   });
   document.getElementById('quality').hidden = false;
   report();
+  const upscale = document.getElementById('upscale');
+  if (upscale && runtime._upscaleMenu()) {
+    upscale.hidden = false;
+    for (const id of ['upscale-mode', 'upscale-technique']) document.getElementById(id).addEventListener('change', () => {
+      const mode = document.getElementById('upscale-mode'), technique = document.getElementById('upscale-technique');
+      if (!runtime._chooseUpscale(Number(mode.value), Number(technique.value))) {
+        console.error(failure());
+        say('Could not change upscaling. Choose another mode or reload the player.');
+      }
+      mode.value = String(runtime._upscaleChoice(0));
+      technique.value = String(runtime._upscaleChoice(1));
+      reportUpscale(performance.now(), true);
+      canvas.focus({ preventScroll: true });
+    });
+    reportUpscale(performance.now(), true);
+  }
+}
+
+let nextUpscaleReport = 0;
+function reportUpscale(now = performance.now(), force = false) {
+  if (!runtime._upscaleMenu() || (!force && now < nextUpscaleReport)) return;
+  nextUpscaleReport = now + 250;
+  const choices = document.getElementById('upscale-technique');
+  const mask = runtime._upscaleTechniques();
+  if (choices.dataset.mask !== String(mask)) {
+    choices.replaceChildren();
+    const labels = ['Automatic', 'NVIDIA DLSS', 'AMD runtime', 'Built-in FSR', 'Temporal reconstruction'];
+    labels.forEach((label, value) => { if (mask & (1 << value)) choices.add(new Option(label, value)); });
+    choices.dataset.mask = String(mask);
+  }
+  const requested = runtime._upscaleChoice(1);
+  choices.value = String(mask & (1 << requested) ? requested : 0);
+  const text = runtime.UTF8ToString(runtime._upscaleStatus());
+  const line = document.getElementById('upscale-status');
+  if (line && line.textContent !== text) line.textContent = text;
 }
 
 // The game finds the stick and the button of index.html by their data-input and follows the fingers itself.
@@ -195,6 +230,7 @@ function frame(now) {
   const ok = runtime._stepGame(seconds, canvas.width, canvas.height);
   if (captureState) runtime._observeGameState(0);
   if (!ok) return fail(failure());
+  reportUpscale(now);
   if (captureState) {
     const snap = JSON.parse(runtime.UTF8ToString(runtime._stateGame()));
     for (const waiter of snapshotWaiters.splice(0)) waiter.resolve(snap);

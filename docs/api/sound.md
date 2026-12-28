@@ -226,57 +226,43 @@ Note: The mixing core and its commands are in `engine/sound/core.hpp`.
 - `std::uint32_t times = 1`
 
 ### `engine::sound::Mixer`
-- `explicit Mixer(const std::filesystem::path& folder, Config config = {})` — Lists the files in the folder.
-- `explicit Mixer(Config config = {})` — Without a folder. Supply every sound with load(name, bytes).
-- `Sound load(std::string_view file)` — Read a file ahead of time, so that its first play is not late. "steps/stone" finds steps/stone.wav.
-- `Sound load(std::string_view name, std::vector<std::byte> file)` — From memory.
+- `explicit Mixer(const std::filesystem::path& folder, Config config = {})` — Lists the files in the folder.; `explicit Mixer(Config config = {})` — Without a folder. Supply every sound with load(name, bytes).
+- `Sound load(std::string_view file)` — Read a file ahead of time, so that its first play is not late. "steps/stone" finds steps/stone.wav.; `Sound load(std::string_view name, std::vector<std::byte> file)` — From memory.
 - `bool unload(Sound sound)` — Its copies stop.
 - `std::uint32_t reload()` — Read files of the folder again that were saved since, and find new ones.
 - `Info info(Sound sound) const`
 - `bool ready() const` — Nothing is loading any more.
-- `Voice play(std::string_view file, const Play& play = {})`
-- `Voice play(Sound sound, const Play& play = {})`
+- `Voice play(std::string_view file, const Play& play = {})`; `Voice play(Sound sound, const Play& play = {})`
 - `bool vary(std::string_view name, const Vary& how = {})` — Sounds that are never quite the same. step1.wav, step2.wav and step3.wav need no more than play("step"). vary("step") changes pitch and volume a little too, and vary("hit", {.files = {"clang", "thud"}}) makes a new name.
-- `Voice drive(const Driven& sound, float value, const Play& play = {})` — Start a sound that follows a value, then tell it the value every frame.
-- `bool drive(Voice voice, float value, float seconds = .05f)`
-- `bool stop(Voice voice, float fade = .02f)`
-- `void stop(Group group, float fade = .02f)`
+- `Voice drive(const Driven& sound, float value, const Play& play = {})` — Start a sound that follows a value, then tell it the value every frame.; `bool drive(Voice voice, float value, float seconds = .05f)`
+- `bool stop(Voice voice, float fade = .02f)`; `void stop(Group group, float fade = .02f)`
 - `bool pause(Voice voice)`
 - `bool resume(Voice voice)`
 - `void pause(Group group)` — With everything below it.
 - `void resume(Group group)`
-- `bool volume(Voice voice, float volume, float seconds = .02f)`
-- `void volume(Group group, float volume, float seconds = .02f)`
+- `bool volume(Voice voice, float volume, float seconds = .02f)`; `void volume(Group group, float volume, float seconds = .02f)`
 - `bool pitch(Voice voice, float pitch, float seconds = .02f)`
-- `bool treble(Voice voice, float hertz, float seconds = .05f)` — Cut tones above so many hertz: 800 is behind a wall, 24000 is nothing.
-- `void treble(Group group, float hertz, float seconds = .05f)`
-- `void music(std::string_view file, const Change& how = {})` — Play this music, and fade over from what plays now.
-- `void music(const Music& piece, const Change& how = {})`
+- `bool treble(Voice voice, float hertz, float seconds = .05f)` — Cut tones above so many hertz: 800 is behind a wall, 24000 is nothing.; `void treble(Group group, float hertz, float seconds = .05f)`
+- `void music(std::string_view file, const Change& how = {})` — Play this music, and fade over from what plays now.; `void music(const Music& piece, const Change& how = {})`
 - `void stopMusic(const Change& how = {.when = When::now, .fade = 2})`
 - `bool layer(std::size_t index, float volume, float seconds = .5f)` — Turn a layer of the music up or down, for example with the danger the player is in.
 - `float beat() const` — State::beat, for lights and steps that follow the music. 0 without a tempo.
-- `bool move(Voice voice, const glm::vec3& at)` — Give a voice a place, or a new one. Call it every frame for something that moves.
-- `bool move(Voice voice, const glm::vec3& at, const glm::vec3& facing)`
+- `bool move(Voice voice, const glm::vec3& at)` — Give a voice a place, or a new one. Call it every frame for something that moves.; `bool move(Voice voice, const glm::vec3& at, const glm::vec3& facing)`
 - `bool playing(Voice voice) const` — Also while it is paused, delayed or loading.
 - `float volume(Group group) const`
 - `std::array<float, 15> mouth(Voice voice)` — The mouth of whoever says this, as it is heard now: how much of each of 15 shapes, from 0 to 1, in the order of animation::MOUTH_SHAPES. Give it to a face every frame: face->mouth(sounds.mouth(voice)).
 - `Group group(std::string_view name, Group parent = groups::effects)` — A group of your own, for example group("engines").
 - `bool duck(Group group, Group under, const Duck& how = {})` — Turn `group` down while `under` is heard: duck(groups::music, groups::speech).
 - `bool hold(Group group, float level)` — Keep the peaks of a group below a level, however much plays in it: hold(guns, decibels(-6)).
-- `bool save(std::string_view mix, std::span<const Part> parts)` — Save a mix, then blend it in and out: save("under water", {{groups::effects, .6f, 700}}) and blend("under water").
-- `bool save(std::string_view mix, std::initializer_list<Part> parts)`
+- `bool save(std::string_view mix, std::span<const Part> parts)` — Save a mix, then blend it in and out: save("under water", {{groups::effects, .6f, 700}}) and blend("under water").; `bool save(std::string_view mix, std::initializer_list<Part> parts)`
 - `bool blend(std::string_view mix, float amount = 1, float seconds = .5f)` — 0 takes it out again.
 - `void level(Group group, float lufs)` — Play every file of a group as if it was recorded at this loudness, in LUFS.
 - `void measure()` — Start State::loudness again.
-- `void limit(std::string_view file, const Limit& limit)` — Limit the copies of one sound, limit("step", {.copies = 4}), or of a whole group.
-- `void limit(Sound sound, const Limit& limit)`
-- `void limit(Group group, const Limit& limit)`
+- `void limit(std::string_view file, const Limit& limit)` — Limit the copies of one sound, limit("step", {.copies = 4}), or of a whole group.; `void limit(Sound sound, const Limit& limit)`; `void limit(Group group, const Limit& limit)`
 - `void priority(Group group, Priority priority)` — Of what starts in it from now on.
-- `void listen(const Listener& listener)` — Where the player hears from. Call it every frame, before update().
-- `void listen(const render::Perspective& camera, std::uint64_t shot = 0, std::optional<glm::vec3> body = {})`
+- `void listen(const Listener& listener)` — Where the player hears from. Call it every frame, before update().; `void listen(const render::Perspective& camera, std::uint64_t shot = 0, std::optional<glm::vec3> body = {})`
 - `void headphones(Headphones choice)` — For the settings of the game.
-- `void rooms(std::span<const Zone> zones, const Room& outside = {.volume = 0})` — The echo where the listener is.
-- `void rooms(std::initializer_list<Zone> zones, const Room& outside = {.volume = 0})`
+- `void rooms(std::span<const Zone> zones, const Room& outside = {.volume = 0})` — The echo where the listener is.; `void rooms(std::initializer_list<Zone> zones, const Room& outside = {.volume = 0})`
 - `void walls(Walls query, const Muffle& how = {})` — Muffle what is behind walls.
 - `void restart()` — Open the speakers again.
 - `void update(float seconds)` — Once a frame, with the seconds since the last.

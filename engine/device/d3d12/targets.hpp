@@ -20,6 +20,7 @@ inline constexpr UINT64 targetMemoryLimit = UINT64(768) << 20;
 struct TemporalPair {
     std::array<Resource, 2> data;
     UINT64 bytes = 0;
+    UINT64 allocationBytes = 0; // Committed size, cached when the pair is made.
     bool enhanced = false;
 };
 
@@ -33,6 +34,7 @@ struct TargetView {
     };
     RenderTarget shape;
     UINT64 imageBytes = 0;
+    UINT64 stockColorBytes = 0; // The resident HISTORY0/1 subset of imageBytes.
     TemporalPair temporal;
     std::array<Resource, IMAGES> images;
     Resource reflection, depthRange;
@@ -142,6 +144,8 @@ inline TargetView createTarget(Context& context, const RenderTarget& shape, UINT
     z = context.create(depthDesc, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_HEAP_TYPE_DEFAULT, L"Pipeline target depth",
                        &farthest);
     depthStencilView(gpu, *z.Get(), result.dsv.cpu(0));
+    const auto history = targetDesc(shape, TargetView::HISTORY0, samples);
+    result.stockColorBytes = 2 * gpu.GetResourceAllocationInfo(0, 1, &history).SizeInBytes;
     return result;
 }
 

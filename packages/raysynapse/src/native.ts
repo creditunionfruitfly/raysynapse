@@ -20,6 +20,7 @@ export interface NativeRenderer {
   select(cascades: number, distance: number, reach: number, page: number, scale: number, history: number, reflections: boolean): void;
   setSunCascades(cascades: number, distance: number): void;
   resetHistory(): void;
+  setUpscale(): void;
   missing(reflections: boolean): string;
   firesToReserve(): number;
   placeSky(latitude: number, longitude: number, x: number, y: number, z: number, year: number, month: number, day: number, hour: number): void;
@@ -215,6 +216,8 @@ interface Functions {
   readView(address: number): string;
   writeString(address: number, value: string): void;
   defaultsOf(index: number): number;
+  optionalValue(index: number, at: number): number;
+  optionalSet(index: number, at: number, present: boolean): number;
   layoutTable(): number;
   layoutSize(): number;
   profileStart(target: number, hitch: number, hold: boolean, frames: number, spans: number): void;
@@ -231,6 +234,7 @@ interface Functions {
 interface Module extends Functions, Runtime {
   Renderer: new (gpuAnimation: boolean) => NativeRenderer & { delete(): void };
   specialHTMLTargets: Record<string, unknown>;
+  raysynapseUpscaleGroups?: Map<string, { state: number; error: string }>;
 }
 
 const module = (base?: string | URL): Promise<WebAssembly.Module> => compile(locate('raysynapse.wasm', () => new URL('./raysynapse.wasm', import.meta.url), base));
@@ -249,6 +253,10 @@ export class Native implements Source {
   readonly memory: Memory;
   readonly layout: Layout;
   readonly names = new SurfaceNames();
+  readonly optional = {
+    value: (index: number, at: number): number => this.call('optionalValue', index, at),
+    set: (index: number, at: number, present: boolean): number => this.call('optionalSet', index, at, present),
+  };
   readonly #module: Module;
   readonly #base: string | URL | undefined;
   readonly #written = new Set<Group>();
@@ -275,17 +283,42 @@ export class Native implements Source {
   /** Give the module the programs of these groups. Each is written once. */
   async shaders(groups: readonly Group[]): Promise<void> {
     const missing = groups.filter((group) => !this.#written.has(group));
-    const [base, ...rest] = await Promise.all([fetchGroup('base', this.#base), ...missing.map((group) => fetchGroup(group, this.#base))]);
+    const optional = (group: Group): boolean => group === 'upscaling' || group.startsWith('upscale-');
+    let failed = this.#module.raysynapseUpscaleGroups?.get('/shaders/upscaling')?.state === -1;
+    const refused = (error: unknown, group: Group): null => {
+      failed = true;
+      (this.#module.raysynapseUpscaleGroups ??= new Map()).set('/shaders/upscaling', { state: -1, error: error instanceof Error ? error.message : String(error) });
+      this.#written.add(group);
+      return null;
+    };
+    const base = await fetchGroup('base', this.#base);
+    const rest = await Promise.all(missing.map(async (group) => {
+      try {
+        const pack = await fetchGroup(group, this.#base);
+        if (pack.parent && (!group.startsWith('upscale-') || pack.parent !== group.slice('upscale-'.length) || !(pack.parent in addresses)))
+          fail('internal', `Shader group ${group} has an invalid shared camera group`);
+        const parent = pack.parent ? await fetchGroup(pack.parent, this.#base) : undefined;
+        return { pack, parent };
+      } catch (error) { if (optional(group)) return refused(error, group); throw error; }
+    }));
     missing.forEach((group, i) => {
-      if (this.#written.has(group) || !this.#renderer) return;
-      const air = group.startsWith('air-');
-      for (const [name, text] of unpack(rest[i]!, base)) {
-        if (air) this.#air.add(name);
-        else if (this.#air.has(name)) continue;
-        this.call('writeShader', name, text);
-      }
+      const loaded = rest[i];
+      if (this.#written.has(group) || !this.#renderer || !loaded) return;
+      const air = group.startsWith('air-') || group.startsWith('upscale-air-');
+      try {
+        for (const [file, text] of unpack(loaded.pack, base, loaded.parent)) {
+          const name = optional(group) ? `upscaling/${file}` : file;
+          if (air) this.#air.add(name);
+          else if (this.#air.has(name)) continue;
+          this.call('writeShader', name, text);
+        }
+      } catch (error) { if (optional(group)) { refused(error, group); return; } throw error; }
       this.#written.add(group);
     });
+    // Publish readiness only after the core and every selected biased camera were installed.
+    // A failed optional group never prevents ordinary programs from drawing the fallback.
+    if (!failed && this.#module.raysynapseUpscaleGroups?.get('/shaders/upscaling')?.state !== -1 && missing.some(optional))
+      (this.#module.raysynapseUpscaleGroups ??= new Map()).set('/shaders/upscaling', { state: 1, error: '' });
   }
 
   /** Give the module the surface shaders of the game. Once, before the first pipeline. */
@@ -307,7 +340,8 @@ export class Native implements Source {
       await make();
     } catch (error) {
       if (!(error instanceof RaySynapseError) || !error.message.startsWith('Missing shader') || spare.every((group) => this.#written.has(group))) throw error;
-      await this.shaders(spare);
+      const extra = this.#written.has('upscaling') ? [...spare, ...spare.map((group) => `upscale-${group}` as Group).filter((group) => group in addresses)] : spare;
+      await this.shaders(extra);
       await make();
     }
   }

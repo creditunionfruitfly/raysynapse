@@ -2,6 +2,62 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Prepare upscaling before a player enables it
+
+27 December 2026 · [Guide](upscaling.md) · [Preparation and live-switch limits](engineering/upscaling.md#preparation-and-live-switches)
+
+**Problem.** Turning FSR on in the browser stopped the starter for 3,316 ms at Medium and 2,155 ms at Low on an Apple M5 when the driver had not seen the programs before. With known programs it left out four to seven pictures. A switch from one FSR mode to another failed with `FSR inputs are not ready` in the first version of the repair, because the new histories were taken over before the images around them.
+
+**Change.** A present upscaling option builds its programs in the background, also while it is Off, and only after the first picture. The current technique keeps drawing until the next one is complete, and a new size changes in one frame.
+
+**Result.** The longest time without a new picture is 18 ms at Low and Medium and 33 ms at High. Six switches, a cold start and the comparison with a build without upscaling pass their fixed limits; [the table](engineering/upscaling.md#preparation-and-live-switches) has every number.
+
+**Open.** The renderer grew by 2,993 gzip bytes against an own limit of 1,500. Windows switches have not been timed.
+
+## Reduce the browser upscaling download
+
+27 December 2026 · [Upscaling](upscaling.md) · [Download measurements](engineering/upscaling.md#shader-download-size)
+
+**Outcome.** The npm loader fetches the common FSR programs plus the biased versions of only the camera groups already needed by the game. Each biased group stores one changed declaration and reuses the rest from its base and ordinary parent group. The 22-program common group is 12,793 gzip bytes; every optional group together is 30,393, not a per-game download. Previously the combined group was 574,107 gzip bytes, plus 287,268 for the grid.
+
+| Built npm shader selection | Without upscaling | With upscaling | Added bytes |
+|---|---:|---:|---:|
+| Shared C++-style starter Medium settings | 103,990 | 119,246 | 15,256 |
+| TypeScript starter look, Medium | 171,683 | 189,681 | 17,998 |
+| TypeScript starter look, High | 181,202 | 199,200 | 17,998 |
+
+Each fetched JSON file was gzipped separately at level 9 before summing. The same renderer Wasm is fetched on both sides. These npm selections meet the 150,000-byte added-download target; they do not measure a C++ package or pass the separate 45,000-byte feature-code allowance.
+
+**C++ package.** Actual OFF and ON builds of the same cached starter, changing only `GAME_UPSCALING`, produced 3,115,285 and 3,656,869 individually gzipped runtime bytes. The 541,584-byte increase is 26,787 in compiled player files plus a 514,797-byte optional shader group. That package missed the 150,000-byte target. It stores each shared part once since then, and the group is [135,666 bytes](engineering/upscaling.md#c-browser-package) with all cameras that were added later, which meets the target for the shaders.
+
+**Remaining checks.** Measure the growth of the compiled C++ player. Size checks do not establish rendering quality or graphics-card speed.
+
+## Compare browser upscaling with the reference
+
+27 December 2026 · [Upscaling](upscaling.md) · [Comparison record](engineering/upscaling.md#browser-comparison)
+
+**Outcome.** The browser port on an Apple M5 and AMD’s signed 3.1.6 program drew the same 15 recorded sequences, 457 frames. AMD’s program ran on the software adapter of Windows Server 2022. In the six sequences also drawn with AMD’s original shaders, the signed program differed by at most 0.04 colour steps RMS in the worst frame. Against the ideal picture, our error was 0.999–1.002 of AMD’s in the scenes with lines, masks, camera cuts and disocclusion.
+
+**What differed.** The pictures differed by up to 1.63 colour steps RMS in the thin still line. Two causes were found and checked by switching each off: fast driver arithmetic puts the locks for rows exactly on an output row one pixel lower at camera offsets with thirds, and the GPU uses different weights to mix neighbouring pixels from Direct3D’s 8-bit weights. With exact arithmetic and 8-bit weights, the diagnostic thin-line difference fell from 1.03 to 0.017 colour steps RMS and the masks from 0.36 to 0.017, with every pixel in those comparisons within two steps.
+
+**Windows.** Direct3D 12 drew the same sequences on the software adapter. 13 of 15 match AMD's program within 0.023 colour steps RMS. `hairline-pan-ultra-performance` differs by 0.407 there, and `disocclusion-quality` by 0.211 as in the browser.
+
+**In motion.** The owner watched twelve seconds of a moving scene at normal speed, without upscaling above and with FSR Quality below, and saw no difference.
+
+**Still open.** The cause of those two differences. Speed on a PC graphics card is unmeasured.
+
+**Size allowance.** The original 25,000 additional gzip-byte renderer limit was the author’s own number, not a shipped product’s. Repairs to changing targets alone needed 29,459 bytes. The allowance is now 45,000 additional gzip bytes for upscaling with its effects. The first complete comparison adds 56,749 and misses it: the earlier number came from a build that did not link FSR itself. [The record](engineering/upscaling.md#renderer-size-allowance) has both builds.
+
+## Expose upscaling to a game
+
+27 December 2026 · [Guide](upscaling.md) · [Integration record](engineering/upscaling.md)
+
+**Outcome.** C++ and TypeScript games can prepare upscaling without changing their initial picture, choose a mode and technique, and read what actually drew. TypeScript options and state come from the C++ headers. Extra browser shaders load only when the option is present. The starter and viewer use separate mode and technique controls; unavailable techniques are hidden, and the viewer requires Cinematic quality. A tool that draws on demand continues through a pending change, with a limit of 600 frames before reporting that it did not finish.
+
+**Try it.** Turn on `GAME_UPSCALING`, rebuild the starter with `--clean`, then switch Quality, Temporal reconstruction and Off while walking. Read the active technique and sizes beside the controls. Browser packages keep the optional shader group and its notice; an incomplete group leaves the previous package intact.
+
+**Limits.** Both players draw with FSR, except for [a few combinations](upscaling.md#limits). Speed on a PC graphics card, pauses of a switch on Windows and memory at 4K are not measured; [the record](engineering/upscaling.md#measurements-still-needed) lists them. The entries above report download sizes and recorded reference images; they do not establish a speedup or change renderer defaults.
+
 ## A crowd without holes
 
 27 December 2026 · [Virtual geometry](virtual-geometry.md) · Direct3D 12 and Chromium WebGPU on an RTX 4090 · Rendering
@@ -22,30 +78,39 @@
 |---|---|---:|---:|---:|---:|---:|---:|
 | 0.02 | 640 × 360, 48 | 24 | 0 | 24 | | 24 | |
 | 0.02 | 1920 × 1080, 192 | 73 | 0 | 75 | | 75 | |
-| 0.02 | 1920 × 1080, 768 | 143 | 0 | 149 | to come | 145 | to come |
+| 0.02 | 1920 × 1080, 768 | 143 | 0 | 149 | 0 | 145 | 0 |
 | 0.1 | 1920 × 1080, 192 | 73 | 0 | 75 | | 75 | |
-| 0.25 and 1 | All | 0 | 0 | 0 | to come | 0 | to come |
+| 0.25 and 1 | All | 0 | 0 | 0 | 0 | 0 | 0 |
 
-They were missing in frames 1 to 3 or 4. In frames 5 to 12 up to 94 of 192 models, or 363 of 768, had turned into shards. An empty field was not counted again: a cut and added models ran once more only for 768 models in the large window, where most were missing. In a browser no model is missing after a wall goes, at any of the four details, with 48, 192 or 768 models and in both windows. After a cut and when they are added: to come. `full` was false in all of these frames.
+They were missing in frames 1 to 3 or 4. In frames 5 to 12 up to 94 of 192 models, or 363 of 768, had turned into shards. An empty field was not counted again: a cut and added models ran once more only for 768 models in the large window, where most were missing. In a browser no model is missing after a wall goes, at any of the four details, with 48, 192 or 768 models and in both windows. After a cut and when they are added none is missing either, with 768 models in the large window. `full` was false in all of these frames.
 
-**Covered pixels alone mislead.** Models of 17 pixels, 768 of them in 640 × 360 at detail 0.1, on Direct3D 12. Here more of them cover less than 90% of their pixels now than before. In the first frame the picture before took three times the error and drew shards across the neighbours, and a shard on top of a model counts as covered. So the pixels that are lit where nothing should be belong beside it:
+**Covered pixels alone mislead.** Models of 17 pixels, 768 of them in 640 × 360 at detail 0.1, on Direct3D 12. Here more of them cover less than 90% of their pixels in frames 2 to 8 now than before. In the first frame the picture before took three times the error and drew shards across the neighbours, and a shard on top of a model counts as covered. So the pixels that are lit where nothing should be belong beside it:
 
 | Frame | 1 | 2 | 3 | 4 | 6 | 8 | 12 |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Models below 90%, before | 454 | 176 | 105 | 42 | 58 | 2 | 0 |
-| Models below 90%, now | 400 | 395 | 386 | 358 | 339 | 30 | 2 |
+| Models below 90%, now | 383 | 325 | 278 | 275 | 261 | 11 | 0 |
 | Lit where nothing should be, before | 54% | 24% | 20% | 19% | 14% | 12% | 6% |
-| Lit where nothing should be, now | 22% | 18% | 17% | 16% | 12% | 10% | 6% |
+| Lit where nothing should be, now | 16% | 14% | 13% | 13% | 12% | 10% | 6% |
 | Mean distance to every triangle in codes, before | 22.6 | 11.1 | 9.5 | 9.0 | 7.8 | 6.2 | 3.8 |
-| Mean distance to every triangle in codes, now | 15.2 | 10.9 | 9.7 | 9.2 | 8.0 | 5.4 | 3.6 |
+| Mean distance to every triangle in codes, now | 10.2 | 8.8 | 8.1 | 8.1 | 7.4 | 5.1 | 3.4 |
 
-In frames 2, 3 and 5 both draw about 450,000 triangles with the same error. The smoothing over time keeps what the first frame drew.
+Both report the same 450,000 triangles and the same error in frames 5, 6 and 8. The smoothing over time keeps what the first frame drew. In frame 12 it is 0.77 million triangles now and was 2.23 million, and the picture is still closer to every triangle. At detail 0.02 it is alike: in frames 5 and 6 299 and 279 models are below 90% and were 168 and 144, and the mean distance is smaller in every frame. At 0.25 frame 4 has 383 of them in place of 373 and every other frame fewer. At the default no frame has more.
 
 **Tried and dropped.** The first version passed the counts above and failed the older pictures. When a wall in front of 96 models went away (`reveal`, `stir` and `joined-2` of `kit-check --clusters`), 1.42% of the blocks were up to 16.6 codes away from every triangle. The limits are 1% and 16. The first round had drawn nothing behind the wall, but the last try of the second one counted on a quarter of the lists only and took 181 times the error. Now it takes the error for three quarters where the first round left them, 45 there. That version also went over all joints of a body to find its error, which took the processor up to 3 ms in a frame with 4,000 of them. Now a body may need all it has.
 
-**Lists.** They grow with what a frame asked for, so in some rows they have another length than before. In frame 12 they took 107 MB in place of 54 at detail 0.1 and 0.02 with 768 models in the small window, and 154 in place of 184 MB at the default in the large one.
+**Lists.** They grow with what a frame asked for, so in some rows they have another length than before. The largest steps in frame 12: 107 MB in place of 55 in the small window with 768 models at detail 0.1 and 0.02, and 244 in place of 214 MB in the large one with 768 models at 0.02 and with 192 at 0.1.
 
-**Time on the graphics card.** to come
+**Time on the graphics card.** Whole frame in ms at 1920 × 1080, each scene from three places (street, roofs and close), alternating runs before and after the repair. Every row stays within the limit of 3% or 0.05 ms, whichever is larger: up to 0.025 ms (+1.9%) on Direct3D 12 and up to 0.049 ms (+2.2%) in Chromium WebGPU. Medians of four to six valid runs on Direct3D 12 (dropping runs more than 15% above their median) and four or five in Chromium (at 2,700 MHz or more), with occlusion culling:
+
+| | Direct3D 12 before | Now | WebGPU before | Now |
+|---|---:|---:|---:|---:|
+| Town, `stage.detail(1)` | 1.27 · 1.63 · 1.05 | 1.28 · 1.64 · 1.07 | 1.69 · 2.04 · 1.41 | 1.71 · 2.06 · 1.43 |
+| Town, `stage.detail(0.5)` | 1.43 · 1.90 · 1.17 | 1.44 · 1.92 · 1.19 | 2.04 · 2.50 · 1.64 | 2.07 · 2.52 · 1.67 |
+| Scan, `stage.detail(1)` | 1.79 · 1.96 · 1.38 | 1.81 · 1.98 · 1.40 | 2.26 · 2.41 · 1.76 | 2.31 · 2.45 · 1.79 |
+| Scan, `stage.detail(0.5)` | 2.25 · 2.41 · 1.77 | 2.26 · 2.42 · 1.79 | 3.01 · 3.12 · 2.42 | 3.05 · 3.15 · 2.47 |
+
+Without occlusion culling on Direct3D 12 every row stays within 0.020 ms (+1.5%) as well. The shadow passes alone in Chromium stay within 0.020 ms. In the same Direct3D 12 runs the processor takes about 0.1 to 0.2 ms more a frame with 3,300 to 4,400 objects in view.
 
 **Time on the processor.** The search runs in every frame whose lists might be too short, and that is most frames of a dense scene. Measured in a loop beside the unit test: medians of three runs in four views, from the smallest to the largest, in milliseconds. Before the repair it took less than 0.01 in every row.
 
@@ -62,7 +127,7 @@ The two rows above 768 groups show what it costs to give up the search. The sear
 
 **What stays.**
 
-- *Thin crowns in the first frames.* They were counted at 640 × 360 only, with 768 models of 17 pixels at the default detail. On Direct3D 12 383 of them covered less than 90% of their pixels in frame 1, 261 in frame 6, 44 in frame 8 and none in frame 12, the same before and after the change. In a browser it is 383, 29, 4 and none now. The lists begin short and grow only when the counts of a frame are back, so the first frames are coarse.
+- *Thin crowns in the first frames.* They were counted at 640 × 360 only, with 768 models of 17 pixels at the default detail. On Direct3D 12 383 of them covered less than 90% of their pixels in frame 1, 261 in frame 6, 11 in frame 8 and none in frame 12. Before the change it was the same but for 44 in frame 8. In a browser it is 383, 29, 2 and none now. The lists begin short and grow only when the counts of a frame are back, so the first frames are coarse.
 - *The simplest version of everything for one frame.* That is the last try with animated bodies whose whole detail does not fit, and with many different models: more than 768 groups of objects of one model at about one distance. It draws only where the usual tries would have left something out.
 - *One rare case.* There are more objects than a quarter of the lists holds, and the lists cannot get longer, for lack of memory or because they are at their longest. Something that was hidden the frame before can then be missing for a frame. `full` says so three frames later.
 - *No picture shows that the new check fails on the old state.* `kit-check --clusters` has twelve new shots of such a crowd, which did not run there. What does fail there are the counts above, the unit test and `cluster-steps`, a test that runs the program on numbers alone.
@@ -400,7 +465,7 @@ The likely cause is the third try. The shadow passes of the street start 53 step
 
 **First use.** A draw with a box wider than 6.25 km has its triangles read once, when a map first asks. The window and the render targets each pay it once. Moving land does not pay again, another mesh does. With a million triangles the processor takes 6.9 ms for the sun maps of that frame instead of 2.4 ms.
 
-**Every frame.** Working out the sun maps takes the processor 0.11 ms more with 10,000 objects, 4%, while the camera walks. That is 2.77 ms instead of 2.66 without wide land, and 2.73 instead of 2.62 on that land. On it 4,992 maps were drawn in 1,500 frames, before 4,912. All times are medians of five runs on an AMD Ryzen 9 7900X, before and after in turns. Only this step was timed, not the rest of a frame. An early version of the repair had taken 0.02 ms, and no limit was set for this time.
+**Every frame.** Working out the sun maps takes the processor 0.11 ms more with 10,000 objects, 4%, while the camera walks. That is 2.77 ms instead of 2.66 without wide land, and 2.73 instead of 2.62 on that land. On it 4,992 maps were drawn in 1,500 frames, before 4,912. All times are medians of five runs on an AMD Ryzen 9 7900X, before and after in turns. Only this step was timed, not the rest of a frame. An early version of the repair had taken 0.02 ms, and no limit was set for this time. What may cost it is that the entry of every object has grown by 16 bytes. Code that keeps them elsewhere was written, not measured and not taken.
 
 **Tried and left out**
 
@@ -1151,7 +1216,7 @@ A browser cannot trace, and nothing changes there. Its shader files are the same
 - **Just under the count.** The arm shows two groups of 2 to 3 pixels, up to 20 codes lighter.
 - **The cape** is so wide that its nearest point decides. It has every triangle up to 5.9 m, further than the others.
 - **The trunk.** Without the border it had one group of 4 pixels at 6.0 m. It did not come back, but these shots have other moments of the movement, so we do not claim that it is gone.
-- **In motion.** Two films walk over the border, one with the arm and one with the driver, each beside its twin with every triangle. No group in any frame. No block of 8 by 8 pixels is off by more than 1.91 codes, and from frame to frame none changes by more than 1.03 beyond what every triangle does. The author and a second reviewer, both agents, saw no line, no flicker and no change of version. The driver only breathes in that film. Nobody has watched it with a walk at real speed yet.
+- **In motion.** Two films walk over the border, one with the arm and one with the driver, each beside its twin with every triangle. No group in any frame. No block of 8 by 8 pixels is off by more than 1.91 codes, and from frame to frame none changes by more than 1.03 beyond what every triangle does. The author and a second reviewer, both agents, saw no line, no flicker and no change of version. The driver only breathes in that film. The owner watched it at real speed on 27 December 2026. The only flaw they saw was a flicker at 9.0 seconds, which is on both sides.
 
 ## Characters that look, speak and swing
 

@@ -1,4 +1,7 @@
 #define TRANSPORT 1
+#if defined(UPSCALE_BLEND) && defined(SCATTER)
+#error "Scattering camera outputs do not carry blended masks"
+#endif
 #if defined(BAKED_LIGHT) && !defined(PHOTOMETRIC)
 #define PHOTOMETRIC 1 // Vertex recipes leave it out. Only photometric cameras draw baked light.
 #endif
@@ -681,6 +684,9 @@ float emitterWeight(float2 distancePx,float widthPx) {
 struct Result {
     float4 hdr:SV_Target0;
     float4 motion:SV_Target1;
+#ifdef UPSCALE_BLEND
+    float2 reactiveCoverage:SV_Target2;
+#endif
 #ifdef SCATTER
     // For the blur (scatter.slang): the diffuse light without the colour of the skin, with the share
     // that scatters in alpha, and the square root of that colour with the scatter profile in alpha.
@@ -727,7 +733,11 @@ void psCutDepth(Varying i
     hostSurface(s,a,i.position,i.normal,i.tangent,i.uv,tint,front);
     float alpha=s.base.a;
 #else
+#ifdef UPSCALE_CAMERA
+    float alpha=albedo.SampleBias(wrap,i.uv,frame.spare[0].x).a*tint.a*a.base.a;
+#else
     float alpha=albedo.Sample(wrap,i.uv).a*tint.a*a.base.a;
+#endif
     if(alpha<a.surface.w) discard;
 #endif
 #ifdef PHOTOMETRIC
@@ -939,6 +949,9 @@ Result psScene(Varying i,bool front:SV_IsFrontFace
         if(!reflects(a)) packed=0.;
         surface.hdr=float4(coarse,packed.x);
         surface.motion=float4(i.position-coarse,packed.y);
+#ifdef UPSCALE_BLEND
+        surface.reactiveCoverage=0;
+#endif
 #ifdef SCATTER
         surface.lit=surface.pigment=0;
 #endif
@@ -962,6 +975,9 @@ Result psScene(Varying i,bool front:SV_IsFrontFace
         // of opacity. The diagnostic PSO adds red and skips the depth test.
         inspection.hdr=inspectingLayers()?float4(1,0,0,0):float4(rgb,s.base.a);
         inspection.motion=float4(0);
+#ifdef UPSCALE_BLEND
+        inspection.reactiveCoverage=0;
+#endif
 #ifdef SCATTER
         inspection.lit=inspection.pigment=0;
 #endif
@@ -1666,6 +1682,9 @@ Result psScene(Varying i,bool front:SV_IsFrontFace
 #endif
         source.hdr=float4(frame.reserved[0].y==1?float3(0):min(exposed,65000.),alpha);
         source.motion=float4(0);
+#ifdef UPSCALE_BLEND
+        source.reactiveCoverage=float2(min(saturate(alpha),.9),saturate(alpha));
+#endif
 #ifdef SCATTER
         source.lit=source.pigment=0;
 #endif
@@ -1678,6 +1697,10 @@ Result psScene(Varying i,bool front:SV_IsFrontFace
 #endif
     Result o;
     o.hdr=float4(min(light,65000),s.base.a);
+#ifdef UPSCALE_BLEND
+    // Coverage survives equal-colour transparency; colour differences alone cannot find it.
+    o.reactiveCoverage=float2(min(saturate(s.base.a),.9),saturate(s.base.a));
+#endif
 #ifdef SCATTER
     o.lit=float4(min(lit,65000),a.detail.w>0 || meter ? 0 : s.lobe.scatter);
     o.pigment=float4(sqrt(saturate(s.base.rgb)),s.lobe.profile/255.);
@@ -1735,6 +1758,11 @@ Result psScene(Varying i,bool front:SV_IsFrontFace
 #endif
     // Reserve -2 for a current planar answer, including when a vertex
     // has just crossed the previous eye plane.
+#ifdef UPSCALE_CAMERA
+    // Main super-resolution keeps receiver motion. Reflections change shading,
+    // not the receiver's position; virtual cameras keep their separate history.
+    if(frame.spare[0].y<=0. || frame.occlusion.y==-2.) {
+#endif
     if(currentReflection) {
         bool carried=false;
 #ifndef BEHIND
@@ -1756,6 +1784,9 @@ Result psScene(Varying i,bool front:SV_IsFrontFace
 #endif
         if(!carried) o.motion.xyz=float3(0.,0.,-2.);
     } else if(holds(PART_REFLECT) && frame.occlusion.y>=2.) o.motion.z=max(o.motion.z,-1.);
+#ifdef UPSCALE_CAMERA
+    }
+#endif
 #endif
     // Negative previous depth rejects on this frame and seeds a fresh opaque
     // surface for the next. Blending clears xyz to zero and never seeds one.

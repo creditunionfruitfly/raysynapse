@@ -29,8 +29,7 @@ Headers: `engine/render/camera-rig.hpp`, `engine/render/camera-director.hpp`, `e
 - `float stop = 0` — The f-number.
 - `float shutter = 0` — How long a picture is exposed, as the angle of a film shutter at 24 pictures a second.
 - `render::photometry::Camera photo(double iso = 100, double compensation = 0) const` — Aperture and shutter never change the brightness by themselves.
-- `float fov() const`
-- `Lens fov(float radians) const` — The same lens with this vertical angle in radians.
+- `float fov() const`; `Lens fov(float radians) const` — The same lens with this vertical angle in radians.
 
 ### `engine::camera::State` — One camera for one frame.
 - `glm::vec3 eye{0, 2, 6}`
@@ -157,8 +156,7 @@ Headers: `engine/render/camera-rig.hpp`, `engine/render/camera-director.hpp`, `e
 - `float frame = 16.f / 9` — The picture that always fits, as Lens::frame.
 
 ### `engine::camera::Film` — Plays shots one after another with a cut between them.
-- `Film() = default`
-- `explicit Film(std::span<const Shot> list, std::shared_ptr<const void> keep = {})` — `keep` is what the keys live in, if the film shall hold on to it.
+- `Film() = default`; `explicit Film(std::span<const Shot> list, std::shared_ptr<const void> keep = {})` — `keep` is what the keys live in, if the film shall hold on to it.
 - `float length() const`
 - `float time() const`
 - `std::size_t shot() const`

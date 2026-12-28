@@ -123,8 +123,7 @@ Note: Without a stage, `physics.hpp` alone needs only GLM.
 
 ### `engine::physics::Layers` — Which layers a question asks. All of them by default.
 - `std::uint32_t bits = UINT32_MAX`
-- `constexpr Layers() = default`
-- `constexpr Layers(std::initializer_list<Id> only)`
+- `constexpr Layers() = default`; `constexpr Layers(std::initializer_list<Id> only)`
 
 ### `engine::physics::Filter`
 - `Layers layers{}`
@@ -223,14 +222,12 @@ Note: Without a stage, `physics.hpp` alone needs only GLM.
 - `unsigned channel = 0` — Of the DebugDraw.
 
 ### `engine::physics::Save` — All that moves in a world and how, at one moment.
-- `Save() = default`
-- `explicit Save(std::span<const std::byte> bytes)` — From a file. load() refuses a damaged one.
+- `Save() = default`; `explicit Save(std::span<const std::byte> bytes)` — From a file. load() refuses a damaged one.
 - `std::vector<std::byte> bytes() const` — For a file. The same bytes on Windows and in the browser.
 - `explicit operator bool() const noexcept`
 
 ### `engine::physics::World`
-- `explicit World(const Settings& settings = {})`
-- `World(World&&) noexcept`
+- `explicit World(const Settings& settings = {})`; `World(World&&) noexcept`
 - `World& operator=(World&&) noexcept`
 - `Body add(const Shape& shape, const BodySettings& settings = {})`
 - `bool remove(Body body)` — With its joints. What lay on it wakes up.
@@ -252,10 +249,8 @@ Note: Without a stage, `physics.hpp` alone needs only GLM.
 - `bool drive(Body body, const Pose& pose)` — Moves a driven body there within the next step and carries who stands on it.
 - `bool velocity(Body body, glm::vec3 value)`
 - `bool spin(Body body, glm::vec3 value)`
-- `bool push(Body body, glm::vec3 impulse)` — Newton seconds, at once: a kick, an explosion.
-- `bool push(Body body, glm::vec3 impulse, glm::vec3 at)`
-- `bool force(Body body, glm::vec3 newtons)` — During the next step. Call it before each one: wind, a rocket.
-- `bool force(Body body, glm::vec3 newtons, glm::vec3 at)`
+- `bool push(Body body, glm::vec3 impulse)` — Newton seconds, at once: a kick, an explosion.; `bool push(Body body, glm::vec3 impulse, glm::vec3 at)`
+- `bool force(Body body, glm::vec3 newtons)` — During the next step. Call it before each one: wind, a rocket.; `bool force(Body body, glm::vec3 newtons, glm::vec3 at)`
 - `bool torque(Body body, glm::vec3 newtonMetres)`
 - `bool gravity(Body body, float factor)`
 - `bool layer(Body body, Id layer)`
@@ -267,20 +262,17 @@ Note: Without a stage, `physics.hpp` alone needs only GLM.
 - `bool sleep(Body body)`
 - `void wake(glm::vec3 minimum, glm::vec3 maximum)` — All in this box.
 - `unsigned blast(glm::vec3 at, float radius, float impulse, const Filter& filter = {})` — Pushes everything within `radius` away. In the middle it gives `impulse` newton seconds to each square metre that faces it, so a pebble does not fly faster than a crate for being small.
-- `void gravity(glm::vec3 value)`
-- `glm::vec3 gravity() const`
+- `void gravity(glm::vec3 value)`; `glm::vec3 gravity() const`
 - `void shift(glm::vec3 by)` — Moves everything there is by so much, at once and without a trace: nothing wakes up, hits or lets go. Whole metres stay exact.
 - `glm::vec3 origin() const` — Where 0 of the beginning is now: the sum of all shifts.
-- `unsigned update(float seconds)` — Once a frame. `each` is called with the length of the step before every one, for what must act in all of them: forces, a character, input::Actions::step.
-- `template <std::invocable<float> Each> unsigned update(float seconds, Each&& each)`
+- `unsigned update(float seconds)` — Once a frame. `each` is called with the length of the step before every one, for what must act in all of them: forces, a character, input::Actions::step.; `template <std::invocable<float> Each> unsigned update(float seconds, Each&& each)`
 - `void step()` — One step, for a game that counts the time itself. Then where() and exact() are the same.
 - `float tick() const`
 - `std::uint64_t steps() const` — Since the world began.
 - `Save save() const` — Between two updates.
 - `bool load(const Save& save, const std::function<Shape(std::uint64_t tag)>& shape = {})` — Bodies and joints that were made since go, and those that are gone are back with their old handles. False for a damaged save or a missing shape.
 - `std::vector<Body> bodies() const` — All of them. After a load, their tags say who is who.
-- `Body mine(Body body) const` — A handle that the game wrote into its own file, as slot and version, for this world.
-- `Joint mine(Joint joint) const`
+- `Body mine(Body body) const` — A handle that the game wrote into its own file, as slot and version, for this world.; `Joint mine(Joint joint) const`
 - `std::span<const Moved> moved() const`
 - `std::span<const Contact> contacts() const`
 - `std::span<const Visit> visits() const`
@@ -291,22 +283,15 @@ Note: Without a stage, `physics.hpp` alone needs only GLM.
 - `std::vector<Hit> through(glm::vec3 from, glm::vec3 way, const Filter& filter = {}) const` — All, nearest first.
 - `std::optional<Hit> sweep(const Shape& shape, const Pose& from, glm::vec3 way, const Filter& filter = {}) const` — The same with a shape, for thick bullets and to see if something fits.
 - `std::vector<Body> overlap(const Shape& shape, const Pose& pose, const Filter& filter = {}) const`
-- `Joint join(Body a, Body b, const Weld& joint, const JointSettings& settings = {})` — `b` can be empty.
-- `Joint join(Body a, Body b, const Pin& joint, const JointSettings& settings = {})`
-- `Joint join(Body a, Body b, const Hinge& joint, const JointSettings& settings = {})`
-- `Joint join(Body a, Body b, const Slider& joint, const JointSettings& settings = {})`
-- `Joint join(Body a, Body b, const Rope& joint, const JointSettings& settings = {})`
-- `Joint join(Body a, Body b, const Limb& joint, const JointSettings& settings = {})`
+- `Joint join(Body a, Body b, const Weld& joint, const JointSettings& settings = {})` — `b` can be empty.; `Joint join(Body a, Body b, const Pin& joint, const JointSettings& settings = {})`; `Joint join(Body a, Body b, const Hinge& joint, const JointSettings& settings = {})`; `Joint join(Body a, Body b, const Slider& joint, const JointSettings& settings = {})`; `Joint join(Body a, Body b, const Rope& joint, const JointSettings& settings = {})`; `Joint join(Body a, Body b, const Limb& joint, const JointSettings& settings = {})`
 - `bool remove(Joint joint)`
 - `bool alive(Joint joint) const`
 - `bool ignore(Body a, Body b, bool on = true)` — Lets two bodies pass through each other, or no longer: a grenade and the one who throws it. Each `true` needs a `false`.
 - `std::uint64_t tag(Joint joint) const`
 - `float value(Joint joint) const` — Of a hinge in radians, of a slider in metres, from where it was made.
 - `bool motor(Joint joint, float speed, float most)` — Turns a hinge or moves a slider with this speed, with at most this torque or force.
-- `bool aim(Joint joint, float value, float most, Spring spring = {2, 1})` — Goes to a value and stays there, as a spring does.
-- `bool aim(Joint joint, glm::quat turn, float most, Spring spring = {4, 1})` — Holds b of a limb in this turn, as a sees it: inverse(turn of a) * turn of b.
-- `void draw(render::DebugDraw& draws, const Picture& picture = {}) const` — Grey bodies stand, yellow ones move, blue ones rest, purple ones are driven and green ones are triggers.
-- `void draw(render::DebugLines& lines, const Picture& picture = {}) const`
+- `bool aim(Joint joint, float value, float most, Spring spring = {2, 1})` — Goes to a value and stays there, as a spring does.; `bool aim(Joint joint, glm::quat turn, float most, Spring spring = {4, 1})` — Holds b of a limb in this turn, as a sees it: inverse(turn of a) * turn of b.
+- `void draw(render::DebugDraw& draws, const Picture& picture = {}) const` — Grey bodies stand, yellow ones move, blue ones rest, purple ones are driven and green ones are triggers.; `void draw(render::DebugLines& lines, const Picture& picture = {}) const`
 - `void watch(bool contacts, bool questions = false)` — Keeps them for draw(). Off by default.
 - `Stats stats() const`
 - `std::span<const std::string> problems() const` — Each once.
@@ -316,16 +301,13 @@ Note: Without a stage, `physics.hpp` alone needs only GLM.
 
 ### `engine::physics::Id` — The number of a material or a layer.
 - `std::uint16_t value = 0`
-- `constexpr Id() = default`
-- `constexpr explicit Id(std::uint16_t value)`
-- `template <class T> requires std::is_enum_v<T> constexpr Id(T value)`
+- `constexpr Id() = default`; `constexpr explicit Id(std::uint16_t value)`; `template <class T> requires std::is_enum_v<T> constexpr Id(T value)`
 
 ### `engine::physics::Pose`
 - `glm::vec3 at{0}`
 - `glm::quat turn{1, 0, 0, 0}`
 - `glm::mat4 matrix(glm::vec3 scale = glm::vec3(1)) const`
-- `glm::vec3 operator*(glm::vec3 point) const` — From the body to the world.
-- `Pose operator*(const Pose& child) const`
+- `glm::vec3 operator*(glm::vec3 point) const` — From the body to the world.; `Pose operator*(const Pose& child) const`
 - `Pose inverse() const`
 
 ### `engine::physics::Shape`
@@ -355,8 +337,7 @@ Note: Without a stage, `physics.hpp` alone needs only GLM.
 
 ### `engine::physics::Props` — Objects of a stage that follow bodies. Both the world and the stage must outlive it.
 - `Props(World& world, stage::Stage& stage)`
-- `Body add(stage::Object object, const BodySettings& settings = {})` — A body where the object is now, with the shape of its model: a hull for what moves and all triangles for what stands.
-- `Body add(stage::Object object, const Shape& shape, BodySettings settings = {})` — The same with a shape of yours, in the space of the model.
+- `Body add(stage::Object object, const BodySettings& settings = {})` — A body where the object is now, with the shape of its model: a hull for what moves and all triangles for what stands.; `Body add(stage::Object object, const Shape& shape, BodySettings settings = {})` — The same with a shape of yours, in the space of the model.
 - `void follow(stage::Object object, Body body)` — Lets an object follow a body from where the two are now.
 - `bool remove(Body body)` — Takes away the body and the objects that follow it.
 - `std::vector<stage::Object> objects(Body body) const` — The objects of a body, to colour or hide them.
@@ -381,5 +362,4 @@ Note: Without a stage, `physics.hpp` alone needs only GLM.
 - `bool remove(World& world, std::size_t bodies = SIZE_MAX)` — Takes at most so many away again.
 - `Thing thing(std::size_t node) const` — The thing of a node that breaks, or an empty one.
 - `Body body(std::size_t node) const` — The body of a node, or an empty one.
-- `void follow(Props& props, const stage::Level& level, const World& world) const` — Lets the objects of the level that move follow their bodies.
-- `void follow(Shards& shards, const stage::Level& level) const` — And lets the pictures of what breaks do the same.
+- `void follow(Props& props, const stage::Level& level, const World& world) const` — Lets the objects of the level that move follow their bodies.; `void follow(Shards& shards, const stage::Level& level) const` — And lets the pictures of what breaks do the same.

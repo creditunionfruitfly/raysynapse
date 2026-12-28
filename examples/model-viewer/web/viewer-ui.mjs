@@ -33,6 +33,7 @@ import {
   LIVE_QUALITY_PRESET_COUNT,
   QUALITY_PRESET,
 } from './quality.mjs';
+import { readUpscale, selectUpscale, techniqueChoices, UpscaleTransition, UPSCALE_QUALITY_MESSAGE } from './upscaling.mjs';
 import {
   ALBEDO_MIP_DEBUG,
   applyStudioToModule,
@@ -202,6 +203,8 @@ const state = {
 const heldKeys = new Set();
 const activePointers = new Map();
 const taaSettler = createTaaSettler();
+const usesFrameHistory = () => usesTemporalSampling(state.studio) ||
+  Boolean(state.module && !state.studio.debug && state.module._rs_upscale_info(0) && state.module._rs_upscale_choice(0));
 let lastPinchDistance = 0;
 let skipHoverLook = true;
 let lastHover = null;
@@ -326,6 +329,25 @@ function setShortcutsOpen(open) {
   if (show) {
     el.btnHelpClose.focus();
   }
+}
+
+const upscaleTransition = new UpscaleTransition();
+function syncUpscaleUI() {
+  if (!state.module) return;
+  const upscale = readUpscale(state.module);
+  const mode = document.getElementById('upscale-mode'), technique = document.getElementById('upscale-technique');
+  mode.value = String(upscale.mode);
+  mode.disabled = technique.disabled = !upscale.eligible;
+  if (technique.dataset.mask !== String(upscale.techniqueMask)) {
+    technique.replaceChildren();
+    for (const { label, value } of techniqueChoices(upscale.techniqueMask)) technique.add(new Option(label, value));
+    technique.dataset.mask = String(upscale.techniqueMask);
+  }
+  technique.value = String(upscale.techniqueMask & (1 << upscale.technique) ? upscale.technique : 0);
+  const line = document.getElementById('upscale-status');
+  const text = !upscale.eligible ? UPSCALE_QUALITY_MESSAGE : upscale.summary +
+    (upscaleTransition.message ? '. ' + upscaleTransition.message : '');
+  if (line.textContent !== text) line.textContent = text;
 }
 
 function syncQualityUI() {
@@ -587,10 +609,11 @@ function drawNow() {
 
   state.activePlan = readQualityPlan(state.module);
   state.qualityIndex = state.activePlan.requested;
+  syncUpscaleUI();
   const sizeChanged = state.viewport.changed;
   const sizeLabel = `${state.activePlan.extent.width} × ${state.activePlan.extent.height}`;
   if (sizeChanged) {
-    taaSettler.arm(usesTemporalSampling(state.studio));
+    taaSettler.arm(usesFrameHistory());
     const rejected = state.viewport.rejected;
     el.canvas.classList.toggle('is-resize-fallback', Boolean(rejected));
     if (rejected) {
@@ -615,7 +638,7 @@ function requestDraw({ resetHistory = false } = {}) {
   if (resetHistory) {
     resetModuleHistory(state.module);
   }
-  taaSettler.arm(usesTemporalSampling(state.studio));
+  taaSettler.arm(usesFrameHistory());
   if (!rafId) {
     rafId = requestAnimationFrame(stepFrame);
   }
@@ -636,7 +659,7 @@ function stepFrame(now) {
       keepRunning = Boolean(state.module._rs_take_playing());
       if (!keepRunning) {
         syncSceneUI();
-        taaSettler.arm(usesTemporalSampling(state.studio));
+        taaSettler.arm(usesFrameHistory());
       }
     }
   } else if (playing) {
@@ -670,8 +693,10 @@ function stepFrame(now) {
     state.scene.refreshClipTime = false;
     syncSceneUI();
   }
-  const settling = drew && !state.fatal && taaSettler.consumeFrame(usesTemporalSampling(state.studio));
-  if (drew && (keepRunning || settling) && !state.fatal) {
+  const settling = drew && !state.fatal && taaSettler.consumeFrame(usesFrameHistory());
+  const changingUpscale = drew && !state.fatal && upscaleTransition.afterFrame(readUpscale(state.module));
+  if (drew) syncUpscaleUI();
+  if (drew && (keepRunning || settling || changingUpscale) && !state.fatal) {
     lastFrameTime = keepRunning ? now : 0;
     rafId = requestAnimationFrame(stepFrame);
   } else {
@@ -1093,7 +1118,7 @@ async function initWebGPU() {
   }
 
   const requiredFeatures = [];
-  for (const feature of ['texture-compression-bc', 'texture-compression-astc', 'texture-compression-etc2']) {
+  for (const feature of ['texture-compression-bc', 'texture-compression-astc', 'texture-compression-etc2', 'texture-formats-tier1']) {
     if (adapter.features?.has(feature)) {
       requiredFeatures.push(feature);
     }
@@ -1929,6 +1954,20 @@ async function reloadDemo(keepClip = false) {
 }
 
 async function start() {
+  for (const id of ['upscale-mode', 'upscale-technique']) document.getElementById(id).addEventListener('change', () => {
+    if (!state.module) return;
+    const mode = Number(document.getElementById('upscale-mode').value);
+    const technique = Number(document.getElementById('upscale-technique').value);
+    upscaleTransition.reset();
+    const result = selectUpscale(state.module, mode, technique);
+    syncUpscaleUI();
+    if (!result.ok) {
+      console.error(readModuleError(state.module) || result.message);
+      showToast(result.message, 'warn');
+    }
+    else announce(result.state.summary);
+    requestDraw();
+  });
   setInspectorOpen(state.inspectorOpen);
   syncQualityUI();
   syncCameraUI();
@@ -2062,7 +2101,7 @@ async function start() {
   if (staged || rig) {
     requestDraw();
     // A paused seek has already submitted the first of the 16 Studio samples.
-    if (state.scene.take) taaSettler.consumeFrame(usesTemporalSampling(state.studio));
+    if (state.scene.take) taaSettler.consumeFrame(usesFrameHistory());
   }
 
   const readyQuality =

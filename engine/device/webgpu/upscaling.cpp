@@ -1,0 +1,577 @@
+#include "upscaling.hpp"
+#include "upscale-async.hpp"
+#include "timing.hpp"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <mutex>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+namespace engine::gpu::upscaling {
+namespace {
+using R = fsr31::Resource;
+using F = fsr31::Format;
+using K = fsr31::ExtentKind;
+using P = fsr31::Pass;
+constexpr std::size_t passCount = std::size(fsr31::passes);
+[[noreturn]] void bad(const std::string& field) { throw std::invalid_argument("FSR WebGPU: " + field); }
+unsigned divUp(unsigned a, unsigned b) { return (a + b - 1) / b; }
+std::array<std::int32_t, 2> ints(Extent e) { return {std::int32_t(e.width), std::int32_t(e.height)}; }
+wgpu::TextureFormat format(F f) {
+    using T = wgpu::TextureFormat;
+    switch (f) {
+    case F::r8Unorm: return T::R8Unorm;
+    case F::rg8Unorm: return T::RG8Unorm;
+    case F::rgba8Unorm: return T::RGBA8Unorm;
+    case F::r16Float: return T::R16Float;
+    case F::rg16Float: return T::RG16Float;
+    case F::rgba16Float: return T::RGBA16Float;
+    case F::r32Float: return T::R32Float;
+    case F::depth32Float: return T::Depth32Float;
+    default: bad("buffer has no texture format");
+    }
+}
+unsigned texelBytes(F f) {
+    switch (f) {
+    case F::r8Unorm: return 1;
+    case F::rg8Unorm: case F::r16Float: return 2;
+    case F::rgba8Unorm: case F::rg16Float: case F::r32Float: case F::depth32Float: return 4;
+    case F::rgba16Float: return 8;
+    default: bad("buffer has no texel size");
+    }
+}
+Extent extent(K k, Extent r, Extent d) {
+    unsigned divisor = 1;
+    switch (k) {
+    case K::render: return r;
+    case K::output: return d;
+    case K::half: divisor = 2; break;
+    case K::quarter: divisor = 4; break;
+    case K::eighth: divisor = 8; break;
+    case K::sixtyFourth: divisor = 64; break;
+    case K::one: return {1, 1};
+    default: bad("buffer has no texture extent");
+    }
+    return {std::max(1u, r.width / divisor), std::max(1u, r.height / divisor)};
+}
+F resourceFormat(R resource, UpscaleFormatTier tier) {
+    switch (resource) {
+    case R::color: case R::motion: case R::result: return F::rgba16Float;
+    case R::depth: return F::depth32Float;
+    case R::masks: return F::rg8Unorm;
+    case R::exposure: return F::r32Float;
+    case R::newAccumulation: resource = R::previousAccumulation; break;
+    case R::currentLuma: resource = R::previousLuma; break;
+    case R::newColorHistory: resource = R::previousColorHistory; break;
+    case R::newLumaHistory: resource = R::previousLumaHistory; break;
+    case R::instability: resource = R::farthestDepth; break;
+    case R::shadingPyramid: resource = R::shadingMip0; break;
+    default: break;
+    }
+    for (const auto& info : fsr31::resourceInfos)
+        if (info.resource == resource) return tier == UpscaleFormatTier::narrow ? info.narrow : info.wide;
+    bad("unknown resource");
+}
+struct Retirement {
+    engine::webgpu::Device device;
+    wgpu::Texture texture;
+    wgpu::Buffer buffer;
+    ~Retirement() { device.retire(texture); device.retire(buffer); }
+};
+struct ErrorCheck {
+    std::mutex mutex;
+    unsigned remaining = 3;
+    std::string fault;
+    UpscaleReason reason = UpscaleReason::none;
+    Fsr31::Preparation read() {
+        std::lock_guard lock(mutex);
+        return {remaining ? Fsr31::Preparation::State::pending : fault.empty() ? Fsr31::Preparation::State::ready : Fsr31::Preparation::State::failed, fault, reason};
+    }
+};
+// Balances all scopes even if an injected allocator or shader loader throws.
+struct ErrorScopes {
+    engine::webgpu::Device gpu;
+    std::shared_ptr<ErrorCheck> check = std::make_shared<ErrorCheck>();
+    explicit ErrorScopes(engine::webgpu::Device device) : gpu(std::move(device)) {
+        for (auto filter : {wgpu::ErrorFilter::Internal, wgpu::ErrorFilter::OutOfMemory, wgpu::ErrorFilter::Validation}) gpu.PushErrorScope(filter);
+    }
+    ~ErrorScopes() {
+        for (unsigned i = 0; i != 3; ++i)
+            gpu.PopErrorScope(wgpu::CallbackMode::AllowSpontaneous,
+                [state = check](wgpu::PopErrorScopeStatus status, wgpu::ErrorType type, wgpu::StringView why) {
+                    std::lock_guard lock(state->mutex);
+                    if ((status != wgpu::PopErrorScopeStatus::Success || type != wgpu::ErrorType::NoError) &&
+                        (state->fault.empty() || type == wgpu::ErrorType::OutOfMemory)) {
+                        state->reason = type == wgpu::ErrorType::OutOfMemory ? UpscaleReason::memoryRefused : UpscaleReason::evaluationFailed;
+                        state->fault = std::string(std::string_view(why).substr(0, 2000));
+                        if (state->fault.empty()) state->fault = "WebGPU preparation or device failed";
+                    }
+                    --state->remaining;
+                });
+    }
+};
+void finite(float value, const char* field, bool positive = false) {
+    if (!std::isfinite(value) || (positive && value <= 0)) bad(field);
+}
+void validateConstants(const fsr31::Constants& c) {
+    for (const auto v : c.deviceToViewDepth) finite(v, "deviceToViewDepth");
+    if (c.deviceToViewDepth[1] == 0 || c.deviceToViewDepth[2] == 0 || c.deviceToViewDepth[3] == 0) bad("degenerate deviceToViewDepth");
+    for (const auto v : c.jitter) { finite(v, "jitter"); if (std::abs(v) > 1) bad("jitter range"); }
+    for (const auto v : c.previousJitter) { finite(v, "previousJitter"); if (std::abs(v) > 1) bad("previousJitter range"); }
+    for (const auto v : c.motionVectorScale) if (v != 1) bad("motionVectorScale must be UV (1,1)");
+    for (const auto v : c.motionVectorJitterCancellation) if (v != 0) bad("motion must exclude jitter");
+    finite(c.tanHalfFov, "tanHalfFov", true); finite(c.jitterPhaseCount, "jitterPhaseCount", true);
+    finite(c.deltaTime, "deltaTime"); if (c.deltaTime < 0 || c.deltaTime > 1) bad("deltaTime range");
+    finite(c.deltaPreExposure, "deltaPreExposure", true); finite(c.viewSpaceToMeters, "viewSpaceToMeters", true);
+    finite(c.frameIndex, "frameIndex"); if (c.frameIndex < 0) bad("frameIndex range");
+    finite(c.velocityFactor, "velocityFactor"); finite(c.reactivenessScale, "reactivenessScale");
+    finite(c.shadingChangeScale, "shadingChangeScale"); finite(c.accumulationAddedPerFrame, "accumulationAddedPerFrame");
+    finite(c.minDisocclusionAccumulation, "minDisocclusionAccumulation");
+    if (c.invertedDepth > 1 || c.reset > 1) bad("depth/reset flags");
+}
+} // namespace
+
+ResourceAllocator::ResourceAllocator(engine::webgpu::Device device, Make factory) : gpu(std::move(device)), make(std::move(factory)) {
+    if (!gpu) bad("allocator device");
+}
+Allocation ResourceAllocator::allocate(const ResourceRequest& r) const {
+    if (!r.bytes || r.label.empty()) bad("allocation request");
+    if (r.kind == ResourceRequest::Kind::texture && (!r.size.width || !r.size.height || !r.mipLevels || r.format == wgpu::TextureFormat::Undefined))
+        bad("texture allocation request");
+    Allocation a;
+    if (make) a = make(r);
+    else if (r.kind == ResourceRequest::Kind::texture) {
+        const wgpu::TextureDescriptor d{.label = r.label.c_str(), .usage = r.textureUsage, .dimension = wgpu::TextureDimension::e2D,
+            .size = {r.size.width, r.size.height, 1}, .format = r.format, .mipLevelCount = r.mipLevels, .sampleCount = 1};
+        a.texture = gpu.CreateTexture(&d);
+    } else {
+        const wgpu::BufferDescriptor d{.label = r.label.c_str(), .usage = r.bufferUsage, .size = r.bytes};
+        a.buffer = gpu.CreateBuffer(&d);
+    }
+    if (r.kind == ResourceRequest::Kind::texture ? !a.texture || bool(a.buffer) : !a.buffer || bool(a.texture))
+        throw std::runtime_error("FSR allocation refused: " + r.label);
+    a.bytes = std::max(a.bytes, r.bytes); // Preserve future allocator alignment/accounting.
+    if (!a.lifetime) {
+        auto retirement = std::make_shared<Retirement>();
+        retirement->device = gpu; retirement->texture = a.texture; retirement->buffer = a.buffer;
+        a.lifetime = std::move(retirement);
+    }
+    return a;
+}
+
+struct Fsr31::Programs {
+    struct Program { std::array<wgpu::BindGroupLayout, 3> groups; wgpu::ComputePipeline pipeline; };
+    engine::webgpu::Device gpu;
+    UpscaleFormatTier tier;
+    std::array<Program, passCount> programs;
+    std::shared_ptr<engine::webgpu::UpscaleAsync> async;
+    wgpu::Sampler linear;
+    std::shared_ptr<ErrorCheck> programCheck;
+    ~Programs() { if (async) async->alive = false; }
+    Programs(engine::webgpu::Device device, const Load& load, UpscaleFormatTier t)
+        : gpu(std::move(device)), tier(t), async(gpu ? std::make_shared<engine::webgpu::UpscaleAsync>(gpu) : nullptr) {
+        if (!gpu || !load) bad("device or shader loader");
+        if (tier != UpscaleFormatTier::wide && tier != UpscaleFormatTier::narrow) bad("format tier");
+        if (tier == UpscaleFormatTier::narrow && !gpu.HasFeature(wgpu::FeatureName::TextureFormatsTier1)) bad("narrow formats require enabled texture-formats-tier1");
+        wgpu::Limits l;
+        if (gpu.GetLimits(&l) != wgpu::Status::Success || l.maxComputeInvocationsPerWorkgroup < 256 || l.maxComputeWorkgroupSizeX < 256 ||
+            l.maxComputeWorkgroupStorageSize < 4096 || l.maxSampledTexturesPerShaderStage < 8 || l.maxStorageTexturesPerShaderStage < 4 ||
+            l.maxStorageBuffersPerShaderStage < 2 || l.maxUniformBuffersPerShaderStage < 2 || l.maxSamplersPerShaderStage < 1 || l.maxBindGroups < 3)
+            bad("device limits");
+        ErrorScopes errors(gpu);
+        programCheck = errors.check;
+        const wgpu::SamplerDescriptor sampler{.label = "FSR linear clamp", .addressModeU = wgpu::AddressMode::ClampToEdge,
+            .addressModeV = wgpu::AddressMode::ClampToEdge, .addressModeW = wgpu::AddressMode::ClampToEdge,
+            .magFilter = wgpu::FilterMode::Linear, .minFilter = wgpu::FilterMode::Linear, .mipmapFilter = wgpu::MipmapFilterMode::Nearest};
+        linear = gpu.CreateSampler(&sampler);
+        for (const auto& info : fsr31::passes) {
+            auto& p = programs[unsigned(info.pass)];
+            std::array<std::vector<wgpu::BindGroupLayoutEntry>, 3> entries;
+            entries[0].push_back({.binding = 0, .visibility = wgpu::ShaderStage::Compute,
+                .buffer = {.type = wgpu::BufferBindingType::Uniform, .minBindingSize = sizeof(fsr31::Constants)}});
+            if (info.linearSampler) entries[0].push_back({.binding = 1, .visibility = wgpu::ShaderStage::Compute, .sampler = {.type = wgpu::SamplerBindingType::Filtering}});
+            if (info.reductionConstants) entries[0].push_back({.binding = 2, .visibility = wgpu::ShaderStage::Compute,
+                .buffer = {.type = wgpu::BufferBindingType::Uniform, .minBindingSize = sizeof(fsr31::ReductionConstants)}});
+            for (const auto& b : info.bindings) {
+                wgpu::BindGroupLayoutEntry e{.binding = b.binding, .visibility = wgpu::ShaderStage::Compute};
+                if (b.kind == fsr31::BindingKind::sampled) {
+                    // Same depth binding as the stock depth pyramid: Texture2D<float>
+                    // emits texture_2d<f32>; depth32float permits unfilterable-float loads.
+                    e.texture = {.sampleType = b.filterable ? wgpu::TextureSampleType::Float : wgpu::TextureSampleType::UnfilterableFloat,
+                        .viewDimension = wgpu::TextureViewDimension::e2D, .multisampled = false};
+                } else if (b.kind == fsr31::BindingKind::storageTexture)
+                    e.storageTexture = {.access = wgpu::StorageTextureAccess::WriteOnly, .format = format(resourceFormat(b.resource, tier)), .viewDimension = wgpu::TextureViewDimension::e2D};
+                else e.buffer = {.type = b.kind == fsr31::BindingKind::readBuffer ? wgpu::BufferBindingType::ReadOnlyStorage : wgpu::BufferBindingType::Storage};
+                entries[b.group].push_back(e);
+            }
+            for (unsigned g = 0; g != 3; ++g) {
+                const wgpu::BindGroupLayoutDescriptor d{.entryCount = entries[g].size(), .entries = entries[g].data()};
+                p.groups[g] = gpu.CreateBindGroupLayout(&d);
+            }
+            const wgpu::PipelineLayoutDescriptor d{.bindGroupLayoutCount = 3, .bindGroupLayouts = p.groups.data()};
+            const auto layout = gpu.CreatePipelineLayout(&d);
+            const auto stem = std::string(info.shaderStem) + (tier == UpscaleFormatTier::narrow ? "-narrow" : "-wide");
+            const auto module = load(stem.c_str());
+            if (!module) throw std::runtime_error("FSR program missing: " + stem);
+            engine::webgpu::UpscaleAsync::addCompute(async, p.pipeline, info.shaderStem.data(), module, layout, "main");
+        }
+    }
+    [[nodiscard]] Preparation state() const {
+        auto s = programCheck->read();
+        if (s.state == Preparation::State::failed && s.reason == UpscaleReason::memoryRefused) return s;
+        if (!async->fault.empty())
+            return {Preparation::State::failed, "FSR program refused: " + async->fault, UpscaleReason::evaluationFailed};
+        if (s.state == Preparation::State::ready && async->pending) {
+            s.state = Preparation::State::pending;
+            s.reason = UpscaleReason::notPrepared;
+        }
+        return s;
+    }
+};
+
+struct Fsr31::Impl {
+    struct Owned { R resource; unsigned copy; Allocation allocation; wgpu::TextureView view; std::array<wgpu::TextureView, 3> mips{}; };
+    struct Set {
+        Extent render{}, output{};
+        std::vector<Owned> owned;
+        Allocation constants, reduction, exposure, resetData;
+        wgpu::TextureView exposureView;
+        std::uint64_t bytes = 0;
+    };
+    struct Bindings {
+        Inputs inputs;
+        Extent scene{};
+        std::array<wgpu::TextureView, 6> views;
+        std::array<std::array<std::array<wgpu::BindGroup, 3>, passCount>, 2> groups;
+        std::shared_ptr<ErrorCheck> check;
+        bool forCandidate = false;
+    };
+    std::shared_ptr<ResourceAllocator> allocator;
+    engine::webgpu::Device gpu;
+    UpscaleFormatTier tier;
+    SharedPrograms shared;
+    std::unique_ptr<Set> set;
+    std::unique_ptr<Set> candidate;
+    std::shared_ptr<ErrorCheck> candidateCheck;
+    std::unique_ptr<Bindings> bindings, candidateBindings;
+    Preparation lastPreparation;
+    Trace trace;
+    unsigned previous = 0;
+    bool resetPending = true, hadFrame = false;
+    float frameAge = 0, pendingAge = 0;
+    std::uint64_t serial = 0, pending = 0;
+
+    Impl(std::shared_ptr<ResourceAllocator> a, SharedPrograms p)
+        : allocator(std::move(a)), shared(std::move(p)) {
+        if (!allocator || !shared || allocator->device().Get() != shared->gpu.Get()) bad("shared program device");
+        gpu = allocator->device(); tier = shared->tier;
+    }
+
+    void prepare(Extent render, Extent output) {
+        if (pending) bad("prepare while a ticket is pending");
+        if (!fsrSize(render, output)) bad("render/output size");
+        if (set && set->render == render && set->output == output) {
+            candidate.reset(); candidateCheck.reset();
+            if (candidateBindings && candidateBindings->forCandidate) candidateBindings.reset();
+            lastPreparation = {Preparation::State::ready, {}};
+            return;
+        }
+        if (candidate && candidate->render == render && candidate->output == output) return;
+        wgpu::Limits l;
+        const auto largestBuffer = std::max(4ull * render.width * render.height, 4ull * ((std::uint64_t(output.width) * output.height + 3) / 4));
+        if (gpu.GetLimits(&l) != wgpu::Status::Success || std::max(output.width, output.height) > l.maxTextureDimension2D ||
+            largestBuffer > l.maxStorageBufferBindingSize || largestBuffer > l.maxBufferSize ||
+            divUp(std::max(output.width, output.height), 8) > l.maxComputeWorkgroupsPerDimension) bad("size exceeds device limits");
+        auto next = std::make_unique<Set>();
+        ErrorScopes errors(gpu);
+        next->render = render; next->output = output;
+        const auto make = [&](ResourceRequest request) { auto a = allocator->allocate(request); next->bytes += a.bytes; return a; };
+        for (const auto& info : fsr31::resourceInfos) {
+            if (info.resource == R::result || info.resource == R::shadingMip1 || info.resource == R::shadingMip2) continue;
+            const F f = tier == UpscaleFormatTier::narrow ? info.narrow : info.wide;
+            for (unsigned copy = 0; copy != info.copies; ++copy) {
+                ResourceRequest req{.label = "FSR " + std::string(info.name) + " " + std::to_string(copy)};
+                if (f == F::u32 || f == F::float4) {
+                    req.kind = ResourceRequest::Kind::buffer;
+                    req.bufferUsage = wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopyDst;
+                    if (trace) req.bufferUsage |= wgpu::BufferUsage::CopySrc;
+                    req.bytes = info.extent == K::lockWords ? 4 * ((std::uint64_t(output.width) * output.height + 3) / 4) :
+                        info.extent == K::renderWords ? 4ull * render.width * render.height : 16;
+                } else {
+                    req.size = extent(info.extent, render, output); req.format = format(f);
+                    req.textureUsage = wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::StorageBinding | wgpu::TextureUsage::RenderAttachment;
+                    if (trace) req.textureUsage |= wgpu::TextureUsage::CopySrc;
+                    req.mipLevels = info.resource == R::shadingMip0 ? 3 : 1;
+                    for (unsigned m = 0; m != req.mipLevels; ++m)
+                        req.bytes += std::uint64_t(std::max(1u, req.size.width >> m)) * std::max(1u, req.size.height >> m) * texelBytes(f);
+                }
+                Owned owned{info.resource, copy, make(req), {}, {}};
+                if (owned.allocation.texture) {
+                    owned.view = owned.allocation.texture.CreateView();
+                    for (unsigned m = 0; m != req.mipLevels; ++m) {
+                        const wgpu::TextureViewDescriptor view{.baseMipLevel = m, .mipLevelCount = 1};
+                        owned.mips[m] = owned.allocation.texture.CreateView(&view);
+                    }
+                }
+                next->owned.push_back(std::move(owned));
+            }
+        }
+        next->constants = make({.kind = ResourceRequest::Kind::buffer, .label = "FSR constants",
+            .bufferUsage = wgpu::BufferUsage::Uniform | wgpu::BufferUsage::CopyDst, .bytes = sizeof(fsr31::Constants)});
+        next->reduction = make({.kind = ResourceRequest::Kind::buffer, .label = "FSR reduction constants",
+            .bufferUsage = wgpu::BufferUsage::Uniform | wgpu::BufferUsage::CopyDst, .bytes = sizeof(fsr31::ReductionConstants)});
+        next->exposure = make({.label = "FSR default exposure", .size = {1, 1}, .format = wgpu::TextureFormat::R32Float,
+            .textureUsage = wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopyDst, .bytes = 4});
+        next->exposureView = next->exposure.texture.CreateView();
+        next->resetData = make({.kind = ResourceRequest::Kind::buffer, .label = "FSR reset data",
+            .bufferUsage = wgpu::BufferUsage::CopySrc | wgpu::BufferUsage::CopyDst, .bytes = 16});
+        constexpr std::array<float, 4> initial{-1, 1, 0, 0}; // AMD cpp:1059-1065.
+        gpu.GetQueue().WriteBuffer(next->resetData.buffer, 0, initial.data(), sizeof(initial));
+        const float one = 1;
+        const wgpu::TexelCopyTextureInfo to{.texture = next->exposure.texture};
+        const wgpu::TexelCopyBufferLayout row{.bytesPerRow = 4, .rowsPerImage = 1};
+        const wgpu::Extent3D size{1, 1, 1};
+        gpu.GetQueue().WriteTexture(&to, &one, sizeof(one), &row, &size);
+        candidate = std::move(next); candidateCheck = errors.check;
+        if (candidateBindings && candidateBindings->forCandidate) candidateBindings.reset();
+        lastPreparation = {Preparation::State::pending, {}};
+    }
+
+    // Without `accept` a replacement that is ready stays beside the live set, which goes on drawing.
+    Preparation preparation(bool accept = true) {
+        const auto programsState = shared->state();
+        if (programsState.state != Preparation::State::ready) return programsState;
+        if (candidate) {
+            auto state = candidateCheck->read();
+            if (state.state == Preparation::State::ready && candidateBindings && candidateBindings->forCandidate)
+                state = candidateBindings->check->read();
+            if (state.state == Preparation::State::ready) {
+                if (pending) return {Preparation::State::pending, "waiting for outstanding frame ticket"};
+                if (!accept) return {Preparation::State::pending, "waiting for the images around it"};
+                set = std::move(candidate); candidateCheck.reset();
+                if (candidateBindings && candidateBindings->forCandidate) {
+                    bindings = std::move(candidateBindings); bindings->forCandidate = false;
+                } else { bindings.reset(); candidateBindings.reset(); }
+                previous = 0; hadFrame = false; resetPending = true;
+            } else if (state.state == Preparation::State::failed) {
+                candidate.reset(); candidateCheck.reset();
+                if (candidateBindings && candidateBindings->forCandidate) candidateBindings.reset();
+            }
+            lastPreparation = std::move(state);
+            return lastPreparation;
+        }
+        if (candidateBindings) {
+            auto state = candidateBindings->check->read();
+            if (state.state == Preparation::State::ready) {
+                if (pending) return {Preparation::State::pending, "waiting for outstanding frame ticket"};
+                if (!accept) return {Preparation::State::pending, "waiting for the images around it"};
+                bindings = std::move(candidateBindings);
+            } else if (state.state == Preparation::State::failed) candidateBindings.reset();
+            lastPreparation = std::move(state);
+        }
+        return lastPreparation;
+    }
+
+    const Owned& owned(const Set& from, R resource, unsigned parity) const {
+        unsigned copy = 0;
+        switch (resource) {
+        case R::previousAccumulation: case R::previousLuma: case R::previousColorHistory: case R::previousLumaHistory: copy = parity; break;
+        case R::newAccumulation: resource = R::previousAccumulation; copy = parity ^ 1; break;
+        case R::currentLuma: resource = R::previousLuma; copy = parity ^ 1; break;
+        case R::newColorHistory: resource = R::previousColorHistory; copy = parity ^ 1; break;
+        case R::newLumaHistory: resource = R::previousLumaHistory; copy = parity ^ 1; break;
+        case R::instability: resource = R::farthestDepth; break;
+        case R::shadingPyramid: case R::shadingMip1: case R::shadingMip2: resource = R::shadingMip0; break;
+        default: break;
+        }
+        for (const auto& o : from.owned) if (o.resource == resource && o.copy == copy) return o;
+        bad("unbound internal resource");
+    }
+    const Owned& owned(R resource, unsigned parity) const { return owned(*set, resource, parity); }
+    void clearHistories(const wgpu::CommandEncoder& encoder) {
+        // First use initializes every read. On a later cut AMD retains previous luma
+        // and colour: only prior accumulation/SPD/frame-info reset (cpp:848-868,1045-1065).
+        // Each mip gets a separate render clear: no sampled/writable alias or >32 B/px MRT.
+        for (const auto& o : set->owned) {
+            if (!o.allocation.texture) continue;
+            if (hadFrame && !(o.resource == R::previousAccumulation && o.copy == previous) && o.resource != R::lumaSummary) continue;
+            for (const auto& view : o.mips) if (view) {
+                const wgpu::RenderPassColorAttachment attachment{.view = view, .loadOp = wgpu::LoadOp::Clear,
+                    .storeOp = wgpu::StoreOp::Store, .clearValue = {0, 0, 0, 0}};
+                const wgpu::RenderPassDescriptor desc{.label = "FSR reset texture", .colorAttachmentCount = 1, .colorAttachments = &attachment};
+                encoder.BeginRenderPass(&desc).End();
+            }
+        }
+        // ffx_fsr3upscaler.cpp:1059-1065, reset exposure history sentinel.
+        encoder.CopyBufferToBuffer(set->resetData.buffer, 0, owned(R::frameInfo, previous).allocation.buffer, 0, 16);
+    }
+    void bindInputs(const Inputs& in) {
+        const auto ready = preparation(false);
+        const Set* const target = candidate ? candidate.get() : set.get();
+        if (!target || pending || shared->state().state == Preparation::State::failed ||
+            ready.state == Preparation::State::failed)
+            throw std::runtime_error("FSR preparation is not ready: " + ready.detail);
+        const bool pendingSet = candidate != nullptr;
+        const auto same = [&](const std::unique_ptr<Bindings>& b) {
+            return b && b->inputs.color.Get() == in.color.Get() && b->inputs.depth.Get() == in.depth.Get() && b->inputs.motion.Get() == in.motion.Get() &&
+                b->inputs.masks.Get() == in.masks.Get() && b->inputs.result.Get() == in.result.Get() && b->inputs.exposure.Get() == in.exposure.Get();
+        };
+        if (!pendingSet && same(bindings)) { candidateBindings.reset(); lastPreparation = {Preparation::State::ready, {}}; return; }
+        if (same(candidateBindings) && candidateBindings->forCandidate == pendingSet) return;
+        const auto check = [](const wgpu::Texture& t, Extent size, wgpu::TextureFormat fmt, wgpu::TextureUsage usage, const char* field) {
+            if (!t || t.GetWidth() != size.width || t.GetHeight() != size.height || t.GetDepthOrArrayLayers() != 1 ||
+                t.GetSampleCount() != 1 || t.GetFormat() != fmt || (t.GetUsage() & usage) != usage) bad(field);
+        };
+        if (!in.depth) bad("depth");
+        const Extent scene{in.depth.GetWidth(), in.depth.GetHeight()};
+        if (scene.width < target->render.width || scene.height < target->render.height) bad("scene render rectangle");
+        check(in.color, target->render, wgpu::TextureFormat::RGBA16Float, wgpu::TextureUsage::TextureBinding, "color");
+        check(in.depth, scene, wgpu::TextureFormat::Depth32Float, wgpu::TextureUsage::TextureBinding, "depth");
+        check(in.motion, scene, wgpu::TextureFormat::RGBA16Float, wgpu::TextureUsage::TextureBinding, "motion");
+        check(in.masks, scene, wgpu::TextureFormat::RG8Unorm, wgpu::TextureUsage::TextureBinding, "masks");
+        check(in.result, target->output, wgpu::TextureFormat::RGBA16Float, wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::StorageBinding, "result");
+        if (trace && !(in.result.GetUsage() & wgpu::TextureUsage::CopySrc)) bad("traced result requires CopySrc");
+        if (in.result.Get() == in.color.Get() || in.result.Get() == in.motion.Get()) bad("result must not alias an input");
+        if (in.exposure) check(in.exposure, {1, 1}, wgpu::TextureFormat::R32Float, wgpu::TextureUsage::TextureBinding, "exposure");
+        ErrorScopes errors(gpu);
+        auto next = std::make_unique<Bindings>();
+        next->inputs = in; next->scene = scene; next->check = errors.check; next->forCandidate = pendingSet;
+        next->views = {in.color.CreateView(), in.motion.CreateView(), in.depth.CreateView(), in.masks.CreateView(),
+            in.exposure ? in.exposure.CreateView() : target->exposureView, in.result.CreateView()};
+        for (unsigned parity = 0; parity != 2; ++parity) {
+            const auto view = [&](R resource) -> wgpu::TextureView {
+                if (resource <= R::exposure) return next->views[unsigned(resource)];
+                if (resource == R::result) return next->views[5];
+                const auto& o = owned(*target, resource, parity);
+                if (resource >= R::shadingMip0 && resource <= R::shadingMip2) return o.mips[unsigned(resource) - unsigned(R::shadingMip0)];
+                return o.view;
+            };
+            for (const auto& info : fsr31::passes) {
+                std::array<std::array<wgpu::BindGroupEntry, 10>, 3> entries;
+                std::array<unsigned, 3> counts{};
+                entries[0][counts[0]++] = {.binding = 0, .buffer = target->constants.buffer, .size = sizeof(fsr31::Constants)};
+                if (info.linearSampler) entries[0][counts[0]++] = {.binding = 1, .sampler = shared->linear};
+                if (info.reductionConstants) entries[0][counts[0]++] = {.binding = 2, .buffer = target->reduction.buffer, .size = sizeof(fsr31::ReductionConstants)};
+                for (const auto& b : info.bindings) {
+                    wgpu::BindGroupEntry e{.binding = b.binding};
+                    if (b.kind == fsr31::BindingKind::sampled || b.kind == fsr31::BindingKind::storageTexture) e.textureView = view(b.resource);
+                    else { e.buffer = owned(*target, b.resource, parity).allocation.buffer; e.size = e.buffer.GetSize(); }
+                    entries[b.group][counts[b.group]++] = e;
+                }
+                for (unsigned g = 0; g != 3; ++g) {
+                    const wgpu::BindGroupDescriptor desc{.layout = shared->programs[unsigned(info.pass)].groups[g], .entryCount = counts[g], .entries = entries[g].data()};
+                    next->groups[parity][unsigned(info.pass)][g] = gpu.CreateBindGroup(&desc);
+                }
+            }
+        }
+        candidateBindings = std::move(next);
+        lastPreparation = {Preparation::State::pending, {}};
+    }
+    Ticket encode(const wgpu::CommandEncoder& encoder, fsr31::Constants c) {
+        // A replacement under way leaves the accepted set and its inputs as they are.
+        const bool live = set && bindings && (candidate || candidateBindings);
+        const auto ready = live ? Preparation{Preparation::State::ready, {}} : preparation();
+        if (!set || !bindings || ready.state != Preparation::State::ready)
+            throw std::runtime_error("FSR inputs are not ready: " + ready.detail);
+        if (!encoder || pending) bad("encoder/pending ticket");
+        validateConstants(c);
+        const bool resetting = resetPending || !hadFrame || c.reset;
+        c.renderSize = c.previousRenderSize = c.maxRenderSize = ints(set->render);
+        c.upscaleSize = c.previousUpscaleSize = c.maxUpscaleSize = ints(set->output);
+        c.sceneAttachmentSize = ints(bindings->scene);
+        c.downscaleFactor = {float(set->render.width) / set->output.width, float(set->render.height) / set->output.height};
+        c.reset = resetting;
+        c.frameIndex = pendingAge = resetting ? 0 : frameAge + 1;
+        if (!hadFrame) c.deltaPreExposure = 1;
+        if (resetting) clearHistories(encoder);
+        gpu.GetQueue().WriteBuffer(set->constants.buffer, 0, &c, sizeof(c));
+        // AMD caps SPD at twelve levels; its global reduction reads only the
+        // first 64x64 summary tiles even when the render extent is wider.
+        const fsr31::ReductionConstants reduction{.mipCount = reductionMipCount(set->render),
+            .numWorkGroups = divUp(set->render.width, 64) * divUp(set->render.height, 64),
+            .renderSize = {set->render.width, set->render.height}};
+        gpu.GetQueue().WriteBuffer(set->reduction.buffer, 0, &reduction, sizeof(reduction));
+        for (const auto& info : fsr31::passes) {
+            if (info.pass == P::lumaGlobal && reduction.mipCount <= 6) continue;
+            const auto& program = shared->programs[unsigned(info.pass)];
+            const wgpu::ComputePassDescriptor label{.label = info.shaderStem.data()};
+            auto pass = engine::webgpu::beginPass(encoder, label);
+            pass.SetPipeline(program.pipeline);
+            for (unsigned g = 0; g != 3; ++g) pass.SetBindGroup(g, bindings->groups[previous][unsigned(info.pass)][g]);
+            unsigned x = 1, y = 1;
+            if (info.pass == P::clear) {
+                const auto groups = divUp(std::max(set->render.width * set->render.height, divUp(set->output.width * set->output.height, 4)), 256);
+                x = std::min(256u, groups); y = divUp(groups, 256);
+            }
+            else if (info.pass == P::lumaTile || info.pass == P::shadingPyramid) { x = divUp(set->render.width, 64); y = divUp(set->render.height, 64); }
+            else if (info.pass != P::lumaGlobal) {
+                const auto size = info.pass == P::accumulate ? set->output : info.pass == P::shadingChange ? extent(K::half, set->render, set->output) : set->render;
+                x = divUp(size.width, 8); y = divUp(size.height, 8);
+            }
+            pass.DispatchWorkgroups(x, y); pass.End();
+            if (trace) {
+                constexpr R resources[]{R::dilatedDepth, R::dilatedMotion, R::currentLuma,
+                    R::farthestDepth, R::reconstructedDepth, R::farthestDepthMip1,
+                    R::lumaSummary, R::frameInfo, R::shadingMip0, R::shadingMip1,
+                    R::shadingMip2, R::shadingChange, R::dilatedReactive,
+                    R::newAccumulation, R::locks, R::instability, R::newLumaHistory,
+                    R::newColorHistory, R::result};
+                std::array<TraceResource, std::size(resources)> snapshots;
+                for (std::size_t n = 0; n != snapshots.size(); ++n) {
+                    const auto r = resources[n];
+                    auto& s = snapshots[n];
+                    s.resource = r; s.format = resourceFormat(r, tier);
+                    s.mipLevel = r >= R::shadingMip0 && r <= R::shadingMip2 ? unsigned(r) - unsigned(R::shadingMip0) : 0;
+                    if (r == R::result) s.texture = bindings->inputs.result;
+                    else { const auto& a = owned(r, previous).allocation; s.texture = a.texture; s.buffer = a.buffer; }
+                    if (s.texture) s.size = {std::max(1u, s.texture.GetWidth() >> s.mipLevel), std::max(1u, s.texture.GetHeight() >> s.mipLevel)};
+                    else s.size = r == R::locks ? set->output : r == R::frameInfo ? Extent{1, 1} : set->render;
+                }
+                trace(encoder, info.pass, snapshots);
+            }
+        }
+        pending = ++serial;
+        return {pending};
+    }
+};
+
+Fsr31::Fsr31(std::shared_ptr<ResourceAllocator> allocator, const Load& load, UpscaleFormatTier tier)
+    : Fsr31(allocator, preparePrograms(allocator ? allocator->device() : engine::webgpu::Device{}, load, tier)) {}
+Fsr31::Fsr31(std::shared_ptr<ResourceAllocator> allocator, SharedPrograms programs)
+    : impl(std::make_unique<Impl>(std::move(allocator), std::move(programs))) {}
+Fsr31::SharedPrograms Fsr31::preparePrograms(engine::webgpu::Device device, const Load& load, UpscaleFormatTier tier) {
+    return std::make_shared<Programs>(std::move(device), load, tier);
+}
+Fsr31::Preparation Fsr31::programState(const Programs& programs) { return programs.state(); }
+Fsr31::SharedPrograms Fsr31::sharedPrograms() const { return impl->shared; }
+Fsr31::~Fsr31() = default;
+void Fsr31::setTrace(Trace trace) {
+    if (impl->set || impl->candidate || impl->pending) bad("setTrace must precede prepare");
+    impl->trace = std::move(trace);
+}
+void Fsr31::prepare(Extent render, Extent output) { impl->prepare(render, output); }
+Fsr31::Preparation Fsr31::preparation(bool accept) { return impl->preparation(accept); }
+void Fsr31::bindInputs(const Inputs& in) { impl->bindInputs(in); }
+Fsr31::Ticket Fsr31::encode(const wgpu::CommandEncoder& encoder, fsr31::Constants constants) { return impl->encode(encoder, constants); }
+void Fsr31::submitted(Ticket ticket) {
+    if (!ticket.value || ticket.value != impl->pending) bad("stale submitted ticket");
+    impl->pending = 0; impl->previous ^= 1; impl->frameAge = impl->pendingAge; impl->hadFrame = true; impl->resetPending = false;
+}
+void Fsr31::discarded(Ticket ticket) {
+    if (!ticket.value || ticket.value != impl->pending) bad("stale discarded ticket");
+    impl->pending = 0;
+}
+void Fsr31::reset() { if (impl->pending) bad("reset while a ticket is pending"); impl->resetPending = true; }
+void Fsr31::release() {
+    if (impl->pending) bad("release while a ticket is pending");
+    impl->candidateBindings.reset(); impl->bindings.reset();
+    impl->candidate.reset(); impl->set.reset(); impl->candidateCheck.reset();
+    impl->previous = 0; impl->frameAge = 0; impl->hadFrame = false; impl->resetPending = true;
+    impl->lastPreparation = {};
+}
+std::uint64_t Fsr31::bytes() const { return impl->set ? impl->set->bytes : 0; }
+UpscaleFormatTier Fsr31::formatTier() const { return impl->tier; }
+
+} // namespace engine::gpu::upscaling

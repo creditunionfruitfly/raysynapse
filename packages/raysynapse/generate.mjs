@@ -38,7 +38,7 @@ export function splitField(signature) {
 function defaultText(kind, value, enumName) {
   if (enumName) return value ? `'${value.split('::').at(-1)}'` : '';
   if (kind === 'string' || kind === 'view') return '';
-  if (['point', 'maybe', 'layers', 'shader'].includes(kind)) return 'null';
+  if (['point', 'maybe', 'layers', 'shader', 'optional'].includes(kind)) return 'null';
   if (kind === 'id') return "'default'";
   const number = (text) => {
     const clean = text.trim().replace(/(?<=[\d.])f$/, '').replace(/^\./, '0.').replace(/^-\./, '-0.').replace(/\.$/, '');
@@ -102,7 +102,7 @@ export function readModel(read = (file) => readFileSync(join(root, file), 'utf8'
         continue;
       }
       const short = cpp.split('::').at(-1);
-      const list = cpp.match(/^std::array<(\w+),\s*(\w+)>$/), vector = cpp.match(/^std::vector<([\w:]+)>$/)?.[1];
+      const list = cpp.match(/^std::array<(\w+),\s*(\w+)>$/), vector = cpp.match(/^std::vector<([\w:]+)>$/)?.[1], optional = cpp.match(/^std::optional<(\w+)>$/)?.[1];
       const field = { name, comment: member.comment, value: '' };
       if (entry.named?.[name]) Object.assign(field, { kind: 'shader', of: 'shader', comment: entry.named[name] }); // A number in C++, a name here.
       else if (cpp in numbered) [field.kind, field.of] = [numbered[cpp], /material/i.test(name) ? 'material' : 'layer'];
@@ -110,6 +110,7 @@ export function readModel(read = (file) => readFileSync(join(root, file), 'utf8'
       else if (cpp in vectors) field.kind = vectors[cpp];
       else if (cpp in plain) field.kind = plain[cpp];
       else if (short in plain) field.kind = plain[short];
+      else if (optional && known.has(optional)) [field.kind, field.of] = ['optional', known.get(optional).name];
       else if (cpp === 'function' && entry.choices?.[name]) [field.kind, field.of] = ['enum', entry.choices[name].name];
       else if (parts[vector]) [field.kind, field.of] = ['vector', parts[vector]];
       else if (vector && known.has(vector)) [field.kind, field.of] = ['vector', known.get(vector).name];
@@ -179,6 +180,7 @@ export function writeCpp({ structs: list, enums, choices, given, numbered }) {
   const vectors = [...new Set(list.flatMap((s) => s.fields.filter((f) => f.kind === 'vector').map((f) => f.of)))];
   const calls = given || vectors.length > 0, small = list.some((s) => s.fields.some((f) => /^(u8|u16|enum8)$/.test(f.kind))), bytes = list.some((s) => s.fields.some((f) => f.kind === 'u8'));
   const named = vectors.flatMap((of) => list.findIndex((s) => s.name === of)).filter((i) => i >= 0);
+  const optional = [...new Set(list.flatMap((s) => s.fields.filter((f) => f.kind === 'optional').map((f) => f.of)))].map((of) => list.findIndex((s) => s.name === of));
   const lines = [
     `// ${banner}`,
     '#pragma once', '',
@@ -187,7 +189,7 @@ export function writeCpp({ structs: list, enums, choices, given, numbered }) {
     '// Fields of structs that also hold strings and lists. Every compiler we build with lays them out in order.',
     '#pragma clang diagnostic ignored "-Winvalid-offsetof"', '',
     'namespace package {',
-    `enum class Kind : std::uint32_t { bool_, flag, i32, u32, u64, f32, f64, vec2, vec3, vec4, string, enum_, struct_, list, point, view, vector${small ? ', u16, enum8' : ''}${bytes ? ', u8' : ''}${extra.map((kind) => ', ' + kind).join('')} };`,
+    `enum class Kind : std::uint32_t { bool_, flag, i32, u32, u64, f32, f64, vec2, vec3, vec4, string, enum_, struct_, list, point, view, vector${optional.length ? ', optional' : ''}${small ? ', u16, enum8' : ''}${bytes ? ', u8' : ''}${extra.map((kind) => ', ' + kind).join('')} };`,
     'template <class T> consteval Kind kindOf() {',
     '    using enum Kind;',
     '    if constexpr (std::is_same_v<T, bool>) return bool_;',
@@ -199,6 +201,7 @@ export function writeCpp({ structs: list, enums, choices, given, numbered }) {
     '    else if constexpr (std::is_same_v<T, glm::vec4>) return vec4;',
     '    else if constexpr (std::is_same_v<T, std::string>) return string;',
     '    else if constexpr (std::is_same_v<T, std::optional<glm::vec3>>) return point;',
+    ...optional.map((i) => `    else if constexpr (std::is_same_v<T, std::optional<${list[i].cpp}>>) return optional;`),
     ...extra.map((kind) => `    else if constexpr (std::is_same_v<T, ${{ quat: 'glm::quat', bvec3: 'glm::bvec3', dvec2: 'glm::dvec2' }[kind] ?? Object.keys(numbered).find((type) => numbered[type] === kind).replace(/\b(?=[A-Z])/, 'engine::physics::')}>) return ${kind};`),
     ...(has('view') ? ['    else if constexpr (std::is_same_v<T, std::string_view>) return view;'] : []),
     ...(vectors.length ? ['    else if constexpr (requires { typename T::allocator_type; }) return vector;'] : []),
@@ -248,6 +251,13 @@ export function writeCpp({ structs: list, enums, choices, given, numbered }) {
   lines.push('};', '', '// An instance with the defaults of the headers.', 'inline const void* defaults(unsigned index) {', '    switch (index) {');
   list.forEach((s, i) => lines.push(`    case ${i}: {`, `        static const ${s.cpp} value{};`, '        return &value;', '    }'));
   lines.push('    }', '    return nullptr;', '}');
+  if (optional.length) lines.push('', '// Optional values are accessed through C++; their discriminator has no public layout.',
+    'inline const void* optionalValue(unsigned index, const void* at) {', '    switch (index) {',
+    ...optional.map((i) => `    case ${i}: { const auto& value = *static_cast<const std::optional<${list[i].cpp}>*>(at); return value ? &*value : nullptr; }`),
+    '    }', '    return nullptr;', '}',
+    'inline void* optionalSet(unsigned index, void* at, bool present) {', '    switch (index) {',
+    ...optional.map((i) => `    case ${i}: { auto& value = *static_cast<std::optional<${list[i].cpp}>*>(at); if (!present) { value.reset(); return nullptr; } return &value.emplace(); }`),
+    '    }', '    return nullptr;', '}');
   if (calls) {
     const type = (index) => list[index].cpp;
     lines.push('', 'static_assert(sizeof(std::string) == 12 && sizeof(glm::vec2) == 8);',
@@ -291,11 +301,12 @@ export function writeTs({ structs: list, enums, choices, constants, names, renam
   for (const s of list) {
     out.push('', ...doc('', words(s.comment)), `export interface ${s.name} {`);
     for (const f of s.fields) {
-      const get = { point: 'Vector3Tuple | null', bool: 'boolean', flag: 'boolean', string: 'string', view: 'string', enum: f.of, enum8: f.of, struct: f.of, list: `readonly ${f.of}[]`, vector: `readonly ${parts2ts[f.of] ?? f.of}[]`, bvec3: 'readonly [x: boolean, y: boolean, z: boolean]', ...named }[f.kind] ?? tuple[f.kind] ?? 'number';
+      const get = { point: 'Vector3Tuple | null', bool: 'boolean', flag: 'boolean', string: 'string', view: 'string', enum: f.of, enum8: f.of, struct: f.of, optional: `${f.of} | null`, list: `readonly ${f.of}[]`, vector: `readonly ${parts2ts[f.of] ?? f.of}[]`, bvec3: 'readonly [x: boolean, y: boolean, z: boolean]', ...named }[f.kind] ?? tuple[f.kind] ?? 'number';
       out.push(...doc('  ', words(f.comment), f.value || f.shown));
-      if (s.state || s.readonly?.includes(f.name)) out.push(`  readonly ${f.name}: ${get};`);
+      if (s.state || s.readonly?.includes(f.name)) out.push(`  readonly ${f.name}: ${s.state && f.kind === 'struct' && !list.find((nested) => nested.name === f.of)?.state ? `Readonly<${get}>` : get};`);
       else if (f.kind in accepts) out.push(`  get ${f.name}(): ${get};`, `  set ${f.name}(value: ${accepts[f.kind]});`);
       else if (f.kind === 'struct') out.push(`  get ${f.name}(): ${get};`, `  set ${f.name}(value: Input<${f.of}>);`);
+      else if (f.kind === 'optional') out.push(`  get ${f.name}(): ${get};`, `  set ${f.name}(value: Input<${f.of}> | null);`);
       else if (f.kind === 'vector' && /^(string|f32)$/.test(f.of)) out.push(`  ${f.name}: readonly ${parts2ts[f.of]}[];`);
       else if (f.kind === 'vector' && f.of === 'vec2') out.push(`  ${f.name}: readonly Vec2[];`);
       else if (f.kind === 'list' || f.kind === 'vector') out.push(`  get ${f.name}(): ${get};`, `  set ${f.name}(value: readonly Input<${f.of}>[]);`);
@@ -304,7 +315,7 @@ export function writeTs({ structs: list, enums, choices, constants, names, renam
     out.push('}');
   }
   out.push('', '/** Every struct by name, for the functions that read and write them. */', 'export interface Structs {', ...list.map((s) => `  ${s.name}: ${s.name};`), '}', '',
-    `export type Kind = 'bool' | 'flag' | 'i32' | 'u32' | 'u64' | 'f32' | 'f64' | 'vec2' | 'vec3' | 'vec4' | 'string' | 'enum' | 'struct' | 'list' | 'point' | 'view' | 'vector'${list.some((s) => s.fields.some((f) => /^(u8|u16|enum8)$/.test(f.kind))) ? " | 'u16' | 'enum8'" : ''}${list.some((s) => s.fields.some((f) => f.kind === 'u8')) ? " | 'u8'" : ''}${['quat', 'bvec3', 'dvec2', ...Object.keys(named)].filter(uses).map((kind) => ` | '${kind}'`).join('')};`,
+    `export type Kind = 'bool' | 'flag' | 'i32' | 'u32' | 'u64' | 'f32' | 'f64' | 'vec2' | 'vec3' | 'vec4' | 'string' | 'enum' | 'struct' | 'list' | 'point' | 'view' | 'vector'${uses('optional') ? " | 'optional'" : ''}${list.some((s) => s.fields.some((f) => /^(u8|u16|enum8)$/.test(f.kind))) ? " | 'u16' | 'enum8'" : ''}${list.some((s) => s.fields.some((f) => f.kind === 'u8')) ? " | 'u8'" : ''}${['quat', 'bvec3', 'dvec2', ...Object.keys(named)].filter(uses).map((kind) => ` | '${kind}'`).join('')};`,
     '/** Name, kind and, for an enum, a struct or a list, what it is of. A readonly field ends with true. */',
     'export type FieldRow = readonly [name: string, kind: Kind, of?: string | undefined, readonly?: boolean];', '',
     ...constants.flatMap(({ name, of, field, values }) => [`export const ${name} = Object.freeze({ ${values.map(([key, value]) => `${key}: Object.freeze({ ${field}: ${value} })`).join(', ')} }) satisfies Readonly<Record<string, Readonly<${of}>>>;`, '']),

@@ -127,6 +127,7 @@ struct QualityPlan {
     unsigned maxRenderEdge{}, shadowResolution{}, sceneSamples{};
     bool photometric{}, stage{};
     [[nodiscard]] bool runnable() const { return effective.has_value(); }
+    [[nodiscard]] bool supportsUpscaling() const { return runnable() && photometric; }
     [[nodiscard]] bool fallback() const { return runnable() && reason != QualityFallback::none; }
     [[nodiscard]] bool viewportClamped() const { return runnable() && extent != viewport; }
     bool operator==(const QualityPlan&) const = default;

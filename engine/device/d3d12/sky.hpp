@@ -20,6 +20,33 @@ class SkyPass {
         texture = uploadLevels(context, picture.width, picture.height, picture.levels, DXGI_FORMAT_R9G9B9E5_SHAREDEXP,
                                std::as_bytes(std::span(picture.rgb9e5)), "sky picture");
         const Shader vs(directory / "sky-vs.dxil"), ps(directory / "sky-ps.dxil");
+        createPipeline(context, mesh, vs, ps, samples);
+    }
+    // Reuses the scene root signature's atmosphere atlas and static wrap sampler; no new image.
+    void createAtmosphere(Context& context, const std::filesystem::path& directory, ID3D12RootSignature& mesh) {
+        if (ready()) return;
+        const Shader vs(directory / "upscale-camera-atmosphere-sky-vs.dxil"),
+                     ps(directory / "upscale-camera-atmosphere-sky-ps.dxil");
+        createPipeline(context, mesh, vs, ps, 1);
+    }
+    [[nodiscard]] bool ready() const { return pipeline != nullptr; }
+    void views(ID3D12Device& gpu, const Descriptors& table) const {
+        for (UINT i = 0; ready() && i < DESCRIPTORS; ++i)
+            gpu.CreateShaderResourceView(texture.Get(), nullptr, table.cpu(srv + i));
+    }
+    // After the opaque draws, with the scene's root signature, targets and frame constants set.
+    void draw(List& list, const Descriptors& table, UINT material, UINT constant, bool reversed) const {
+        list.SetGraphicsRootDescriptorTable(material, table.gpu(srv));
+        drawAtmosphere(list, constant, reversed);
+    }
+    void drawAtmosphere(List& list, UINT constant, bool reversed) const {
+        list.SetPipelineState(pipeline.Get());
+        list.SetGraphicsRoot32BitConstant(constant, reversed, 0);
+        list.DrawInstanced(3, 1, 0, 0);
+    }
+
+  private:
+    void createPipeline(Context& context, ID3D12RootSignature& mesh, const Shader& vs, const Shader& ps, UINT samples) {
         auto desc = graphics(&mesh, vs, ps.code(), true, true);
         desc.NumRenderTargets = 2;
         desc.RTVFormats[0] = desc.RTVFormats[1] = HDR_FORMAT;
@@ -31,20 +58,6 @@ class SkyPass {
         desc.RasterizerState.MultisampleEnable = samples > 1;
         pipeline = build(context, desc);
     }
-    [[nodiscard]] bool ready() const { return pipeline != nullptr; }
-    void views(ID3D12Device& gpu, const Descriptors& table) const {
-        for (UINT i = 0; ready() && i < DESCRIPTORS; ++i)
-            gpu.CreateShaderResourceView(texture.Get(), nullptr, table.cpu(srv + i));
-    }
-    // After the opaque draws, with the scene's root signature, targets and frame constants set.
-    void draw(List& list, const Descriptors& table, UINT material, UINT constant, bool reversed) const {
-        list.SetGraphicsRootDescriptorTable(material, table.gpu(srv));
-        list.SetPipelineState(pipeline.Get());
-        list.SetGraphicsRoot32BitConstant(constant, reversed, 0);
-        list.DrawInstanced(3, 1, 0, 0);
-    }
-
-  private:
     Resource texture;
     Pipeline pipeline;
 };

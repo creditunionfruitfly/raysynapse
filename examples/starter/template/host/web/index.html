@@ -20,8 +20,12 @@
       padding: 0 8px; border-radius: 6px; background: rgb(0 0 0 / .45); font-size: 12px; opacity: .6; touch-action: manipulation; }
     #quality[hidden] { display: none; }
     #quality:hover, #quality:focus-within { opacity: 1; }
-    #tier { font: inherit; color: inherit; background: transparent; border: 0; padding: 4px 0; }
-    #tier option { color: #111; background: #fff; }
+    #quality select { font: inherit; color: inherit; background: transparent; border: 0; padding: 4px 0; }
+    #quality select option { color: #111; background: #fff; }
+    #quality:has(#upscale:not([hidden])) { flex-wrap: wrap; max-width: min(540px, calc(100vw - 32px)); }
+    #upscale { display: flex; flex-wrap: wrap; gap: 6px; }
+    #upscale[hidden] { display: none; }
+    #upscale-status { flex-basis: 100%; max-width: 46em; }
     #stick, #space { position: fixed; box-sizing: border-box; aspect-ratio: 1; border: 2px solid rgb(255 255 255 / .35); border-radius: 50%; background: rgb(0 0 0 / .18);
       touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
     #stick { left: max(20px, env(safe-area-inset-left)); bottom: max(20px, env(safe-area-inset-bottom)); width: clamp(104px, 30vmin, 152px); }
@@ -46,6 +50,12 @@
     <select id="tier" aria-label="Quality" aria-describedby="why"></select>
     <span id="size"></span>
     <span id="why" hidden></span>
+    <span id="upscale" hidden>
+      <label>Upscaling <select id="upscale-mode" aria-describedby="upscale-status"><option value="0">Off</option><option value="1">Native anti-aliasing</option><option value="2">Quality</option><option value="3">Balanced</option><option value="4">Performance</option><option value="5">Ultra Performance</option></select></label>
+      <label>Technique <select id="upscale-technique" aria-describedby="upscale-status">
+              <option value="0">Automatic</option></select></label>
+      <span id="upscale-status" role="status"></span>
+    </span>
   </div>
   <p id="hint" hidden></p>
   <div id="cover" role="status">

@@ -212,17 +212,17 @@ test('all recipes compile as separate translation units on Windows (MSVC) with S
     ...(glm ? [`-DFETCHCONTENT_SOURCE_DIR_GLM=${glm.replaceAll('\\', '/')}`] : []),
     ...(slang ? [`-DSLANG_COMPILER=${slang.replaceAll('\\', '/')}`] : []),
   ];
-  const cfg = spawnSync(cmake, cfgArgs, { env, encoding: 'utf8', windowsHide: true });
+  const cfg = spawnSync(cmake, cfgArgs, { env, encoding: 'utf8', windowsHide: true, timeout: 540000 });
   assert.equal(cfg.status, 0, `Windows CMake configure failed:\n${cfg.stdout}\n${cfg.stderr}`);
 
-  const build = spawnSync(cmake, ['--build', buildDir, '--target', 'all_recipes', '--parallel'], {
-    env, encoding: 'utf8', windowsHide: true,
+  const build = spawnSync(cmake, ['--build', buildDir, '--target', 'all_recipes', '--parallel', '2'], {
+    env, encoding: 'utf8', windowsHide: true, timeout: 540000,
   });
   assert.equal(build.status, 0, `Windows recipe C++ compilation failed:\n${build.stdout}\n${build.stderr}`);
 
   if (slang && slangShaders.length) {
-    const sh = spawnSync(cmake, ['--build', buildDir, '--target', 'recipe_shaders', '--parallel'], {
-      env, encoding: 'utf8', windowsHide: true,
+    const sh = spawnSync(cmake, ['--build', buildDir, '--target', 'recipe_shaders', '--parallel', '2'], {
+      env, encoding: 'utf8', windowsHide: true, timeout: 540000,
     });
     assert.equal(sh.status, 0, `Windows Slang recipe compilation failed:\n${sh.stdout}\n${sh.stderr}`);
   }
@@ -235,10 +235,10 @@ test('all recipes compile as separate translation units on Windows (MSVC) with S
     '-S', negDir, '-B', negBuild, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
     ...(glm ? [`-DFETCHCONTENT_SOURCE_DIR_GLM=${glm.replaceAll('\\', '/')}`] : []),
     ...(slang ? [`-DSLANG_COMPILER=${slang.replaceAll('\\', '/')}`] : []),
-  ], { env, encoding: 'utf8', windowsHide: true });
+  ], { env, encoding: 'utf8', windowsHide: true, timeout: 540000 });
   assert.equal(negCfg.status, 0, negCfg.stderr);
-  const negCompile = spawnSync(cmake, ['--build', negBuild, '--target', 'all_recipes'], {
-    env, encoding: 'utf8', windowsHide: true,
+  const negCompile = spawnSync(cmake, ['--build', negBuild, '--target', 'all_recipes', '--parallel', '2'], {
+    env, encoding: 'utf8', windowsHide: true, timeout: 540000,
   });
   assert.notEqual(negCompile.status, 0, 'Negative control broken C++ recipe unexpectedly compiled!');
 
@@ -250,10 +250,10 @@ test('all recipes compile as separate translation units on Windows (MSVC) with S
       '-S', negSlangDir, '-B', negSlangBuild, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
       ...(glm ? [`-DFETCHCONTENT_SOURCE_DIR_GLM=${glm.replaceAll('\\', '/')}`] : []),
       `-DSLANG_COMPILER=${slang.replaceAll('\\', '/')}`,
-    ], { env, encoding: 'utf8', windowsHide: true });
+    ], { env, encoding: 'utf8', windowsHide: true, timeout: 540000 });
     assert.equal(nsCfg.status, 0, nsCfg.stderr);
-    const nsBuild = spawnSync(cmake, ['--build', negSlangBuild, '--target', 'recipe_shaders'], {
-      env, encoding: 'utf8', windowsHide: true,
+    const nsBuild = spawnSync(cmake, ['--build', negSlangBuild, '--target', 'recipe_shaders', '--parallel', '2'], {
+      env, encoding: 'utf8', windowsHide: true, timeout: 540000,
     });
     assert.notEqual(nsBuild.status, 0, 'Negative control broken Slang recipe unexpectedly compiled!');
   }
@@ -292,17 +292,17 @@ test('all recipes compile as separate translation units on Emscripten (WebGPU) w
     ...(glm ? [`-DFETCHCONTENT_SOURCE_DIR_GLM=${glm.replaceAll('\\', '/')}`] : []),
     ...(slang ? [`-DSLANG_COMPILER=${slang.replaceAll('\\', '/')}`] : []),
   ];
-  const cfg = spawnSync(cmake, cfgArgs, { env, encoding: 'utf8', windowsHide: true });
+  const cfg = spawnSync(cmake, cfgArgs, { env, encoding: 'utf8', windowsHide: true, timeout: 540000 });
   assert.equal(cfg.status, 0, `Emscripten CMake configure failed:\n${cfg.stdout}\n${cfg.stderr}`);
 
-  const build = spawnSync(cmake, ['--build', buildDir, '--target', 'all_recipes', '--parallel'], {
-    env, encoding: 'utf8', windowsHide: true,
+  const build = spawnSync(cmake, ['--build', buildDir, '--target', 'all_recipes', '--parallel', '2'], {
+    env, encoding: 'utf8', windowsHide: true, timeout: 540000,
   });
   assert.equal(build.status, 0, `Emscripten recipe C++ compilation failed:\n${build.stdout}\n${build.stderr}`);
 
   if (slang && slangShaders.length) {
-    const sh = spawnSync(cmake, ['--build', buildDir, '--target', 'recipe_shaders', '--parallel'], {
-      env, encoding: 'utf8', windowsHide: true,
+    const sh = spawnSync(cmake, ['--build', buildDir, '--target', 'recipe_shaders', '--parallel', '2'], {
+      env, encoding: 'utf8', windowsHide: true, timeout: 540000,
     });
     assert.equal(sh.status, 0, `Emscripten Slang WGSL recipe compilation failed:\n${sh.stdout}\n${sh.stderr}`);
   }
@@ -317,10 +317,10 @@ test('all recipes compile as separate translation units on Emscripten (WebGPU) w
     '-DCMAKE_BUILD_TYPE=Release',
     ...(glm ? [`-DFETCHCONTENT_SOURCE_DIR_GLM=${glm.replaceAll('\\', '/')}`] : []),
     ...(slang ? [`-DSLANG_COMPILER=${slang.replaceAll('\\', '/')}`] : []),
-  ], { env, encoding: 'utf8', windowsHide: true });
+  ], { env, encoding: 'utf8', windowsHide: true, timeout: 540000 });
   assert.equal(negCfg.status, 0, negCfg.stderr);
-  const negCompile = spawnSync(cmake, ['--build', negBuild, '--target', 'all_recipes'], {
-    env, encoding: 'utf8', windowsHide: true,
+  const negCompile = spawnSync(cmake, ['--build', negBuild, '--target', 'all_recipes', '--parallel', '2'], {
+    env, encoding: 'utf8', windowsHide: true, timeout: 540000,
   });
   assert.notEqual(negCompile.status, 0, 'Negative control broken C++ recipe unexpectedly compiled under Emscripten!');
 });
@@ -479,6 +479,10 @@ export function writeRecipeGame(project, allRecipes = loadRecipes()) {
     .replace('engine::save engine::assets-stream)', 'engine::save engine::assets-stream engine::navigation)');
   // day-and-night reads bounce light from the programs that the starter stages last, after every material.
   assert(cmakeText.includes('cmake_language(DEFER CALL engine_stage_diffuse_grid game)'));
+  // Only the upscaling recipe prepares the feature. Stage its optional programs
+  // without enabling the starter's menu/default for every other recipe.
+  assert(cmakeText.includes('engine_stage_output(game)'));
+  cmakeText += '\nif(NOT GAME_UPSCALING)\n    cmake_language(DEFER CALL engine_stage_upscaling game)\nendif()\n';
   writeFileSync(cmakePath, cmakeText, 'utf8');
 
   // Select recipes and negative controls at runtime so they share a single player build.
@@ -564,6 +568,7 @@ class RecipeHarness final : public host::Game {
     unsigned badgeTex = 0;
     bool pickedHit = false;
     bool sharedDaylight = false;
+    bool upscaleEnabledSeen = false, upscaleOffSeen = false, upscaleRecoverySeen = false;
     bool savedPng = false;
     bool didOneShot = false;
     bool loadStarted = false;
@@ -590,6 +595,7 @@ class RecipeHarness final : public host::Game {
         else if (mode == "leave-marks") q.shaders.clear(), Marks::reserve(q);
         else q.shaders = {"toon", "dissolve"};
         if (mode == "day-and-night") q.diffuseGrid = true;
+        if (mode == "upscaling") prepareUpscaling(q);
         return q;
     }
     render::Perspective camera(float aspect) const {
@@ -637,6 +643,11 @@ class RecipeHarness final : public host::Game {
         if (mode == "day-and-night") {
             writeDaylight(out, *pipeline);
             out.flag("sharedDaylight", sharedDaylight);
+        }
+        if (mode == "upscaling") {
+            out.flag("upscaleEnabledSeen", upscaleEnabledSeen);
+            out.flag("upscaleOffSeen", upscaleOffSeen);
+            out.flag("upscaleRecoverySeen", upscaleRecoverySeen);
         }
         if (mode == "pickup") pickups.writeState(out);
         if (mode == "loading-state") {
@@ -838,6 +849,10 @@ class RecipeHarness final : public host::Game {
             applyQualityPreset(*pipeline, tierControls, problem);
             if (!problem.empty() || pipeline->rasterStorage().pages != 6 * 1024 * 1024 * 4)
                 throw std::runtime_error("High tier was not selected: " + problem);
+        } else if (mode == "upscaling") {
+            if (tick == 2) (void)chooseUpscaling(*pipeline, true);
+            if (tick == 20) (void)chooseUpscaling(*pipeline, false);
+            if (tick == 40) rejectBadUpscaling(*pipeline);
         } else if (mode == "compressed-textures" && !didOneShot) {
             didOneShot = true;
             (void)describeTextures(*pipeline);
@@ -944,6 +959,16 @@ class RecipeHarness final : public host::Game {
         }
         if (mode == "day-and-night" && effects.diffuseLight == gpu::DiffuseLight::shared)
             sharedDaylight = pipeline->diffuseLight() == gpu::DiffuseTechnique::surface;
+        if (mode == "upscaling") {
+            const auto state = pipeline->upscaleState();
+            const bool completed = !state.preparing && !state.heldLastPicture && state.width && state.height;
+            if (completed && state.requested.mode == gpu::UpscaleMode::quality && state.active != gpu::UpscaleActive::off) {
+                if (tick < 20) upscaleEnabledSeen = true;
+                if (tick >= 40) upscaleRecoverySeen = true;
+            }
+            if (completed && tick >= 20 && tick < 40 && state.requested.mode == gpu::UpscaleMode::off)
+                upscaleOffSeen = true;
+        }
         if (saves) saves->drawn();
         if (mode == "save-screenshot" && tick == 2) {
             savedPng = saveScreenshot(*pipeline, content.parent_path() / "snap.png");
@@ -1028,6 +1053,13 @@ export function assertRecipeFrame(state, r, native) {
   } else if (r.id === 'save-screenshot') {
     assert.equal(state.game.score, 7);
     assert.equal(state.game.savedPng, native);
+  } else if (r.id === 'upscaling') {
+    assert.equal(state.game.upscaleEnabledSeen, true, 'Quality must complete a picture with its active technique or fallback');
+    assert.equal(state.game.upscaleOffSeen, true, 'Off must complete a picture with the saved settings');
+    assert.equal(state.game.upscaleRecoverySeen, true, 'A corrected request must draw after the bad enum');
+    assert.equal(state.rendering.upscale.mode, 'Quality');
+    assert(state.rendering.upscale.width > 0 && state.rendering.upscale.height > 0, 'Actual scene dimensions must be reported');
+    assert(state.rendering.upscale.active.length > 0 && typeof state.rendering.upscale.reason === 'string', 'Actual technique and reason must be reported');
   } else if (r.id === 'pickup') {
     assert.equal(state.game.score, 0);
     assert.equal(state.game.remaining, 3);
@@ -1049,6 +1081,18 @@ test('day-and-night reports shared and automatic light and exposes reduced cover
   assert.throws(() => check({ diffuseLimited: undefined }), /coverage/);
 });
 
+test('upscaling recipe accepts a reported fallback and detects a missing off or recovery draw', () => {
+  const state = { camera: {}, stats: { draws: 1 }, hud: { hostOverlay: true, problemChannel: true, lines: ['a', 'b'] },
+    game: { upscaleEnabledSeen: true, upscaleOffSeen: true, upscaleRecoverySeen: true },
+    rendering: { upscale: { mode: 'Quality', active: 'Temporal reconstruction', reason: 'Not built', width: 858, height: 483 } } };
+  const check = changes => assertRecipeFrame({ ...state, game: { ...state.game, ...changes } }, { id: 'upscaling' }, true);
+  check({});
+  assert.throws(() => check({ upscaleEnabledSeen: false }), /Quality must complete/);
+  assert.throws(() => check({ upscaleOffSeen: false }), /Off must complete/);
+  assert.throws(() => check({ upscaleRecoverySeen: false }), /corrected request/);
+  assert.throws(() => assertRecipeFrame({ ...state, rendering: { upscale: { ...state.rendering.upscale, width: 0 } } }, { id: 'upscaling' }, false), /dimensions/);
+});
+
 export async function playWebRecipes(project, allRecipes = loadRecipes()) {
   const { module, executable } = findBrowser(project, root);
   const server = await serveFolder(join(project, 'out/web/player'), 'recipes', 0);
@@ -1064,7 +1108,7 @@ export async function playWebRecipes(project, allRecipes = loadRecipes()) {
       const errors = [];
       page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
       page.on('pageerror', error => errors.push(error.message));
-      const frames = recipe.id === 'loading-state' ? 240 : 10;
+      const frames = recipe.id === 'loading-state' ? 240 : recipe.id === 'upscaling' ? 60 : 10;
       const query = new URLSearchParams({ quality: 'high', smoke: String(frames), recipe: recipe.id });
       await page.goto('http://127.0.0.1:' + server.address().port + '/recipes/?' + query);
       await page.waitForFunction(() => ['failed', 'done'].includes(window.game?.state), null, { timeout: 60000 });
@@ -1138,7 +1182,7 @@ export function playWindowsRecipes(project, allRecipes = loadRecipes()) {
   // Check every recipe with the same state assertions used by Chromium.
   const tested = new Set();
   for (const r of allRecipes) {
-    const state = runMode(r.id, true, r.id === 'loading-state' ? 240 : 10);
+    const state = runMode(r.id, true, r.id === 'loading-state' ? 240 : r.id === 'upscaling' ? 60 : 10);
     assertRecipeFrame(state, r, true);
     tested.add(r.id);
   }

@@ -101,6 +101,14 @@ class FocusPass {
     // Only while no submitted list can read the slot's images.
     void release(UINT slot) { views.at(slot) = {}; }
 
+    // Drop a borrowed input when its owner retires it through the submission fence.
+    // The descriptors remain untouched. Keeping picture[turn] makes prepare wait
+    // before replacing a table that an earlier focus draw could still read.
+    void releaseDepth(UINT slot, ID3D12Resource* source) {
+        for (auto& depths : views.at(slot).depths)
+            if (depths.Get() == source) depths.Reset();
+    }
+
     // The picture is a render target and the depths are readable by pixel shaders, and both are again
     // afterwards. Sets this pass's descriptor heap: the caller sets its own again.
     void record(List& list, UINT slot, UINT turn, const detail::FocusFrame& frame, D3D12_CPU_DESCRIPTOR_HANDLE target) {

@@ -8,6 +8,7 @@
 #include "shot-player.hpp"
 #include "scene-fx.hpp"
 #include "scene_view.hpp"
+#include "../starter/template/host/upscaling.hpp"
 #include <engine/assets/pack.hpp>
 #include <engine/device/pipeline.hpp>
 #include <engine/render/bindings.hpp>
@@ -463,6 +464,55 @@ class Viewer {
         return ensurePipeline(failedViewport.value_or(qualityPlan().viewport), preset);
     }
 
+    [[nodiscard]] engine::gpu::UpscaleState upscaleState() const {
+        auto state = pipeline ? pipeline->upscaleState() : engine::gpu::UpscaleState{};
+        state.requested = upscaleRequest;
+        return state;
+    }
+    [[nodiscard]] unsigned sceneSamples() const {
+        const auto state = upscaleState();
+        return state.sceneSamples ? state.sceneSamples : qualityPlan().sceneSamples;
+    }
+    [[nodiscard]] bool upscaleEligible() const { return qualityPlan().supportsUpscaling(); }
+    [[nodiscard]] const char* upscaleMessage() const {
+        return upscaleEligible() ? host::upscaling::changeFailed : "Choose Cinematic to use upscaling";
+    }
+    bool setUpscale(engine::gpu::Upscale request) {
+        using namespace engine::gpu;
+        if (unsigned(request.mode) >= host::upscaling::modes.size() ||
+            unsigned(request.technique) >= host::upscaling::techniques.size()) {
+            lastError = "Upscale.mode or Upscale.technique is invalid";
+            return false;
+        }
+        if (request.mode != UpscaleMode::off && !upscaleEligible()) {
+            lastError = upscaleMessage();
+            return false;
+        }
+        const auto previous = upscaleRequest;
+        const bool prepared = upscalePrepared;
+        try {
+            if (upscalePrepared && upscaleEligible() && pipeline) pipeline->setUpscale(request);
+            upscaleRequest = request;
+            if (!upscalePrepared && request.mode != UpscaleMode::off) {
+                upscalePrepared = true;
+                if (scene) {
+                    // First opt-in prepares programs. Later menu edits reuse this pipeline.
+                    pipeline.reset();
+                    pipeline = makePipeline(*scene, qualityPlan(), stage);
+                    historyTracker.invalidate();
+                }
+            }
+            lastError.clear();
+            return true;
+        } catch (const std::exception& error) {
+            upscaleRequest = previous;
+            upscalePrepared = prepared;
+            if (!pipeline) restorePreviousPipeline(error.what());
+            else lastError = error.what();
+            return false;
+        }
+    }
+
     bool setQualityLimits(unsigned maxRenderEdge, unsigned maxShadowResolution) {
         return commitQuality([&](QualitySession& candidate) {
             return candidate.setCapabilities({maxRenderEdge, maxShadowResolution,
@@ -536,6 +586,10 @@ class Viewer {
             // Six point faces. Each face needs a coarse page and four detail pages.
             .shadowPages = static_cast<unsigned>(recipe.shadowed.size()) * 30u,
         };
+        if (upscalePrepared && plan.photometric) {
+            quality.upscale = upscaleRequest;
+            quality.outputPass = quality.photometric;
+        }
 #ifdef MODEL_VIEWER_METRICS
 #ifndef __EMSCRIPTEN__
         quality.benchmark = metricsTiming;
@@ -672,11 +726,12 @@ class Viewer {
         // single-frame shading for that rig instead of reusing unrelated temporal history.
         static_assert(kShadedNormalDebug == engine::gpu::Finish::shadedNormals);
         static_assert(kAlbedoMipDebug == engine::gpu::Finish::albedoMip);
-        bool temporal = usesTemporalSampling(studioEnabled, finishSettings.debug);
+        const bool upscaling = upscalePrepared && upscaleEligible() && upscaleRequest.mode != engine::gpu::UpscaleMode::off;
+        bool temporal = usesTemporalSampling(studioEnabled, finishSettings.debug) || (upscaling && !finishSettings.debug);
         if (clips.active()) {
             if (!clips.matches(*scene))
                 throw std::runtime_error("Dynamic draw ranges changed after attachment");
-            if (!clips.setPackedMotion(studioEnabled))
+            if (!clips.setPackedMotion(studioEnabled || upscaling))
                 temporal = false;
             const double dt = std::max(0.0, double(timeSeconds) - previousTime);
             // The take owns its clock even when orbit playback was paused. A rewind
@@ -798,6 +853,8 @@ class Viewer {
     std::optional<ImportCamera> importedCamera;
     SceneDrawCounts sceneCounts;
     QualitySession qualitySession;
+    engine::gpu::Upscale upscaleRequest{};
+    bool upscalePrepared = false;
     int activeQuality = static_cast<int>(QualityTier::standard);
     unsigned recoveredPipelines = 0;
     bool shadowsEnabled = true;

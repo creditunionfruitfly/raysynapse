@@ -1,5 +1,6 @@
 #pragma once
 
+#include "program-queue.hpp"
 #include <memory>
 #include <utility>
 #include <webgpu/webgpu_cpp.h>
@@ -19,7 +20,13 @@ namespace engine::webgpu {
 class Device : public wgpu::Device {
   public:
     Device() = default;
-    explicit Device(wgpu::Device from) : wgpu::Device(std::move(from)), list(std::make_shared<const int>(engine_gpu_own_open())) {}
+    explicit Device(wgpu::Device from) : wgpu::Device(std::move(from)), list(std::make_shared<Owner>(engine_gpu_own_open())) {}
+
+    // Copies of a renderer device share the optional compiler queue. The absent
+    // path queues nothing and retains its existing scheduling.
+    [[nodiscard]] std::shared_ptr<ProgramQueue> programQueue() const {
+        return list ? std::shared_ptr<ProgramQueue>(list, &list->programs) : nullptr;
+    }
 
     [[nodiscard]] wgpu::Buffer CreateBuffer(const wgpu::BufferDescriptor* desc) const { return add(wgpu::Device::CreateBuffer(desc)); }
     [[nodiscard]] wgpu::Texture CreateTexture(const wgpu::TextureDescriptor* desc) const { return add(wgpu::Device::CreateTexture(desc)); }
@@ -36,17 +43,24 @@ class Device : public wgpu::Device {
     }
     // Destroys whatever is left. Nothing of it may be used again.
     void close() {
-        if (list)
-            engine_gpu_own_close(*list, GetQueue().Get());
+        if (list) {
+            list->programs.cancel();
+            engine_gpu_own_close(list->id, GetQueue().Get());
+        }
         list.reset();
     }
 
   private:
     template <class T> T add(T made) const {
         if (list)
-            engine_gpu_own_add(*list, made.Get());
+            engine_gpu_own_add(list->id, made.Get());
         return made;
     }
-    std::shared_ptr<const int> list;
+    struct Owner {
+        int id;
+        ProgramQueue programs;
+        explicit Owner(int value) : id(value) {}
+    };
+    std::shared_ptr<Owner> list;
 };
 } // namespace engine::webgpu

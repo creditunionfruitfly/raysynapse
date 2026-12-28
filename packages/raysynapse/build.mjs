@@ -78,6 +78,7 @@ function writeLicences(folder, native, { outputs }) {
   files.set('navigation-license.txt', readFileSync(join(root, 'engine/navigation/recast/License.txt')));
   files.set('physics-license.txt', physicsLicence(native));
   files.set('contact-shadows-license.txt', readFileSync(join(root, 'engine/device/third-party/LICENSE.txt')));
+  files.set('upscaling-license.txt', readFileSync(join(root, 'engine/device/upscaling/NOTICE.txt')));
   const used = Object.values(outputs).flatMap((output) => Object.entries(output.inputs)).filter(([, { bytesInOutput }]) => bytesInOutput).map(([file]) => file);
   for (const file of new Set(used)) {
     const [, at, name] = file.match(/^(.*node_modules\/((?:@[^/]+\/)?[^/]+))\//) ?? [];

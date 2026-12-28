@@ -223,13 +223,10 @@ Note: Low-level pass encoding (`Renderer`, `DrawQueue`, `Visibility`, `Lod`, `We
 - `MeshBuilder() = default`
 - `void reserve(std::size_t nodes, std::size_t draws)`
 - `TextureId texture(Texture t)`
-- `MaterialId material(Material m)`
-- `MaterialId material(Material m, Maps maps)`
+- `MaterialId material(Material m)`; `MaterialId material(Material m, Maps maps)`
 - `GeometryId geometry(Geometry data, std::span<const std::uint32_t> sections = {})` — Register once. Cache bounds here, never per placement or per frame.
 - `NodeId group(glm::mat4 local = glm::mat4(1), std::optional<NodeId> parent = {}, std::string name = {})`
-- `NodeId mesh(const GeometryId& shape, const MaterialId& finish, glm::mat4 local = glm::mat4(1), std::optional<NodeId> parent = {}, std::string name = {})`
-- `NodeId mesh(Geometry data, const MaterialId& finish, glm::mat4 local = glm::mat4(1), std::optional<NodeId> parent = {}, std::string name = {})`
-- `NodeId mesh(const GeometryId& shape, std::span<const MaterialId> finishes, glm::mat4 local = glm::mat4(1), std::optional<NodeId> parent = {}, std::string name = {})`
+- `NodeId mesh(const GeometryId& shape, const MaterialId& finish, glm::mat4 local = glm::mat4(1), std::optional<NodeId> parent = {}, std::string name = {})`; `NodeId mesh(Geometry data, const MaterialId& finish, glm::mat4 local = glm::mat4(1), std::optional<NodeId> parent = {}, std::string name = {})`; `NodeId mesh(const GeometryId& shape, std::span<const MaterialId> finishes, glm::mat4 local = glm::mat4(1), std::optional<NodeId> parent = {}, std::string name = {})`
 - `Scene finish()`
 
 ### `engine::render::MeshHit`

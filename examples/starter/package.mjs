@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Turn the built players of a starter project into folders and archives to share.
 // ./dev package and ./dev serve in a project call this.
-import { cpSync, createReadStream, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, createReadStream, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
 import { coded } from './errors.mjs';
+import { cutProgram, packPrograms, sameAfterPacking, shortNames, unpackGroup } from '../../packages/raysynapse/pack-shaders.mjs';
+import { core, known } from '../../engine/device/pack-upscaling.mjs';
 
 // "My first game!" becomes MyFirstGame. Letters and digits of any script stay.
 export function fileName(title) {
@@ -286,6 +288,65 @@ function checkPackTranscoderParity(project, web) {
   }
 }
 
+// The optional portable shader payload is fetched beside the browser player,
+// outside game.data. Share this exact copy rule with the documentation site.
+export function copyUpscalingShaders(player, folder, { required = false } = {}) {
+  const source = join(player, 'upscaling'), destination = join(folder, 'upscaling');
+  const cache = join(dirname(player), 'CMakeCache.txt');
+  const settings = existsSync(cache) ? readFileSync(cache, 'utf8') : '';
+  const scripts = readdirSync(player, { withFileTypes: true }).filter((entry) => entry.isFile() && /\.m?js$/.test(entry.name))
+    .map((entry) => readFileSync(join(player, entry.name), 'utf8'));
+  // An ON -> OFF rebuild can leave the old optional folder. The compiled loader
+  // still wins if the cache was changed without completing that rebuild.
+  required ||= (existsSync(source) && !/^GAME_UPSCALING:BOOL=(?:OFF|0|FALSE|NO)$/im.test(settings)) || /^GAME_UPSCALING:BOOL=(?:ON|1|TRUE|YES)$/im.test(settings) ||
+    scripts.some((text) => text.includes('upscaling/shaders.json'));
+  if (!required) {
+    rmSync(destination, { recursive: true, force: true });
+    return false;
+  }
+  const fail = (file, message) => { throw coded(Error(`${file}: ${message}. Rebuild the optional upscaling programs before packaging. The last package was kept.`),
+    'RS-PACKAGE-MISSING', { stage: 'package', file }); };
+  if (!lstatSync(source, { throwIfNoEntry: false })?.isDirectory()) fail(source, 'expected the portable shader folder without a link');
+  for (const name of ['shaders.json', 'NOTICE.txt']) {
+    const file = join(source, name), info = lstatSync(file, { throwIfNoEntry: false });
+    if (!info?.isFile()) fail(file, 'expected a regular file without a link');
+    if (info.size > 32 * 1024 * 1024) fail(file, 'portable shader payload exceeds 32 MiB');
+  }
+  const shaderFile = join(source, 'shaders.json'), notice = readFileSync(join(source, 'NOTICE.txt'), 'utf8');
+  let data;
+  try { data = JSON.parse(readFileSync(shaderFile, 'utf8')); }
+  catch { fail(shaderFile, 'invalid portable shader JSON'); }
+  if (!data || data.format !== 1 || data.notice !== notice || !notice.includes('Copyright (C) 2026 Advanced Micro Devices, Inc.') ||
+      !data.files || Array.isArray(data.files) || typeof data.files !== 'object' || [...core].some((name) => !Object.hasOwn(data.files, name)))
+    fail(shaderFile, 'portable shader format, complete program set or matching notice is missing');
+  for (const [name, text] of Object.entries(data.files)) {
+    if (!known(name) || typeof text !== 'string' || !text.length)
+      fail(shaderFile, `invalid portable shader ${name}`);
+  }
+  if (resolve(source) === resolve(destination)) return true;
+  // Older engine builds accept only the raw format. A compiled loader advertises
+  // this assignment when it also understands the self-contained declaration pack.
+  // Never rewrite generated JavaScript or change the ordinary game.data payload.
+  const packedLoader = scripts.some((text) => /(?:\.raysynapseUpscalePackedFormat|\[\s*(['"])raysynapseUpscalePackedFormat\1\s*\])\s*=\s*2\b/.test(text));
+  let packed;
+  if (packedLoader) {
+    try {
+      const entries = Object.entries(data.files), programs = entries.map(([name, text]) => cutProgram(name, text));
+      const names = shortNames([programs.flatMap(([, lines]) => lines).join('\n')]);
+      packed = { ...packPrograms(programs, [], names), notice };
+      const again = new Map(unpackGroup(packed));
+      for (const [name, text] of entries)
+        if (!sameAfterPacking(text, again.get(name), names)) throw Error(`${name} changed while packing`);
+    } catch (error) { fail(shaderFile, `could not pack portable shaders: ${error.message}`); }
+  }
+  rmSync(destination, { recursive: true, force: true });
+  mkdirSync(destination, { recursive: true });
+  if (packed) writeFileSync(join(destination, 'shaders.json'), JSON.stringify(packed) + '\n');
+  else copyFileSync(shaderFile, join(destination, 'shaders.json'));
+  copyFileSync(join(source, 'NOTICE.txt'), join(destination, 'NOTICE.txt'));
+  return true;
+}
+
 // dist/windows/<Name>.exe with shaders/ and content/, and dist/<Name>-windows.zip.
 export function packageWindows(project, title) {
   checkPackTranscoderParity(project, false);
@@ -305,6 +366,7 @@ export function packageWindows(project, title) {
     cpSync(player, folder, { recursive: true, filter: (source) => !/[\\/]\.pending-|[\\/](?:game|playtest)\.previous\.exe$/.test(source) && !others.includes(source) });
     renameSync(join(folder, basename(built)), join(folder, name + '.exe'));
     unlisted = writeNotices(folder, { project, title, web: false });
+
   });
   return { folder: join(dist, 'windows'), program: join(dist, 'windows', name + '.exe'), archive: file, bytes: sizeOf(join(dist, 'windows')), unlisted };
 }
@@ -314,7 +376,7 @@ export function packageWeb(project, title) {
   checkPackTranscoderParity(project, true);
   const player = join(project, 'out/web/player'), name = fileName(title), dist = join(project, 'dist');
   checkDestination(join(dist, 'web'));
-  const files = readdirSync(player, { withFileTypes: true }).filter((item) => item.isFile()).map((item) => item.name);
+  const files = readdirSync(player, { withFileTypes: true }).filter((item) => item.isFile() && !/\.dll$/i.test(item.name)).map((item) => item.name);
   if (!files.includes('index.html')) throw coded(Error(`${join(player, 'index.html')} is missing. Build the browser player first.`), 'RS-PACKAGE-MISSING', { stage: 'package', file: join(player, 'index.html') });
   // A package without one of these uploads fine and then shows a page that never starts.
   for (const [needed, by] of named(player, files))
@@ -330,6 +392,7 @@ export function packageWeb(project, title) {
   let unlisted;
   replace(join(dist, 'web'), file, '', (folder) => { // index.html at the top of the archive, as itch.io expects.
     for (const file of files) cpSync(join(player, file), join(folder, file));
+    copyUpscalingShaders(player, folder);
     // The detail that streams. Everything else in content/ is in game.data.
     const models = join(player, 'content/models');
     for (const file of existsSync(models) ? readdirSync(models).filter((name) => name.endsWith('.pages')) : [])

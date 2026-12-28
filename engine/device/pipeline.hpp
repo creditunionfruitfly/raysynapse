@@ -16,6 +16,8 @@
 #include "debug-draw.hpp"
 #include "cutaway.hpp"
 #include "output.hpp"
+#include "upscaling.hpp"
+#include "upscaling/view.hpp"
 #include "focus.hpp"
 #include "fog.hpp"
 #include "open-sky.hpp"
@@ -224,6 +226,16 @@ constexpr TemporalState temporalViewport(TemporalScale scale, unsigned width, un
     const auto extent = [percent](unsigned n) { return unsigned((std::uint64_t(n) * percent + 99) / 100); };
     return {scale, extent(width), extent(height)};
 }
+
+constexpr TemporalState targetViewport(TemporalScale scale, unsigned width, unsigned height,
+                                       bool upscalePrepared, const upscaling::Choice& upscale) {
+    auto expected = temporalViewport(scale, width, height);
+    if (upscalePrepared && upscale.output.width == width && upscale.output.height == height) {
+        expected.width = upscale.render.width;
+        expected.height = upscale.render.height;
+    }
+    return expected;
+}
 } // namespace detail
 
 // What every view of a Pipeline keeps between frames, out of what Quality prepared. The programs
@@ -385,6 +397,21 @@ struct Quality {
     bool bakedLight = false;
     // Opt in once at creation. A single-sampled view still uses the stock full-size resolve.
     TemporalScale temporalScale = TemporalScale::off;
+    // Optional temporal upscaling. Absence preserves the existing path and prepares no
+    // upscaler programs or resources. A present off value prepares later setUpscale edits.
+    // Stage engine_stage_upscaling in addition to the selected pipeline shader groups.
+    // ViewInput dimensions remain output pixels. Native is full-size temporal AA.
+    // Hardware/program/memory refusals use existing reconstruction or spatial enlargement;
+    // upscaleState names the reason. WebGPU supports opaque/cutout, skin, morph and sky.
+    // Blending, thin foreground, prepared reflection/scene-colour readers and post effects
+    // use existing reconstruction. Windows reports FSR notPrepared and uses reconstruction;
+    // its history-free fallback currently requires output size or holds a completed image.
+    // Four requested samples add a one-sample alternate when legal; a caller's alternate is
+    // preserved. When all views are off, the saved samples return. Only the active profile keeps images, and programs
+    // compile on first use; a pending switch holds the last picture. Without a legal pair,
+    // construction uses one sample even off and state reports the unsupported combination.
+    // WebGPU targets keep this pair; camera and attachments change together before a batch.
+    std::optional<Upscale> upscale{};
     // output limits storage, surface also integrates coverage on stationary views.
     TemporalHistory temporalHistory = TemporalHistory::automatic;
     const ResolveProgram* resolve = nullptr; // Stage with engine_stage_resolve.
@@ -779,17 +806,14 @@ class Pipeline final {
     // Local budget minus current usage, in bytes, on the selected adapter. A snapshot,
     // not a reservation. Unavailable on WebGPU or when the driver cannot report it.
     [[nodiscard]] std::optional<std::uint64_t> localMemoryHeadroom() const noexcept;
-    // Render pipelines the browser is still compiling in the background. Zero on Windows,
-    // where they are ready when the constructor returns. Drawing while this is not zero is
-    // correct, and compiles what the frame needs at that moment, which can hold the page for
-    // a second. To avoid that, skip drawing until it is zero. It can rise again after a
-    // quality or shader change that makes new pipelines. It counts what the draws of the
-    // scene use when the Pipeline is made. The browser compiles the rest afterwards, one at a
-    // time. A material that needs one sooner holds the page, so give the scene one draw of
-    // each kind that will come: your shader, blended or not, one-sided or not.
+    // Render pipelines compiling in the background. Windows includes optional upscaling cameras;
+    // other native profile programs compile synchronously. Quality or shader edits can raise it. Draw once
+    // to request the programs needed by that frame, then wait for zero to avoid a loading hitch.
+    // Include each material, blend and sidedness kind in that draw. Optional upscaling and
+    // raster switches hold the last picture while their requested programs compile.
     [[nodiscard]] unsigned compiling() const noexcept;
-    // Whether the graphics driver refused a program that a browser compiled in the background. Nobody asks for one again.
-    // Always empty on Windows, where the constructor throws instead.
+    // Programs refused in the background. A ready fuller camera or renderer fallback draws instead.
+    // Synchronous native program failures still report from construction.
     [[nodiscard]] ProgramState programState() const;
     // Whether Quality::virtualGeometry draws, and what the last view of the window or a target used.
     [[nodiscard]] GeometryState virtualGeometry(unsigned target = UINT32_MAX) const;
@@ -853,7 +877,8 @@ class Pipeline final {
     // How the last submitted view drew its surfaces with MaterialLobes::scatter.
     [[nodiscard]] ScatterMode scatterMode() const noexcept { return activeScatter; }
     [[nodiscard]] RasterProfile rasterProfile() const noexcept { return activeRaster; }
-    // Select between frames. False leaves the current profile and history intact.
+    // Select between frames. False means unavailable or still preparing; the current profile
+    // and history stay intact. With upscaling prepared, first use allocates the profile's images.
     [[nodiscard]] bool selectRaster(RasterProfile profile);
     // Select a prepared profile and fit the shared page pool. Zero disables
     // directional pages. Invalid or unprepared requests leave the old set live.
@@ -871,12 +896,39 @@ class Pipeline final {
     // smaller one or the stock resolve, and temporalState() reports it.
     void selectViews(const ViewProfile& profile);
     [[nodiscard]] const ViewProfile& viewProfile() const noexcept { return activeViews; }
+    // Between frames on the render thread. Settings are copied; the scene and output size
+    // are unchanged. Off restores the saved ViewProfile. The same request does nothing;
+    // the newest request is prepared before the next view's commands are recorded.
+    // Presence of Quality::upscale at construction is required, even to start off.
+    // Invalid enums throw invalid_argument naming Upscale.mode/technique; absent preparation
+    // names Quality::upscale and engine_stage_upscaling. Rejection preserves the old request.
+    // Size/mode changes may allocate; hardware refusal chooses a fallback or holds the last
+    // completed picture. Steady draws allocate/compile no upscaling resources.
+    // WebGPU uses the prepared one-sample profile for all views while any view requests
+    // upscaling; a pair without that profile keeps its reported stock fallback.
+    void setUpscale(Upscale request);
+    // Independent request for an existing target slot. Replacement by setTargets invalidates
+    // its history and starts the new slot with the construction request. An invalid target
+    // throws out_of_range before changing anything. Do not edit during a draw or open batch.
+    void setUpscale(unsigned target, Upscale request);
+    // Owned snapshot; reads do not wait for the GPU. Before the first completed view active
+    // is off and dimensions zero; support already describes all prepared techniques. Pending
+    // edits appear in requested, while active/dimensions describe the last completed draw.
+    // An absent construction option reports notPrepared support. No provider types escape.
+    [[nodiscard]] UpscaleState upscaleState() const;
+    // The corresponding target's last completed view, with independent history/exposure.
+    // A new WebGPU target reports notPrepared support until its first preparation.
+    // Invalid target throws out_of_range. A skipped target resets on its next draw.
+    [[nodiscard]] UpscaleState upscaleState(unsigned target) const;
     // Clear temporal accumulation history (call after camera cuts or look switches).
     void reset();
     // Declare the offscreen views, between frames and best while loading: it allocates every image,
     // and D3D12 waits for the GPU once. A target that no frame draws costs only this memory. Each
     // has its own camera, history and exposure. The same list again does nothing. Another list
-    // replaces them all without pictures, and leaves the window's picture and history alone.
+    // replaces them all without pictures, and leaves the window's picture and history alone
+    // except with prepared WebGPU upscaling: replacements prepare with the camera before a
+    // new batch, then reset accumulation. Drawing/presenting keeps the last window picture
+    // until ready. upscaleState reports waiting.
     void setTargets(std::span<const RenderTarget> targets);
     // Bytes charged for this configured target's images, or zero for an absent index.
     // D3D12 includes allocation padding. WebGPU reports logical texel storage.
@@ -1030,16 +1082,23 @@ class Pipeline final {
     // that the frame left out restart their history. When the HUD shows a target without a picture
     // (std::logic_error) or one that is no longer declared (std::invalid_argument) nothing is
     // drawn, the window keeps its last picture and the frame stays open. Draw the target or set
-    // another HUD, then call draw again. See docs/display.md.
+    // another HUD, then call draw again. While the first picture of a target that renderTo asked for
+    // is still being prepared, the window keeps its last picture and nothing is thrown. See docs/display.md.
     template <class Policy = render::ScenePolicy>
     void draw(render::ViewInput input, const Lighting& lighting = {}, const Effects& effects = {},
               Policy&& policy = Policy{}, const render::Bend* bend = nullptr,
               FrameStats::Totals* stats = nullptr, FieldFrame field = {}) {
         if (stats)
             *stats = {};
+#ifdef __EMSCRIPTEN__
+        if (upscaleInitial && !prepareTargetFrame())
+            return;
+#endif
+        if (holdWindow(shownTargets))
+            return;
         batch.require(shownTargets); // Before anything is recorded.
-        run(renderer, direct, UINT32_MAX, width, height, input, lighting, effects,
-            std::forward<Policy>(policy), bend, stats, field);
+        (void)run(renderer, direct, UINT32_MAX, width, height, input, lighting, effects,
+                  std::forward<Policy>(policy), bend, stats, field);
         endBatch();
     }
 
@@ -1055,10 +1114,16 @@ class Pipeline final {
             *stats = {};
         if (target >= views.size())
             throw std::invalid_argument("Render target out of range");
+#ifdef __EMSCRIPTEN__
+        if (upscaleInitial && !prepareTargetFrame())
+            return;
+#endif
         auto& view = *views[target];
-        run(view.renderer, view.history, target, targets[target].width, targets[target].height,
-            input, lighting, effects, std::forward<Policy>(policy), nullptr, stats);
-        batch.add(target);
+        if (run(view.renderer, view.history, target, targets[target].width, targets[target].height,
+                input, lighting, effects, std::forward<Policy>(policy), nullptr, stats))
+            batch.add(target);
+        else
+            batch.wait(target);
     }
 
 #ifndef __EMSCRIPTEN__
@@ -1071,6 +1136,8 @@ class Pipeline final {
 #endif
 #endif
   private:
+    unsigned upscaleRequestedSamples = 1; // Captured before preparation normalizes Quality.
+    RasterProfile upscalePreparedOffRaster{}; // Normalized caller profile, before starting in the one-sample profile.
     struct Impl;
     std::unique_ptr<Impl> impl_;
     // The local light list and D3D12 page table keep their existing addresses.
@@ -1113,6 +1180,10 @@ class Pipeline final {
                 queue.keep(viewBounds);
         }
         TemporalState temporal{};
+        upscaling::Choice upscale{};
+        bool upscalePrepared = false;
+        unsigned upscalePhaseCount = 0;
+        float upscaleDetailBias = 0;
         bool unchangedSurfaces = false;
         bool accumulate = false;
         bool resetDetail = false;
@@ -1256,13 +1327,24 @@ class Pipeline final {
     render::Renderer<1, Packet> renderer;
     unsigned width, height;
     RasterProfile activeRaster;
-    bool reconstruction = false; // Quality::temporalScale prepared the programs.
+    bool reconstruction = false; // Quality::temporalScale or present upscale prepared the programs.
     ViewProfile activeViews;
+    std::optional<Upscale> upscaleInitial;
+    bool upscaleSceneReaders = false; // Prepared host shaders that sample scene colour/history.
+    RasterProfile upscaleOffRaster{}; // Explicit selectRaster edits change the saved off profile.
+    ViewProfile upscaleNativeProfile{};
+    void initializeUpscale(const Quality& quality, bool sceneReaders = false);
+    upscaling::Choice prepareUpscale(unsigned target, upscaling::PlanInput input, UpscaleState& state);
+    upscaling::PlanInput upscaleInput(const render::ViewInput&, const Effects&, const FieldFrame&,
+                                    const upscaling::View&, unsigned, unsigned) const;
     TemporalState activeTemporal{};
     detail::RasterOptions preparedOptions;
     bool simpleLobes = false; // plainLobes().
     std::optional<RasterProfile> spareRaster;
-    void switchRaster();
+    bool switchRaster(); // False while an optional profile prepares; the submitted picture stays.
+#ifdef __EMSCRIPTEN__
+    bool prepareTargetFrame(); // Accept camera and target attachments together before a batch starts.
+#endif
     size_t bendSize{};
     bool bakedLight = false;
     detail::BakedDraws bakedDraws; // For Quality::virtualGeometry.
@@ -1357,6 +1439,7 @@ class Pipeline final {
     OpenSkyState activeSky;
     WeatherState activeWeather;
     bool weatherReserved = false; // Quality::weather.
+    bool upscaleClouds = false; // Reserve the shared compositor snapshot for an optional open sky.
     detail::WeatherTrack weatherTrack;
     detail::ShelterPlan shelterPlan;
     std::vector<detail::WeatherEye> weatherEyes; // The camera of the window and then of each target.
@@ -1468,6 +1551,7 @@ class Pipeline final {
     [[nodiscard]] Lighting skyLighting(const Lighting& given, const Effects& effects, glm::vec3 eye, unsigned target, render::SkyTier asked);
     render::Bend lastBend{};
     struct History {
+        std::unique_ptr<upscaling::View> upscale;
         Effects effects;
         Lighting light;
         glm::vec3 ambient{0}; // Of the host alone. `light` has what weather adds.
@@ -1500,6 +1584,8 @@ class Pipeline final {
     detail::Batch batch;             // Views recorded for this window frame.
     std::uint32_t shownTargets = 0; // By the HUD of setHud, one bit each.
     void endBatch();
+    // Ends a frame whose HUD shows a target that is still being prepared. True keeps the last window picture.
+    bool holdWindow(uint32_t shown);
     bool preparing = false;
     struct Preparing {
         explicit Preparing(bool& value) : flag(value) { flag = true; }
@@ -1532,7 +1618,7 @@ class Pipeline final {
     [[nodiscard]] double graphicsBytes() const; // In use now, for the profiler. 0 when that is not known.
     [[nodiscard]] bool cloudsArrive(unsigned target) const; // The clouds that a sky has from its start come in this frame.
     template <class Policy>
-    void run(render::Renderer<1, Packet>& active, History& history, unsigned target, unsigned w,
+    bool run(render::Renderer<1, Packet>& active, History& history, unsigned target, unsigned w,
              unsigned h, render::ViewInput input, const Lighting& given, Effects effects,
              Policy&& policy, const render::Bend* bend, FrameStats::Totals* stats,
              FieldFrame field = {}) {
@@ -1595,7 +1681,61 @@ class Pipeline final {
         // the scene depth test. At 67% this can pulse even with a fixed
         // camera. Keep the whole view on stock so motion never changes tier.
         const bool temporal = input.sampling == render::Sampling::temporal;
-        const auto temporalScale = temporal && prepareDetail(target) ? activeViews.temporalScale : TemporalScale::off;
+        auto* const up = history.upscale.get();
+        output.upscalePrepared = up != nullptr;
+        output.upscale = {};
+        output.upscalePhaseCount = 0;
+        output.upscaleDetailBias = 0;
+        if (up) {
+#ifndef __EMSCRIPTEN__
+            // A legal pre-existing pair retains four samples for the saved off path.
+            const unsigned samples = !photometric || up->requested.mode == UpscaleMode::off ? upscaleOffRaster.sceneSamples : 1;
+            if (activeRaster.sceneSamples != samples && spareRaster && spareRaster->sceneSamples == samples) {
+                if (!switchRaster()) {
+                    upscaling::abandoned(*up);
+                    return false;
+                }
+                std::swap(activeRaster, *spareRaster);
+                input.cut = true;
+            }
+#endif
+            output.upscale = prepareUpscale(target, upscaleInput(input, effects, field, *up, w, h), up->state);
+            output.upscale.sceneSamples = activeRaster.sceneSamples;
+            if (up->requested.mode == UpscaleMode::off && upscaleRequestedSamples == 4 &&
+                activeRaster.sceneSamples == 1 &&
+#ifndef __EMSCRIPTEN__
+                (!spareRaster || spareRaster->sceneSamples != 4) &&
+#endif
+                output.upscale.reason == UpscaleReason::none) {
+                output.upscale.reason = UpscaleReason::combinationUnsupported;
+                up->state.detail = spareRaster && spareRaster->sceneSamples == 4
+                    ? "Another view requests upscaling; this batch uses one scene sample"
+                    : "Four requested scene samples are unavailable in the saved off profile; this combination uses one sample";
+            }
+            if (photometric && up->requested.mode != UpscaleMode::off && activeRaster.sceneSamples != 1 && !up->state.preparing) {
+                output.upscale.reason = UpscaleReason::combinationUnsupported;
+                up->state.detail = "The retained raster profile has four samples and cannot provide one-sample upscaling inputs";
+            }
+            if (!output.upscale.draw) {
+                // A failed replacement retains the preceding submitted image.
+                // Do not advance the renderer, exposure, pose or provider history.
+                up->state.reason = output.upscale.reason;
+                upscaling::abandoned(*up);
+                return false;
+            }
+            const auto next = upscaling::stamp(*up, output.upscale, input.time, input.cut, target == UINT32_MAX ? 0 : targetSet);
+            input.cut |= upscaling::needsReset(up->previous, next);
+        }
+        const bool upscaleActive = up && !output.upscale.restoreOffProfile && output.upscale.active != UpscaleActive::off;
+        const bool superResolution = upscaleActive && (output.upscale.active == UpscaleActive::fsr31 ||
+            output.upscale.active == UpscaleActive::dlss || output.upscale.active == UpscaleActive::fsr4 ||
+            output.upscale.active == UpscaleActive::fsr31Runtime);
+        const auto temporalScale = upscaleActive
+            ? (output.upscale.active == UpscaleActive::temporal
+                ? output.upscale.temporal == upscaling::TemporalSize::native ? TemporalScale::native
+                  : output.upscale.temporal == upscaling::TemporalSize::percent67 ? TemporalScale::percent67 : TemporalScale::percent50
+                : TemporalScale::off)
+            : temporal && prepareDetail(target) ? activeViews.temporalScale : TemporalScale::off;
         const bool surfaceHistory = activeViews.temporalHistory == TemporalHistory::surface;
         const bool stockWidths = temporalScale == TemporalScale::percent67 && activeRaster.sceneSamples == 1 &&
                                  solidWidths && !stripWidths;
@@ -1607,11 +1747,35 @@ class Pipeline final {
         output.temporal = detail::temporalViewport(scale, w, h);
         if (input.sampling == render::Sampling::temporal)
             output.temporal.technique = scale == TemporalScale::off ? TemporalTechnique::stock : TemporalTechnique::shared;
-        if (scale != TemporalScale::off) {
+        if (upscaleActive) {
+            output.temporal.width = output.upscale.render.width;
+            output.temporal.height = output.upscale.render.height;
+            if (!output.upscale.jitter) {
+                input.jitter = false;
+                effects.feedback = 0;
+                output.temporal.technique = TemporalTechnique::single;
+            }
+            if (superResolution) {
+                const auto phases = upscaling::jitterPhaseCount(output.upscale.render.width, w);
+                input.period = phases;
+                input.sobol = false;
+                input.movingPeriod = 0;
+                input.jitterScale = 1;
+                output.upscalePhaseCount = upscaling::advancePhaseCount(up->phaseCount, phases, input.cut);
+                output.upscaleDetailBias = upscaling::detailBias(output.upscale.render.width, w);
+                output.temporal.technique = TemporalTechnique::single; // Stock colour TAA must not stack.
+            }
+        }
+        if (scale != TemporalScale::off || upscaleActive) {
             input.width = output.temporal.width;
             input.height = output.temporal.height;
             // Two different output sizes can round to the same scene viewport.
             input.cut |= history.size != glm::uvec2(w, h);
+        }
+        if (up && !upscaleActive) {
+            output.upscale.render = {output.temporal.width, output.temporal.height};
+            output.upscale.history = temporal;
+            output.upscale.jitter = temporal && input.jitter;
         }
         // Continuous lighting keeps the earlier single weight. Splitting
         // coverage during a light change can drop contrast on a dark strip.
@@ -1704,6 +1868,8 @@ class Pipeline final {
             output.view.pictureSet = targetSet;
             return active.prepare(input, {sun}, std::forward<Policy>(policy));
         }();
+        // Blended and outlined draws, also those that only the policy adds, have their own
+        // inputs: coverage masks before the reconstruction and output-size outlines after it.
         output.accumulate = integrate && output.unchangedSurfaces;
         output.resetDetail = output.accumulate != history.accumulated;
         // A mirror shows the colour of the frame before, so its light comes one frame later.
@@ -1711,6 +1877,7 @@ class Pipeline final {
         output.memory = std::min({detail::turningMemory(history.light.direction, lighting.direction), struck, history.struck});
         if (bend)
             active.output().bend = render::BendProfile::pose(*bend, lastBend, bendSize, packet.view.reset);
+        bool drew = false;
         try {
             checkShaders(active.source()); // The policy may have edited the scene.
             if (std::ranges::any_of(packet.wireframe, [](bool value) { return value; }))
@@ -1782,7 +1949,13 @@ class Pipeline final {
             render::Zone recording("Record commands");
             const bool submitted = submit(packet, lighting, effects, stats);
             recording.end();
+            drew = submitted;
             if (submitted) {
+                if (up) {
+                    const auto next = upscaling::stamp(*up, packet.upscale, input.time, packet.view.reset,
+                                                     target == UINT32_MAX ? 0 : targetSet);
+                    upscaling::completed(*up, packet.upscale, next, packet.view.reset, packet.upscalePhaseCount);
+                }
                 output.picked.bodies.drew();
                 volumePlan.recorded();
                 activeTemporal = packet.temporal;
@@ -1851,6 +2024,7 @@ class Pipeline final {
                     }
                 }
             } else {
+                if (up) upscaling::abandoned(*up);
                 volumePlan.lost();
                 if (output.diffuseField > 1)
                     fieldUpdate = 0; // As below.
@@ -1867,6 +2041,7 @@ class Pipeline final {
             active.output().field = {};
             lastBypass = field.inputs.empty();
         } catch (...) {
+            if (up) upscaling::abandoned(*up);
             volumePlan.lost();
             active.output().field = {};
             lastDiffuse.clear();
@@ -1895,6 +2070,7 @@ class Pipeline final {
         history.exposureFresh = false;
         history.size = {w, h};
         ++history.frames;
+        return drew;
     }
 
 

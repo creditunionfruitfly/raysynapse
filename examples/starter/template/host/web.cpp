@@ -5,6 +5,7 @@
 #include "live.hpp"
 #include "record.hpp"
 #include "state.hpp"
+#include "upscaling.hpp"
 #include <engine/render/console.hpp>
 #ifdef RS_TIER_REPLAY
 #include <tier-replay.hpp>
@@ -107,6 +108,36 @@ EMSCRIPTEN_KEEPALIVE int chooseQuality(unsigned preset) {
         host::preset = host::Preset(std::min(preset, 2u));
         game->choose();
     });
+}
+// A rejected edit leaves the game and its last valid request alive.
+EMSCRIPTEN_KEEPALIVE int chooseUpscale(unsigned mode, unsigned technique) {
+    if (!game) return 0;
+    try {
+        game->renderer().setUpscale({engine::gpu::UpscaleMode(mode), engine::gpu::UpscaleTechnique(technique)});
+        return 1;
+    } catch (const std::exception& error) {
+        message = error.what();
+        return 0;
+    }
+}
+EMSCRIPTEN_KEEPALIVE int upscaleMenu() {
+#ifdef GAME_UPSCALING
+    return 1;
+#else
+    return 0;
+#endif
+}
+EMSCRIPTEN_KEEPALIVE const char* upscaleStatus() {
+    static std::string text;
+    text = game ? host::upscaling::summary(game->renderer().upscaleState()) : "Waiting for the first picture";
+    return text.c_str();
+}
+EMSCRIPTEN_KEEPALIVE unsigned upscaleTechniques() {
+    return game ? host::upscaling::techniqueMask(game->renderer().upscaleState().support) : 1;
+}
+EMSCRIPTEN_KEEPALIVE unsigned upscaleChoice(unsigned field) {
+    const auto request = game ? game->renderer().upscaleState().requested : engine::gpu::Upscale{};
+    return field ? unsigned(request.technique) : unsigned(request.mode);
 }
 EMSCRIPTEN_KEEPALIVE int stepGame(float seconds, unsigned width, unsigned height) {
     return guarded("Game::update", [&] {
