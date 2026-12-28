@@ -1040,7 +1040,7 @@ struct Pipeline::Impl {
     unsigned pickPause = 0, hidePause = 0;
     std::vector<unsigned> own, stand;
     ScatterMode lastScatter = ScatterMode::none;
-    uint64_t lastPointBytes = 0;
+    uint64_t lastDiffuseTail = 0;
     uint64_t lightPrefix = 0; // Point offset on a pipeline without a diffuse grid.
     // Room for what the largest view so far keeps there.
     void reserveLight(uint64_t bytes) {
@@ -2919,7 +2919,9 @@ struct Pipeline::Impl {
                 lightPoints.add(context, samples, probeLight, occlusion.ready());
             if (contact && !contacts.ready(samples))
                 contacts.add(context, samples);
-            reserveLight(contactBegin + (contact ? detail::contactBytes(packet.temporal.width, packet.temporal.height, touching.lamps) : 0));
+            const auto viewEnd = contactBegin + (contact ? detail::contactBytes(packet.temporal.width, packet.temporal.height, touching.lamps) : 0);
+            const auto scratch = packet.diffuseField ? detail::probeSnapshotBytes(packet.diffuseCells) : 0;
+            reserveLight(std::max(viewEnd, pointsBegin + scratch));
         }
         if (contact)
             contactPlan = detail::contactView(frame, effects, touching, packet.lightWords, packet.shadowWords, packet.temporal.width,
@@ -3166,11 +3168,12 @@ struct Pipeline::Impl {
             picks.begin(list, outputSlot, flightIndex, *feed, packet.picked, *clusterFrame, pixels, samples, reverse, seen, picking ? farthest.address(outputSlot) : 0);
         auto* const shade = opened ? openSky.shadow() : nullptr; // Of clouds on everything.
         const d3d12::GpuAddress cloudsOnBounce = airName.empty() ? 0 : shade ? shade->GetGPUVirtualAddress() : air.none();
+        uint64_t snapshotBytes = 0;
         if (technique != DiffuseTechnique::off) {
             const TimedPass pass(list, "Bounce light");
             const auto& masks = technique == DiffuseTechnique::hardwareProbes ? packet.probeMasks : packet.masks;
-            diffuse.encode(list, *localData.Get(), base, cloudsOnBounce, packet.diffuseCells, packet.diffuseWide, technique,
-                           packet.diffuseReuse, masks, packet.instances, deformed, packet.diffuseField, geometry);
+            snapshotBytes = diffuse.encode(list, *localData.Get(), base, cloudsOnBounce, packet.diffuseCells, packet.diffuseWide,
+                                           technique, packet.diffuseReuse, masks, packet.instances, deformed, packet.diffuseField, geometry);
         }
         ID3D12DescriptorHeap* heaps[] = {active.get()};
         list.SetDescriptorHeaps(1, heaps);
@@ -3791,7 +3794,8 @@ struct Pipeline::Impl {
             restore(reflecting);
         pointsDrawn = atPoints.probes;
         lastPoints = atPoints;
-        lastPointBytes = points ? detail::pointLayout(packet.temporal.width, packet.temporal.height).bytes() : 0;
+        const auto pointBytes = points ? detail::pointLayout(packet.temporal.width, packet.temporal.height).bytes() : 0;
+        lastDiffuseTail = std::max(pointBytes, snapshotBytes);
         auto* const opaqueStats = stats ? &stats->opaque : nullptr;
         auto* const transparentStats = stats ? &stats->transparent : nullptr;
         TimedPass solids(list, "Opaque");
@@ -4898,7 +4902,7 @@ bool Pipeline::submit(const Packet& packet, const Lighting& light, const Effects
     cloudsShown = activeSky.asked != render::SkyTier::off && impl_->openSky.cloudy() ? 60 : cloudsShown - (cloudsShown > 0);
     if (const auto why = impl_->openSky.fault(); activeSky.cloudsComing && !why.empty())
         activeSky.cloudsComing = false, activeSky.reason = "Clouds cannot run here. " + why;
-    activeDiffuseBytes = impl_->diffuse.bytes() + impl_->lastPointBytes;
+    activeDiffuseBytes = impl_->diffuse.bytes() + impl_->lastDiffuseTail;
     return true;
 }
 bool Pipeline::pollField(uint64_t tag, std::span<glm::vec4> destination) {

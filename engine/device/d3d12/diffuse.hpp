@@ -22,7 +22,7 @@ class DiffusePass {
     };
     std::unique_ptr<Hierarchy> hierarchy;
     ComPtr<ID3D12RootSignature> root, fieldRoot;
-    Pipeline seed, wide, trace, step, back, filter, field, fieldTrace;
+    Pipeline seed, wide, trace, step, back, filter, snapshot, snapshotTrace, field, fieldTrace;
     bool stale = false, declined = false, gap = false;
     DiffuseTechnique resident = DiffuseTechnique::off;
 
@@ -118,6 +118,8 @@ class DiffusePass {
         };
         load(field, air + "diffuse-field.dxil");
         const bool probes = request == DiffuseLight::probes;
+        if (probes)
+            load(snapshot, "diffuse-snapshot.dxil");
         const auto fallback = probes ? DiffuseTechnique::probes : DiffuseTechnique::surface;
         if (!probes) {
             load(filter, "diffuse-filter.dxil");
@@ -144,6 +146,9 @@ class DiffusePass {
         if (probes) {
             if (!fieldRoot)
                 fieldRoot = makeRoot(true);
+            // A snapshot uses only the first two slots, but its PSO must
+            // match the root signature bound for the following dispatch.
+            load(snapshotTrace, "diffuse-snapshot.dxil", fieldRoot.Get());
             load(fieldTrace, air + "diffuse-field-trace.dxil", fieldRoot.Get());
         } else
             load(trace, air + "diffuse-trace.dxil");
@@ -152,7 +157,8 @@ class DiffusePass {
     }
 
     // `clouds`: what they leave of the sun, or zeros, for programs with a prefix. Else 0.
-    void encode(List& list, ID3D12Resource& data, GpuAddress frame, GpuAddress clouds, unsigned cells, bool coarse,
+    // Return the temporary bytes used by this solve. A reused field needs none.
+    uint64_t encode(List& list, ID3D12Resource& data, GpuAddress frame, GpuAddress clouds, unsigned cells, bool coarse,
                 DiffuseTechnique technique, bool reuse, std::span<const std::uint8_t> masks,
                 std::span<const render::Instance> instances, bool deformed, unsigned probes, const Geometry& geometry) {
         const bool query = usesHierarchy(technique);
@@ -164,7 +170,7 @@ class DiffusePass {
                 reuse = false;
         }
         if (reuse && technique == resident)
-            return;
+            return 0;
 
         constexpr auto read = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
         constexpr auto write = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
@@ -183,17 +189,20 @@ class DiffusePass {
             list.SetComputeRootShaderResourceView(5, geometry.ibv.BufferLocation);
         }
         if (probes) {
-            list.SetPipelineState(query ? fieldTrace.Get() : field.Get());
             D3D12_RESOURCE_BARRIER settled{};
             settled.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
             settled.UAV.pResource = &data;
             for (unsigned pass = 0; pass < probes; ++pass) {
                 if (pass)
                     list.ResourceBarrier(1, &settled);
+                list.SetPipelineState(direct ? snapshotTrace.Get() : snapshot.Get());
+                list.Dispatch(cells, 1, 1);
+                list.ResourceBarrier(1, &settled);
+                list.SetPipelineState(query ? fieldTrace.Get() : field.Get());
                 list.Dispatch(cells, 1, 1);
             }
             transition(list, data, write, read);
-            return;
+            return detail::probeSnapshotBytes(cells);
         }
         const auto dispatch = [&](const Pipeline& program) {
             list.SetPipelineState(program.Get());
@@ -217,6 +226,7 @@ class DiffusePass {
         list.ResourceBarrier(1, &barrier);
         dispatch(filter);
         transition(list, data, write, read);
+        return 0;
     }
 
     // A list with encode() never ran.

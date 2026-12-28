@@ -244,6 +244,8 @@ After each successful view, `pipeline.diffuseLight()` returns `DiffuseTechnique:
 
 When a probe level supplies almost all the light, the shader stops sampling coarser levels. The small unused fraction stays inside the field. Only the outermost boundary fades to unoccluded sky. Rebuild and restage the diffuse grid and camera shaders together. The [closed house test](../../docs/progress.md#keep-the-sky-out-of-closed-rooms) separates sky from direct sun.
 
+Every probe sees the completed field from the previous pass. Before each update, `diffuse-snapshot` copies the data read from neighbours in the levels being updated. Other levels stay readable in place. The copy reuses the space that light points and contact shadows occupy later. It needs 2,195,456 bytes per level, up to 8,781,824 bytes for all four. With light points at 1080p the existing space suffices. The backing buffer retains its high-water capacity. `diffuseBytes()` counts the larger of the active probe copy and light points once for the view. If the shader is missing, rebuild the player with `engine_stage_diffuse_grid` and replace the old shader directory with the matching staged set. [Check repeatability](../../docs/progress.md#give-every-probe-the-same-previous-light).
+
 ### Hardware traversal for probes
 
 [Set the preference](../../docs/indirect-light.md#try-hardware-tracing-for-probes) on an existing raster pipeline with a diffuse grid. The default remains software. D3D12 stages `diffuse-field-trace.dxil` with the grid and loads the matching variant on demand. A missing file is a staging error. Rebuild the executable and restage its shaders together after the change to `Effects`.

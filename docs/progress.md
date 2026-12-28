@@ -2,6 +2,20 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Give every probe the same previous light
+
+28 December 2026 · P4.1 · [Use probes](indirect-light.md#light-a-level-with-probes) · [Room check](../examples/kit-check/README.md#automatic-diffuse-light)
+
+The same moving block could light the room differently from run to run. At `dcf161b6` a probe could read the new illumination of a neighbour with the old visibility of its walls. A barrier within one group cannot order the other groups. Each pass now freezes the neighbours it will update, including on the first frame and after a camera cut. This keeps the secondary bounce. The [original DDGI method](https://jcgt.org/published/0008/02/01/paper-lowres.pdf) uses previous lighting at ray hits. [Production DDGI](https://jcgt.org/published/0010/02/01/paper-lowres.pdf) and the [RTXGI integration sequence](https://github.com/NVIDIAGameWorks/RTXGI-DDGI/blob/main/docs/Integration.md) separate ray sampling from updating probes.
+
+In the 960 × 540 room on a GeForce RTX 4090, 19 shots from two fresh D3D12 runs differed by up to three RGB codes before the fix. After it, every pixel repeated exactly with software rays and with DXR. The ordinary contact path repeated exactly too. Over the first six stationary poses, mean absolute error against Cycles went from 2.823 to 2.826 codes. The closed house with the sun off still peaked at zero with either probe read. The new `room-probes-repeat` check compares two fresh software fields before requesting hardware traversal.
+
+Four alternating runs of 60 measured ticks on D3D12 after 16 warmups gave median GPU times of 0.471 → 0.475 ms for software and 0.490 → 0.492 ms for DXR with experimental panel contact. Ordinary contact went from 0.500 to 0.503 ms. On the first draw the field and light points together required 26,640,384 bytes instead of 21,228,160. A single level fits in the existing light point space at this size. See [the storage contract](../engine/device/README.md#hardware-traversal-for-probes).
+
+On the same card with Chromium 160 WebGPU the peak repeat difference fell from three codes to zero across 19 shots. All 166 images of rapid cuts and recovery repeated byte for byte. At matching ticks D3D12 and WebGPU still differ by up to eight codes. Repeatability within each backend does not imply identical shading between them. Forced D3D12 fallback and restored geometry came within one code of explicit software traversal.
+
+WebGPU median GPU time went from 1.761 to 1.740 ms, inside the run spread. Its 95th percentile went from 3.041 to 3.048 ms and the 99th from 3.535 to 3.672 ms. On D3D12 the largest increase at the 95th percentile was 0.070 ms. All four comparisons met the room limits of 0.025 ms at the median and 0.100 ms at the 95th percentile. These are small room measurements. Check the first draw and tail cost again on larger scenes and slower adapters before changing presets.
+
 ## Keep the sky out of closed rooms
 
 28 December 2026 · P4.1 · [Probe lighting](indirect-light.md#light-a-level-with-probes) · [Test the room](../examples/kit-check/README.md#automatic-diffuse-light)

@@ -27,6 +27,13 @@ struct DiffuseReservation {
     [[nodiscard]] unsigned bytes() const { return trees + grid; }
 };
 
+// Every updated probe reads the same previous field. The copy holds its key,
+// state, illumination, visibility planes, offset and shape (snapshotField).
+// Light points and contact overwrite this space later in the same view.
+constexpr std::uint64_t probeSnapshotBytes(unsigned cells) {
+    return std::uint64_t(cells) * 268 * sizeof(std::uint32_t);
+}
+
 // A slot and its ten-bit coordinates can repeat after a large camera cut.
 // Once even the coarsest grid has no overlap, nothing in the old field can
 // contribute. Match fieldSize and fieldSpacing in shaders/diffuse-grid.slang.

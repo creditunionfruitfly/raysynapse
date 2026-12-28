@@ -54,17 +54,17 @@ struct Pipeline::Impl final : MapScene {
         wgpu::ComputePipeline program;
         wgpu::BindGroup bindings;
     };
-    std::array<DiffuseKernel, 6> diffuseKernels;
+    std::array<DiffuseKernel, 7> diffuseKernels;
     // What clouds leave of the sun, for the hits of rays. Null where the staged programs do not know clouds.
     wgpu::Buffer noClouds, cloudsOnBounce;
     void prepareDiffusePrograms() {
         for (unsigned index = 0; index < diffuseKernels.size(); ++index) {
             auto& kernel = diffuseKernels[index];
             constexpr const char* names[]{"diffuse-seed", "diffuse-step", "diffuse-return",
-                                          "diffuse-filter", "diffuse-wide", "diffuse-field"};
+                                          "diffuse-filter", "diffuse-wide", "diffuse-field", "diffuse-snapshot"};
             const auto module = shader(shaderDirectory, names[index]);
             const wgpu::ComputePipelineDescriptor desc{
-                .compute = {.module = module, .entryPoint = index == 5 ? "captureField" : index == 3 ? "filterDiffuse" :
+                .compute = {.module = module, .entryPoint = index == 6 ? "snapshotField" : index == 5 ? "captureField" : index == 3 ? "filterDiffuse" :
                            index == 1 || index == 2 ? "propagateDiffuse" : "captureDiffuse"}};
             kernel.program = gpu.CreateComputePipeline(&desc);
         }
@@ -76,7 +76,7 @@ struct Pipeline::Impl final : MapScene {
         for (unsigned index = 0; index < diffuseKernels.size(); ++index) {
             auto& kernel = diffuseKernels[index];
             const auto layout = kernel.program.GetBindGroupLayout(0);
-            const bool lit = cloudsOnBounce && (index == 0 || index > 3); // These let rays hit something.
+            const bool lit = cloudsOnBounce && (index == 0 || index == 4 || index == 5); // These let rays hit something.
             kernel.bindings = lit ? group(layout, {bind(0, frame), bind(1, localData), bind(2, cloudsOnBounce)})
                                   : group(layout, {bind(0, frame), bind(1, localData)});
         }
@@ -200,8 +200,10 @@ struct Pipeline::Impl final : MapScene {
             pass.End();
         };
         if (field) {
-            while (field--)
+            while (field--) {
+                dispatch(6);
                 dispatch(5);
+            }
             return;
         }
         dispatch(wide ? 4 : 0);
@@ -387,7 +389,7 @@ struct Pipeline::Impl final : MapScene {
     Sides scattering;            // Lobed surfaces that keep their light apart. For packed maps only.
     std::optional<Versions> scatteringFront; // The same without what a frame does not use.
     ScatterMode lastScatter = ScatterMode::none;
-    uint64_t lastPointBytes = 0;
+    uint64_t lastDiffuseTail = 0;
     std::vector<Camera::Surface> otherLobes; // The same programs for the other way to bind the maps, from lobeProgram on.
     std::optional<Camera> spareCamera;
     const render::Scene& scene;
@@ -804,7 +806,9 @@ struct Pipeline::Impl final : MapScene {
         if (quality.photometric) {
             // The light points of a view follow the probes in this buffer.
             diffuseDraws = quality.diffuseDraws;
-            if (diffuseEnd(diffuseDraws) + detail::pointLayout(cfg.width, cfg.height).bytes() >
+            const auto viewBytes = detail::pointLayout(cfg.width, cfg.height).bytes();
+            const auto scratch = quality.diffuseGrid ? detail::probeSnapshotBytes(fieldCount * fieldLevels) : 0;
+            if (diffuseEnd(diffuseDraws) + std::max(viewBytes, scratch) >
                 std::min(limits.maxStorageBufferBindingSize, limits.maxBufferSize))
                 diffuseDraws = std::min(diffuseDraws, Quality{}.diffuseDraws);
             localData = buffer(wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopySrc,
@@ -2883,8 +2887,11 @@ fn gone(p: vec3<f32>) -> f32 {
         touching.lamps = touching.lamps && fitsLight(contactEnd(true) - pointsBegin);
         touching.sun = touching.sun && (touching.lamps || fitsLight(contactEnd(false) - pointsBegin));
         const bool contact = touching.any();
-        if (points || contact || packet.diffuseOffset)
-            reserveLight(contact ? contactEnd(touching.lamps) : contactBegin);
+        if (points || contact || packet.diffuseOffset) {
+            const auto viewEnd = contact ? contactEnd(touching.lamps) : contactBegin;
+            const auto scratch = packet.diffuseField ? detail::probeSnapshotBytes(packet.diffuseCells) : 0;
+            reserveLight(std::max(viewEnd, pointsBegin + scratch));
+        }
         Submission submission(*this);
         const bool opened = openSky && effects.openSky.enabled();
         if (localData) {
@@ -3126,8 +3133,12 @@ fn gone(p: vec3<f32>) -> f32 {
             const auto postFrame = detail::customResolve(uniforms, effects.resolve, exposed.ambient);
             queue.WriteBuffer(extension.uniforms, 0, &postFrame, sizeof(postFrame));
         }
-        if (packet.diffuseOffset && !packet.diffuseReuse)
+        uint64_t snapshotBytes = 0;
+        if (packet.diffuseOffset && !packet.diffuseReuse) {
             solveDiffuse(encoder, packet.diffuseCells, packet.diffuseWide, packet.diffuseField);
+            if (packet.diffuseField)
+                snapshotBytes = detail::probeSnapshotBytes(packet.diffuseCells);
+        }
         // An unchanged still pose records nothing. The views of one window frame share the pose the
         // first of them wrote. A window that starts again poses once more, because it shows no motion
         // then. A render target that starts again beside a window must not take the motion from it.
@@ -3530,7 +3541,8 @@ fn gone(p: vec3<f32>) -> f32 {
                 draw(cmds, packet.transparent, *alternate, nullptr, stats ? &stats->transparent : nullptr);
         };
         lastPoints = atPoints;
-        lastPointBytes = points ? detail::pointLayout(packet.temporal.width, packet.temporal.height).bytes() : 0;
+        const auto pointBytes = points ? detail::pointLayout(packet.temporal.width, packet.temporal.height).bytes() : 0;
+        lastDiffuseTail = std::max(pointBytes, snapshotBytes);
         // Occlusion and contact shadows need the depth of every surface, also of one that cannot shade after
         // it yet.
         if ((points || contact) && !depthDrawn)
@@ -4561,7 +4573,7 @@ bool Pipeline::submit(const Packet& packet, const Lighting& light, const Effects
     activeContactLamps = impl_->lastContactLamps;
     activeScatter = impl_->lastScatter;
     activeLayer = impl_->lastLayer;
-    activeDiffuseBytes = impl_->lastPointBytes;
+    activeDiffuseBytes = impl_->lastDiffuseTail;
     if (!impl_->smoke.jobs.empty())
         volumeLayer = impl_->smoke.layerScale;
     volumeStorage = impl_->volumes.ready() ? impl_->volumes.bytes() : 0;

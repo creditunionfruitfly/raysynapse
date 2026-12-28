@@ -250,6 +250,9 @@ export function checkProbeTraversal(out) {
   const reference = read('probes-software'), dark = read('off-front');
   const control = share(reference, dark, 2);
   assert(control > .1, 'Probe comparison needs a lit receiver');
+  const repeat = peak(reference, read('probes-repeat'));
+  assert.equal(repeat, 0, 'Identical software probe runs changed by ' + repeat + ' RGB codes');
+  console.log('ok probe repeat, peak', repeat);
   for (const pose of ['prefer', 'return']) {
     const diff = share(reference, read('probes-' + pose), 2);
     assert(diff <= .01, 'Probe traversal ' + pose + ' changed ' + diff + ' of pixels by over two codes');

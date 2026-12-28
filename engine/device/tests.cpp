@@ -423,6 +423,10 @@ void mirroredViews() {
 void probeFieldCuts() {
     using engine::gpu::detail::disjointProbeFields;
     using engine::gpu::detail::probeSchedule;
+    using engine::gpu::detail::probeSnapshotBytes;
+    static_assert(probeSnapshotBytes(0) == 0);
+    static_assert(probeSnapshotBytes(2048) == 2195456);
+    static_assert(probeSnapshotBytes(4 * 2048) == 8781824);
     const glm::vec3 eye(0);
     require(!disjointProbeFields(eye, {95.9f, -47.9f, 95.9f}, 4), "Overlapping probe volumes keep their history");
     require(disjointProbeFields(eye, {96, 0, 0}, 4) && disjointProbeFields(eye, {0, -48, 0}, 4) &&

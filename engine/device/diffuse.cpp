@@ -637,6 +637,8 @@ void Pipeline::prepareDiffuse(Packet& packet, const Lighting& lighting, const Ef
         const auto schedule = detail::probeSchedule(fieldUpdate, settle, replace, fieldHaste != 0, probeView.refill);
         fieldHaste -= leads && fieldHaste;
         words[start + 1] = fieldCount * schedule.level;
+        packet.diffuseCells = schedule.all ? fieldCount * fieldLevels : fieldCount;
+        words[start + 5] = packet.diffuseCells; // Only the updated levels need a snapshot.
         // Rest once nothing near the camera has changed for long enough to settle every bounce.
         // A still scene then costs no update at all.
         if (leads) {
@@ -676,7 +678,6 @@ void Pipeline::prepareDiffuse(Packet& packet, const Lighting& lighting, const Ef
         const bool resting = fieldStill > 400;
         words[start + 31] = replace ? packet.nextFieldEpoch : fieldEpoch;
         packet.diffuseOffset = start;
-        packet.diffuseCells = schedule.all ? fieldCount * fieldLevels : fieldCount;
         packet.diffuseField = schedule.passes;
         packet.lampMoved = fieldMoved > 0;
         packet.diffuseWide = false;

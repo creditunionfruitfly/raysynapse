@@ -22,6 +22,7 @@ struct Shot {
     unsigned destination = 0; // Camera cut along X in metres.
     gpu::ProbeTracing tracing = gpu::ProbeTracing::software;
     bool skyOnly = false;
+    bool fresh = false;
 };
 
 inline render::Scene cutScene() {
@@ -227,8 +228,9 @@ struct Images {
             shots.push_back({"room-traced-restart-" + std::string(method), Mode::probes, View::slide,
                              -1, 17, 0, true, 1, gpu::LightPoints::automatic, 6, true});
         }
-        // Same emitter and draw sequence from fresh fields, then a live switch back.
-        shots.push_back({.file = "room-probes-software", .mode = Mode::probes, .warm = 16});
+        // Repeat the software run from a fresh field before changing traversal.
+        for (const char* name : {"room-probes-software", "room-probes-repeat"})
+            shots.push_back({.file = name, .mode = Mode::probes, .warm = 16, .fresh = true});
         shots.push_back({.file = "room-probes-prefer", .mode = Mode::probes, .warm = 16,
                          .tracing = gpu::ProbeTracing::preferHardware});
         shots.push_back({"room-probes-return", Mode::probes});
@@ -270,7 +272,7 @@ struct Images {
                       v == View::removed);
         }
         if (current != &next || traced != shot.traced || samples != shot.samples || scale != shot.scale ||
-            shot.tracing == gpu::ProbeTracing::preferHardware ||
+            shot.fresh || shot.tracing == gpu::ProbeTracing::preferHardware ||
             pages != shot.pages || ((v == View::slide || v == View::cut) && !shot.tick)) {
             pipeline.reset();
             gpu::Quality q{.photometric = true};
