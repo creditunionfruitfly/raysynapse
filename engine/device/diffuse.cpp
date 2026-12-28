@@ -642,6 +642,8 @@ void Pipeline::prepareDiffuse(Packet& packet, const Lighting& lighting, const Ef
         if (leads) {
             std::uint64_t hash = 14695981039346656037ull;
             const auto mix = [&hash](Word w) { hash = (hash ^ w) * 1099511628211ull; };
+            // A change of traversal wakes a sleeping field. Followers never spend an update.
+            mix(unsigned(effects.probeTracing));
             // The camera brings new probes when it crosses a step of the lattice.
             for (const auto k : {lighting.radiance, lighting.ambient, lighting.pointIntensity, lighting.pointPosition,
                                  lighting.direction, vec3(effects.environmentScale), glm::floor(next.eye / detail::DIFFUSE_SPACING + .5f)})
@@ -681,6 +683,35 @@ void Pipeline::prepareDiffuse(Packet& packet, const Lighting& lighting, const Ef
         packet.diffusePass = 0;
         packet.diffuseReuse = !leads || (resting && !settle && !replace && !probeView.refill);
         packet.diffuseLeads = leads;
+#ifndef __EMSCRIPTEN__
+        // The hardware hierarchy contains the original indexed draws, including ones left out
+        // of this field. Do not mix representations or let an omitted draw hide the closest hit.
+        if (leads && effects.probeTracing == ProbeTracing::preferHardware && !skinningSetup && blockers) {
+            auto& masks = packet.probeMasks;
+            masks.assign(packet.masks.size(), 0);
+            for (unsigned id = 0; id < count; ++id) {
+                const auto source = chosen(id).draw;
+                if (!(packet.masks[source] & 1))
+                    continue;
+                const auto& draw = scene.draws[source];
+                const auto& mesh = meshSources[id].mesh;
+                if (source >= scene.deform.firstDraw || !mesh.valid || mesh.clusters || diffuseRoots[id].root == missing ||
+                    mesh.indices.size() != draw.indexCount || draw.firstIndex >= scene.indices.size() ||
+                    mesh.indices.data() != scene.indices.data() + draw.firstIndex) {
+                    masks.clear();
+                    break;
+                }
+                // Probes have no surface charts. Use the first four chart words for the
+                // original indexed triangle stream. Words 45 to 47 hold panel motion.
+                const auto at = start + header + stride * id;
+                words[at + 24] = draw.firstIndex;
+                words[at + 25] = draw.indexCount / 3;
+                words[at + 26] = unsigned(meshSources[id].mirrored);
+                words[at + 27] = unsigned(scene.vertices.size());
+                masks[source] = 1;
+            }
+        }
+#endif
         packet.lightWords = words;
         return;
     }

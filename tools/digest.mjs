@@ -54,6 +54,15 @@ export const MODULES = Object.freeze([
     skipSymbols: new Set(['lightView', 'InferredFlag']), // InferredFlag reads and writes like a bool.
   },
   {
+    id: 'diffuse-light',
+    title: 'Diffuse Light and Contact Shadows',
+    target: 'engine::device',
+    include: '#include <engine/device/pipeline.hpp>',
+    summary: 'Scene lighting, probe traversal, ambient occlusion and light points for Pipeline.',
+    headers: ['engine/device/light-points.hpp', 'engine/device/ambient-occlusion.hpp'],
+    skipSymbols: new Set(),
+  },
+  {
     id: 'upscaling',
     title: 'Upscaling Settings and State',
     target: 'engine::device',

@@ -2,6 +2,41 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Trace the probe field with DXR
+
+28 December 2026 · P4.1 · [Try it](indirect-light.md#try-hardware-tracing-for-probes) · [Light Room replay](../examples/light-room/README.md#compare-probe-tracing) · Experimental, off by default
+
+**Left Shift + 6** asks the Light Room for hardware probe rays. Press it again for software on the same triangles. In the generated Windows player at 640 × 360, High, the two 60-frame holds reported `hardwareProbes` then `probes`. The shots differed by at most two RGB codes. The renderer keeps the same light field, ray count, shading, history and contact. Software remains the default. Restage the grid shaders when rebuilding.
+
+### What changes the cost
+
+The [DDGI paper](https://www.jcgt.org/published/0008/02/01/paper-lowres.pdf) and [production update](https://www.jcgt.org/published/0010/02/01/paper-lowres.pdf) use directional visibility and back faces to keep probes on the lit side of a wall. A ray that returns only a distance loses information. Following the [RTXGI ray shader](https://github.com/NVIDIAGameWorks/RTXGI-DDGI/blob/main/samples/test-harness/shaders/ddgi/ProbeTraceRGS.hlsl) we keep the hit identity and orientation. The first experiment traversed the winning mesh again in software. The faster candidate reads the original indexed triangle with the [DXR primitive index](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#rayquery-committedprimitiveindex), accounts for mirrored transforms and preserves analytic box exits. An ambiguous hit retries the bounded software walk. [Epic's performance guide](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-performance-guide-for-unreal-engine) identifies acceleration structure updates and overlapping instances as costs. We timed moving geometry and counted the hierarchy.
+
+For a yes/no visibility test, any accepted obstruction ends both levels of the software tree. [Shadow ray traversal](https://minjaeleecmu.github.io/srdh.pdf) and [Embree's occlusion query](https://github.com/RenderKit/embree/blob/master/kernels/bvh/bvh_intersector1.cpp#L107-L180) motivate this distinction. Nearest hits still decide radiance, emitter identity, depth and normals. A synthetic traversal check kept all 65,536 visibility decisions and cut node visits by 50% and 82% in two overlapping sets. [GPU execution diverges](https://research.nvidia.com/sites/default/files/pubs/2009-08_Understanding-the-Efficiency/aila2009hpg_paper.pdf) when rays finish at different times.
+
+### Measurements
+
+Both paths in the table use the candidate [indirect kit](../examples/kit-check/README.md) with the camera fixed, one sample, no jitter, 16 warmup draws, contact disabled and a moving block. An external replay added a stress case with nine more copies of the sphere down each side wall. Windows Release, RTX 4090, driver 616.92, 320 × 180. Each pair alternated order over four runs of 60 draws per technique after separate capture checks. These are warm GPU timestamps in milliseconds. The sum covers measured passes and excludes setup, presentation and readback.
+
+| Scene | Probe traversal | Bounce median | Bounce p95 | GPU sum median | GPU sum p95 | Diffuse storage |
+|---|---|---:|---:|---:|---:|---:|
+| Room | Software | 0.124 | 0.422 | 0.205 | 0.506 | 18.23 MB |
+| Room | DXR | 0.132 | 0.393 | 0.217 | 0.476 | 18.76 MB |
+| Extra spheres | Software | 0.177 | 0.712 | 0.269 | 0.805 | 18.23 MB |
+| Extra spheres | DXR | 0.146 | 0.407 | 0.240 | 0.506 | 21.12 MB |
+
+The first DXR version took 0.136 ms for the median room bounce. Direct hit lookup saved little in the small room. With extra spheres the GPU sum medians ranged from 0.268 to 0.271 ms in software and 0.239 to 0.242 ms with DXR. The result supports an explicit preference. Keep automatic selection unchanged. Diffuse storage includes the retained hierarchy and excludes driver allocations. From pipeline construction through the first draw, the room took 325–348 ms of wall time for software and 400–458 ms for DXR in these processes. Warm up before play.
+
+In a separate software comparison, add a point light and sun to the extra spheres. Swap the shaders from `b9dd91a2` and the candidate on the same executable. The median bounce fell from 0.237 to 0.199 ms and p95 from 0.987 to 0.900 ms. The four run medians ranged from 0.236 to 0.244 ms before and 0.196 to 0.200 ms after. The GPU sum median fell from 0.338 to 0.291 ms. The largest change in the 19 preflight images was one RGB code.
+
+### What the checks cover
+
+- Each 19-frame preflight at 320 × 180 stayed within one code. At 960 × 540 with traced contact, the worst frame mean stayed below 0.009 codes and at most 27 pixels in a frame changed by over two codes. The largest difference was eight codes at a dark outer wall edge. The limits were one code on average and 1% of pixels over two. Independent still and frame-by-frame review found no new streak or contact break. Both paths show weak contact on the first frame, grain on the tall block and a band on the sphere.
+- The [device contract](../engine/device/README.md#hardware-traversal-for-probes) requires matching blockers. A visible simplified floor used software, hiding it allowed DXR, and restoring it restored software. A hidden draw above the triangle budget forced software. Sparse IDs, point and sun changes, invalid preference, disable, return and surface switching passed. In the closed sunlit house 0.594% of pixels exceeded four codes on each path, below the existing 1% limit. The brightest reached 116. This leak remains visible in the diagnostic. In a separate replay after settling, 0.611% exceeded four codes with DXR and 0.594% with WebGPU.
+- Chromium WebGPU on the RTX 4090 reported `probes` for the hardware request. The Windows debug replay reported `hardwareProbes`. Both returned to software. In the separate window test the sealed room exactly matched the off view. Opening the shutter changed the peak by 168 codes on Windows and 166 in Chromium. The kit checks a lit receiver against the off view before accepting agreement.
+
+Next, measure larger moving scenes at delivery resolution, including first use, hierarchy rebuilds, peak process memory, cuts and continuous playback. Repeat on a Windows adapter without inline queries. The full indirect suite, independent motion sign-off, second game and equal-time reference comparison remain open.
+
 ## Keep the moving shadow attached to the floor
 
 28 December 2026 · P4.1 · [One rectangular light](ambient-occlusion.md#try-one-rectangular-light) · [Earlier wall and reset test](#reduce-grain-under-a-rectangular-light) · Experimental, off by default

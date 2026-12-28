@@ -10,8 +10,6 @@ Headers: `engine/device/pipeline.hpp`, `engine/device/pictures.hpp`, `engine/dev
 - `inline constexpr const char* engine::gpu::terrainLayersShader = "terrain_layers"` — Name of the engine's terrain layer program in Quality::shaders.
 - `enum class engine::gpu::Tracing { raster, automatic, required }` — Automatic chooses hardware queries if available.
 - `enum class engine::gpu::ShadowTechnique { raster, rayTraced }`
-- `enum class engine::gpu::DiffuseLight { off, low, shared, automatic, enhanced, probes }` — Scene-derived diffuse lighting, independent of the legacy full ray camera.
-- `enum class engine::gpu::DiffuseTechnique { off, surface, rayTraced, probes }`
 - `enum class engine::gpu::ScatterMode { none, edge, blur }` — Surfaces with MaterialLobes::scatter: none in view, a softer edge of the shadow, or their light blurred in the picture.
 - `enum class engine::gpu::PageFilter { soft, compact, hard }` — Edge filter for shadow pages, from best looking to cheapest.
 - `enum class engine::gpu::TemporalScale { off, native, percent67, percent50 }` — Shared photometric raster resolve.
@@ -245,6 +243,7 @@ Headers: `engine/device/pipeline.hpp`, `engine/device/pictures.hpp`, `engine/dev
 - `LightPoints lightPoints = LightPoints::automatic` — Where the view works out probe light and ambient occlusion.
 - `unsigned diffuseSamples = 8` — 4, 8 or 16 area samples and four times as many visibility rays.
 - `ResolveFrame resolve{}`
+- `ProbeTracing probeTracing = ProbeTracing::software` — Experimental DXR 1.1 acceleration for DiffuseLight::probes.
 - `float motionStart(unsigned firstDynamic, std::size_t drawCount) const`
 - `bool sharesHistory(Effects previous, bool reflectionsReserved = false) const` — Surface inspection replaces scene colour before the history write. reflectionsReserved: Quality::screenReflections is on, so a change of reflections (the strength) changes the scene colour smoothly and keeps history, like fog.
 

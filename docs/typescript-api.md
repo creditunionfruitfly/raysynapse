@@ -1452,6 +1452,8 @@ export type OcclusionQuality = 'low' | 'medium' | 'high' | 'traced';
 export type PageFilter = 'soft' | 'compact' | 'hard';
 /** What a camera shows instead of the finished picture, to find out why it looks as it does. */
 export type PictureLayer = 'finished' | 'brightness' | 'motion' | 'depth' | 'history' | 'headroom' | 'normals' | 'textureDetail' | 'overdraw' | 'baseColor' | 'roughness' | 'metalness' | 'occlusion' | 'emission' | 'triangles' | 'facing' | 'objects' | 'textureSpace' | 'sunMaps' | 'clusters' | 'light' | 'faults';
+/** The probe field and its update schedule are shared. */
+export type ProbeTracing = 'software' | 'preferHardware';
 /** Steps along each ray and binary refinements of its first crossing. */
 export type ReflectionQuality = 'low' | 'medium' | 'high';
 /** One request. */
@@ -1917,6 +1919,11 @@ export interface Effects {
      * @defaultValue 8
      */
     diffuseSamples: number;
+    /**
+     * Experimental DXR 1.1 acceleration for `DiffuseLight.probes`.
+     * @defaultValue 'software'
+     */
+    probeTracing: ProbeTracing;
 }
 /**
  * How the draws look that name it in `DrawStyle.outline`. No light, exposure or bloom changes

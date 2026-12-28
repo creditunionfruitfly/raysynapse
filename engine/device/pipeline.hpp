@@ -139,12 +139,6 @@ inline constexpr const char* terrainLayersShader = "terrain_layers";
 // Automatic chooses hardware queries if available. Required fails explicitly.
 enum class Tracing { raster, automatic, required };
 enum class ShadowTechnique { raster, rayTraced };
-// Scene-derived diffuse lighting, independent of the legacy full ray camera.
-// Automatic stays on the shared path. Enhanced opts into experimental inline queries.
-// Probes light the scene and its characters from a field of points in space around the camera,
-// with the share of the sky each place can see. Traced in compute on both backends.
-enum class DiffuseLight { off, low, shared, automatic, enhanced, probes };
-enum class DiffuseTechnique { off, surface, rayTraced, probes };
 // Surfaces with MaterialLobes::scatter: none in view, a softer edge of the shadow, or their light
 // blurred in the picture. Blended and mirrored ones always draw the edge.
 enum class ScatterMode { none, edge, blur };
@@ -589,6 +583,9 @@ struct Effects {
     LightPoints lightPoints = LightPoints::automatic;
     unsigned diffuseSamples = 8; // 4, 8 or 16 area samples and four times as many visibility rays.
     ResolveFrame resolve{};
+    // Experimental DXR 1.1 acceleration for DiffuseLight::probes. Other modes ignore this preference.
+    // Unsupported devices and geometry keep software probes. Check Pipeline::diffuseLight after drawing.
+    ProbeTracing probeTracing = ProbeTracing::software;
     bool operator==(const Effects&) const = default;
 
     [[nodiscard]] float motionStart(unsigned firstDynamic, std::size_t drawCount) const {
@@ -1209,6 +1206,8 @@ class Pipeline final {
         std::vector<detail::DiffuseCandidate> nearby;
         detail::DiffuseSet diffuseSet;
         bool diffuseProbes = false;
+        // Only selected, matching blockers can be visible in the probe TLAS. Empty selects software.
+        std::vector<std::uint8_t> probeMasks;
         std::span<const render::Draw> diffuseDraws;
         void considerDiffuse(unsigned id, const render::DrawStyle& style, const render::Material& material);
         unsigned diffusePass = 0;
@@ -1796,6 +1795,7 @@ class Pipeline final {
         output.reservation = diffuseReservation; // Even an unlit view must leave room for the previous view's trees.
         output.nextFieldEpoch = 0;
         output.diffuseReuse = output.diffuseLimited = false;
+        output.probeMasks.clear();
         output.diffuseUpload = {};
         if (diffuse) {
             output.masks.resize(active.source().draws.size());

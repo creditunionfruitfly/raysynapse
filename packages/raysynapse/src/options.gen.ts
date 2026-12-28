@@ -41,6 +41,8 @@ export type OcclusionQuality = 'low' | 'medium' | 'high' | 'traced';
 export type PageFilter = 'soft' | 'compact' | 'hard';
 /** What a camera shows instead of the finished picture, to find out why it looks as it does. */
 export type PictureLayer = 'finished' | 'brightness' | 'motion' | 'depth' | 'history' | 'headroom' | 'normals' | 'textureDetail' | 'overdraw' | 'baseColor' | 'roughness' | 'metalness' | 'occlusion' | 'emission' | 'triangles' | 'facing' | 'objects' | 'textureSpace' | 'sunMaps' | 'clusters' | 'light' | 'faults';
+/** The probe field and its update schedule are shared. */
+export type ProbeTracing = 'software' | 'preferHardware';
 /** Steps along each ray and binary refinements of its first crossing. */
 export type ReflectionQuality = 'low' | 'medium' | 'high';
 /** One request. */
@@ -508,6 +510,11 @@ export interface Effects {
    * @defaultValue 8
    */
   diffuseSamples: number;
+  /**
+   * Experimental DXR 1.1 acceleration for `DiffuseLight.probes`.
+   * @defaultValue 'software'
+   */
+  probeTracing: ProbeTracing;
 }
 
 /**
@@ -3706,6 +3713,7 @@ export const enums: Readonly<Record<string, readonly (readonly [name: string, va
   OcclusionQuality: [['low', 0], ['medium', 1], ['high', 2], ['traced', 3]],
   PageFilter: [['soft', 0], ['compact', 1], ['hard', 2]],
   PictureLayer: [['finished', 0], ['brightness', 1], ['motion', 2], ['depth', 3], ['history', 4], ['headroom', 5], ['normals', 6], ['textureDetail', 7], ['overdraw', 8], ['baseColor', 9], ['roughness', 10], ['metalness', 11], ['occlusion', 12], ['emission', 13], ['triangles', 14], ['facing', 15], ['objects', 16], ['textureSpace', 17], ['sunMaps', 18], ['clusters', 19], ['light', 32], ['faults', 33]],
+  ProbeTracing: [['software', 0], ['preferHardware', 1]],
   ReflectionQuality: [['low', 0], ['medium', 1], ['high', 2]],
   ReflectionTechnique: [['automatic', 0], ['screen', 1], ['off', 2], ['planar', 3]],
   Sampling: [['single', 0], ['temporal', 1], ['progressive', 2]],
@@ -3811,6 +3819,7 @@ export const structs: readonly (readonly [name: keyof Structs, fields: readonly 
     ['diffuseLight', 'enum', 'DiffuseLight'],
     ['lightPoints', 'enum', 'LightPoints'],
     ['diffuseSamples', 'u32'],
+    ['probeTracing', 'enum', 'ProbeTracing'],
   ]],
   ['Outline', [
     ['line', 'vec4'],

@@ -49,7 +49,7 @@ Read these values after each draw. `technique` is the active `gpu::DiffuseTechni
 | `gpu::DiffuseLight` request | What the player uses |
 |---|---|
 | `off` | Default. The previous sun gather can still run. Set `fx.indirect = 0` for a comparison without either return. |
-| `probes` | `probes` on both players. Start here for a level with streets, rooms and moving characters. Points around the camera, 0.75 m apart nearby, collect bounce light and light of the sky. |
+| `probes` | `probes` by default, or [hardware tracing](#try-hardware-tracing-for-probes) on supported devices. Start here for a level with streets, rooms and moving characters. Points around the camera, 0.75 m apart nearby, collect bounce light and light of the sky. |
 | `shared` | `surface` on both players. Finer contact in one small room. Start there for a repeatable comparison. |
 | `automatic` | Also `surface` on both players. It keeps Windows and WebGPU on the same path. |
 | `low` | `surface` with a coarser grid, two area samples and eight visibility rays per cell. |
@@ -66,6 +66,23 @@ In the [light room](../examples/light-room/README.md) press **6** twice for prob
 Views share unbaked probes for `Lighting::ambient` and environment light. Updates pause after 400 unchanged frames. Rapid [long jumps](progress.md#keep-light-in-its-own-room) can look dim until probes refill.
 
 The renderer reads the probes at a few **light points** of the picture and spreads the result. Textures, normals and shadows keep every pixel. `pipeline.lightPoints()` tells whether the last view did so. Set `fx.lightPoints = engine::gpu::LightPoints::everyPixel;` to compare.
+
+### Try hardware tracing for probes
+
+Rebuild and restage the grid shaders. Press **Left Shift + 6** in the [light room](../examples/light-room/README.md#compare-probe-tracing) to compare.
+
+```cpp
+fx.diffuseLight = gpu::DiffuseLight::probes;
+fx.probeTracing = gpu::ProbeTracing::preferHardware;
+fx.indirect = 1;
+pipeline.draw(view, light, fx);
+const bool accelerated = pipeline.diffuseLight() == gpu::DiffuseTechnique::hardwareProbes;
+```
+
+| Active technique | What ran |
+|---|---|
+| `hardwareProbes` | Experimental Windows DXR 1.1. [Check the limits](../engine/device/README.md#hardware-traversal-for-probes) and [time your scene](progress.md#trace-the-probe-field-with-dxr). |
+| `probes` | Software on WebGPU, incompatible geometry and unsupported devices. Set `fx.probeTracing = gpu::ProbeTracing::software;` to restore the default. |
 
 ### Light a place full of detailed models
 

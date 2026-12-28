@@ -20,6 +20,7 @@ struct Shot {
     float indirect = 1.f; // Vary strength independently of the technique during the slide.
     bool bounces = true;
     unsigned destination = 0; // Camera cut along X in metres.
+    gpu::ProbeTracing tracing = gpu::ProbeTracing::software;
 };
 
 inline render::Scene cutScene() {
@@ -220,6 +221,11 @@ struct Images {
             shots.push_back({"room-traced-restart-" + std::string(method), Mode::probes, View::slide,
                              -1, 17, 0, true, 1, gpu::LightPoints::automatic, 6, true});
         }
+        // Same emitter and draw sequence from fresh fields, then a live switch back.
+        shots.push_back({.file = "room-probes-software", .mode = Mode::probes, .warm = 16});
+        shots.push_back({.file = "room-probes-prefer", .mode = Mode::probes, .warm = 16,
+                         .tracing = gpu::ProbeTracing::preferHardware});
+        shots.push_back({"room-probes-return", Mode::probes});
     }
 
     const char* draw(std::size_t index) {
@@ -258,6 +264,7 @@ struct Images {
                       v == View::removed);
         }
         if (current != &next || traced != shot.traced || samples != shot.samples || scale != shot.scale ||
+            shot.tracing == gpu::ProbeTracing::preferHardware ||
             pages != shot.pages || ((v == View::slide || v == View::cut) && !shot.tick)) {
             pipeline.reset();
             gpu::Quality q{.photometric = true};
@@ -277,6 +284,7 @@ struct Images {
         }
         gpu::Effects fx;
         fx.diffuseLight = shot.mode;
+        fx.probeTracing = shot.tracing;
         fx.lightPoints = shot.points;
         fx.indirect = v == View::slide ? shot.indirect : shot.mode == Mode::off ? 0.f : 1.f;
         fx.reflections = 0;
@@ -344,7 +352,10 @@ struct Images {
         const auto technique = pipeline->diffuseLight();
         const auto expected = off ? gpu::DiffuseTechnique::off
                               : shot.mode == Mode::probes ? gpu::DiffuseTechnique::probes : gpu::DiffuseTechnique::surface;
-        if (technique != expected && !(shot.mode == Mode::enhanced && technique == gpu::DiffuseTechnique::rayTraced))
+        const bool accelerated = expected == gpu::DiffuseTechnique::probes &&
+                                 shot.tracing == gpu::ProbeTracing::preferHardware &&
+                                 technique == gpu::DiffuseTechnique::hardwareProbes;
+        if (!accelerated && technique != expected && !(shot.mode == Mode::enhanced && technique == gpu::DiffuseTechnique::rayTraced))
             throw std::runtime_error("Unexpected technique in " + shot.file);
         return active(*pipeline);
     }

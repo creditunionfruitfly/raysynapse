@@ -2960,9 +2960,12 @@ struct Pipeline::Impl {
         const bool reflectionHistoryValid = reflecting && reflect.source(outputSlot).usable(reflectionCut, {viewWidth, viewHeight});
         if (reflecting)
             detail::enableReflections(frame, effects.screenReflections, packet.mirror.moving);
-        const auto technique = packet.diffuseOffset
+        // A follower or a resting view reads the field as submitted. Do not update the TLAS,
+        // consume an upload slot or report a new tracing preference for a skipped dispatch.
+        const bool reuseField = packet.diffuseField && packet.diffuseReuse && diffuse.hasField();
+        const auto technique = packet.diffuseOffset && !reuseField
                                    ? diffuse.prepare(context, shaderDirectory, airName, geometry, scene, skin.firstDraw(),
-                                                     effects.diffuseLight)
+                                                     effects.diffuseLight, !packet.probeMasks.empty())
                                    : DiffuseTechnique::off;
         // The extra resolve constants and the borrowed frame inputs share
         // this slot's fence. Only the programmed paths need a second block.
@@ -3163,10 +3166,11 @@ struct Pipeline::Impl {
             picks.begin(list, outputSlot, flightIndex, *feed, packet.picked, *clusterFrame, pixels, samples, reverse, seen, picking ? farthest.address(outputSlot) : 0);
         auto* const shade = opened ? openSky.shadow() : nullptr; // Of clouds on everything.
         const d3d12::GpuAddress cloudsOnBounce = airName.empty() ? 0 : shade ? shade->GetGPUVirtualAddress() : air.none();
-        if (packet.diffuseOffset) {
+        if (technique != DiffuseTechnique::off) {
             const TimedPass pass(list, "Bounce light");
+            const auto& masks = technique == DiffuseTechnique::hardwareProbes ? packet.probeMasks : packet.masks;
             diffuse.encode(list, *localData.Get(), base, cloudsOnBounce, packet.diffuseCells, packet.diffuseWide, technique,
-                           packet.diffuseReuse, packet.masks, packet.instances, deformed, packet.diffuseField);
+                           packet.diffuseReuse, masks, packet.instances, deformed, packet.diffuseField, geometry);
         }
         ID3D12DescriptorHeap* heaps[] = {active.get()};
         list.SetDescriptorHeaps(1, heaps);

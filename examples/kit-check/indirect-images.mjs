@@ -15,6 +15,7 @@ export async function captureRoom(browser, open, out) {
     for (const [i, name] of names.entries()) {
       const frame = await page.evaluate(id => window.roomDraw(id), i);
       assert.notEqual(frame.technique, 'rayTraced', name + ' cannot use DXR in WebGPU');
+      assert.notEqual(frame.technique, 'hardwareProbes', name + ' cannot use DXR in WebGPU');
       writeFileSync(join(out, name + '.png'), Buffer.from(frame.png, 'base64'));
       log.push(name + ' ' + frame.technique);
     }
@@ -33,7 +34,9 @@ function readRoom(out) {
     assert.deepEqual([image.width, image.height], [width * scale, height * scale], name + ' dimensions');
     const expected = name.startsWith('off-') || name === 'switch-d' ? 'off' :
       name.startsWith('enhanced-') || name === 'switch-e' ? enhanced : /^(probes|traced)-/.test(name) ? 'probes' : 'surface';
-    assert.equal(states.get('room-' + name), expected, name + ' technique');
+    const actual = states.get('room-' + name);
+    if (name !== 'probes-prefer' || actual !== 'hardwareProbes')
+      assert.equal(actual, expected, name + ' technique');
     return image.data;
   };
   // Measurement::exposed stores the three most significant bytes of a float.
@@ -56,7 +59,7 @@ function readRoom(out) {
     }
     return pixels;
   };
-  return { read, channel, linear, automatic, enhanced };
+  return { read, channel, linear, automatic, enhanced, traversal: states.get('room-probes-prefer') };
 }
 
 function peak(a, b) {
@@ -236,7 +239,26 @@ function checkSlide(read, check) {
   return history;
 }
 
+function share(a, b, codes) {
+  let n = 0;
+  for (let i = 0; i < size; ++i) if (Math.max(...[0, 1, 2].map(c => Math.abs(a[4 * i + c] - b[4 * i + c]))) > codes) ++n;
+  return n / size;
+}
+
+export function checkProbeTraversal(out) {
+  const { read, traversal } = readRoom(out);
+  const reference = read('probes-software'), dark = read('off-front');
+  const control = share(reference, dark, 2);
+  assert(control > .1, 'Probe comparison needs a lit receiver');
+  for (const pose of ['prefer', 'return']) {
+    const diff = share(reference, read('probes-' + pose), 2);
+    assert(diff <= .01, 'Probe traversal ' + pose + ' changed ' + diff + ' of pixels by over two codes');
+    console.log('ok probe traversal', traversal, pose, diff, 'limit', .01, 'negative', control);
+  }
+}
+
 export function checkRoom(out, failures) {
+  checkProbeTraversal(out);
   const { read, channel, linear, automatic, enhanced } = readRoom(out);
   assert.equal(automatic, 'surface', 'Automatic must select shared visibility');
   assert(['surface', 'rayTraced'].includes(enhanced), 'Missing enhanced technique');
@@ -368,11 +390,6 @@ export function checkRoom(out, failures) {
   // Light points against a search at every pixel, on the same settled probes.
   for (const samples of [1, 4]) for (const pose of ['front', 'doorway', 'yard']) {
     const every = read(`probes-${samples}x-${pose}-every`), points = read(`probes-${samples}x-${pose}-points`);
-    const share = (a, b, codes) => {
-      let n = 0;
-      for (let i = 0; i < size; ++i) if (Math.max(...[0, 1, 2].map(c => Math.abs(a[4 * i + c] - b[4 * i + c]))) > codes) ++n;
-      return n / size;
-    };
     const dark = read({ front: 'off-front', doorway: 'off-open', yard: 'off-yard' }[pose]);
     const name = `light points ${samples}x ${pose}`;
     console.log(name, 'worst', peak(every, points), 'over 1', share(every, points, 1));

@@ -235,8 +235,8 @@ float secondaryReturn(uint base,float3 p,float3 from,float3 n,float3 v,float2 no
     FieldLight seen=fieldLight(base,at,facing,-d,.9*distance);
     float sky=power.x+power.y*max(0.,bright(gridRGB(info+4u)+gridRGB(info+8u)*facing.x+gridRGB(info+12u)*facing.y+gridRGB(info+16u)*facing.z));
     float light=seen.rest+lampLight(base,at,facing,frac(noise+.5),0.)+seen.sky*sky;
-    float limit=1.e5,direct=sun.w*dot(facing,sun.xyz)/OCCLUSION_PI;
-    if(direct>0. && firstSurface(base,miss,at,sun.xyz,limit)==miss) light+=direct UNDER_CLOUDS(lightSet[base+10u],at);
+    float direct=sun.w*dot(facing,sun.xyz)/OCCLUSION_PI;
+    if(direct>0. && reachesLight(base,miss,at,sun.xyz,1.e5)) light+=direct UNDER_CLOUDS(lightSet[base+10u],at);
     float arriving=light*bright(gridRGB(gridShape(base,id)+16u));
     return clamp(rest+(arriving-known)*blend,0.,65000.);
 }
@@ -289,8 +289,8 @@ float relight(float3 p,float3 from,float3 n,float3 v,float2 noise) {
         // Look from beside the hit, never from behind the surface that the ray left.
         FieldLight seen=fieldLight(base,at,facing,-d,.9*distance);
         float light=power.z*(seen.rest+lampLight(base,at,facing,frac(noise+.5),.01*whole/max(power.z,1.e-6)))+seen.sky*sky;
-        float limit=1.e5,direct=power.z*sun.w*dot(facing,sun.xyz)/OCCLUSION_PI;
-        if(direct>.01*whole && firstSurface(base,miss,at,sun.xyz,limit)==miss) light+=direct UNDER_CLOUDS(lightSet[base+10u],at);
+        float direct=power.z*sun.w*dot(facing,sun.xyz)/OCCLUSION_PI;
+        if(direct>.01*whole && reachesLight(base,miss,at,sun.xyz,1.e5)) light+=direct UNDER_CLOUDS(lightSet[base+10u],at);
         float3 around=gridRGB(info+8u)*d.x+gridRGB(info+12u)*d.y+gridRGB(info+16u)*d.z;
         float beyond=power.x+power.y*max(0.,bright(gridRGB(info+4u)+1.5*around));
         float known=power.z*fieldToward(field.far,d)+min(1.,fieldToward(field.open,d))*beyond;
