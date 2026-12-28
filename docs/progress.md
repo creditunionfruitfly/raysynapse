@@ -2,6 +2,14 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Package large players without holding the archive in memory
+
+28 December 2026 · [Package a starter project](../examples/starter/README.md)
+
+The old writer read the entire player, then combined its compressed entries for a single write that could exceed the host's signed length limit. Both targets now stream the files into staging, fill in lengths and CRCs with positional writes and use ZIP64 where required. [Archive tests](../examples/starter/archive.test.mjs) read back empty, stored and multi-block DEFLATE entries including UTF-8 paths, and check central offsets and overwriting a previous output.
+
+An independent ZIP64 read checked all 4,294,979,641 bytes of a sparse zero-filled file (CRC32 `1e83137d`) and a second text entry. The count test also checks the ZIP64 directory at 65,535 entries.
+
 ## Keep less data while uploading a scene
 
 28 December 2026 · [Loading](loading.md#leave-large-textures-in-the-pack) · [Memory](memory.md#check-a-scene-upload) · [GPU skinning](skinning.md)
