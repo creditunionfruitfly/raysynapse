@@ -2,6 +2,14 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Inspect Sponza curtain detail
+
+28 December 2026 · P4.1 · [Sponza controls](../examples/sponza-gi/README.md#inspect-the-fabric) · [GI measurements](#reflect-textured-daylight)
+
+The 1920 × 1080 reverse shot showed dark horizontal specks on directly lit fabric. Raising the integration sample count from 1 to 16 left the region unchanged. Removing the cloth normal map or disabling sunlight shadows reduced the variation but lost part of the shading. Both controls were rejected. The benchmark now exposes the existing native temporal resolve and normal filtering independently.
+
+With software probes, `--texture-mips` and 96 warmup frames on the GeForce RTX 4090, measure the absolute difference in Rec. 709 weighted RGB8 from each pixel to the one below it. On the upper right curtain at (1293, 35), 77 × 122 pixels, the share above 45 codes went from 18.7% in one sample to 8.8% with `--taa` and 4.8% with both switches. The temporal shots reported `supersampled`. The GI-off frames matched between factors and textured bounce with the same sampling. The single-frame aisle shot matched `1f02dd4e`. This measures local contrast, not motion stability. Inspect fabric in motion and compare against a supersampled reference next.
+
 ## Reflect textured daylight
 
 28 December 2026 · P4.1 · Experimental · [Try it in Sponza](../examples/sponza-gi/README.md#try-textured-bounce) · [Earlier baseline](#measure-daylight-in-sponza)

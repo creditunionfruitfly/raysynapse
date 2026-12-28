@@ -1,6 +1,6 @@
 # Indirect light
 
-A lit red wall can tint a white floor. A ceiling lamp can light a block after it leaves the picture. The renderer estimates this bounce from the meshes, materials and lights you draw. Keep doorways open in the wall mesh.
+A lit red wall can tint a white floor even off screen. Light bounces from your materials and geometry. Leave doorways open in wall meshes.
 
 ## Turn it on
 
@@ -14,11 +14,11 @@ Run the [light room](../examples/light-room/README.md#run), turn bloom off with 
 
 *Windows player at 1920 × 1080, High, experimental shared visibility. The panel is the only light. Bloom is off.*
 
-For a larger test, compare the [Sponza atrium](../examples/sponza-gi/README.md) in daylight with probes off, probes on and traced contact shadows. It uses separately downloaded Intel assets.
+Compare daylight and contact shadows in [Intel Sponza](../examples/sponza-gi/README.md).
 
 ### In your own loop
 
-Link to `engine::device`. Stage the pipeline and photometric programs first. Add any optional materials, pages and effects before the grid. The last call builds the camera variants used by this target.
+Link `engine::device`. Stage the pipeline and photometric programs, then optional materials, pages and effects. Stage the grid last to build camera variants.
 
 ```cmake
 engine_stage_pipeline(game)
@@ -167,11 +167,11 @@ Keep `indirectGrid² × source rectangles × all rectangles ≤ 256` per active 
 
 **Some draws read the probes at every pixel**, with the same light at a higher cost: blended surfaces, mirrored views and some cut-outs. So does a whole view with layer inspection, `Effects::jointFiltering` or, on Direct3D 12, no shadow pages. Light points soften narrow corners.
 
-Keep `Quality::tracing` at `Tracing::raster`. Choose the grid or supplied panels for one Pipeline. Both replace the sun gather. Ambient light and probes remain additive. Exclude dynamic light from the bake. Enhanced falls back to shared where the device or its memory cannot do it.
+Keep `Quality::tracing` at `Tracing::raster`. Choose the grid or supplied panels for one Pipeline. Both replace the sun gather. Ambient light and probes remain additive. Exclude dynamic light from the bake. Enhanced falls back to shared when unavailable.
 
 Without `Quality::diffuseGrid`, a dim lamp on a white wall loses some of its bounce under dark clouds.
 
-A metal needs [reflections](reflections.md) instead. Moving contact shadows can flash. The grid can miss thin blockers. Secondary hits use material factors by default. For a painted fabric or stone, try [the smallest mip of each map](../engine/device/README.md#texture-colour-at-indirect-hits) with `quality.diffuseTextureMips = true`. This averages each whole map. It misses cut-outs and texture variation. Use finite transforms with perpendicular axes and nonzero scale. See [how the grid and panels work](engineering/how-it-works.md#indirect-lighting).
+A metal needs [reflections](reflections.md) instead. Moving contact shadows can flash. The grid can miss thin blockers. Secondary hits use factors or [whole-map averages](../engine/device/README.md#texture-colour-at-indirect-hits) with `quality.diffuseTextureMips = true`. Neither captures cut-outs or local variation. Use finite transforms with perpendicular axes and nonzero scale. See [how the grid and panels work](engineering/how-it-works.md#indirect-lighting).
 
 ## When it fails
 

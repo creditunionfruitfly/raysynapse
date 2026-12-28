@@ -39,6 +39,8 @@ The output directory must be new. report.json records the actual technique per v
   --height H         Height in pixels (720)
   --warmup N         Draw 0..400 frames per mode before capture (32)
   --contact          Also capture probes plus traced ambient occlusion in contact.png
+  --taa              Use native temporal anti-aliasing for every mode
+  --filter-normals   Sample the normal map across the pixel footprint
   --texture-mips     Use the coarsest albedo and metallic mips for indirect hits
   --lamps            Keep the original emissive bulbs (exceeds the probe light budget)
   --dxr              Prefer hardware probes, with reported software fallback
@@ -53,6 +55,7 @@ struct Options {
     vec3 sun{-28.18274f, 42.39006f, -5.39046f};
     float fov = 58.512f, energy = 8, ambient = .3f, exposure = 1;
     unsigned width = 1280, height = 720, warmup = 32, timings = 0;
+    bool taa = false, filterNormals = false;
     bool contact = false, mips = false, lamps = false, dxr = false, debug = false, json = false;
 };
 
@@ -98,6 +101,10 @@ Options options(int argc, char** argv) {
             o.timings = number(1u, 240u);
         else if (flag == "--contact")
             o.contact = true;
+        else if (flag == "--taa")
+            o.taa = true;
+        else if (flag == "--filter-normals")
+            o.filterNormals = true;
         else if (flag == "--texture-mips")
             o.mips = true;
         else if (flag == "--lamps")
@@ -183,12 +190,13 @@ void capture(std::ostream& report, const fs::path& output, const fs::path& shade
                              .offscreenClear = light.clear,
                              .repeatable = true};
     gpu::Quality quality{.shadowResolution = 2048, .photometric = true, .shadowPages = 4, .pageSize = 1024};
+    quality.temporalScale = o.taa ? gpu::TemporalScale::native : gpu::TemporalScale::off;
     quality.sunCascades = 4;
     quality.sunDistance = 48;
     quality.ambientOcclusion = o.contact;
     quality.diffuseGrid = true;
     quality.diffuseTextureMips = o.mips;
-    report << ",\"textureMips\":" << o.mips;
+    report << ",\"textureMips\":" << o.mips << ",\"taa\":" << o.taa << ",\"filterNormals\":" << o.filterNormals;
     quality.diffuseDraws = 2048;
 #ifdef ENGINE_STUDIO_BENCHMARK
     quality.benchmark = o.timings != 0;
@@ -197,7 +205,9 @@ void capture(std::ostream& report, const fs::path& output, const fs::path& shade
     const render::Perspective camera{
         o.eye, glm::normalize(o.target - o.eye), glm::radians(o.fov), float(o.width) / float(o.height), .04f,
         150};
-    const render::ViewInput view{.camera = camera, .width = o.width, .height = o.height, .jitter = false};
+    const render::ViewInput view{.camera = camera, .width = o.width, .height = o.height,
+                                 .sampling = o.taa ? render::Sampling::temporal : render::Sampling::single,
+                                 .jitter = o.taa};
 
     report << ",\n\"backend\":\"D3D12\",\"adapter\":" << std::quoted(pipeline.adapter())
            << ",\"width\":" << o.width << ",\"height\":" << o.height << ",\"warmup\":" << o.warmup
@@ -219,6 +229,7 @@ void capture(std::ostream& report, const fs::path& output, const fs::path& shade
         effects.indirect = probes ? 1.f : 0.f;
         effects.bounceRadius = effects.reflections = 0;
         effects.samples = 1;
+        effects.filterNormals = o.filterNormals;
         effects.probeTracing = o.dxr ? gpu::ProbeTracing::preferHardware : gpu::ProbeTracing::software;
         effects.ambientOcclusion = {.enabled = contact, .quality = gpu::OcclusionQuality::traced};
 
@@ -239,6 +250,12 @@ void capture(std::ostream& report, const fs::path& output, const fs::path& shade
         if (pipeline.occlusionTraced() != contact)
             throw std::runtime_error("Unexpected traced occlusion for " + std::string(name));
 
+        const auto state = pipeline.temporalState();
+        using AA = gpu::TemporalTechnique;
+        if ((state.technique != AA::single) != o.taa || state.width != o.width || state.height != o.height)
+            throw std::runtime_error("Unexpected sampling technique or viewport for " + std::string(name));
+        const auto* sampling = state.technique == AA::stock ? "stock" : state.technique == AA::shared ? "shared" :
+                               state.technique == AA::supersampled ? "supersampled" : "single";
         pipeline.capture(output / name);
         const auto* technique = hardware ? "hardwareProbes" : probes ? "probes" : "off";
         const bool limited = pipeline.diffuseLimited();
@@ -247,6 +264,7 @@ void capture(std::ostream& report, const fs::path& output, const fs::path& shade
             std::cout << name << "  " << technique << (limited ? " (limited)" : "")
                       << (contact ? " + traced occlusion" : "") << '\n';
         report << "{\"file\":" << std::quoted(name) << ",\"diffuseLight\":" << std::quoted(technique)
+               << ",\"sampling\":" << std::quoted(sampling)
                << ",\"diffuseLimited\":" << limited << ",\"diffuseBytes\":" << pipeline.diffuseBytes()
                << ",\"lightPoints\":{\"probes\":" << points.probes << ",\"occlusion\":" << points.occlusion
                << "},\"occlusionTraced\":" << pipeline.occlusionTraced()
