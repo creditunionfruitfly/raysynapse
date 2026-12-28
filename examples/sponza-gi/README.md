@@ -53,4 +53,17 @@ Repeat the aisle command with a fresh directory and `--texture-mips`. This opts 
 
 Repeat the reverse view with `--taa` and a fresh output directory. This uses the renderer's native-resolution jitter and history. Add `--filter-normals` to sample normal detail over the pixel footprint. Try both together by appending `--taa --filter-normals`. The same switches apply to every image in a run. Look at `sampling` for the active technique in each mode. The settled native view can report `supersampled`. The [still review](../../docs/progress.md#inspect-sponza-curtain-detail) keeps these results separate from the single-frame GI measurements.
 
+## Replay a light change
+
+From the same directory as the still test, run
+
+```powershell
+& $player "$d/sponza.pack" "$d/walk" --eye 5.85 1.52 0.1 --target -6.75 2.98 0 --sun 0.165 1 0.34 --ambient 3.6 --energy 42 --width 960 --height 540 --warmup 32 --texture-mips --timings 3 --route
+node examples/sponza-gi/check.mjs $player "$d/sponza.pack" "$d/walk"
+```
+
+Each mode starts cold after the still. The camera walks forward and back over two probe cells. The sun goes out on tick 161 and returns on 193. The camera cuts on 225. The sun turns at constant power on 258. Near vertical it turns sideways. Elsewhere it swaps sides at the same elevation. Keep the default single sample to isolate GI. Repeat with `--taa --filter-normals --contact` in a fresh directory to check history and contact shadows.
+
+The route runs for 354 ticks at a fixed 30 Hz simulation step and saves 34 PNGs per mode. Stay within 2,073,600 pixels. For a short walk, move `--target` farther away. The checker compares matching poses and light settings. For example, `265vs353` measures the eighth frame after the turn against a later frame. These differences measure recovery. With `--timings` each entry of `routeGpuMs` gives serialized lighting and total GPU milliseconds for one tick before any screenshot readback. This excludes capture cost and does not measure live frame pacing.
+
 If import fails, check the two paths and extract the original glTF, BIN and PNG files again. If capture fails, keep the executable beside its staged shaders and credit file. Run `--help` for camera and lighting controls. Compare exposure, framing, settings and input hashes before comparing [results](../../docs/progress.md#measure-daylight-in-sponza).

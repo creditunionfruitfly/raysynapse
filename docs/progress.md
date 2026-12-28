@@ -2,6 +2,14 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Replay a sun turn in Sponza
+
+29 December 2026 · P4.1 · [Run the route](../examples/sponza-gi/README.md#replay-a-light-change) · [Earlier stills](#inspect-sponza-curtain-detail)
+
+On 521094ce with the benchmark change, the RTX 4090 used D3D12 software probes without reduced coverage. All three modes passed the fixed walk, reversal, switch, cut and equal-power turn checks at 960 × 540 with native temporal sampling. In the single-sample control, GI off matched the last frame exactly from tick 258. Probe error against tick 353 averaged 7.35, 5.46, 2.97 and 1.14 RGB8 levels on draws 1, 8, 16 and 32 after the turn. Peaks were 95, 83, 68 and 38. The light direction wakes a resting field but the power check misses the turn.
+
+For the next trial require a 30% reduction in mean error at draw eight with no worse peak, unchanged pre-turn pictures, no additional ray work in steady light and at most two levels per ordinary turn draw. Check the return to normal cadence, another camera and the cost of the slowest draws. Cold starts and cuts have a separate refill schedule. The last image is a recovery control. This check cannot establish visual quality or sustained game performance.
+
 ## Inspect Sponza curtain detail
 
 28 December 2026 · P4.1 · [Sponza controls](../examples/sponza-gi/README.md#inspect-the-fabric) · [GI measurements](#reflect-textured-daylight)

@@ -20,8 +20,73 @@ function compare(a, b, name) {
     }
     if (changed) changedPixels++;
   }
-  assert(changedPixels > 0, name + ' did not change RGB values');
+  if (name) assert(changedPixels > 0, name + ' did not change RGB values');
   return { changedPixels, meanAbsoluteRGB8: absolute / (3 * a.length / 4), peakRGB8: peak };
+}
+
+function pixels(dir, file, { width, height }) {
+  const data = readFileSync(join(dir, file));
+  assert.equal(data.readUInt32BE(16), width);
+  assert.equal(data.readUInt32BE(20), height);
+  const png = PNG.sync.read(data);
+  assert.equal(png.data.length, width * height * 4);
+  return png.data;
+}
+
+function gradeRoute(dir, report, shot) {
+  const { route } = shot;
+  const { eye, target } = report;
+  const ticks = [0, 1, 32, 47, 48, 49, 64, 96, 111, 112, 113, 128, 160,
+    161, 162, 165, 192, 193, 194, 197, 224, 225, 226, 229, 257, 258, 259, 261, 265, 273, 281, 289, 321, 353];
+  const sun = report.sun.map(v => v / Math.hypot(...report.sun));
+  const [x, y, z] = sun;
+  const turned = Math.abs(Math.fround(y)) > Math.fround(0.98) ? [x, -z, y] : [-x, y, -z];
+  assert.deepEqual(route.map(f => f.tick), ticks);
+  assert.equal(shot.routeGpuMs?.length ?? 0, report.timings ? ticks.at(-1) + 1 : 0);
+  for (const { light, total } of shot.routeGpuMs ?? [])
+    assert(Number.isFinite(light) && light >= 0 && Number.isFinite(total) && total > 0 && light <= total);
+  const at = new Map(route.map(f => [f.tick, f]));
+  const delta = [target[0] - eye[0], 0, target[2] - eye[2]];
+  const scale = Math.min(0.5, 1.6 / Math.max(Math.abs(delta[0]), Math.abs(delta[2])));
+  assert([0, 2].some(i => Math.abs(at.get(64).cell[i] - at.get(0).cell[i]) >= 2),
+    'Walk must cross two probe cells');
+  for (const f of route) {
+    const { tick } = f;
+    const suffix = '-' + String(tick).padStart(3, '0') + '.png';
+    assert.equal(f.file, shot.file.replace('.png', suffix));
+    assert.equal(f.energy, tick >= 161 && tick <= 192 ? 0 : report.energy);
+    assert.equal(f.cut, tick === 225);
+    assert.equal(typeof f.recovering, 'boolean');
+    assert(Number.isInteger(f.historyFrames) && f.historyFrames >= 0);
+    if (f.cut || !tick || !report.taa) assert.equal(f.historyFrames, 0);
+    if (report.taa) assert(['stock', 'shared', 'supersampled'].includes(f.sampling));
+    else assert.equal(f.sampling, 'single');
+    const fraction = tick >= 225 ? 1 : Math.max(0, Math.min(1, (tick - 32) / 32, (128 - tick) / 32));
+    for (let i = 0; i < 3; ++i) {
+      assert(Math.abs(f.direction[i] - (tick < 258 ? sun : turned)[i]) < 0.00001, f.file + ' sun');
+      const expected = eye[i] + delta[i] * scale * fraction;
+      assert(Math.abs(f.eye[i] - expected) < 0.00001 + Math.abs(expected) * 0.0000003, f.file + ' pose');
+      assert(Number.isInteger(f.cell[i]) && Math.abs(f.eye[i] - 0.75 * (f.cell[i] + [0.37, 0.31, 0.43][i])) <= 0.377, f.file + ' cell');
+    }
+  }
+  // Compare only like poses under the same light. Zero differences are valid during recovery.
+  const differences = {};
+  for (const [reference, ...others] of [
+    [32, 0, 1, 128, 160], [47, 113], [48, 112], [49, 111],
+    [96, 64, 225, 226, 229, 257], [192, 161, 162, 165], [224, 193, 194, 197, 160],
+    [353, 258, 259, 261, 265, 273, 281, 289, 321],
+  ]) {
+    const frame = at.get(reference);
+    const baseline = pixels(dir, frame.file, report);
+    for (const tick of others) {
+      const sample = at.get(tick);
+      assert.deepEqual(sample.eye, frame.eye);
+      assert.deepEqual(sample.direction, frame.direction);
+      assert.equal(sample.energy, frame.energy);
+      differences[tick + 'vs' + reference] = compare(pixels(dir, sample.file, report), baseline);
+    }
+  }
+  return differences;
 }
 
 function check(args) {
@@ -58,6 +123,12 @@ function check(args) {
   invoke([pack, dir, '--eye', '1', '0', '1', '--target', '1', '3', '1'], /--eye and --target/);
 
   const { width, height, captures, adapter } = report;
+  if (report.routeHz !== undefined) {
+    assert.equal(report.routeHz, 30);
+    assert(width * height <= 1920 * 1080);
+    invoke([pack, dir, '--route', '--width', '1920', '--height', '1081'], /--route accepts/);
+    invoke([pack, dir, '--route', '--eye', '0', '1', '0', '--target', '0', '1', '0.1'], /farther --target/);
+  }
   assert.equal(report.backend, 'D3D12');
   assert(typeof adapter === 'string' && adapter.trim() && !/WARP|Basic Render Driver/i.test(adapter),
     'Expected a hardware capture');
@@ -83,13 +154,10 @@ function check(args) {
         assert(Number.isFinite(sample[key]) && sample[key] >= 0, 'Invalid GPU timestamp for ' + key);
       assert(sample.total > 0);
     }
-    const data = readFileSync(join(dir, names[i]));
-    assert.equal(data.readUInt32BE(16), width);
-    assert.equal(data.readUInt32BE(20), height);
-    const png = PNG.sync.read(data);
-    assert.equal(png.data.length, width * height * 4);
-    assert(png.data.some((value, j) => j % 4 !== 3 && value !== png.data[j % 4]), shot.file + ' is flat');
-    return png.data;
+    assert.equal(Array.isArray(shot.route), report.routeHz !== undefined);
+    const data = pixels(dir, shot.file, report);
+    assert(data.some((value, j) => j % 4 !== 3 && value !== data[j % 4]), shot.file + ' is flat');
+    return data;
   });
   const result = {
     adapter, width, height, technique: captures[1].diffuseLight,
@@ -97,6 +165,8 @@ function check(args) {
     probesVsOff: compare(images[0], images[1], 'Probe light'),
   };
   if (images.length === 3) result.contactVsProbes = compare(images[1], images[2], 'Traced contact');
+  if (report.routeHz !== undefined)
+    result.route = Object.fromEntries(captures.map(shot => [shot.file, gradeRoute(dir, report, shot)]));
   console.log(JSON.stringify(result, null, 2));
 }
 

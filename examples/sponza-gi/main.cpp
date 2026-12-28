@@ -5,6 +5,7 @@
 #include <engine/device/pipeline.hpp>
 #endif
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <filesystem>
@@ -38,6 +39,7 @@ The output directory must be new. report.json records the actual technique per v
   --width W          Width in pixels (1280)
   --height H         Height in pixels (720)
   --warmup N         Draw 0..400 frames per mode before capture (32)
+  --route            Also capture a fixed 30 Hz walk, sun switch, cut and turn (up to 1920x1080 pixels)
   --contact          Also capture probes plus traced ambient occlusion in contact.png
   --taa              Use native temporal anti-aliasing for every mode
   --filter-normals   Sample the normal map across the pixel footprint
@@ -45,7 +47,7 @@ The output directory must be new. report.json records the actual technique per v
   --lamps            Keep the original emissive bulbs (exceeds the probe light budget)
   --dxr              Prefer hardware probes, with reported software fallback
   --debug            Enable the D3D12 debug layer
-  --timings N        Sample 1..240 additional frames per mode with SPONZA_TIMESTAMPS=ON
+  --timings N        Sample 1..240 additional still frames per mode with SPONZA_TIMESTAMPS=ON
   --json             Print report.json on stdout as well
 )";
 
@@ -55,9 +57,13 @@ struct Options {
     vec3 sun{-28.18274f, 42.39006f, -5.39046f};
     float fov = 58.512f, energy = 8, ambient = .3f, exposure = 1;
     unsigned width = 1280, height = 720, warmup = 32, timings = 0;
-    bool taa = false, filterNormals = false;
+    bool taa = false, filterNormals = false, route = false;
+    vec3 walk{0};
     bool contact = false, mips = false, lamps = false, dxr = false, debug = false, json = false;
 };
+
+// Finest probe lattice in metres. Only used to check and report the camera path.
+vec3 cell(vec3 eye) { return glm::floor(eye / .75f - vec3(.37f, .31f, .43f) + .5f); }
 
 Options options(int argc, char** argv) {
     Options o;
@@ -97,6 +103,8 @@ Options options(int argc, char** argv) {
             o.height = number(64u, 4096u);
         else if (flag == "--warmup")
             o.warmup = number(0u, 400u);
+        else if (flag == "--route")
+            o.route = true;
         else if (flag == "--timings")
             o.timings = number(1u, 240u);
         else if (flag == "--contact")
@@ -122,6 +130,15 @@ Options options(int argc, char** argv) {
         throw std::invalid_argument("--eye and --target must differ in X or Z");
     if (glm::length(o.sun) < .001f)
         throw std::invalid_argument("Provide a nonzero --sun direction");
+    if (o.route) {
+        if (o.width * o.height > 1920u * 1080u)
+            throw std::invalid_argument("--route accepts up to 2,073,600 pixels. Reduce --width or --height");
+        const auto horizontal = (o.target - o.eye) * vec3(1, 0, 1);
+        const auto span = [](vec3 v) { return std::max(std::abs(v.x), std::abs(v.z)); };
+        o.walk = horizontal * std::min(.5f, 1.6f / span(horizontal));
+        if (span(cell(o.eye + o.walk) - cell(o.eye)) < 2)
+            throw std::invalid_argument("--route needs two probe cell crossings. Set a farther --target");
+    }
 #ifndef ENGINE_STUDIO_BENCHMARK
     if (o.timings)
         throw std::invalid_argument("Rebuild on Windows with -DSPONZA_TIMESTAMPS=ON to use --timings");
@@ -162,7 +179,78 @@ void sceneJson(std::ostream& out, const render::Scene& scene) {
 }
 
 #ifdef _WIN32
-// A switch to 'off' discards the old probe field. reset() clears the view history separately.
+const char* sampling(gpu::TemporalTechnique t) {
+    using AA = gpu::TemporalTechnique;
+    return t == AA::stock ? "stock" : t == AA::shared ? "shared" :
+           t == AA::supersampled ? "supersampled" : "single";
+}
+
+void route(std::ostream& report, const fs::path& still, gpu::Pipeline& pipeline, render::ViewInput view,
+           gpu::Lighting light, const gpu::Effects& effects, const Options& o) {
+    // Sample both directions at identical poses. Keep the frames around each transition.
+    constexpr std::array ticks{0, 1, 32, 47, 48, 49, 64, 96, 111, 112, 113, 128, 160,
+                               161, 162, 165, 192, 193, 194, 197, 224, 225, 226, 229, 257,
+                               258, 259, 261, 265, 273, 281, 289, 321, 353};
+    const vec3 sun = light.direction;
+    const vec3 turned = std::abs(sun.y) > .98f ? vec3(sun.x, -sun.z, sun.y) : vec3(-sun.x, sun.y, -sun.z);
+    const auto active = pipeline.diffuseLight();
+    const auto limited = pipeline.diffuseLimited();
+    const auto traced = pipeline.occlusionTraced();
+    // Off discards the probe field. reset() separately clears the camera history.
+    pipeline.draw(view, light, {.indirect = 0, .bounceRadius = 0, .reflections = 0});
+    pipeline.reset();
+#ifdef ENGINE_STUDIO_BENCHMARK
+    std::ostringstream times;
+    times << std::setprecision(9);
+#endif
+    report << ",\"route\":[";
+    for (int tick = 0; tick <= ticks.back(); ++tick) {
+        const int steps = tick < 96 ? tick - 32 : tick < 225 ? 128 - tick : 32;
+        view.camera.eye = o.eye + o.walk * (float(std::clamp(steps, 0, 32)) / 32);
+        view.time = float(tick) / 30;
+        view.cut = tick == 225;
+        light.direction = tick < 258 ? sun : turned;
+        light.radiance = vec3(tick >= 161 && tick <= 192 ? 0.f : o.energy);
+        pipeline.draw(view, light, effects);
+        const auto state = pipeline.temporalState();
+        if (pipeline.diffuseLight() != active || pipeline.diffuseLimited() != limited ||
+            pipeline.occlusionTraced() != traced || pipeline.compiling() ||
+            (state.technique != gpu::TemporalTechnique::single) != o.taa ||
+            state.width != o.width || state.height != o.height)
+            throw std::runtime_error("Technique changed during " + still.filename().string() +
+                                     " route at tick " + std::to_string(tick));
+#ifdef ENGINE_STUDIO_BENCHMARK
+        if (o.timings) {
+            const auto t = pipeline.benchmarkSample();
+            if (tick)
+                times << ',';
+            times << "{\"light\":" << t.lightMs << ",\"total\":" << t.gpuMs << '}';
+        }
+#endif
+        if (!std::binary_search(ticks.begin(), ticks.end(), tick))
+            continue;
+        std::ostringstream name;
+        name << still.stem().string() << '-' << std::setfill('0') << std::setw(3) << tick << ".png";
+        pipeline.capture(still.parent_path() / name.str());
+        if (tick)
+            report << ',';
+        report << "\n{\"tick\":" << tick << ",\"file\":" << std::quoted(name.str()) << ",\"eye\":";
+        vectorJson(report, view.camera.eye);
+        report << ",\"cell\":";
+        vectorJson(report, cell(view.camera.eye));
+        report << ",\"direction\":";
+        vectorJson(report, light.direction);
+        report << ",\"energy\":" << light.radiance.x << ",\"cut\":" << view.cut
+               << ",\"sampling\":" << std::quoted(sampling(state.technique))
+               << ",\"historyFrames\":" << state.historyFrames << ",\"recovering\":" << state.recovering << '}';
+    }
+    report << ']';
+#ifdef ENGINE_STUDIO_BENCHMARK
+    if (o.timings)
+        report << ",\"routeGpuMs\":[" << times.str() << ']';
+#endif
+}
+
 void capture(std::ostream& report, const fs::path& output, const fs::path& shaders, render::Scene& scene,
              const Options& o) {
     // The daylight control has no electric lights. The authored bulbs remain a stress case.
@@ -197,6 +285,8 @@ void capture(std::ostream& report, const fs::path& output, const fs::path& shade
     quality.diffuseGrid = true;
     quality.diffuseTextureMips = o.mips;
     report << ",\"textureMips\":" << o.mips << ",\"taa\":" << o.taa << ",\"filterNormals\":" << o.filterNormals;
+    if (o.route)
+        report << ",\"routeHz\":30";
     quality.diffuseDraws = 2048;
 #ifdef ENGINE_STUDIO_BENCHMARK
     quality.benchmark = o.timings != 0;
@@ -254,8 +344,6 @@ void capture(std::ostream& report, const fs::path& output, const fs::path& shade
         using AA = gpu::TemporalTechnique;
         if ((state.technique != AA::single) != o.taa || state.width != o.width || state.height != o.height)
             throw std::runtime_error("Unexpected sampling technique or viewport for " + std::string(name));
-        const auto* sampling = state.technique == AA::stock ? "stock" : state.technique == AA::shared ? "shared" :
-                               state.technique == AA::supersampled ? "supersampled" : "single";
         pipeline.capture(output / name);
         const auto* technique = hardware ? "hardwareProbes" : probes ? "probes" : "off";
         const bool limited = pipeline.diffuseLimited();
@@ -264,7 +352,7 @@ void capture(std::ostream& report, const fs::path& output, const fs::path& shade
             std::cout << name << "  " << technique << (limited ? " (limited)" : "")
                       << (contact ? " + traced occlusion" : "") << '\n';
         report << "{\"file\":" << std::quoted(name) << ",\"diffuseLight\":" << std::quoted(technique)
-               << ",\"sampling\":" << std::quoted(sampling)
+               << ",\"sampling\":" << std::quoted(sampling(state.technique))
                << ",\"diffuseLimited\":" << limited << ",\"diffuseBytes\":" << pipeline.diffuseBytes()
                << ",\"lightPoints\":{\"probes\":" << points.probes << ",\"occlusion\":" << points.occlusion
                << "},\"occlusionTraced\":" << pipeline.occlusionTraced()
@@ -288,6 +376,8 @@ void capture(std::ostream& report, const fs::path& output, const fs::path& shade
             report << ']';
         }
 #endif
+        if (o.route)
+            route(report, output / name, pipeline, view, light, effects, o);
         report << '}';
     };
     shot("off.png", false, false);
