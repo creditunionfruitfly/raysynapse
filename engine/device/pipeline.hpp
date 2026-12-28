@@ -385,6 +385,9 @@ struct Quality {
     // Metres around the camera with sun shadows beyond the cascades, from two coarser maps of what stands
     // still. They take two more pages. Zero ends the shadows at sunDistance. See docs/sun-shadows.md.
     float sunReach = 0;
+    // Cache fitted sun shadows on a fixed grid when the reserved pages suffice.
+    // False keeps fitted cascades. See shadowStats() for the choice this frame.
+    bool sunCache = true;
     // Stage engine_stage_diffuse_grid after camera and material programs.
     bool diffuseGrid = false;
     // The most draws that live light sees at once, 1 to 2048. Those that are large and near the camera come
@@ -1460,6 +1463,7 @@ class Pipeline final {
     std::unique_ptr<render::shadows::Set> shadowSet;
     render::shadows::Options shadowOptions;
     unsigned pageCount = 0, pageSize = 0, reservedPageSize = 0;
+    bool sunCache = false;
     bool keepStill = false; // Quality::movingShadows with shadow pages.
     bool pagesSelected = false, automaticPages = false;
     struct MapState {

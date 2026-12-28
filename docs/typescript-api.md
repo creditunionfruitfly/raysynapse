@@ -1464,6 +1464,8 @@ export type Sampling = 'single' | 'temporal' | 'progressive';
  * finer clouds and light, for a fast graphics card
  */
 export type SkyTier = 'off' | 'low' | 'medium' | 'high';
+/** Why fitted cascades are drawing instead of a resident sun grid. */
+export type SunFallback = 'none' | 'disabled' | 'capacity' | 'movingSun' | 'warming' | 'movingCasters' | 'precision' | 'unsupported';
 /** When a view settles, record which coverage observations feed the finer history. */
 export type TemporalCoverage = 'none' | 'estimated' | 'samples';
 export type TemporalHistory = 'automatic' | 'output' | 'surface';
@@ -1694,6 +1696,11 @@ export interface Quality {
      * @defaultValue 0
      */
     sunReach: number;
+    /**
+     * Cache fitted sun shadows on a fixed grid when the reserved pages suffice.
+     * @defaultValue true
+     */
+    sunCache: boolean;
     /**
      * Stage engine_stage_diffuse_grid after camera and material programs.
      * @defaultValue false
@@ -4316,6 +4323,23 @@ export interface ShadowStats {
     readonly draws: number;
     /** @defaultValue 0 */
     readonly bytes: number;
+    /**
+     * Fitted cascades are available to the receiver.
+     * @defaultValue false
+     */
+    readonly sunCascades: boolean;
+    /**
+     * The receiver reads world-fixed sun tiles in this frame.
+     * @defaultValue false
+     */
+    readonly sunTiles: boolean;
+    /**
+     * Tile weight while returning from the fitted cascades.
+     * @defaultValue 0
+     */
+    readonly sunBlend: number;
+    /** @defaultValue 'none' */
+    readonly sunFallback: SunFallback;
     /**
      * Casters left out of redrawn sun cascades because no reader could see their shadow.
      * @defaultValue 0

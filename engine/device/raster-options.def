@@ -61,6 +61,7 @@ RS_OPTION(Quality, indirectSurfaces, q.indirectSurfaces, "Register opaque rectan
 RS_OPTION(Quality, sunCascades, q.sunCascades != 0, "One to four fitted cascades")
 RS_OPTION(Quality, sunDistance, q.sunDistance != 0, "Positive metres with sunCascades")
 RS_OPTION(Quality, sunReach, q.sunReach != 0, "More metres than sunDistance")
+RS_OPTION(Quality, sunCache, q.sunCache && q.shadowPages != 0, "Cache fitted sun shadows when the reserved pages fit")
 RS_OPTION(Quality, probeEnvironment, q.probeEnvironment != nullptr, "Borrow a local atlas matching the sky dimensions")
 
 RS_OPTION(Effects, center, true, "Focus of the directional map")

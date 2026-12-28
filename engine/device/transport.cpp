@@ -1,4 +1,5 @@
 #include "transport.hpp"
+#include "../render/sun-tiles.hpp"
 #include "raster-options.hpp"
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
@@ -377,6 +378,7 @@ void Pipeline::initShadows(const render::Scene& scene, const Quality& quality) {
     automaticPages = quality.tracing == Tracing::automatic;
     pagesSelected = automaticPages;
     shadowSet = std::make_unique<render::shadows::Set>(quality.movingShadows);
+    sunCache = quality.sunCache;
     keepStill = quality.movingShadows;
     directionalRefinement = quality.directionalRefinement;
     pageCount = quality.shadowPages;
@@ -803,6 +805,8 @@ void Pipeline::prepareGeometryPages(Packet& packet, const Lighting& light, const
     const auto aim = clusters::aim(clusters::SHADOWS, geometryRoom());
     const detail::Holes holes(packet.instances); // Two draws of one material may differ in DrawStyle::cutoffScale.
     for (auto& change : picked.changes) {
+        if (packet.shadowWords[1] == 0)
+            geometryPages.casters(change, packet.choices);
         // A page that never drew may take a triangle for each texel, and no more than its draws have.
         const auto most = picked.weight(*packet.store, packet.choices, change.draws) +
                           picked.weight(*packet.store, packet.choices, change.movers);
@@ -813,6 +817,14 @@ void Pipeline::prepareGeometryPages(Packet& packet, const Lighting& light, const
         for (auto* ids : {&change.draws, &change.movers})
             picked.add(*packet.store, room, renderer.source(), packet.instances, packet.choices, *ids,
                        [&](unsigned id) { return unsigned(holes(id)); });
+    }
+    if (packet.shadowWords[1] == 0 && !picked.changes.empty()) {
+        // A cached silhouette can last for many frames. Request at most one texel
+        // of error and allow the extra retry for fine shadows if the list fills.
+        for (auto& entry : picked.entries)
+            entry.scale.y = (std::max)(entry.scale.y, entry.scale.z);
+        for (unsigned turn = clusters::SHADOWS; turn < picked.turns(); ++turn)
+            picked.parts[turn].fine = true;
     }
     picked.serial = geometryPages.drew(picked, packet.store->arrivals());
     packet.changes = picked.changes;
@@ -1340,12 +1352,28 @@ void Pipeline::prepareShadows(Packet& packet, const Lighting& light, const Effec
     const auto readers = packet.mirror.index != UINT32_MAX ? render::shadows::Readers::anywhere
                          : effects.fog.enabled() || packet.weather.misty ? render::shadows::Readers::view
                                                                                  : render::shadows::Readers::surfaces;
+    const unsigned viewId = target == UINT32_MAX ? 0u : target + 1;
+    const clusters::Store* dependencies = nullptr;
+    using render::shadows::SunFallback;
+    const bool supported = selected.cache && !selected.allPages && !selected.refineDirectional &&
+                           !camera.orthographic() && viewId < 0x3fff &&
+                           std::ranges::none_of(selected.directionalDivisions, [](unsigned n) { return n > 1; });
+    const auto reason = !sunCache ? SunFallback::disabled
+                      : !supported ? SunFallback::unsupported
+                      : pageCount <= 16 ? SunFallback::capacity : SunFallback::none;
+    bool tiled = reason == SunFallback::none && selected.directional && selected.sunDistance > camera.nearClip;
+    if (tiled && packet.store) {
+        packet.store->trackTiles();
+        if (shadowSet->words().size() > 1 && shadowSet->words()[1] == 0)
+            dependencies = packet.store;
+    }
     if (packet.store) {
-        if (std::exchange(geometryStale, false))
+        if (std::exchange(geometryStale, false) && !tiled)
             for (unsigned slot = 0; slot < pageCount; ++slot)
                 shadowSet->redraw(slot);
         const auto finished = geometryFinished(target == UINT32_MAX ? 0 : 1 + target);
-        for (const auto slot : geometryPages.again(finished, clusters::aim(clusters::SHADOWS, geometryRoom()), packet.store->arrivals(), packet.store->quiet()))
+        for (const auto slot : geometryPages.again(finished, clusters::aim(clusters::SHADOWS, geometryRoom()),
+                                                    packet.store->arrivals(), packet.store->quiet(), dependencies))
             shadowSet->redraw(slot);
     }
     if (!active) {
@@ -1354,10 +1382,28 @@ void Pipeline::prepareShadows(Packet& packet, const Lighting& light, const Effec
         packet.changes = {};
         return;
     }
-    shadowSet->build(pageCount, pageSize, selected, *shadowScene,
-                     packet.instances, packet.casters, sources, light.direction, light.pointPosition,
-                     effects.center, effects.extent, packet.view, &camera,
-                     target == UINT32_MAX ? 0u : target + 1, readers);
+    if (tiled) {
+        const auto detail = [&](unsigned id) -> std::uint64_t {
+            if (!packet.store || !packet.store->has(packet.choices[id].mesh))
+                return 0;
+            const auto& choice = packet.choices[id];
+            return (std::uint64_t(choice.mesh + 1) << 32) | std::bit_cast<unsigned>(choice.texels);
+        };
+        tiled = render::shadows::detail::SunTiles::build(*shadowSet, pageCount, pageSize, selected, *shadowScene,
+                                                        packet.instances, packet.casters, light.direction, packet.view, camera,
+                                                        viewId, sources, detail, light.pointPosition, readers);
+    }
+    if (!tiled) {
+        if (render::shadows::detail::ScrollAccess::forceFullRedrawForTest())
+            for (unsigned slot = 0; slot < pageCount; ++slot)
+                shadowSet->redraw(slot);
+        shadowSet->build(pageCount, pageSize, selected, *shadowScene,
+                         packet.instances, packet.casters, sources, light.direction, light.pointPosition,
+                         effects.center, effects.extent, packet.view, &camera,
+                         viewId, readers);
+        if (selected.directional && selected.sunDistance > 0)
+            render::shadows::detail::SunTiles::fellBack(*shadowSet, reason);
+    }
     packet.shadowWords = shadowSet->words();
     packet.changes = shadowSet->updates();
 }

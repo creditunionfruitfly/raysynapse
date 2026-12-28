@@ -929,7 +929,9 @@ function renderType(typeItem, indent = '') {
         // Adjacent overloads are one operation. Keep every exact signature,
         // comment and platform tag; notes and unrelated members stay separate.
         const next = typeItem.members[i + 1];
-        if (m.kind !== 'func' || next?.kind !== 'func' || next.name !== m.name) break;
+        // The two fitted sun distances are set together and use the same units.
+        const sunDistances = typeItem.name === 'Quality' && member.name === 'sunDistance' && next?.name === 'sunReach';
+        if (!sunDistances && (m.kind !== 'func' || next?.kind !== 'func' || next.name !== m.name)) break;
         member = typeItem.members[++i];
       } while (true);
       lines.push(`${indent}- ${entries.join('; ')}`);
