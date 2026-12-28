@@ -2,6 +2,169 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Give every probe the same previous light
+
+28 December 2026 · P4.1 · [Use probes](indirect-light.md#light-a-level-with-probes) · [Room check](../examples/kit-check/README.md#automatic-diffuse-light)
+
+The same moving block could light the room differently from run to run. At `dcf161b6` a probe could read the new illumination of a neighbour with the old visibility of its walls. A barrier within one group cannot order the other groups. Each pass now freezes the neighbours it will update, including on the first frame and after a camera cut. This keeps the secondary bounce. The [original DDGI method](https://jcgt.org/published/0008/02/01/paper-lowres.pdf) uses previous lighting at ray hits. [Production DDGI](https://jcgt.org/published/0010/02/01/paper-lowres.pdf) and the [RTXGI integration sequence](https://github.com/NVIDIAGameWorks/RTXGI-DDGI/blob/main/docs/Integration.md) separate ray sampling from updating probes.
+
+In the 960 × 540 room on a GeForce RTX 4090, 19 shots from two fresh D3D12 runs differed by up to three RGB codes before the fix. After it, every pixel repeated exactly with software rays and with DXR. The ordinary contact path repeated exactly too. Over the first six stationary poses, mean absolute error against Cycles went from 2.823 to 2.826 codes. The closed house with the sun off still peaked at zero with either probe read. The new `room-probes-repeat` check compares two fresh software fields before requesting hardware traversal.
+
+Four alternating runs of 60 measured ticks on D3D12 after 16 warmups gave median GPU times of 0.471 → 0.475 ms for software and 0.490 → 0.492 ms for DXR with experimental panel contact. Ordinary contact went from 0.500 to 0.503 ms. On the first draw the field and light points together required 26,640,384 bytes instead of 21,228,160. A single level fits in the existing light point space at this size. See [the storage contract](../engine/device/README.md#hardware-traversal-for-probes).
+
+On the same card with Chromium 160 WebGPU the peak repeat difference fell from three codes to zero across 19 shots. All 166 images of rapid cuts and recovery repeated byte for byte. At matching ticks D3D12 and WebGPU still differ by up to eight codes. Repeatability within each backend does not imply identical shading between them. Forced D3D12 fallback and restored geometry came within one code of explicit software traversal.
+
+WebGPU median GPU time went from 1.761 to 1.740 ms, inside the run spread. Its 95th percentile went from 3.041 to 3.048 ms and the 99th from 3.535 to 3.672 ms. On D3D12 the largest increase at the 95th percentile was 0.070 ms. All four comparisons met the room limits of 0.025 ms at the median and 0.100 ms at the 95th percentile. These are small room measurements. Check the first draw and tail cost again on larger scenes and slower adapters before changing presets.
+
+## Keep the sky out of closed rooms
+
+28 December 2026 · P4.1 · [Probe lighting](indirect-light.md#light-a-level-with-probes) · [Test the room](../examples/kit-check/README.md#automatic-diffuse-light)
+
+A sealed room under a bright sky had flecks of light even with the sun off. The probe reader stops once less than 1% of the light remains to be blended. It treated the unfinished blend as a gap in the grid. A coarser level still covers that point. The shader now keeps the sky fade at the outer edge only. This changes neither the number of rays nor storage.
+
+The [room check](../examples/kit-check/indirect-images.hpp) now isolates the sky. We ran those shots at 320 × 180 on an RTX 4090, starting from `78a7f428`. After 60 draws the baseline on D3D12 had 47 pixels above four codes with per-pixel reads and 36 with light points. The brightest channels reached 21 and 13. Both reads now peak at zero on D3D12 and Chromium 160 WebGPU. With probes disabled all 57,600 pixels stay lit on both players, peaking at 175. The limit with probes is one.
+
+In separate D3D12 comparisons, the yard, window, closed and sealed controls with hardware probes changed by at most one code. Switching software → preferred → software kept every pixel within two codes on both players. Windows reported hardware probes for the middle draw and the browser kept software. With the sun back on, 306 pixels still exceed four codes at the roof seam. A sun-only control reproduces them. Check shadow bias against a narrow opening before changing direct light. These small captures do not establish frame cost or motion quality.
+
+## Trace the probe field with DXR
+
+28 December 2026 · P4.1 · [Try it](indirect-light.md#try-hardware-tracing-for-probes) · [Light Room replay](../examples/light-room/README.md#compare-probe-tracing) · Experimental, off by default
+
+**Left Shift + 6** asks the Light Room for hardware probe rays. Press it again for software on the same triangles. In the generated Windows player at 640 × 360, High, the two 60-frame holds reported `hardwareProbes` then `probes`. The shots differed by at most two RGB codes. The renderer keeps the same light field, ray count, shading, history and contact. Software remains the default. Restage the grid shaders when rebuilding.
+
+### What changes the cost
+
+The [DDGI paper](https://www.jcgt.org/published/0008/02/01/paper-lowres.pdf) and [production update](https://www.jcgt.org/published/0010/02/01/paper-lowres.pdf) use directional visibility and back faces to keep probes on the lit side of a wall. A ray that returns only a distance loses information. Following the [RTXGI ray shader](https://github.com/NVIDIAGameWorks/RTXGI-DDGI/blob/main/samples/test-harness/shaders/ddgi/ProbeTraceRGS.hlsl) we keep the hit identity and orientation. The first experiment traversed the winning mesh again in software. The faster candidate reads the original indexed triangle with the [DXR primitive index](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#rayquery-committedprimitiveindex), accounts for mirrored transforms and preserves analytic box exits. An ambiguous hit retries the bounded software walk. [Epic's performance guide](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-performance-guide-for-unreal-engine) identifies acceleration structure updates and overlapping instances as costs. We timed moving geometry and counted the hierarchy.
+
+For a yes/no visibility test, any accepted obstruction ends both levels of the software tree. [Shadow ray traversal](https://minjaeleecmu.github.io/srdh.pdf) and [Embree's occlusion query](https://github.com/RenderKit/embree/blob/master/kernels/bvh/bvh_intersector1.cpp#L107-L180) motivate this distinction. Nearest hits still decide radiance, emitter identity, depth and normals. A synthetic traversal check kept all 65,536 visibility decisions and cut node visits by 50% and 82% in two overlapping sets. [GPU execution diverges](https://research.nvidia.com/sites/default/files/pubs/2009-08_Understanding-the-Efficiency/aila2009hpg_paper.pdf) when rays finish at different times.
+
+### Measurements
+
+Both paths in the table use the candidate [indirect kit](../examples/kit-check/README.md) with the camera fixed, one sample, no jitter, 16 warmup draws, contact disabled and a moving block. An external replay added a stress case with nine more copies of the sphere down each side wall. Windows Release, RTX 4090, driver 616.92, 320 × 180. Each pair alternated order over four runs of 60 draws per technique after separate capture checks. These are warm GPU timestamps in milliseconds. The sum covers measured passes and excludes setup, presentation and readback.
+
+| Scene | Probe traversal | Bounce median | Bounce p95 | GPU sum median | GPU sum p95 | Diffuse storage |
+|---|---|---:|---:|---:|---:|---:|
+| Room | Software | 0.124 | 0.422 | 0.205 | 0.506 | 18.23 MB |
+| Room | DXR | 0.132 | 0.393 | 0.217 | 0.476 | 18.76 MB |
+| Extra spheres | Software | 0.177 | 0.712 | 0.269 | 0.805 | 18.23 MB |
+| Extra spheres | DXR | 0.146 | 0.407 | 0.240 | 0.506 | 21.12 MB |
+
+The first DXR version took 0.136 ms for the median room bounce. Direct hit lookup saved little in the small room. With extra spheres the GPU sum medians ranged from 0.268 to 0.271 ms in software and 0.239 to 0.242 ms with DXR. The result supports an explicit preference. Keep automatic selection unchanged. Diffuse storage includes the retained hierarchy and excludes driver allocations. From pipeline construction through the first draw, the room took 325–348 ms of wall time for software and 400–458 ms for DXR in these processes. Warm up before play.
+
+In a separate software comparison, add a point light and sun to the extra spheres. Swap the shaders from `b9dd91a2` and the candidate on the same executable. The median bounce fell from 0.237 to 0.199 ms and p95 from 0.987 to 0.900 ms. The four run medians ranged from 0.236 to 0.244 ms before and 0.196 to 0.200 ms after. The GPU sum median fell from 0.338 to 0.291 ms. The largest change in the 19 preflight images was one RGB code.
+
+### What the checks cover
+
+- Each 19-frame preflight at 320 × 180 stayed within one code. At 960 × 540 with traced contact, the worst frame mean stayed below 0.009 codes and at most 27 pixels in a frame changed by over two codes. The largest difference was eight codes at a dark outer wall edge. The limits were one code on average and 1% of pixels over two. Independent still and frame-by-frame review found no new streak or contact break. Both paths show weak contact on the first frame, grain on the tall block and a band on the sphere.
+- The [device contract](../engine/device/README.md#hardware-traversal-for-probes) requires matching blockers. A visible simplified floor used software, hiding it allowed DXR, and restoring it restored software. A hidden draw above the triangle budget forced software. Sparse IDs, point and sun changes, invalid preference, disable, return and surface switching passed. In the closed sunlit house 0.594% of pixels exceeded four codes on each path, below the existing 1% limit. The brightest reached 116. This leak remains visible in the diagnostic. In a separate replay after settling, 0.611% exceeded four codes with DXR and 0.594% with WebGPU.
+- Chromium WebGPU on the RTX 4090 reported `probes` for the hardware request. The Windows debug replay reported `hardwareProbes`. Both returned to software. In the separate window test the sealed room exactly matched the off view. Opening the shutter changed the peak by 168 codes on Windows and 166 in Chromium. The kit checks a lit receiver against the off view before accepting agreement.
+
+Next, measure larger moving scenes at delivery resolution, including first use, hierarchy rebuilds, peak process memory, cuts and continuous playback. Repeat on a Windows adapter without inline queries. The full indirect suite, independent motion sign-off, second game and equal-time reference comparison remain open.
+
+## Keep the moving shadow attached to the floor
+
+28 December 2026 · P4.1 · [One rectangular light](ambient-occlusion.md#try-one-rectangular-light) · [Earlier wall and reset test](#reduce-grain-under-a-rectangular-light) · Experimental, off by default
+
+The moving block exposes about two floor pixels per draw at 1920 × 1080. The search for previous lighting reached only one. A missing tap let the probes light a bright line. The old block and the floor can also have the same depth at the contact edge. Reusing the block's lighting left diagonal dark marks on the floor.
+
+[AMD GI-1.0, pp. 10–11](https://gpuopen.com/download/GPUOpen2022_GI1_0.pdf#page=10) uses nearby probes and surface agreement for interpolation. [NRD RELAX](https://github.com/NVIDIA-RTX/NRD/blob/master/Shaders/RELAX_TemporalAccumulation.cs.hlsl#L89-L139) checks previous plane distance and [Brixelizer GI](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/v1.1.4/sdk/include/FidelityFX/gpu/brixelizergi/ffx_brixelizergi_main.h#L1708-L1734) tests normals and depth. Here the camera compares pairs of taps three and four pixels away in four directions after a failed bilinear lookup. Both must fit the receiver plane. Checking only when the inner search found nothing left 7.1% bright spikes at tick 13. Ranking the pair against the inner match passed the bright test, but left 1,153 dark marks.
+
+Use two bits of the same four-byte history for the dominant normal axis. Both the filter and camera reject a tap if the current normal has less than 35% of its length along that axis. Thirteen logarithmic depth bits leave rounding error below 0.51 of the original depth tolerance in a float32 interval check. This still produced a seam on the stationary tall block. The motion target rounds depths separately. When its two depths agree, use the current receiver depth for the centre of the reprojected plane. The tolerance stays fixed. A reviewer caught the seam and confirmed its removal on the corrected sequence. An axis cannot distinguish overlapping surfaces facing the same way.
+
+Run the [room slide](../examples/kit-check/README.md#automatic-diffuse-light) with the option enabled, one sample, fixed exposure, no jitter, 60 warmups. At `bf75f8e2` the first floor row contained 1,536 bright spikes in 1,878 samples over ticks 6–17. The next ten rows contained 2,519 dark marks in 18,780 samples. Check sensitivity with an injected bright edge, dark column and dark floor samples. The earlier 540p view missed most of the bright line.
+
+GeForce RTX 4090, driver 616.92. All 47 numerical slide checks passed on D3D12 and Chromium 160 hardware WebGPU. Neither showed a bright spike on the measured row. The next ten rows had 33 dark marks on native and 36 in the browser. At x 807 on the tall block, 153 of 252 samples were five red codes below their neighbours in a failed trial after 32 more still draws. The corrected native replay and earlier experiment each had ten. Mean absolute front-view RGB error against the same Cycles reference held at 2.757 display codes. The native switch retained sphere contact. Each backend's wall step stayed below two codes on this replay. No new rays, passes or history bytes. Rebuild and restage the [matching shaders](ambient-occlusion.md#try-one-rectangular-light) together.
+
+Short native timing diagnostic at 960 × 540. Check tick 5 after 60 warmups and ticks 0–4, then repeat the same pose without readback for six runs of 90 draws per build, alternating order. Summed GPU pass timestamps against `bf75f8e2` went from 0.399 to 0.402 ms median, 0.608 to 0.632 ms p95. Run medians spanned 0.394–0.432 and 0.399–0.438 ms respectively. The opaque median rose from 0.076 to 0.079 ms. Ambient occlusion stayed at 0.163 ms. This includes the storage and scheduling changes. It excludes presentation, startup, first growth, rapid cuts and moving edges. The preflight's largest change was the last green wall column. Across the 549 pixels changing by over 20 codes in any channel, mean absolute error against Cycles fell from 24.57 to 15.31. Full performance remains open.
+
+Keep the previous first-draw estimate. Blending a full-distance sample with its nearby correction reduced the difference from a 32-draw hold, but introduced rectangular patches on the first frame back. Using the full area-to-direction weight at the secondary hit also failed to improve both views and can produce large outliers very close to a panel. Remaining checks include jitter, moving emitters, thin receivers, long motion and unrelated scenes.
+
+## Bring light back after a cut
+
+28 December 2026 · P4.1 · [Probe lighting](indirect-light.md#light-a-level-with-probes) · [Earlier camera-cut test](#keep-light-in-its-own-room)
+
+At `bf75f8e2` repeated long cuts kept a dark room black, but returning to the lit room took 15 draws to light the floor. A probe needs eight complete updates in place. [Production DDGI §§6–7](https://jcgt.org/published/0010/02/01/paper-lowres.pdf) describes extra work for newly active probes. [Lumen's performance guide](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-performance-guide-for-unreal-engine) discusses the cost of updating the radiance cache. Keep the eight updates. During cooldown spend two draws on nearby probes after replacing all four levels. The schedule and view origin advance on submission.
+
+Run the [room check](../examples/kit-check/README.md#automatic-diffuse-light) with probes at every pixel. The new twelve shots include the return and a dark substitution. On GeForce RTX 4090, driver 616.92, native D3D12 passed all ten measurements. At both 768 and 780 m, the central 16 × 16 patch reached 0.3943 linear green on the third draw back, from 0.6195 at startup. The first two return draws were black. Separate tests repeated each trip five times at 320 × 180, one sample and fixed exposure. D3D12 at every pixel and Chromium 160 hardware WebGPU with automatic points and at every pixel all crossed 0.01 by draw three. All dark and unlit controls had zero peak.
+
+In the repeated-cut test the first ten draws now take 40 level updates in place of 13, with at most four per draw during cooldown. This is extra work. Retrying an unsubmitted leading draw can extend the swept bounds of moving objects but does not rotate them twice. Check frame costs on camera cuts, rapid view changes, object motion and failed submissions before claiming a frame budget. [CPU tests](../engine/device/tests.cpp) cover the sequence, skipped eye positions and secondary views.
+
+## Grow the grid and mesh storage as needed
+
+28 December 2026 · P4.1 · [Costs](indirect-light.md#cost) · [Earlier probe measurements](#keep-a-probe-beside-a-moving-box)
+
+The room previously reserved the entire mesh and grid allowance. Keep the four levels and all 256 directions per probe. Grow the grid and triangle storage independently. Keep trees and probes at stable base addresses when replacing the buffer. Compare [Bevy's retained buffer capacity](https://github.com/bevyengine/bevy/blob/main/crates/bevy_render/src/render_resource/buffer_vec.rs) and [DDGI volume accounting](https://github.com/NVIDIAGameWorks/RTXGI-DDGI/blob/main/rtxgi-sdk/src/ddgi/DDGIVolume.cpp).
+
+On the same RTX 4090 at 960 × 540 with one sample and automatic points, repeat the [moving room](../examples/kit-check/indirect-images.hpp) through tick five after 60 warmups. With the panel experiment off, active diffuse storage fell from 37,677,696 to 21,228,160 bytes. Native local lights including the prefix accounted for 25,427,968 bytes, peaking at 47,513,600 while both buffers were live. Replaying all 28 common 1080p slide, switch and restart shots against the previous ordinary trace gave 0.0037 mean absolute RGB difference in display codes. A repeat on the new build also differed. Both comparisons peaked at 23 codes on slide 17. No claim of identical output.
+
+An external parent drew the [tiled floor](../examples/kit-check/indirect-room.hpp) with one, four then sixteen active tiles at draw limits of 128 and 2048. Hide tiles, disable and restore the effect, change to the surface grid twice, return to probes, double the resolution and shrink again. All eleven draws passed on both APIs at both limits. At 128 draws nine captures matched exactly across APIs. Two differed by at most one RGB code. Chromium requested 22,052,864 bytes initially and 25,582,080 after resizing. All eleven native 128-draw images matched the same replay at `bf75f8e2` pixel for pixel. Native also recovered after invalid input. No forced out-of-memory, full scene timing, DXR or low-end device test. Check growth stalls and replacement peaks in a streaming level.
+
+## Keep light in its own room
+
+28 December 2026 · P4.1 · [Probe lighting](indirect-light.md#light-a-level-with-probes) · [Earlier moving probes](#keep-a-probe-beside-a-moving-box)
+
+The [probe key](../engine/device/shaders/diffuse-grid.slang) stores ten bits per coordinate. A 768 m camera cut advances the nearest grid by exactly 1,024 cells. Both key and storage slot repeat. During the 30-draw cooldown after startup the usual settling burst is suppressed. A sealed dark room could therefore show the previous room's light.
+
+[Godot SDFGI](https://github.com/godotengine/godot/blob/4.5-stable/servers/rendering/renderer_rd/environment/gi.cpp#L1112-L1153) marks disjoint cascades dirty. [RTXGI DDGI](https://github.com/NVIDIAGameWorks/RTXGI-DDGI/blob/main/rtxgi-sdk/shaders/ddgi/ProbeBlendingCS.hlsl#L180-L201) clears newly scrolled planes. Keep the existing per-cell checks on normal movement. When even the largest grid is disjoint, change the field generation and write all four levels, including during cooldown. Replacing every slot prevents wraparound of the generation itself. Commit the generation on submission. A skipped replacement needs a fresh start.
+
+Run the [indirect room checks](../examples/kit-check/README.md#indirect-light) with probes, one sample, no jitter, fixed exposure, 320 × 180, no traced contact. Cut on draw two. The 16 × 16 central floor patch measures linear green. At `215ace0f` the starting floor and first 768 m destination both read 0.6195 on D3D12 and Chromium WebGPU at every pixel. Automatic light points on WebGPU gave 0.6193 at both. Even the fifth destination frame retained over 0.20. A cold destination, an unlit origin and the 780 m control stayed black.
+
+On the GeForce RTX 4090, driver 616.92, a small CMake parent using the kit fixture confirmed zero mean and peak for all five destination frames on both routes. Tested D3D12 at every pixel and Chromium 160 hardware WebGPU at every pixel and automatic light points. The kit's six native shots passed all eight mean and peak checks. The [device tests](../engine/device/tests.cpp) cover positive and negative crossings, partial overlap and all four wrap distances.
+
+Five rapid native round trips on each route kept the dark floors black. On the final return, both lit floors took 15 draws to exceed 0.01. During cooldown the disjoint update visits four levels once. It leaves the staggered refill and the eight-update minimum in place. Check a bounded faster refill against those dark controls, repeated cuts, dropped submissions, multiple render targets and the [frame budget](qualification.md). No full-game timing or reuse qualification.
+
+The [moving block](#reduce-grain-under-a-rectangular-light) still passed the native room checks at 1080p with the option off and on. Mean Cycles error stayed at 3.121 and 2.757 respectively. The 540p WebGPU panel replay scored 2.826 with no validation errors.
+
+## Reduce grain under a rectangular light
+
+28 December 2026 · P4.1 · [Experimental, off by default](ambient-occlusion.md#try-one-rectangular-light) · [Previous moving shadow test](#follow-a-shadow-under-a-rectangular-light)
+
+At `8be1c5db` a stationary back wall sparkled. Each step in the eight-bit logarithmic history multiplied bounce brightness plus 1/64 by 1.0616. Even a constant light halfway between two codes can round to either one. In the [new history](../engine/device/shaders/panel-history.slang), fully open and fully blocked samples spend three more bits on bounce light. Their step is 1.0075. Partial shadows retain eight bits for bounce and go from 126 to 112 intermediate visibility levels. Check the moving edge as well as the wall.
+
+[SVGF §4](https://cg.ivd.kit.edu/publications/2017/svgf/svgf_preprint.pdf#page=5) treats short histories separately. [AMD GI-1.0 §3](https://gpuopen.com/download/publications/GPUOpen2022_GI1_0.pdf#page=11) combines nearby detail with cached lighting. On the first panel trace after a reset, start with the probes and replace nearby light with a ray up to 1.5 probe spacings long. Keep estimating panel visibility separately. The next compatible trace can reach distant surfaces again.
+
+On the earlier 960 × 540 slide, substituting probes throughout reduced grain but raised the largest wall step to 5.86 display levels. Always using the short ray raised mean error against Cycles from 2.889 to 3.102. Both approaches were rejected. The [room test](../examples/kit-check/README.md#indirect-light) now checks the stationary wall twice and injects a checkerboard to demonstrate sensitivity.
+
+Release player, GeForce RTX 4090, driver 616.92, one sample, no jitter, fixed exposure. Replay the [slide and path shots](../examples/kit-check/indirect-images.hpp) in order. At 960 × 540 use scale 3 and 16 warmup frames. The table compares the previous experiment to this change. Measure mean absolute RGB differences in display codes on the back wall between horizontal neighbours at tick 5 and between path frames 2 and 3. Use the same Cycles reference and green-wall patch as [before](#follow-a-shadow-under-a-rectangular-light).
+
+| Backend | Neighbours | Return to points | Still error | Largest wall step |
+|---|---:|---:|---:|---:|
+| D3D12 960 × 540 | 1.32 → 0.26 | 3.44 → 0.45 | 2.889 → 2.826 | 2.45 → 2.47 |
+| Chromium 160 WebGPU 960 × 540 | 1.32 → 0.26 | 3.44 → 0.45 | 2.889 → 2.826 | 2.45 → 2.45 |
+| D3D12 1920 × 1080 | 1.33 → 0.22 | 2.94 → 0.78 | 2.825 → 2.757 | 1.85 → 1.83 |
+
+At 1080p use the kit's scale 6 and 60 warmup frames. The ordinary trace scored 3.121 with a 13.88-level step. Both new checks passed on that trace and rejected the earlier experiment and checkerboard. Sphere contact, exposed floor, disable and restart checks passed on the revision under test. Substituting unshadowed floor under the sphere failed. The disabled build matched all 85 original native shaders. Hardware WebGPU reported NVIDIA Lovelace without fallback. No new pass, binding or buffer. Full timing remains open.
+
+Short D3D12 diagnostic on `215ace0f`, 960 × 540 offscreen, 60 warmup frames, then ticks 0–4. A separate tick 5 capture confirmed the active paths. Repeat tick 5 for 90 draws without readback, six runs each including reversed order. Summed GPU timestamps in ms, pooled median / p95, were 0.420 / 0.645 for ordinary, 0.402 / 0.596 for previous and 0.398 / 0.605 for revised. Revised p95 varied from 0.420 to 0.665. No clear speed change. All three reported 37,677,696 diffuse bytes. The room omits presentation and startup, and the machine was shared.
+
+With the doorway camera at 960 × 540 and 32 warmup frames, D3D12 error against Cycles fell from 1.891 to 1.654. The ordinary trace scored 2.315. A trial with separate sample dimensions for the secondary lamp ray reached 2.746 on the front view but increased stationary back-wall changes from 0.189 to 0.224. Leave that trial out.
+
+Independent review found cleaner walls, retained sphere contact and fine stripes under the block. The switch is smoother, but the new estimate can still drift. Holding pose 17 for 32 more point draws reduced whole-frame error between path 3 and that last draw from 1.39 to 1.29. The same comparison on the back wall **worsened** from 2.28 to 3.17. Small patches remain visible on the wall and tall block for several frames. Check those frames in motion, partial shadows, moving lights and other scenes before considering a default change.
+
+## Follow a shadow under a rectangular light
+
+28 December 2026 · P4.1 · [Experimental, off by default](ambient-occlusion.md#try-one-rectangular-light) · [Previous light-point trace](#trace-contact-from-light-points)
+
+The [moving block](../examples/kit-check/indirect-images.hpp) exposed an abrupt change on the green wall. The ordinary trace estimates a ratio against probe lighting. For a single rectangular mesh emitter the experiment integrates its unoccluded projected area at the pixel. Rays at light points estimate the visible fraction separately from the other bounce light. A partial shadow can borrow an unused second sample with [antithetic sampling](https://cim.mcgill.ca/~derek/files/publication-files/sva_egsr.pdf). The two point slots still share at most two primary panel rays per 4 × 4 block. Secondary rays and box tests add work.
+
+Swept bounds alone cannot tell whether a shadow opened or closed. Following [Schied et al.](https://cg.ivd.kit.edu/publications/2018/adaptive_temporal_filtering/adaptive_temporal_filtering.pdf) and [RTXDI confidence](https://github.com/NVIDIA-RTX/RTXDI/blob/main/Doc/Confidence.md), compare visibility along the same segment at consecutive poses. Only an unjittered fixed view and one translating solid box qualify. Reuse the static hit and test the box separately. Other motion retains the swept estimate. Unlike [neighbourhood history clipping](https://gpuopen.com/manuals/fidelityfx_sdk/techniques/denoiser/), this estimates the direction of change. Overlapping motion and disocclusion remain limitations.
+
+Compared with `e7c4766b` in a Release CMake parent using the kit's slide and path shots in order, 960 × 540, 16 warmup frames, fixed exposure, one sample, no jitter, traced probes and automatic light points. The first D3D12 trial reduced the largest green-wall step over ticks 0–17 from 13.56 to 2.22 display levels. Independent review found better moving contact, mottled surfaces at rest and a missing sphere shadow on the first per-pixel frame. The camera had discarded the last light-point field when the current trace changed. Read the stored format and emitter identity across the switch. Keep a fresh contact shadow when history restarts and round small secondary updates stochastically.
+
+The [room check](../examples/kit-check/README.md#indirect-light) now checks the shadow below the stationary sphere against the adjacent lit floor on both ray paths. The [device tests](../engine/device/tests.cpp) reject malformed rectangles, changing casters, rotations, multiple moving objects and incompatible views.
+
+On a GeForce RTX 4090, driver 616.92, the revised build selects `lightPoints().panel` for the slide, clears it for the two per-pixel draws and restores it on return. Chromium 160 reported a hardware NVIDIA Lovelace adapter. The wall number is the largest change between neighbours in the mean green code of the kit's wall patch, scaled with resolution. The still number is mean absolute RGB error in display codes on ticks 0–5 against a matching 1920 × 1080 Cycles front view, box averaged in linear light before the same display transform. These are short diagnostics, separate from the linear-light acceptance tests.
+
+| Backend and size | Warmup | Worst wall step before → after | Still error before → after |
+|---|---:|---:|---:|
+| D3D12 960 × 540 | 16 | 13.56 → 2.39 | 3.142 → 2.889 |
+| Chromium WebGPU 960 × 540 | 16 | 13.56 → 2.45 | 3.142 → 2.889 |
+| D3D12 1920 × 1080 | 60 | 13.88 → 1.85 | 3.121 → 2.825 |
+
+The 1080p run passed the two four-code checks, floor exposure, path switch, off and restart checks. Substituting unshadowed floor under the sphere failed as intended. Independent frame review confirmed restored contact on both switches. Fine stripes remain beneath the block. The experiment adds grain and the first returning panel image can show patches on the sphere and streaks on the wall. All 85 staged native shaders matched the baseline byte for byte with the option off. Separate off captures showed small pixel differences. No full-game timing claim.
+
+Keep the option off until full motion review, independent scenes, hardware cost and memory meet the [existing budgets](qualification.md). Check jittered camera travel and moving emitters next. A smaller mean error does not excuse a new flash or a lost contact shadow.
+
 ## Package large players without holding the archive in memory
 
 28 December 2026 · [Package a starter project](../examples/starter/README.md)

@@ -252,6 +252,7 @@ This table covers photometric raster. Ray tracing and non-photometric paths are 
 | `Effects::scatterBlur` | Quality::scatterBlur reserves it. False draws the softer shadow edge | — |
 | `Effects::diffuseLight` | Requires `Quality::diffuseGrid`. Reserve the grid programs and stage engine_stage_diffuse_grid | — |
 | `Effects::diffuseSamples` | 4, 8 or 16 area samples per emitter | — |
+| `Effects::probeTracing` | Prefer hardware traversal for probes where available | — |
 | `Effects::lightPoints` | Work out probe light and occlusion at every pixel, to compare | — |
 | `Effects::indirectGrid` | One to eight cells per dimension | — |
 | `Effects::resolve` | Requires `Quality::resolve`. Reserve a resolve program or leave it disabled | — |

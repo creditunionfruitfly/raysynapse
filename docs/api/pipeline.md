@@ -10,8 +10,6 @@ Headers: `engine/device/pipeline.hpp`, `engine/device/pictures.hpp`, `engine/dev
 - `inline constexpr const char* engine::gpu::terrainLayersShader = "terrain_layers"` — Name of the engine's terrain layer program in Quality::shaders.
 - `enum class engine::gpu::Tracing { raster, automatic, required }` — Automatic chooses hardware queries if available.
 - `enum class engine::gpu::ShadowTechnique { raster, rayTraced }`
-- `enum class engine::gpu::DiffuseLight { off, low, shared, automatic, enhanced, probes }` — Scene-derived diffuse lighting, independent of the legacy full ray camera.
-- `enum class engine::gpu::DiffuseTechnique { off, surface, rayTraced, probes }`
 - `enum class engine::gpu::ScatterMode { none, edge, blur }` — Surfaces with MaterialLobes::scatter: none in view, a softer edge of the shadow, or their light blurred in the picture.
 - `enum class engine::gpu::PageFilter { soft, compact, hard }` — Edge filter for shadow pages, from best looking to cheapest.
 - `enum class engine::gpu::TemporalScale { off, native, percent67, percent50 }` — Shared photometric raster resolve.
@@ -162,7 +160,7 @@ Headers: `engine/device/pipeline.hpp`, `engine/device/pictures.hpp`, `engine/dev
 - `float sunDistance = 0` — Metres. A zero shadowPages count reserves one page per cascade.; `float sunReach = 0` — Metres around the camera with sun shadows beyond the cascades, from two coarser maps of what stands still. Zero ends the shadows at sunDistance.
 - `bool sunCache = true` — Cache fitted sun shadows on a fixed grid when the reserved pages suffice.
 - `bool diffuseGrid = false` — Stage engine_stage_diffuse_grid after camera and material programs.
-- `unsigned diffuseDraws = 128` — The most draws that live light sees at once, 1 to 2048. Above 512 the light also takes room for more triangles, 12 MiB for each 512 draws.
+- `unsigned diffuseDraws = 128` — The most draws that live light sees at once, 1 to 2048. Mesh storage grows as needed up to 12 MiB per group of 512 draws. A browser whose buffers are too small for the full tier stays at 128.
 - `bool bakedLight = false` — Draw Scene::baked, DrawStyle::baked and lights::Light::bakedLamp: bounced light, the share of the sky and the shadows of up to four overlapping lamps, worked out ahead of time by the caller. 12 bytes a vertex.
 - `TemporalScale temporalScale = TemporalScale::off` — Opt in once at creation. A single-sampled view still uses the stock full-size resolve.
 - `std::optional<Upscale> upscale{}` — Optional temporal upscaling. ViewInput dimensions remain output pixels. Native is full-size temporal AA. Windows reports FSR notPrepared and uses reconstruction; its history-free fallback currently requires output size or holds a completed image.
@@ -245,6 +243,7 @@ Headers: `engine/device/pipeline.hpp`, `engine/device/pictures.hpp`, `engine/dev
 - `LightPoints lightPoints = LightPoints::automatic` — Where the view works out probe light and ambient occlusion.
 - `unsigned diffuseSamples = 8` — 4, 8 or 16 area samples and four times as many visibility rays.
 - `ResolveFrame resolve{}`
+- `ProbeTracing probeTracing = ProbeTracing::software` — Experimental DXR 1.1 acceleration for DiffuseLight::probes.
 - `float motionStart(unsigned firstDynamic, std::size_t drawCount) const`
 - `bool sharesHistory(Effects previous, bool reflectionsReserved = false) const` — Surface inspection replaces scene colour before the history write. reflectionsReserved: Quality::screenReflections is on, so a change of reflections (the strength) changes the scene colour smoothly and keeps history, like fog.
 

@@ -142,7 +142,8 @@ int main() try {
         rasterOptions(q).check();
     }
     Effects fx;
-    if (q.diffuseGrid || fx.diffuseLight != DiffuseLight::off || fx.diffuseSamples != 8)
+    if (q.diffuseGrid || fx.diffuseLight != DiffuseLight::off || fx.diffuseSamples != 8 ||
+        fx.probeTracing != ProbeTracing::software)
         throw std::runtime_error("Scene lighting must be opt-in");
     fx.diffuseLight = DiffuseLight::automatic;
     for (unsigned scenario = 0; scenario < 3; ++scenario) {
@@ -167,8 +168,12 @@ int main() try {
             frameOptions(rasterOptions({.photometric = true, .diffuseGrid = true}), fx, false).check();
         }
     }
+    fx.probeTracing = ProbeTracing::preferHardware;
+    frameOptions(rasterOptions({.photometric = true, .diffuseGrid = true}), fx, false).check();
     fx.lightPoints = LightPoints::automatic;
     fx.diffuseLight = DiffuseLight::off;
+    frameOptions(rasterOptions({}), fx, false).check();
+    fx.probeTracing = ProbeTracing::software;
     fx.exposure.mode = ExposureMode::automatic;
     try {
         frameOptions(rasterOptions({}), fx, false).check();

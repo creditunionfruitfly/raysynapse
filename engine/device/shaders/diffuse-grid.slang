@@ -118,10 +118,19 @@ uint fieldKey(uint base,int3 cell) {
     uint3 c=uint3(cell)&1023u;
     return c.x|(c.y<<10u)|(c.z<<20u)|(GRID[base+31u]<<30u);
 }
-uint fieldSlot(uint base,uint level,int3 cell) {
+uint fieldIndex(uint level,int3 cell) {
     uint3 c=uint3(cell&(fieldSize-1));
-    return GRID[base+27u]+fieldStride*(level*fieldProbes+c.x+16u*(c.z+16u*c.y));
+    return level*fieldProbes+c.x+16u*(c.z+16u*c.y);
 }
+uint fieldSlot(uint base,uint level,int3 cell) {
+    return GRID[base+27u]+fieldStride*fieldIndex(level,cell);
+}
+#ifdef DIFFUSE_FIELD
+// During capture this view's light points do not exist yet. Keep only the
+// words a probe reads from another probe. Shape follows the offset here.
+static const uint fieldSnapshotStride=268u;
+uint fieldSnapshot(uint base) { return GRID[GRID[base+23u]+28u]; }
+#endif
 // A probe in or next to a surface stands up to 0.45 of a spacing away from its corner.
 float3 fieldStep(uint slot,float s) {
     uint w=GRID[slot+266u];
@@ -308,13 +317,28 @@ FieldLight fieldLight(uint base,float3 p,float3 n,float3 v
         [unroll] for(int m=0;m<2;++m) spreadAround[m].squares=spreadAround[m].mixed=0.;
         float lampsAround=0.;
 #endif
+        uint shapeWord=526u;
+#ifdef DIFFUSE_FIELD
+        // Every probe in an updated level is being written in this dispatch.
+        // Untouched levels can still be read in place.
+        uint first=GRID[base+1u];
+        bool updating=level*fieldProbes-first<GRID[base+5u];
+        uint start=updating?fieldSnapshot(base):GRID[base+27u];
+        uint stride=updating?fieldSnapshotStride:fieldStride;
+        if(updating) shapeWord=fieldSnapshotStride-1u;
+#endif
         // Beside a ball the lifted point can lie inside it, where few probes see it. Then look once more
         // from straight above the surface. Both looks share one mean, so neither leaves an edge.
         [loop] for(uint look=0u;look<2u && trust>0.;++look) {
             [loop] for(uint k=0u;k<8u;++k) {
                 int3 o=int3(int(k&1u),int((k>>1u)&1u),int(k>>2u)),cell=lo+o;
                 // A new probe waits until it has looked everywhere once.
-                uint slot=fieldSlot(base,level,cell),state=GRID[slot+1u],age=state&65535u;
+#ifdef DIFFUSE_FIELD
+                uint slot=start+stride*(fieldIndex(level,cell)-(updating?first:0u));
+#else
+                uint slot=fieldSlot(base,level,cell);
+#endif
+                uint state=GRID[slot+1u],age=state&65535u;
                 if(GRID[slot]!=fieldKey(base,cell)||age<8u||(state>>31u)!=0u) continue;
                 float3 t=max(select(o==1,f,1.-f),.001);
                 float3 probe=(float3(cell)+fieldShift)*s+fieldStep(slot,s),to=probe-p;
@@ -325,7 +349,7 @@ FieldLight fieldLight(uint base,float3 p,float3 n,float3 v
                 float2 a=fieldHalf(GRID[slot+2u]),b=fieldHalf(GRID[slot+3u]),c=fieldHalf(GRID[slot+4u]);
                 float2 d=fieldHalf(GRID[slot+5u]),e=fieldHalf(GRID[slot+6u]),g=fieldHalf(GRID[slot+7u]);
                 float2 h=fieldHalf(GRID[slot+8u]),j=fieldHalf(GRID[slot+9u]);
-                float4 shape=fieldShape(GRID[slot+526u]);
+                float4 shape=fieldShape(GRID[slot+shapeWord]);
                 float4 arriving=fieldBend(float4(a,b.x,h.x),float4(b.y,c,h.y),float4(d,e.x,j.x),float4(e.y,g,j.y),shape.xxxz,shape.w,n);
                 sum+=w*arriving.rgb;
                 open+=w*arriving.a;
@@ -392,7 +416,13 @@ FieldLight fieldLight(uint base,float3 p,float3 n,float3 v
 #endif
         hidden+=weights*fade;
         left-=share;
-        if(left<.01) break;
+        // The small remainder is a level blend, not a view of the open sky.
+        // On early exit a coarser grid still covers the receiver. Preserve the
+        // real sky fade only at the outer boundary of the last level.
+        if(left<.01) {
+            if(level+1u<fieldLevels) outside=0.;
+            break;
+        }
     }
     // How far to trust probes that barely see the place, from none at a weight of 1e-6 to all at 1e-3.
     float known=smoothstep(0.,1.,log2(max(hidden,1.e-6)*1.e6)*.1);

@@ -49,7 +49,7 @@ Read these values after each draw. `technique` is the active `gpu::DiffuseTechni
 | `gpu::DiffuseLight` request | What the player uses |
 |---|---|
 | `off` | Default. The previous sun gather can still run. Set `fx.indirect = 0` for a comparison without either return. |
-| `probes` | `probes` on both players. Start here for a level with streets, rooms and moving characters. Points around the camera, 0.75 m apart nearby, collect bounce light and light of the sky. |
+| `probes` | `probes` by default, or [hardware tracing](#try-hardware-tracing-for-probes) on supported devices. Start here for a level with streets, rooms and moving characters. Nearby probes sit 0.75 m apart and collect bounce and [sky light](progress.md#keep-the-sky-out-of-closed-rooms). |
 | `shared` | `surface` on both players. Finer contact in one small room. Start there for a repeatable comparison. |
 | `automatic` | Also `surface` on both players. It keeps Windows and WebGPU on the same path. |
 | `low` | `surface` with a coarser grid, two area samples and eight visibility rays per cell. |
@@ -59,13 +59,30 @@ Use `fx.diffuseSamples` of 4, 8 or 16. Start with 8. Low and probes use fixed co
 
 ### Light a level with probes
 
-Keep the reservation and staging above. Set `fx.diffuseLight = engine::gpu::DiffuseLight::probes;` and `fx.indirect = 1;`. In [District](../examples/district/README.md) set `DISTRICT=probes` for warm light across the street.
+Restage the grid shaders together, including [`diffuse-snapshot`](progress.md#give-every-probe-the-same-previous-light). Set `fx.diffuseLight = engine::gpu::DiffuseLight::probes;` and `fx.indirect = 1;`. In [District](../examples/district/README.md) set `DISTRICT=probes` for warm light across the street.
 
 In the [light room](../examples/light-room/README.md) press **6** twice for probes and **Space** to slide the block. Watch the wall. A covered probe can move outside the box and retrace its rays. Press **6** again for [traced contact](ambient-occlusion.md#contact-shadows-for-probes).
 
-Probes shade `Lighting::ambient` and the environment without a bake. One field follows the largest view and serves all views. Updates stop after 400 unchanged frames nearby.
+Views share unbaked probes for `Lighting::ambient` and environment light. Updates pause after 400 unchanged frames. Rapid [long jumps](progress.md#keep-light-in-its-own-room) can look dim until probes refill.
 
 The renderer reads the probes at a few **light points** of the picture and spreads the result. Textures, normals and shadows keep every pixel. `pipeline.lightPoints()` tells whether the last view did so. Set `fx.lightPoints = engine::gpu::LightPoints::everyPixel;` to compare.
+
+### Try hardware tracing for probes
+
+Rebuild and restage the grid shaders. Press **Left Shift + 6** in the [light room](../examples/light-room/README.md#compare-probe-tracing) to compare.
+
+```cpp
+fx.diffuseLight = gpu::DiffuseLight::probes;
+fx.probeTracing = gpu::ProbeTracing::preferHardware;
+fx.indirect = 1;
+pipeline.draw(view, light, fx);
+const bool accelerated = pipeline.diffuseLight() == gpu::DiffuseTechnique::hardwareProbes;
+```
+
+| Active technique | What ran |
+|---|---|
+| `hardwareProbes` | Experimental Windows DXR 1.1. [Check the limits](../engine/device/README.md#hardware-traversal-for-probes) and [time your scene](progress.md#trace-the-probe-field-with-dxr). |
+| `probes` | Software on WebGPU, incompatible geometry and unsupported devices. Set `fx.probeTracing = gpu::ProbeTracing::software;` to restore the default. |
 
 ### Light a place full of detailed models
 
@@ -132,7 +149,7 @@ Use `setIndirectSurfaces({})` to empty the list. An empty list, zero radius or z
 
 ## Cost
 
-The grid reservation adds 4 MiB for surface data, 12 MiB for triangle trees and 16 MiB for probes beside the light list. More than 512 draws take 12 MiB more for each further 512. `pipeline.diffuseBytes()` reports the renderer’s allocation and peak acceleration payload without driver overhead. See the [timing procedure](../examples/kit-check/README.md#time-the-room). Prepare the pipeline during loading, especially in Chromium. Light points add 6.5 bytes per pixel, 13.5 MB at 1920 × 1080.
+Probes use 16.47 MiB. The grid grows from 64 KiB to 4 MiB, trees from 256 KiB to 12 MiB per 512 draws. Points add 6.5 bytes per pixel. [Warm up](../examples/kit-check/README.md#time-the-room) during loading. Growth can stall Windows. `pipeline.diffuseBytes()` excludes [replacement overlap](progress.md#grow-the-grid-and-mesh-storage-as-needed). After [rapid cuts](progress.md#bring-light-back-after-a-cut), allow two dark draws.
 
 A still scene costs no update once its light has settled. Moving clouds of an [open sky](open-sky.md) keep it busy. On a fast desktop card the grid takes [about a millisecond](progress.md#light-a-level-from-probes) of a frame and the probes two thirds.
 

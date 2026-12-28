@@ -19,6 +19,12 @@ float3 nearEye(SurfaceBound b,uint k,uint2 size,float3 p) {
     return p+b.world(clamp(b.local(frame.eyeTime.xyz-p),-reach,reach));
 }
 #endif
+#ifdef FIELD_QUERY
+#define DIFFUSE_QUERY 1
+// The same indexed triangles as the BLAS. A render::Vertex starts with position.
+StructuredBuffer<float4> fieldVertices : register(t2);
+StructuredBuffer<uint> fieldIndices : register(t3);
+#endif
 #ifdef DIFFUSE_QUERY
 RaytracingAccelerationStructure diffuseScene : register(t0);
 #endif
@@ -76,7 +82,7 @@ float3 pointIrradiance(uint base,uint self,float3 p,float3 n,float4 pos,float4 p
                                        (dot(-axis,cone.xyz)-cone.w)*ramp.x);
         }
     }
-    if(weight<=0.||firstSurface(base,self,p,axis,distance)!=miss) return 0.;
+    if(weight<=0.||!reachesLight(base,self,p,axis,distance)) return 0.;
     return power.xyz*(weight*weight*dot(n,axis)*inversePi/max(power.w,d2));
 }
 
@@ -118,7 +124,7 @@ float3 meshIrradiance(uint base,uint self,float3 p,float3 n,uint emitter,uint co
             float3 d=delta*rsqrt(d2);
             float area=.5*asfloat(diffuseData[root-1u])*scale;
             float distance=sqrt(d2)-.0003;
-            if(firstSurface(base,self,p,d,distance)==miss)
+            if(reachesLight(base,self,p,d,distance))
                 flux+=dot(n,d)*abs(dot(normal,d))*area/(3.14159265*d2+area);
         }
         return emission.xyz*flux;
@@ -154,6 +160,18 @@ float3 meshIrradiance(uint base,uint self,float3 p,float3 n,uint emitter,uint co
 }
 
 #ifdef DIFFUSE_FIELD
+// A workgroup barrier in captureField cannot order reads of neighbours.
+// Freeze the selected slots at the start of each pass, even during warmup.
+[numthreads(64,1,1)]
+void snapshotField(uint3 group:SV_GroupID,uint lane:SV_GroupIndex) {
+    uint base=uint(-frame.bounce.w);
+    uint src=diffuseData[base+27u]+fieldStride*(diffuseData[base+1u]+group.x);
+    uint dst=fieldSnapshot(base)+fieldSnapshotStride*group.x;
+    [unroll] for(uint j=0u;j<256u;j+=64u)
+        diffuseData[dst+j+lane]=diffuseData[src+j+lane];
+    if(lane<12u) diffuseData[dst+256u+lane]=diffuseData[src+(lane==11u?526u:256u+lane)];
+}
+
 static const uint fieldRays=32u;
 // One point on an emitter's broad face. Returns its mean light over the probe's sphere. Most lamps
 // are small and far away. Where one cannot add as much as faint, in any colour, nobody could see
@@ -302,9 +320,8 @@ void captureField(uint3 group:SV_GroupID,uint lane:SV_GroupIndex) {
         uint sky=diffuseData[base+23u]+4u;
         float3 distant=gridRGB(sky)+gridRGB(sky+4u)*n.x+gridRGB(sky+8u)*n.y+gridRGB(sky+12u)*n.z;
         float3 arriving=field.bounce+field.sky*(max(distant,0.)*frame.reserved[0].w+frame.ambientExposure.rgb);
-        float limit=1.e5;
         if(any(frame.radiance.rgb>0.)&&dot(n,frame.direction.xyz)>0.&&
-           firstSurface(base,miss,hit,frame.direction.xyz,limit)==miss)
+           reachesLight(base,miss,hit,frame.direction.xyz,1.e5))
             arriving+=frame.radiance.rgb*(dot(n,frame.direction.xyz)*inversePi) UNDER_CLOUDS(diffuseData[base+10u],hit);
         arriving+=pointIrradiance(base,miss,hit,n,float4(frame.pointPosition.xyz,0.),float4(frame.pointIntensity.xyz,.001),0u);
         [loop] for(uint j=0u;j<diffuseData[base+7u];++j) {
@@ -509,12 +526,12 @@ void captureDiffuse(uint3 groupThread:SV_DispatchThreadID) {
     uint samples=diffuseData[base+2u];
     uint slot=gridCell(base,cell);
     float3 key=0.,mesh=0.;
-    float limit=1.e7,correction=1.;
+    float correction=1.;
 #ifdef DIFFUSE_WIDE
     float3 contribution=0.;
     if(lane==0u) {
         if(any(frame.radiance.rgb>0.)&&dot(n,frame.direction.xyz)>0.&&
-           firstSurface(base,id,p,frame.direction.xyz,limit)==miss)
+           reachesLight(base,id,p,frame.direction.xyz,1.e7))
             contribution=frame.radiance.rgb*(dot(n,frame.direction.xyz)*inversePi) UNDER_CLOUDS(diffuseData[base+10u],nearEye(b,k,size,p));
     } else if(lane==1u) {
         contribution=pointIrradiance(base,id,p,n,float4(frame.pointPosition.xyz,0.),float4(frame.pointIntensity.xyz,.001),0u);
@@ -527,7 +544,7 @@ void captureDiffuse(uint3 groupThread:SV_DispatchThreadID) {
     if(lane<10u) sourceLight[lane]=occupied?contribution:float3(0.);
 #else
     if(any(frame.radiance.rgb>0.)&&dot(n,frame.direction.xyz)>0.&&
-       firstSurface(base,id,p,frame.direction.xyz,limit)==miss)
+       reachesLight(base,id,p,frame.direction.xyz,1.e7))
         key=frame.radiance.rgb*(dot(n,frame.direction.xyz)*inversePi) UNDER_CLOUDS(diffuseData[base+10u],nearEye(b,k,size,p));
     key+=pointIrradiance(base,id,p,n,float4(frame.pointPosition.xyz,0.),float4(frame.pointIntensity.xyz,.001),0u);
     [loop] for(uint j=0u;j<diffuseData[base+7u];++j) {
