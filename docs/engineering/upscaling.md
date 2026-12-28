@@ -43,7 +43,9 @@ In the diagnostic control with exact arithmetic and 8-bit weights, the thin line
 28 December 2026, commit `d7f5f7ca`. The software adapter of Windows Server 2025 drew all 53 scenes of the [upscaling check](../../examples/kit-check/upscaling/README.md) at 480 × 270 with one scene sample: the ordinary picture, Temporal reconstruction and FSR Quality. Every scene passes, and so do Native, Quality, a change of mode, a render target and Off. The same 53 scenes pass in Chrome on an Apple M5.
 
 - **Found and repaired:** a HUD that showed a render target stopped the game on Windows while the programs of that target were still being prepared. The window now keeps its last picture until the target has its first one, as the browser player did.
-- **Not covered:** four scene samples hang on this adapter, also without upscaling, so the check asks for one. No PC graphics card has drawn these scenes with FSR. The software adapter says nothing about speed.
+- **Four scene samples:** this adapter hung with them, also without upscaling, until [its picture program became shorter](../progress.md#keep-four-sample-temporal-resolve-loops-rolled-on-direct3d-12). Since then the check asks for four. That showed a second fault: Off after FSR kept the ordinary history without its finer half, so 10 to 18% of the pixels, all on edges, were rougher than without upscaling. Off gets that history back now and matches the ordinary picture.
+- **Refused memory with four scene samples:** choosing Off and then Quality did not try again when Off still waited for the picture before it. Both backends now count each edit of the request. The first fallback picture takes this adapter more than five seconds, so the check waits longer there.
+- **Not covered:** no PC graphics card has drawn these scenes with FSR. The software adapter says nothing about speed.
 
 ## Viewed in motion
 
