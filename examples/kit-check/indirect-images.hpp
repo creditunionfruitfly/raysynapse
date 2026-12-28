@@ -21,6 +21,7 @@ struct Shot {
     bool bounces = true;
     unsigned destination = 0; // Camera cut along X in metres.
     gpu::ProbeTracing tracing = gpu::ProbeTracing::software;
+    bool skyOnly = false;
 };
 
 inline render::Scene cutScene() {
@@ -196,6 +197,11 @@ struct Images {
         shots.push_back({"room-off-house", Mode::off, View::house});
         shots.push_back({"room-probes-house", Mode::probes, View::house, -1, 0, 60});
         shots.push_back({"room-traced-house", Mode::probes, View::house, -1, 0, 60, true});
+        // Isolate sky from the shadow map. Exercise both probe reads on both backends.
+        shots.push_back({.file = "room-off-house-sky", .mode = Mode::off, .view = View::house, .skyOnly = true});
+        for (auto [read, points] : {std::pair{"every", gpu::LightPoints::everyPixel}, {"points", gpu::LightPoints::automatic}})
+            shots.push_back({.file = std::string("room-probes-house-sky-") + read, .mode = Mode::probes, .view = View::house,
+                             .warm = 59, .points = points, .pages = points == gpu::LightPoints::automatic, .skyOnly = true});
         for (auto [read, points] : {std::pair{"every", gpu::LightPoints::everyPixel}, {"points", gpu::LightPoints::automatic}})
             shots.push_back({std::string("room-traced-large-") + read, Mode::probes, View::front, -1, 0, 150, true, 1, points, 4, true});
         // 1024 cells of 0.75 m repeat the low bits of the probe key. The control goes 16 cells farther.
@@ -249,7 +255,7 @@ struct Images {
                 view.camera.eye.z = 2.9f;
         } else if (v == View::yard || v == View::house) {
             light.direction = glm::normalize(vec3(.4f, 1, .2f));
-            light.radiance = vec3(5);
+            light.radiance = vec3(shot.skyOnly ? 0.f : 5.f);
             if (v == View::house)
                 light.ambient = vec3(1);
         } else if (v == View::cut) {

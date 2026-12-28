@@ -2,6 +2,16 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Keep the sky out of closed rooms
+
+28 December 2026 · P4.1 · [Probe lighting](indirect-light.md#light-a-level-with-probes) · [Test the room](../examples/kit-check/README.md#automatic-diffuse-light)
+
+A sealed room under a bright sky had flecks of light even with the sun off. The probe reader stops once less than 1% of the light remains to be blended. It treated the unfinished blend as a gap in the grid. A coarser level still covers that point. The shader now keeps the sky fade at the outer edge only. This changes neither the number of rays nor storage.
+
+The [room check](../examples/kit-check/indirect-images.hpp) now isolates the sky. We ran those shots at 320 × 180 on an RTX 4090, starting from `78a7f428`. After 60 draws the baseline on D3D12 had 47 pixels above four codes with per-pixel reads and 36 with light points. The brightest channels reached 21 and 13. Both reads now peak at zero on D3D12 and Chromium 160 WebGPU. With probes disabled all 57,600 pixels stay lit on both players, peaking at 175. The limit with probes is one.
+
+In separate D3D12 comparisons, the yard, window, closed and sealed controls with hardware probes changed by at most one code. Switching software → preferred → software kept every pixel within two codes on both players. Windows reported hardware probes for the middle draw and the browser kept software. With the sun back on, 306 pixels still exceed four codes at the roof seam. A sun-only control reproduces them. Check shadow bias against a narrow opening before changing direct light. These small captures do not establish frame cost or motion quality.
+
 ## Trace the probe field with DXR
 
 28 December 2026 · P4.1 · [Try it](indirect-light.md#try-hardware-tracing-for-probes) · [Light Room replay](../examples/light-room/README.md#compare-probe-tracing) · Experimental, off by default

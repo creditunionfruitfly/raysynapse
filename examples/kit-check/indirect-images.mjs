@@ -257,8 +257,21 @@ export function checkProbeTraversal(out) {
   }
 }
 
+export function checkHouseSky(out) {
+  const { read } = readRoom(out);
+  const dark = new Uint8Array(4 * size);
+  const control = share(read('off-house-sky'), dark, 4);
+  assert(control > .1, 'Closed house needs a visible sky with probes off');
+  for (const mode of ['every', 'points']) {
+    const worst = peak(read('probes-house-sky-' + mode), dark);
+    assert(worst <= 1, mode + ' closed house leaked sky, peak ' + worst);
+    console.log('ok', mode, 'closed house sky peak', worst, 'limit', 1, 'negative', control);
+  }
+}
+
 export function checkRoom(out, failures) {
   checkProbeTraversal(out);
+  checkHouseSky(out);
   const { read, channel, linear, automatic, enhanced } = readRoom(out);
   assert.equal(automatic, 'surface', 'Automatic must select shared visibility');
   assert(['surface', 'rayTraced'].includes(enhanced), 'Missing enhanced technique');

@@ -49,7 +49,7 @@ Read these values after each draw. `technique` is the active `gpu::DiffuseTechni
 | `gpu::DiffuseLight` request | What the player uses |
 |---|---|
 | `off` | Default. The previous sun gather can still run. Set `fx.indirect = 0` for a comparison without either return. |
-| `probes` | `probes` by default, or [hardware tracing](#try-hardware-tracing-for-probes) on supported devices. Start here for a level with streets, rooms and moving characters. Points around the camera, 0.75 m apart nearby, collect bounce light and light of the sky. |
+| `probes` | `probes` by default, or [hardware tracing](#try-hardware-tracing-for-probes) on supported devices. Start here for a level with streets, rooms and moving characters. Nearby probes sit 0.75 m apart and collect bounce and [sky light](progress.md#keep-the-sky-out-of-closed-rooms). |
 | `shared` | `surface` on both players. Finer contact in one small room. Start there for a repeatable comparison. |
 | `automatic` | Also `surface` on both players. It keeps Windows and WebGPU on the same path. |
 | `low` | `surface` with a coarser grid, two area samples and eight visibility rays per cell. |

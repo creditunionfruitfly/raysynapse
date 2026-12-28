@@ -392,7 +392,13 @@ FieldLight fieldLight(uint base,float3 p,float3 n,float3 v
 #endif
         hidden+=weights*fade;
         left-=share;
-        if(left<.01) break;
+        // The small remainder is a level blend, not a view of the open sky.
+        // On early exit a coarser grid still covers the receiver. Preserve the
+        // real sky fade only at the outer boundary of the last level.
+        if(left<.01) {
+            if(level+1u<fieldLevels) outside=0.;
+            break;
+        }
     }
     // How far to trust probes that barely see the place, from none at a weight of 1e-6 to all at 1e-3.
     float known=smoothstep(0.,1.,log2(max(hidden,1.e-6)*1.e6)*.1);

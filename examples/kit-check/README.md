@@ -189,7 +189,9 @@ The [sequence](indirect-images.hpp) and [grader](indirect-images.mjs) cover the 
 
 **Specks.** Ten frames after the short block jumps, at most 0.5% of the pixels may be more than a quarter away from the settled light, for `probes` and `traced`.
 
-**Closed house.** `room-probes-house` and `room-traced-house` look into a corner of a house with walls of 10 cm, closed on every side, in sun and sky. At most 1% of the pixels may be brighter than 4 codes. Most of what is left is the sun along a seam.
+**Closed house.** `room-probes-house` and `room-traced-house` look into a corner of a house with walls of 10 cm, closed on every side, in sun and sky. At most 1% of the pixels may be brighter than 4 codes. The remaining bright pixels in the reference run come from the sun along a seam.
+
+Turn off the sun and keep the sky at unit intensity to isolate probe coverage. After 60 draws the brightest RGB channel in `room-probes-house-sky-every` and `room-probes-house-sky-points` must be at most one code. The latter enables shadow pages to exercise light points even at this small size on Windows. The same view with probes off (`room-off-house-sky`) must exceed four codes on more than 10% of pixels. A completely black test run fails.
 
 **Camera cuts between sealed rooms.** Each `room-probes-cut-` run starts with a fresh pipeline in the only lit room. At tick 1 the camera cuts 768 m along X (1024 probe cells) or 780 m for the control. It stays there for tick 2 and returns to the lit room at tick 3. Both runs read probes at every pixel at 320 x 180 with one sample, no jitter and no ambient occlusion. On the central 16 x 16 floor patch, mean exposed green must reach 0.01 at startup and again at tick 5. At both destination ticks the mean must stay at or below 0.0001 and the peak at or below 0.001. Substituting tick 2 for tick 5 must fail the recovery check.
 
