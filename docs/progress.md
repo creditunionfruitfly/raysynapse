@@ -2,6 +2,18 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Reverse scene depth before contact shadows in WebGPU
+
+28 December 2026 · [Contact shadows](contact-shadows.md)
+
+**Problem.** With `Quality::reversedDepth` enabled in the browser, contact shadows darkened every surface against the sun and dropped lamp contact shadows. Direct3D 12 drew the same setting normally.
+
+**Cause.** `engine/device/webgpu/transport.cpp` called `detail::contactView(uniforms, ...)` before `detail::reverseDepth(uniforms, packet.clipPlanes)`. The contact-shadow pass then marched a reversed D32 depth buffer with the forward-depth view-projection matrix, so the projected light depth and far-plane offset disagreed with the stored depths. `engine/device/d3d12/transport.cpp` already ran `reverseDepth` before `contactView`.
+
+**Change.** Moved `detail::contactView` and the active-lamp state updates in `engine/device/webgpu/transport.cpp` immediately after `detail::reverseDepth`, keeping `detail::contactShown`, the light-buffer reservation and `contact` in place. When depth is not reversed, the frame constants are unchanged byte for byte. Added `tools/contact-depth.test.mjs` to enforce the ordering in both transports, and extended `kit-check --shade` (`examples/kit-check/shade.hpp`) with a sun-and-lamp contact shadow comparison between ordinary and reversed depth plus on-against-off shadow readings.
+
+**Result.** In a browser on an Apple M5, `kit-check --shade` passes: the pictures with ordinary and reversed depth agree within its limits, and the sun and the lamp both leave contact shade. Without the change the same check fails: the pictures differ by up to 147 codes in 1.5 million channels, and a lit wall reads 0. A page of the TypeScript package with both settings on now shows the same colours as with ordinary depth. Direct3D 12 did not change, and the new shots have not run on it yet.
+
 ## Keep four-sample temporal resolve loops rolled on Direct3D 12
 
 28 December 2026 · [Lighting and motion](lighting-motion.md) · [Upscaling record](engineering/upscaling.md#scenes-on-windows)

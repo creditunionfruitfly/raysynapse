@@ -2880,12 +2880,6 @@ fn gone(p: vec3<f32>) -> f32 {
         touching.lamps = touching.lamps && fits(true);
         touching.sun = touching.sun && (touching.lamps || fits(false));
         const bool contact = touching.any();
-        const auto contactPlan = contact ? detail::contactView(uniforms, effects, touching, packet.lightWords, packet.shadowWords,
-                                                               packet.temporal.width, packet.temporal.height, reverse,
-                                                               unsigned(contactBegin / 4))
-                                         : detail::ContactPlan{};
-        lastContact = contact;
-        lastContactLamps = contactPlan.count - unsigned(contactPlan.sun);
         Submission submission(*this);
         const bool opened = openSky && effects.openSky.enabled();
         if (localData) {
@@ -2927,6 +2921,13 @@ fn gone(p: vec3<f32>) -> f32 {
             queue.WriteBuffer(vertices, range.offset, range.bytes.data(), range.bytes.size());
         if (reverse)
             detail::reverseDepth(uniforms, packet.clipPlanes);
+        // contactView reads uniforms.vp, so it must follow reverseDepth.
+        const auto contactPlan = contact ? detail::contactView(uniforms, effects, touching, packet.lightWords, packet.shadowWords,
+                                                               packet.temporal.width, packet.temporal.height, reverse,
+                                                               unsigned(contactBegin / 4))
+                                         : detail::ContactPlan{};
+        lastContact = contact;
+        lastContactLamps = contactPlan.count - unsigned(contactPlan.sun);
         if (pageTable)
             uniforms.reserved[2].x = 1;
         detail::OutputFrame finalPass{};

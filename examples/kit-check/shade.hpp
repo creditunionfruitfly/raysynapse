@@ -24,7 +24,7 @@ inline render::Perspective low() {
     return {eye, glm::normalize(glm::vec3(0, 0, .3f) - eye), .9f, float(width) / height, .1f, 60};
 }
 
-enum Setup { stock, pages, four, occluded, distant, baked, mirrored, foggy, glowing, traced, contacts, contactsFour };
+enum Setup { stock, pages, four, occluded, distant, baked, mirrored, foggy, glowing, traced, contacts, contactsFour, contactsReversed };
 
 // What no shadow map holds: every draw from the first one on.
 struct NoMap : render::ScenePolicy {
@@ -39,7 +39,7 @@ struct Check {
     };
     std::vector<Shot> shots;
     std::vector<Read> reads;
-    std::vector<std::array<std::string, 3>> equal;
+    std::vector<std::array<std::string, 4>> equal;
     std::string refusals = "[]";
     std::filesystem::path shaders;
     bool debug;
@@ -119,10 +119,11 @@ struct Check {
         gpu::Quality q{.photometric = true, .bakedLight = setup == baked};
         q.shaders = {"plain"};
         q.lobes = true;
-        const bool touching = setup == contacts || setup == contactsFour;
+        const bool touching = setup == contacts || setup == contactsFour || setup == contactsReversed;
         if (setup == pages || touching)
             q.shadowPages = 24;
         q.contactShadows = touching;
+        q.reversedDepth = setup == contactsReversed;
         if (setup == four || setup == contactsFour)
             q.sceneSamples = 4;
         if (setup == occluded)
@@ -157,6 +158,7 @@ struct Check {
         render::shade::Options options = Check::options();
         unsigned lamps = 0; // How many get contact shadows.
         glm::vec3 sun{0};
+        glm::vec3 sunDirection = glm::normalize(glm::vec3(.1f, 1, .1f));
         bool keep = false; // Draw with the lamps and the shadows that are set.
     };
     void render(const Frame& f) {
@@ -164,14 +166,15 @@ struct Check {
         scene.nodes[scene.draws[mirrorDraw].node].visible = f.setup == mirrored;
         const bool panel = f.setup == glowing || f.setup == traced;
         scene.nodes[scene.draws[panelDraw].node].visible = panel;
+        const bool touching = f.setup == contacts || f.setup == contactsFour || f.setup == contactsReversed;
         for (unsigned i = 0; i < 4; ++i)
-            scene.nodes[scene.draws[contactDraw + i].node].visible = f.setup == contacts || f.setup == contactsFour;
+            scene.nodes[scene.draws[contactDraw + i].node].visible = touching;
         NoMap policy;
         policy.first = contactDraw;
         gpu::Lighting light;
         light.clear = {0, 0, 0, 1};
         light.radiance = f.sun;
-        light.direction = glm::normalize(glm::vec3(.1f, 1, .1f));
+        light.direction = f.sunDirection;
         light.ambient = f.fill;
         gpu::Effects fx{.extent = 12, .indirect = 0, .feedback = 0, .reflections = f.setup == mirrored ? 1.f : 0.f, .samples = 1};
         fx.contactShadows = {.enabled = f.lamps > 0, .lamps = f.lamps};
@@ -195,7 +198,7 @@ struct Check {
         // The first lamp casts a real shadow here, so it takes no body shade.
         if (f.setup == pages)
             pipeline->setShadowPages(f.lights.empty() ? render::shadows::Options{} : render::shadows::Options{.lights = {0}});
-        if (!f.keep && (f.setup == contacts || f.setup == contactsFour)) {
+        if (!f.keep && touching) {
             render::shadows::Options every{.divisions = 1};
             for (unsigned i = 0; i < f.lights.size(); ++i)
                 every.lights.push_back(i);
@@ -206,6 +209,8 @@ struct Check {
                                      .sampling = render::Sampling::single, .jitter = false, .cut = false};
         for (int i = 0; i < (panel ? 60 : f.setup == mirrored || f.setup == occluded ? 4 : 1); ++i)
             pipeline->draw(view, light, fx, policy);
+        if (pipeline->contactShadows() != (f.lamps > 0))
+            throw std::runtime_error("Contact shadows report the wrong active state");
         if (pipeline->contactLamps() != f.lamps)
             throw std::runtime_error("Contact shadows report other lamps than they were given");
         const auto stats = pipeline->bodyShadeStats();
@@ -269,13 +274,13 @@ struct Check {
             render({.bodies = bodies, .lights = both, .measured = false});
             render({.lights = both, .measured = false});
         }});
-        equal.push_back({"never", "cleared", "0"});
+        equal.push_back({"never", "cleared", "0", "0"});
         // A body out of reach changes nothing, and the fog still finds its lamps in front of the list.
         shots.push_back({"fog-off", [this, both] { render({.setup = foggy, .lights = both, .measured = false}); }});
         shots.push_back({"fog-behind", [this, both] {
             render({.setup = foggy, .bodies = {{{0, 1, 40}, .2f, {0, 2, 40}, 1}}, .lights = both, .measured = false});
         }});
-        equal.push_back({"fog-off", "fog-behind", "0"});
+        equal.push_back({"fog-off", "fog-behind", "0", "0"});
         sky("sky", stock);
         sky("sky-pages", pages);
         sky("sky-msaa", four);
@@ -386,7 +391,52 @@ struct Check {
             frame.keep = true;
             render(frame);
         }});
-        equal.push_back({"lamps-set", "lamps-refused", "0"});
+        equal.push_back({"lamps-set", "lamps-refused", "0", "0"});
+        // Sun and one lamp with contact shadows, ordinary depth against reversed depth, everything else the same.
+        const std::vector oneLamp{contactLamp(1)};
+        auto darkOne = oneLamp;
+        darkOne[0].intensity = glm::vec3(0);
+        const glm::vec3 angledSun(3.f);
+        const glm::vec3 angledDir = glm::normalize(glm::vec3(.8f, .35f, .3f));
+        shots.push_back({"contact-reversed-plain", [this, oneLamp, angledSun, angledDir] {
+            render({.setup = contacts, .fill = glm::vec3(0), .lights = oneLamp, .measured = false, .lamps = 1,
+                    .sun = angledSun, .sunDirection = angledDir});
+        }});
+        shots.push_back({"contact-reversed-off", [this, oneLamp, angledSun, angledDir] {
+            render({.setup = contacts, .fill = glm::vec3(0), .lights = oneLamp, .lamps = 0,
+                    .sun = angledSun, .sunDirection = angledDir});
+        }});
+        shots.push_back({"contact-reversed-sun", [this, darkOne, angledSun, angledDir] {
+            render({.setup = contacts, .fill = glm::vec3(0), .lights = darkOne, .lamps = 0,
+                    .sun = angledSun, .sunDirection = angledDir});
+        }});
+        shots.push_back({"contact-reversed-lamp", [this, oneLamp] {
+            render({.setup = contacts, .fill = glm::vec3(0), .lights = oneLamp, .lamps = 0});
+        }});
+        shots.push_back({"contact-reversed-on-plain", [this, oneLamp, angledSun, angledDir] {
+            render({.setup = contacts, .fill = glm::vec3(0), .lights = oneLamp, .lamps = 1,
+                    .sun = angledSun, .sunDirection = angledDir});
+        }});
+        shots.push_back({"contact-reversed", [this, oneLamp, angledSun, angledDir] {
+            render({.setup = contactsReversed, .fill = glm::vec3(0), .lights = oneLamp, .measured = false, .lamps = 1,
+                    .sun = angledSun, .sunDirection = angledDir});
+        }});
+        shots.push_back({"contact-reversed-on", [this, oneLamp, angledSun, angledDir] {
+            render({.setup = contactsReversed, .fill = glm::vec3(0), .lights = oneLamp, .lamps = 1,
+                    .sun = angledSun, .sunDirection = angledDir});
+        }});
+        // Ordinary and reversed D32F agree within 2 codes across the scene; allow up to 200 edge pixels (600 channels)
+        // where depth rounding crosses a 1/7 quantization step of lamp contact shade or the caster edge test.
+        equal.push_back({"contact-reversed-plain", "contact-reversed", "2", "600"});
+        for (const std::string shot : {"contact-reversed-on-plain", "contact-reversed-on"}) {
+            reads.push_back({shot, pixel({-2.72f, 0, 1.54f}, above()), .1f, 1, "sun contact shadow, lobes", "contact-reversed-off"});
+            reads.push_back({shot, pixel({2.18f, 0, 1.54f}, above()), .1f, 1, "sun contact shadow, host shader", "contact-reversed-off"});
+            reads.push_back({shot, pixel({.28f, 0, 1.54f}, above()), 1, .03f, "sun contact shadow with lamp, stock floor", "contact-reversed-lamp"});
+            reads.push_back({shot, pixel({.72f, 0, 1.6f}, above()), 1, .03f, "lamp contact shadow with sun, stock floor", "contact-reversed-sun"});
+            reads.push_back({shot, pixel({.3f, 0, 2.1f}, above()), 1, .03f, "lit beside the box, stock floor", "contact-reversed-off"});
+            reads.push_back({shot, pixel({-2.72f, 0, 2.1f}, above()), 1, .03f, "lit beside the box, lobes", "contact-reversed-off"});
+            reads.push_back({shot, pixel({0, 1.2f, wallZ}, above()), 1, .03f, "lit wall", "contact-reversed-off"});
+        }
         shots.push_back({"refused", [this] { refuse(); render({}); }});
     }
 
@@ -440,7 +490,7 @@ struct Check {
             text << (i ? "," : "") << '"' << shots[i].name << '"';
         text << R"(],"patches":[],"equal":[)";
         for (std::size_t i = 0; i < equal.size(); ++i)
-            text << (i ? "," : "") << R"([")" << equal[i][0] << R"(",")" << equal[i][1] << R"(",)" << equal[i][2] << ']';
+            text << (i ? "," : "") << R"([")" << equal[i][0] << R"(",")" << equal[i][1] << R"(",)" << equal[i][2] << ',' << equal[i][3] << ']';
         text << R"(],"reads":[)";
         for (std::size_t i = 0; i < reads.size(); ++i) {
             const auto& r = reads[i];
