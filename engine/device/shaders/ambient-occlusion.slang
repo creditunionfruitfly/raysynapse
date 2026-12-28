@@ -54,6 +54,13 @@ uint panelDraw() {
     uint base=uint(occlusion.depth.w);
     return lightSet[base+36u+48u*lightSet[base+12u]+30u];
 }
+#if defined(HORIZON) || defined(FILTER)
+bool panelHistory() {
+    if(occlusion.temporal.z<=0.) return false;
+    uint end=uint(extent().x)*uint(extent().y);
+    return history[end+22u]==PANEL_HISTORY && history[end+23u]==panelDraw();
+}
+#endif
 #endif
 // The placement pass zeroes the second key before it tries to place another surface.
 // Only the first point may borrow that word of raw, and only if the second lane exits.
@@ -93,16 +100,14 @@ static const float CLEAR_FIELD=1.;
 // Same-screen history is only a work hint. Never import last frame's radiance
 // or hit result here. Reset views and incompatible layouts get the original ray.
 bool partialPanel(int2 px,float depth) {
-    if(occlusion.temporal.z<=0.) return false;
+    if(!panelHistory()) return false;
     uint width=uint(extent().x);
-    uint end=width*uint(extent().y);
-    if(history[end+22u]!=PANEL_HISTORY || history[end+23u]!=panelDraw()) return false;
     uint old=history[uint(px.y)*width+uint(px.x)];
     float z=f16tof32((old>>16u)&32767u);
-    uint code=old&127u;
+    float openness=panelVisibility(old);
     // Ignore the outer 1/32 of the decoded visibility range.
     return z>0. && depth>0. && abs(z-depth)<=.0015*depth+.0005 &&
-           code*code*32u>16129u && code*code*32u<31u*16129u;
+        openness>1./32. && openness<31./32.;
 }
 struct PanelPath {
     float3 direction;
@@ -193,7 +198,7 @@ float lampLight(uint base,float3 p,float3 n,float2 noise,float faint) {
     }
     return sum;
 }
-#ifdef RAYSYNAPSE_EXPERIMENTAL_PANEL_GI
+#if defined(RAYSYNAPSE_EXPERIMENTAL_PANEL_GI) && defined(AT_POINTS)
 // Sample a cosine hemisphere from the real receiver. A direct hit
 // on a sampled lamp carries no emitted energy because the other estimator owns it.
 float secondaryReturn(uint base,float3 p,float3 from,float3 n,float3 v,float2 noise) {
@@ -207,13 +212,16 @@ float secondaryReturn(uint base,float3 p,float3 from,float3 n,float3 v,float2 no
     float4 face=gridVector(lamp+4u+4u*axis);
     float sideOfLamp=dot(p-gridRGB(lamp),face.xyz);
     bool behind=sideOfLamp*asfloat(lightSet[lamp+23u])<0. || abs(sideOfLamp)<=face.w;
+    // On the first draw one distant hit can colour a whole patch. Start from
+    // the probes and replace only nearby paths, as on the back of the lamp.
+    bool local=behind || !panelHistory();
     float reach=1.5*fieldSpacing(base,0u);
-    float distance=behind?reach:1.e5;
+    float distance=local?reach:1.e5;
     float3 facing;
     bool back;
     uint id=fieldTrace(base,from,d,distance,facing,back);
     float rest=0.,known=0.,blend=1.;
-    if(behind) {
+    if(local) {
         FieldLight previous=fieldLight(base,p,n,v,1.e9);
         rest=previous.rest;
         if(id>=miss-1u) return rest;
@@ -496,7 +504,7 @@ void filterPass(uint3 id:SV_DispatchThreadID) {
     if(all(px==0)) writeHeader(end);
     bool compatible=occlusion.temporal.z>0. && history[end+22u]==splitVersion();
 #ifdef AT_POINTS
-    if(compatible && panelMode(uint(occlusion.depth.w))) compatible=history[end+23u]==panelDraw();
+    if(panelMode(uint(occlusion.depth.w))) compatible=panelHistory();
 #endif
 #else
     if(all(px==0)) writeHeader(uint(size.x)*uint(size.y));
@@ -605,22 +613,14 @@ void filterPass(uint3 id:SV_DispatchThreadID) {
                 }
             }
         }
-        // Stochastically round the 7-bit visibility code independently of the ray phase.
+        // Stochastically round the two signals independently of the ray phase.
         uint phaseCode=index^(uint(occlusion.control.z)*0x9e3779b9u);
         phaseCode^=phaseCode>>16u;
         phaseCode*=0x7feb352du;
         phaseCode^=phaseCode>>15u;
         phaseCode*=0x846ca68bu;
         phaseCode^=phaseCode>>16u;
-        float unit=(float(phaseCode>>9u)+.5)/8388608.;
-        float energy=saturate(pair.x)*16129.;
-        float low=floor(sqrt(energy));
-        uint vis=uint(low)+uint(unit*(2.*low+1.)<energy-low*low);
-        // A 7.5% update can be less than half a code for many frames. Rounding
-        // to nearest freezes coherent patches of the first noisy estimate.
-        float residual=saturate(pair.y)*255.;
-        uint indirect=uint(residual)+uint(float(phaseCode&65535u)+.5<frac(residual)*65536.);
-        field[index]=vis|((age&1u)<<7u)|((age&2u)<<30u)|(indirect<<8u)|(f32tof16(min(depth,65504.))<<16u);
+        field[index]=packPanel(pair,age,depth,phaseCode);
         return;
 
     } else {

@@ -2,6 +2,30 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Reduce grain under a rectangular light
+
+28 December 2026 · P4.1 · [Experimental, off by default](ambient-occlusion.md#try-one-rectangular-light) · [Previous moving shadow test](#follow-a-shadow-under-a-rectangular-light)
+
+At `8be1c5db` a stationary back wall sparkled. Each step in the eight-bit logarithmic history multiplied bounce brightness plus 1/64 by 1.0616. Even a constant light halfway between two codes can round to either one. In the [new history](../engine/device/shaders/panel-history.slang), fully open and fully blocked samples spend three more bits on bounce light. Their step is 1.0075. Partial shadows retain eight bits for bounce and go from 126 to 112 intermediate visibility levels. Check the moving edge as well as the wall.
+
+[SVGF §4](https://cg.ivd.kit.edu/publications/2017/svgf/svgf_preprint.pdf#page=5) treats short histories separately. [AMD GI-1.0 §3](https://gpuopen.com/download/publications/GPUOpen2022_GI1_0.pdf#page=11) combines nearby detail with cached lighting. On the first panel trace after a reset, start with the probes and replace nearby light with a ray up to 1.5 probe spacings long. Keep estimating panel visibility separately. The next compatible trace can reach distant surfaces again.
+
+On the earlier 960 × 540 slide, substituting probes throughout reduced grain but raised the largest wall step to 5.86 display levels. Always using the short ray raised mean error against Cycles from 2.889 to 3.102. Both approaches were rejected. The [room test](../examples/kit-check/README.md#indirect-light) now checks the stationary wall twice and injects a checkerboard to demonstrate sensitivity.
+
+Release player, GeForce RTX 4090, driver 616.92, one sample, no jitter, fixed exposure. Replay the [slide and path shots](../examples/kit-check/indirect-images.hpp) in order. At 960 × 540 use scale 3 and 16 warmup frames. The table compares the previous experiment to this change. Measure mean absolute RGB differences in display codes on the back wall between horizontal neighbours at tick 5 and between path frames 2 and 3. Use the same Cycles reference and green-wall patch as [before](#follow-a-shadow-under-a-rectangular-light).
+
+| Backend | Neighbours | Return to points | Still error | Largest wall step |
+|---|---:|---:|---:|---:|
+| D3D12 960 × 540 | 1.32 → 0.26 | 3.44 → 0.45 | 2.889 → 2.826 | 2.45 → 2.47 |
+| Chromium 160 WebGPU 960 × 540 | 1.32 → 0.26 | 3.44 → 0.45 | 2.889 → 2.826 | 2.45 → 2.45 |
+| D3D12 1920 × 1080 | 1.33 → 0.22 | 2.94 → 0.78 | 2.825 → 2.757 | 1.85 → 1.83 |
+
+At 1080p use the kit's scale 6 and 60 warmup frames. The ordinary trace scored 3.121 with a 13.88-level step. Both new checks passed on that trace and rejected the earlier experiment and checkerboard. Sphere contact, exposed floor, disable and restart checks passed on the revision under test. Substituting unshadowed floor under the sphere failed. The disabled build matched all 85 original native shaders. Hardware WebGPU reported NVIDIA Lovelace without fallback. No new pass, binding or buffer. Full timing remains open.
+
+With the doorway camera at 960 × 540 and 32 warmup frames, D3D12 error against Cycles fell from 1.891 to 1.654. The ordinary trace scored 2.315. A trial with separate sample dimensions for the secondary lamp ray reached 2.746 on the front view but increased stationary back-wall changes from 0.189 to 0.224. Leave that trial out.
+
+Independent review found cleaner walls, retained sphere contact and fine stripes under the block. The switch is smoother, but the new estimate can still drift. Holding pose 17 for 32 more point draws reduced whole-frame error between path 3 and that last draw from 1.39 to 1.29. The same comparison on the back wall **worsened** from 2.28 to 3.17. Small patches remain visible on the wall and tall block for several frames. Check those frames in motion, partial shadows, moving lights and other scenes before considering a default change.
+
 ## Follow a shadow under a rectangular light
 
 28 December 2026 · P4.1 · [Experimental, off by default](ambient-occlusion.md#try-one-rectangular-light) · [Previous light-point trace](#trace-contact-from-light-points)

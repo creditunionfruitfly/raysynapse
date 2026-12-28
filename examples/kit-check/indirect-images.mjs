@@ -119,9 +119,26 @@ function checkSlide(read, check) {
       sum += image[4 * (y * width * scale + x) + 1];
     return sum / 256;
   };
+  // The stationary back wall. A checkerboard leaves the patch mean almost unchanged.
+  const wallStep = (image, previous, fault = 0) => {
+    const code = (i, offset) => Math.min(255, Math.max(0, image[i] + offset));
+    let sum = 0, count = 0;
+    for (let y = 318; y < 475; ++y) for (let x = previous ? 940 : 941; x < 1290; ++x) {
+      const offset = (x + y) % 2 ? fault : -fault;
+      for (let c = 0; c < 3; ++c) {
+        const i = 4 * (y * width * scale + x) + c;
+        const reference = previous ? previous[i] : code(i - 4, -offset);
+        sum += Math.abs(code(i, offset) - reference);
+        ++count;
+      }
+    }
+    return sum / count;
+  };
   for (let tick = 0; tick <= 17; ++tick) {
     const image = read('traced-slide-' + tick, scale);
     history.push({ wall: green(image, 1450, 766), floor: green(image, 1128, 920) });
+    if (tick === 5)
+      check('room traced slide 5 wall neighbours', wallStep(image, null), .75, wallStep(image, null, 4));
   }
   // The wall should change slowly. The floor revealed by the block must brighten enough to fail that limit.
   const control = history[8].floor - history[5].floor;
@@ -131,8 +148,12 @@ function checkSlide(read, check) {
   const exposed = name => green(read(name, scale), 1128, 920);
   // Both slots must retain the lit floor and the stationary sphere's contact shadow.
   // Losing the previous field for one frame lights the patch directly under the sphere.
+  let path2;
   for (let i = 0; i < 4; ++i) {
     const image = read('traced-path-' + i, scale);
+    if (i === 2) path2 = image;
+    if (i === 3)
+      check('room traced path 2 to 3 wall', wallStep(image, path2), 1.75, wallStep(image, path2, 4));
     assert(green(image, 1128, 920) > history[5].floor + 4, 'Lost the exposed floor after changing the ray path at frame ' + i);
     assert(2 * green(image, 840, 936) < green(image, 840, 988), 'Lost sphere contact after changing the ray path at frame ' + i);
   }

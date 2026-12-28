@@ -45,7 +45,7 @@ It needs `Quality::diffuseGrid` and active probes. Keep `fx.ambientOcclusion` en
 
 ### Try one rectangular light
 
-Configure with `-DRAYSYNAPSE_EXPERIMENTAL_PANEL_GI=ON` and rebuild player and shaders. Use traced contact, probes and automatic light points. After drawing, `pipeline.lightPoints().panel` tells you whether rays estimated panel visibility separately from bounce light. Try the [moving block](../examples/kit-check/indirect-images.hpp).
+Rebuild player and shaders with `-DRAYSYNAPSE_EXPERIMENTAL_PANEL_GI=ON`. Use traced contact, probes and automatic light points. After drawing, `pipeline.lightPoints().panel` reports separate visibility and bounce sampling. Watch the [moving block](../examples/kit-check/indirect-images.hpp) and the wall as tracing switches back to points.
 
 Use one flat, one-sided emissive rectangle of two triangles, complete geometry, no local or point lights and over 230,400 pixels. Otherwise ordinary lighting applies. A fixed camera without jitter can also track a translating solid box.
 
@@ -63,7 +63,7 @@ Some views look at every pixel instead and use the depth of the frame before. Th
 
 ## Cost
 
-Panel sampling shares the traced buffers. It can spend a second ray on partial shadows and integrates the light at each receiving pixel.
+Panel sampling shares the traced buffers. Partial shadows can use a second ray. Fully open or blocked pixels store finer bounce light instead.
 
 At light points a view draws its depth first, runs three small compute steps and uses about 6.5 bytes per scene pixel. On a MacBook Air at Medium that costs [about a third of the time](progress.md#shade-corners-at-a-few-points-without-a-trail) of a look at every pixel, which makes two passes and uses about 12 bytes. A game that shows a [view of the second kind](#limits) pays the full price there, so plan for it. The first draw allocates the buffers. Higher quality takes more samples. A smaller scene saves both work and memory. On a MacBook Air at 1920 × 1080 `traced` adds [3 ms to probes in a room and 4.5 ms on a street](progress.md#trace-contact-from-light-points). District does not hold 60 frames a second with it.
 
