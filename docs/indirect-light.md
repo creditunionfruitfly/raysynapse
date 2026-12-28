@@ -14,6 +14,8 @@ Run the [light room](../examples/light-room/README.md#run), turn bloom off with 
 
 *Windows player at 1920 × 1080, High, experimental shared visibility. The panel is the only light. Bloom is off.*
 
+For a larger test, compare the [Sponza atrium](../examples/sponza-gi/README.md) in daylight with probes off, probes on and traced contact shadows. It uses separately downloaded Intel assets.
+
 ### In your own loop
 
 Link to `engine::device`. Stage the pipeline and photometric programs first. Add any optional materials, pages and effects before the grid. The last call builds the camera variants used by this target.

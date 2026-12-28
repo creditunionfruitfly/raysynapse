@@ -375,6 +375,122 @@ void horizonPass(uint3 id:SV_DispatchThreadID) {
 #endif
 
 #ifdef SMOOTH
+#ifndef WEB
+// An 8 x 8 group decodes a 12 x 12 tile once for all its gathers. Include
+// both surfaces and a two-block border. Both layers use the same neighbourhood.
+// Each group stores 288 records of 44 bytes.
+struct TileLight {
+    float3 p;
+    uint flags; // Bit zero means present. Bit one means a second surface.
+    float3 n;
+    float4 value;
+};
+groupshared TileLight tile[288];
+void loadTile(uint at,int2 origin,int2 blocks) {
+    int2 xy=origin+int2(int(at%12u),int(at/12u))-2;
+    bool valid=all(xy>=0) && all(xy<blocks);
+    uint index=pointIndex(int3(clamp(xy,int2(0),blocks-1),0));
+    uint count=pointCount()/2u;
+    uint key=pointStart()+pointStride*index;
+    uint second=valid?lightSet[key+pointStride*count]:0u;
+    [unroll] for(uint layer=0u;layer<2u;layer++) {
+        TileLight item={float3(0.),0u,float3(0.),float4(0.)};
+        if(layer==0u && second!=0u) item.flags=2u;
+        uint where=key+layer*count*pointStride;
+        uint w=layer==0u?lightSet[key]:second;
+        if(valid && asfloat(w)>0.) {
+            Place place;
+            placeFrom(uint2(w,lightSet[where+1u]),xy,place);
+            item.p=place.p;
+            item.n=place.n;
+            item.flags|=1u;
+            uint term=raw[index+layer*count];
+            float v=f16tof32(term&65535u);
+            item.value=float4(v,v*v,0.,0.);
+#ifdef RAYSYNAPSE_EXPERIMENTAL_PANEL_GI
+            if(panelMode(uint(occlusion.depth.w))) {
+                float total=abs(v),affected=0.;
+                if((term>>31u)!=0u) {
+                    if(layer==0u && second==0u) {
+                        uint more=raw[index+count];
+                        total=f16tof32(more&65535u);
+                        affected=f16tof32(more>>16u);
+                    } else affected=lightSet[uint(occlusion.depth.w)+11u]!=0u?v:total;
+                }
+                item.value=float4(max(0.,v),total,f16tof32((term>>16u)&32767u),affected);
+            }
+#endif
+        }
+        tile[at+144u*layer]=item;
+    }
+}
+
+void resolveTile(int3 id,uint centre) {
+    uint slot=centre+144u*uint(id.z);
+    if((tile[slot].flags&1u)==0u) return;
+    Place place;
+    place.pixel=0;
+    place.p=tile[slot].p;
+    place.n=tile[slot].n;
+    float block=4./occlusion.up.w*(parallelView()?1.:dot(place.p,occlusion.forward.xyz));
+    float4 sums=0.;
+    float weights=0.,weights2=0.;
+    [loop] for(int row=-2;row<=2;row++) {
+        [unroll] for(int col=-2;col<=2;col++) {
+            uint tap=uint(int(centre)+col+12*row);
+            uint mask=tile[tap].flags;
+            [unroll] for(uint layer=0u;layer<2u;layer++) {
+                if(layer!=0u && (mask&2u)==0u) continue;
+                uint k=tap+144u*layer;
+                Place other;
+                other.pixel=0;
+                other.p=tile[k].p;
+                other.n=tile[k].n;
+                // An absent point has zero normal and hence zero weight.
+                float w=pointBeside(place,other,int2(col,row))*saturate(2.-distance(other.p,place.p)/(3.*block));
+                float4 value=tile[k].value;
+                sums.x+=w*value.x;
+#ifdef RAYSYNAPSE_EXPERIMENTAL_PANEL_GI
+                sums.yzw+=w*value.yzw;
+#else
+                sums.y+=w*value.x*value.x;
+#endif
+                weights+=w;
+                weights2+=w*w;
+            }
+        }
+    }
+    float sum=sums.x,squares=sums.y;
+#ifdef RAYSYNAPSE_EXPERIMENTAL_PANEL_GI
+    float indirect=sums.z,affected=sums.w;
+    bool paired=panelMode(uint(occlusion.depth.w));
+#endif
+    float mean=sum/max(weights,1.e-9);
+    uint at=pointCount()+2u*pointIndex(id);
+#ifdef RAYSYNAPSE_EXPERIMENTAL_PANEL_GI
+    float second=squares/max(weights,1.e-9);
+    raw[at]=f32tof16(mean)|(f32tof16(paired?second:max(0.,second-mean*mean))<<16u);
+    raw[at+1u]=paired ? f32tof16(indirect/max(weights,1.e-9))|(f32tof16(affected/max(weights,1.e-9))<<16u)
+        : asuint(max(weights*weights/max(weights2,1.e-9)-1.,0.));
+#else
+    raw[at]=f32tof16(mean)|(f32tof16(max(0.,squares/max(weights,1.e-9)-mean*mean))<<16u);
+    raw[at+1u]=asuint(max(weights*weights/max(weights2,1.e-9)-1.,0.));
+#endif
+}
+
+[shader("compute")][numthreads(8,8,1)]
+void smoothPass(uint3 group:SV_GroupID,uint lane:SV_GroupIndex) {
+    if(group.z!=0u) return;
+    int2 origin=int2(group.xy)*8,blocks=pointBlocks();
+    [loop] for(uint j=lane;j<144u;j+=64u) loadTile(j,origin,blocks);
+    GroupMemoryBarrierWithGroupSync();
+    uint x=lane&7u,y=lane>>3u;
+    int2 xy=origin+int2(int(x),int(y));
+    if(any(xy>=blocks)) return;
+    [loop] for(int layer=0;layer<2;layer++) resolveTile(int3(xy,layer),26u+x+12u*y);
+}
+#else
+// WebGPU retains the direct gather. The tile did not meet its timing budget.
 [shader("compute")][numthreads(8,8,1)]
 void smoothPass(uint3 group:SV_DispatchThreadID) {
     int3 id=int3(group);
@@ -438,6 +554,7 @@ void smoothPass(uint3 group:SV_DispatchThreadID) {
     raw[at+1u]=asuint(max(weights*weights/max(weights2,1.e-9)-1.,0.));
 #endif
 }
+#endif
 #endif
 
 #ifdef FILTER

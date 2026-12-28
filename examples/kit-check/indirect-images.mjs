@@ -272,7 +272,20 @@ export function checkHouseSky(out) {
   }
 }
 
+export function checkPointRepeat(out) {
+  const shot = name => {
+    const image = PNG.sync.read(readFileSync(join(out, 'room-traced-tile' + name + '.png')));
+    assert.deepEqual([image.width, image.height], [3 * width, 3 * height], 'Point tile dimensions');
+    return image.data;
+  };
+  const first = shot('');
+  assert(first.some((v, i) => i % 4 !== 3 && v > 32), 'Unlit point tile control');
+  assert.equal(peak(first, shot('-repeat')), 0, 'Traced light points changed across fresh fields');
+  console.log('ok traced light points repeat with a partial workgroup');
+}
+
 export function checkRoom(out, failures) {
+  checkPointRepeat(out);
   checkProbeTraversal(out);
   checkHouseSky(out);
   const { read, channel, linear, automatic, enhanced } = readRoom(out);

@@ -2,6 +2,8 @@
 
 Compare [diffuse lighting](../../docs/indirect-light.md) on the same level in Windows D3D12 and browser WebGPU. The ceiling panel is the only source. The floor, blocks and sphere all use the same white material. Look for red and green reflections on them and for darkening where they touch.
 
+For a large, sunlit interior, run the separate [Sponza GI benchmark](../sponza-gi/README.md) with Intel’s colored curtains.
+
 ## Run
 
 Use a source checkout containing this example. Releases before alpha 5 predate the grid shaders. Follow the [starter prerequisites](../starter/README.md#what-you-need). From the renderer root, choose an empty folder outside the checkout and run

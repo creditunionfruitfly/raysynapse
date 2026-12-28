@@ -65,6 +65,26 @@ All 14 receiver counts match the earlier verdict on both backends. Main at `77e0
 
 All eight body misses match main at `9c4f4c49`. Pixels over three codes on Windows and WebGPU were 10/12 at rest, 8/7 sharp, 32/40 moving, 35/40 on CPU, 1/1 for star-CPU and 12/9 for lit-fine. Lit-star reached 0.22% against 0.16% for detail levels, both peaking at 5.8. Rising baked light had nine affected blocks against six for the sun. The limit allows two more.
 
+## Measure daylight in Sponza
+
+28 December 2026 · P4.1 · [Sponza GI benchmark](../examples/sponza-gi/README.md) · [Credits and terms](../examples/sponza-gi/CREDITS.md)
+
+On the renderer at `25b6e609` the 1600 × 900 aisle shot with the [registered pack](../examples/sponza-gi/assets.json) ran on a GeForce RTX 4090, Direct3D 12. It used software probes, 64 warmup frames per mode and the same camera and light for each capture. All 420 draws fit the selection budget. Daylight reported full coverage. The original 22 emissive bulbs exceeded the four-light sampling budget at 1280 × 720 with `--lamps`. Both checks passed the image and mode checks.
+
+The shaded arcade went very dark. The secondary hits used material factors alone. A glTF metallic factor of one with a mostly nonmetallic map could suppress diffuse return. Compare the same camera against texture-aware hits next. These stills do not qualify motion, frame time or browser rendering.
+
+## Share light points within a group
+
+28 December 2026 · P4.1 · [Contact shadows](ambient-occlusion.md#contact-shadows-for-probes) · [Partial groups](../examples/kit-check/README.md#automatic-diffuse-light)
+
+Adjacent points were decoding the same surfaces up to 25 times. Direct3D 12 now reads both surfaces and a two-point border into group memory. An 8 × 8 group uses the original 5 × 5 neighbourhood and keeps every ray. The screen edges participate in the load and barrier before returning. A new kit check repeats two fresh traced views at 960 × 540, where the final group spans seven rows of light points. No preset changed.
+
+Compared with `643817f6` on a GeForce RTX 4090, driver 616.92, four alternating runs of 60 measured ticks after 16 warmups gave these median sums of GPU pass times in the moving room at 960 × 540. With the optional rectangular light, software probes went from 0.474 to 0.462 ms and DXR from 0.491 to 0.478 ms. With another lamp and ordinary traced contact, the median went from 0.506 to 0.495 ms and p95 from 0.802 to 0.836 ms. These timings exclude presentation and readback. The 1080p software comparison favoured sharing in each trial, though the first baseline was unusually slow.
+
+Across 65 ticks plus the first draw with camera movement and cuts, the largest difference was one RGB code. With the moving box it was two. An independent frame review saw no new defect. Both versions still show slight stripes on the box and weak contact just after a cut. In the first six matched poses the absolute error against Cycles stayed at 2.826 codes. Check longer playback and other scenes before drawing wider conclusions.
+
+Chromium 160 WebGPU repeated the 19 comparison images exactly with either implementation. Its median went from 1.705 to 1.738 ms. One baseline run was unusually fast. This missed the 0.025 ms regression limit and gives no evidence of a benefit, so WebGPU keeps its previous shader.
+
 ## Give every probe the same previous light
 
 28 December 2026 · P4.1 · [Use probes](indirect-light.md#light-a-level-with-probes) · [Room check](../examples/kit-check/README.md#automatic-diffuse-light)

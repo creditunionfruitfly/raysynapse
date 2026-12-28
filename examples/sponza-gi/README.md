@@ -1,0 +1,44 @@
+# Sponza GI benchmark
+
+Run [indirect light](../../docs/indirect-light.md) on Intel's 2022 Sponza atrium with the Curtains add-on. Use the [light room](../light-room/README.md) for a controlled panel light. Here sunlight falls across several storeys, drapes face both ways and most of the ground floor is in shadow.
+
+## Obtain the two inputs
+
+Read the [credits and terms](CREDITS.md). The repository and renderer releases contain no Intel assets. Get the **Base Scene** and **Curtains** archives from [Intel GPU Research Samples](https://www.intel.com/content/www/us/en/developer/topic-technology/graphics-research/samples.html). Check their SHA-256 digests against [assets.json](assets.json) before extracting. Preserve each `credits_license.txt`.
+
+Use Node 24, pnpm and the [starter prerequisites](../starter/README.md#what-you-need) in a source checkout. Unzip under `out/sponza` so each layer keeps its own `textures` folder. Allow about 10 GB for the archives, glTF inputs, intermediates, build and pack, more if extracting every source format. Run these commands from the repository root in PowerShell.
+
+```powershell
+pnpm install --frozen-lockfile
+$d = "out/sponza"
+node examples/sponza-gi/prepare.mjs "$d/main_sponza/NewSponza_Main_glTF_003.gltf" "$d/pkg_a_curtains/NewSponza_Curtains_glTF.gltf" "$d/sponza.glb"
+node --max-old-space-size=4608 engine/animation/model.mjs "$d/sponza.glb" "$d/sponza.pack" --no-virtual-geometry
+```
+
+The converter joins both layers at the original scale, removes the external swatch strip, camera and disabled lights, and limits PNGs to 1024 pixels on the longest side. It filters colour in linear light and data maps as data. Use `--max-size 512` for a smaller trial with a new filename. Preserve ordinary detail levels for the GI tree budget. The default pack contains 420 draws, 5,744,328 triangles, 1,398 simpler versions, 32 materials and 80 textures.
+
+## Capture and check
+
+Use Windows, a D3D12 GPU and a developer shell with Ninja and Slang on the path. On other platforms build without the timestamp option for CPU inspection only. This is a batch test with a fixed, unjittered camera.
+
+```powershell
+cmake -S examples/sponza-gi -B "$d/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DSPONZA_TIMESTAMPS=ON
+cmake --build "$d/build" --target sponza-gi --parallel 2
+$player = "$d/build/sponza-gi.exe"
+& $player --inspect "$d/sponza.pack"
+& $player "$d/sponza.pack" "$d/day" --contact --timings 2
+node examples/sponza-gi/check.mjs $player "$d/sponza.pack" "$d/day"
+node --test examples/sponza-gi/prepare.test.mjs
+```
+
+The first pair uses the pose of Intel's PhysCamera001, with a directional light and fixed exposure. `off.png` has ordinary ambient fill. `probes.png` uses probes to estimate sky visibility and bounce. `contact.png` adds traced ambient occlusion. Keep the generated `CREDITS.md` with any pictures. The checker verifies the adapter, techniques, pack statistics, invalid inputs and non-identical pixels. It reports reduced coverage. A difference alone says nothing about accuracy.
+
+Use a fresh output directory per run. For a view down the aisle with light on the right-hand curtains, run
+
+```powershell
+& $player "$d/sponza.pack" "$d/aisle" --eye -8.7 1.65 0 --target 4.5 2.45 0 --sun -0.31 1 -0.23 --ambient 1.2 --energy 21 --warmup 64 --width 1600 --height 900 --contact --timings 12
+```
+
+Read `report.json`. Check the actual adapter, `diffuseLight` and `diffuseLimited` after each mode. Try `--dxr` to prefer hardware tracing. Unsupported hardware falls back to software probes. The daylight control turns off the 22 emissive bulb draws. `--lamps` keeps them and should report reduced coverage because only four mesh lights get explicit sampling. Serialized GPU samples omit capture, startup and CPU work. Use them for diagnostics only. Omit `--timings` with a normal build.
+
+If import fails, check the two paths and extract the original glTF, BIN and PNG files again. If capture fails, keep the executable beside its staged shaders and credit file. Run `--help` for camera and lighting controls. Compare exposure, framing, settings and input hashes before comparing [results](../../docs/progress.md#measure-daylight-in-sponza).

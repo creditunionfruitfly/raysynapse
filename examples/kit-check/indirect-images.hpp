@@ -228,6 +228,10 @@ struct Images {
             shots.push_back({"room-traced-restart-" + std::string(method), Mode::probes, View::slide,
                              -1, 17, 0, true, 1, gpu::LightPoints::automatic, 6, true});
         }
+        // 135 rows of light points leave the final workgroup one row short.
+        for (const char* name : {"room-traced-tile", "room-traced-tile-repeat"})
+            shots.push_back({.file = name, .mode = Mode::probes, .warm = 16, .traced = true, .scale = 3,
+                             .pages = true, .fresh = true});
         // Repeat the software run from a fresh field before changing traversal.
         for (const char* name : {"room-probes-software", "room-probes-repeat"})
             shots.push_back({.file = name, .mode = Mode::probes, .warm = 16, .fresh = true});
