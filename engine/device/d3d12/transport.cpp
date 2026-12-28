@@ -1104,6 +1104,7 @@ struct Pipeline::Impl {
         d3d12::Resource inputColor, inputReflection;
         ID3D12Resource* reflectionHistory = nullptr; // Borrowed from part; descriptors change only after viewFence.
         bool stockOnly = false;
+        bool detailGivenUp = false; // releaseStock took the finer history of this view.
         float gain = 1;
         std::array<float, 2> jitter{};
         double seconds = 0;
@@ -2050,6 +2051,7 @@ struct Pipeline::Impl {
         if (!stockBytes(slot)) return true;
         if (!context.finished(viewFence(slot))) return false;
         const auto old = stockBytes(slot);
+        if (stockDetail(slot).bytes && slot < upscales.size()) upscales[slot].detailGivenUp = true;
         stockImage(slot, 0).Reset(); stockImage(slot, 1).Reset(); stockDetail(slot) = {};
         stockColorBytes(slot) = 0;
         if (!slot && alternate && alternate->profile.sceneSamples == primary.profile.sceneSamples) {
@@ -2115,7 +2117,10 @@ struct Pipeline::Impl {
             for (unsigned i = 0; i != 2; ++i) stockImage(slot, i) = std::move(next[i]);
             stockColorBytes(slot) = 2 * one;
         }
-        if (fields) stockDetail(slot) = std::move(pair);
+        if (fields) {
+            stockDetail(slot) = std::move(pair);
+            view.detailGivenUp = false;
+        }
         if (slot) {
             auto& target = views->targets.at(slot - 1);
             target.imageBytes += charge;
@@ -4545,9 +4550,10 @@ upscaling::Choice Pipeline::prepareUpscale(unsigned target, upscaling::PlanInput
     releaseUpscaleInputs();
     if (view.part) view.part->release();
     status = view.part ? view.part->status() : d3d12::UpscalePart::Status{};
-    // Off restores the ordinary history only after another technique gave it up together with the pictures. Until
-    // then a size whose history does not fit draws without one, as without upscaling.
-    const bool needsDetail = off ? activeViews.temporalScale != TemporalScale::off && !p.stockImage(slot, 0) &&
+    // Off restores the ordinary history only after another technique gave it up. Until then a size whose history does
+    // not fit draws without one, as without upscaling. A change of the scene samples brings new pictures and no history.
+    const bool needsDetail = off ? activeViews.temporalScale != TemporalScale::off &&
+                                       (!p.stockImage(slot, 0) || view.detailGivenUp) &&
                                        detail::temporalBytes(activeViews.temporalHistory, input.output.width, input.output.height,
                                                              UINT64(1) << 27, UINT64(256) << 20) != 0
                                 : upscaling::canRestoreTemporal(input);
@@ -4583,9 +4589,10 @@ upscaling::Choice Pipeline::prepareUpscale(unsigned target, upscaling::PlanInput
         // A stock-reader combination still needs the old RGB/depth bridge.
         choice.draw = bool(p.stockImage(slot, 0));
     }
-    if (off && !stock) choice.draw = false;
+    // Complete pictures without the finer history still draw.
+    if (off && !stock) choice.draw = bool(p.stockImage(slot, 0)) && bool(p.stockImage(slot, 1));
     state.preparing = !choice.draw && view.stockReason == UpscaleReason::notPrepared;
-    if (!choice.draw && view.stockReason != UpscaleReason::none) choice.reason = view.stockReason;
+    if ((!choice.draw || (off && !stock)) && view.stockReason != UpscaleReason::none) choice.reason = view.stockReason;
     state.support = view.support;
     if (view.refused != UpscaleReason::none) {
         state.support.fsr.available = false; state.support.fsr.reason = view.refused; state.support.fsr.detail = view.fault;

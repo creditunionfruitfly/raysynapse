@@ -76,7 +76,7 @@ test('native marked foreground is drawn once at output size with private coverag
 
 test('native foreground bindings prepare before recording and keep depth-dependent fallbacks on stock', () => {
     assert.match(prepare, /view.stockOnly = input.spatialNeedsDepth \|\|/);
-    assert.match(prepare, /const bool needsDetail = off \? activeViews\.temporalScale != TemporalScale::off && !p\.stockImage\(slot, 0\) &&[^:;]*(?:::[^:;]*)*: upscaling::canRestoreTemporal\(input\);/);
+    assert.match(prepare, /const bool needsDetail = off \? activeViews\.temporalScale != TemporalScale::off &&\s*\(!p\.stockImage\(slot, 0\) \|\| view\.detailGivenUp\) &&[^:;]*(?:::[^:;]*)*: upscaling::canRestoreTemporal\(input\);/);
     assert.match(prepare, /view.foreground && !p.context.finished\(view.foreground->lastUse\)/);
     assert.match(prepare, /next->color = color; next->motion = motion; next->sharp = view.part->result\(\)/);
     for (const [image, slot] of [['color', 0], ['motion', 1], ['sharp', 2]])

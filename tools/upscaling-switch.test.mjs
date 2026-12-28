@@ -180,7 +180,15 @@ test('Off leaves the ordinary history to the view until another technique gave i
   const native = body(clean(read('engine/device/d3d12/transport.cpp')), 'upscaling::Choice Pipeline::prepareUpscale(');
   // A history that does not fit, at 6K for example, must not hold back a picture that draws without it.
   assert.match(web, /needsDetail = off \? !images\.history\[0\]\.texture && p\.detailBytes\([^;]*Impl::windowBudget\) != 0/);
-  assert.match(native, /needsDetail = off \?[^;]*!p\.stockImage\(slot, 0\) &&\s*detail::temporalBytes\([^;]*\) != 0/);
+  // New pictures of a changed sample count do not mean that the finer history is there.
+  assert.match(native, /needsDetail = off \?[^;]*\(!p\.stockImage\(slot, 0\) \|\| view\.detailGivenUp\) &&\s*detail::temporalBytes\([^;]*\) != 0/);
+  const transport = clean(read('engine/device/d3d12/transport.cpp'));
+  const release = body(transport, 'bool releaseStock(unsigned slot) {');
+  const noted = release.indexOf('detailGivenUp = true'), gone = release.indexOf('stockDetail(slot) = {}');
+  assert.ok(noted > 0 && noted < gone, 'the view notes the history before it goes');
+  assert.match(body(transport, 'bool restoreStock('), /stockDetail\(slot\) = std::move\(pair\);\s*view\.detailGivenUp = false;/);
+  // A refused history leaves complete pictures, and those draw.
+  assert.match(native, /if \(off && !stock\) choice\.draw = bool\(p\.stockImage\(slot, 0\)\) && bool\(p\.stockImage\(slot, 1\)\);/);
 });
 
 test('the software check of Windows asks for four samples and draws every triangle', () => {
