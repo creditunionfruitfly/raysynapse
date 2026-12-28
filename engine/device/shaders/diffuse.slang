@@ -172,7 +172,7 @@ void snapshotField(uint3 group:SV_GroupID,uint lane:SV_GroupIndex) {
     if(lane<12u) diffuseData[dst+256u+lane]=diffuseData[src+(lane==11u?526u:256u+lane)];
 }
 
-static const uint fieldRays=32u;
+#include "field-solid.slang"
 // One point on an emitter's broad face. Returns its mean light over the probe's sphere. Most lamps
 // are small and far away. Where one cannot add as much as faint, in any colour, nobody could see
 // its shadow either and no ray looks for one.
@@ -268,7 +268,8 @@ void captureField(uint3 group:SV_GroupID,uint lane:SV_GroupIndex) {
     uint slot=fieldSlot(base,level,cell),key=fieldKey(base,cell);
     // Bits 0 to 15 count the updates and bits 16 to 18 the steps of a new probe.
     bool known=diffuseData[slot]==key;
-    uint age=known?diffuseData[slot+1u]&65535u:0u,steps=known&&age<64u?(diffuseData[slot+1u]>>16u)&7u:0u;
+    uint previous=known?diffuseData[slot+1u]:0u;
+    uint age=previous&65535u,steps=age<64u?(previous>>16u)&7u:0u;
     float3 moved=known?fieldStep(slot,s):0.,p=(float3(cell)+fieldShift)*s+moved;
 
     // Each update renews one ray in every block of 4x2 texels, in an order that spreads them out.
@@ -447,7 +448,13 @@ void captureField(uint3 group:SV_GroupID,uint lane:SV_GroupIndex) {
     diffuseData[slot+524u]=h4.y;
     diffuseData[slot+525u]=fieldPack(lamp);
     diffuseData[slot+526u]=fieldShapePack(narrow,lamps.x/max(total,1.e-9));
-    diffuseData[slot+1u]=(age<65535u?age+1u:65528u)|(steps<<16u)|(solid?1u<<31u:0u);
+    // Relocation above always reacts to the current rays. A new key or
+    // step clears the sweep. Posed draws come last and have no mover box.
+    uint info=diffuseData[base+23u],shapes=diffuseData[base];
+    bool stationary=false;
+    if(shapes!=0u && diffuseData[info+31u]==0u)
+        stationary=diffuseData[gridShape(base,shapes-1u)+30u]<diffuseData[info+27u];
+    diffuseData[slot+1u]=(age<65535u?age+1u:65528u)|(steps<<16u)|fieldSolidState(previous,backs,stationary);
 }
 #endif
 

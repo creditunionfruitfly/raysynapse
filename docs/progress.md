@@ -65,6 +65,47 @@ All 14 receiver counts match the earlier verdict on both backends. Main at `77e0
 
 All eight body misses match main at `9c4f4c49`. Pixels over three codes on Windows and WebGPU were 10/12 at rest, 8/7 sharp, 32/40 moving, 35/40 on CPU, 1/1 for star-CPU and 12/9 for lit-fine. Lit-star reached 0.22% against 0.16% for detail levels, both peaking at 5.8. Rising baked light had nine affected blocks against six for the sun. The limit allows two more.
 
+## Keep stationary probes stable
+
+29 December 2026 · P4.1 · [Stationary replay](../examples/sponza-gi/README.md#check-a-stationary-camera) · [Earlier sun turn](#refresh-probes-after-a-sun-turn)
+
+At a fixed site, alternate sets of 32 directions can make the probe appear to cross a wall. Two measured sequences were 5, 5, 7, 8, 6, 5, 9, 3 and 7, 10, 9, 7, 10, 7, 5, 8 back hits. Each totals less than 65 of 256. Until now, a single phase with nine hits could remove the probe. [The scalar test](../engine/device/shaders/field-solid.slang) now uses the entire sphere at a stationary site. It uses spare bits in the existing state word. Motion boxes, posed geometry and strong evidence of enclosure retain the immediate response. Relocation still uses current rays. The C++ tests execute the same scalar code, including all starting phases and the threshold.
+
+Against 0721f638 at 640 × 360, D3D12 software probes on the RTX 4090, the reverse view after 39 warmup draws differed from the initial image by 0.02331 mean absolute RGB8 levels, down from 0.03749. Peak change fell from 24 to 6. Pixels changing by more than eight levels fell from 271 to zero. A 32-draw comparison already had peak six before the fix. Probe availability stopped flipping at fixed mature sites in a separate 144-draw trace. After motion and a turn that trace still showed peak 63 and mean drift rose from 1.002 to 1.011. The trace isolates the shader on the earlier update schedule. The combined player kept mean error at 0.415 sixteen draws after the turn.
+
+All 14 room and house controls on each of D3D12 and hardware Chromium WebGPU matched their previous PNGs byte for byte. The closed-house sky tests still peaked at zero, including per-pixel evaluation. Room traversal returned to software after DXR. Check a wall moving slowly through a probe and newly inserted furniture next. A change that does not register as motion may need a full sweep. This does not resolve excess skylight near high openings.
+
+Three alternating pairs of 100 timed draws after 39 warmup draws reproduced the stationary PNGs exactly within each build. Mean serialized frame time was 2.877 ms before and 2.864 after. Median was 2.850 and 2.849, p95 4.139 and 4.270, p99 4.708 and 4.567, worst 5.141 and 4.830. Median by run ranged from 2.841–2.862 to 2.836–2.856 ms. Mean light time was 2.161 and 2.152 ms. The device reported 53,411,840 diffuse bytes in both builds. No speedup established. These measurements exclude capture, CPU work and presentation.
+
+## Refresh probes after a sun turn
+
+29 December 2026 · P4.1 · [Replay](../examples/sponza-gi/README.md#replay-a-light-change) · [Baseline and rejection rules](#replay-a-sun-turn-in-sponza)
+
+A source can move a shadow without changing power. [DDGI](https://jcgt.org/published/0008/02/01/) amortizes transport over time. Its [production extensions](https://jcgt.org/published/0010/02/01/) and [RTXGI blending](https://github.com/NVIDIAGameWorks/RTXGI-DDGI/blob/main/rtxgi-sdk/shaders/ddgi/ProbeBlendingCS.hlsl) address changes in illumination. [Lumen](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-global-illumination-and-reflections-in-unreal-engine#lumenlightingupdatespeed) also trades GPU work for faster updates. Here the problem starts before blending. A level can wait 64 draws for all 256 rays. Reweighting cannot uncover a light path that has yet to be sampled.
+
+Against 6579b47c, renew two adjacent levels per leading draw for 16 draws. Giving the first eight to the near pair alone raised the peak on the second camera from 75 to 81. Instead, visit the far pair on draws 3 and 7. Reverse the priority for draws 9–16. Power changes and camera refills still take priority. Only submitted leading draws spend a turn. No new GPU storage or shader variant.
+
+Use the documented route at 960 × 540 and repeat with `--eye -8.7 1.65 0 --target 4.5 2.45 0 --sun -0.31 1 -0.23 --ambient 1.2 --energy 21`. On the RTX 4090, D3D12 software probes, the first 25 route images per mode and every GI-off image matched byte for byte. Single-sample mean absolute RGB8 differences against each run's tick 353 follow. Parentheses give the worst channel.
+
+| View | Draw 8 before | Draw 8 after | Draw 16 before | Draw 16 after |
+|---|---:|---:|---:|---:|
+| Reverse | 5.46 (83) | 3.09 (49) | 2.97 (68) | 0.42 (9) |
+| Aisle | 5.54 (75) | 3.16 (73) | 3.21 (71) | 0.36 (8) |
+
+With native temporal sampling and filtered normals the reverse view improved from 4.14 to 1.94 on draw 16, or 3.93 to 1.94 with traced contact. Independent review found earlier recovery of red and blue folds on the right. A bright patch inside the arch at x420–439, y220–239 arrived earlier too. On draw 8 its mean bias grew from +5.5 to +8.9, then fell to +2.2 on draw 16 versus +9.5 before. Check consecutive frames around this overshoot. The spaced screenshots cannot rule out flashes.
+
+Three pairs of runs in AB, BA, AB order reproduced every single-sample PNG. Across the 48 turn draws per version, mean serialized GPU time grew from 3.34 to 3.84 ms, p95 from 4.47 to 5.95, p99 from 5.02 to 6.97 and worst from 5.45 to 7.42. Median by run ranged from 3.07–3.23 to 3.62–3.72 ms. Mean light time grew from 2.44 to 2.94 ms. Ordinary walk means were 3.39 and 3.37 ms. Capture and CPU work are excluded. This screen measures recovery on one GPU. Continuous fast turns can sustain the extra work.
+
+The closed-house sky and repeated room controls gave peak zero on D3D12 and hardware Chromium WebGPU on the RTX 4090. D3D12 also returned to software probes after hardware traversal. These checks cover isolation and fallback. The turn itself still needs WebGPU and DXR captures.
+
+## Replay a sun turn in Sponza
+
+29 December 2026 · P4.1 · [Run the route](../examples/sponza-gi/README.md#replay-a-light-change) · [Earlier stills](#inspect-sponza-curtain-detail)
+
+On 521094ce with the benchmark change, the RTX 4090 used D3D12 software probes without reduced coverage. All three modes passed the fixed walk, reversal, switch, cut and equal-power turn checks at 960 × 540 with native temporal sampling. In the single-sample control, GI off matched the last frame exactly from tick 258. Probe error against tick 353 averaged 7.35, 5.46, 2.97 and 1.14 RGB8 levels on draws 1, 8, 16 and 32 after the turn. Peaks were 95, 83, 68 and 38. The light direction wakes a resting field but the power check misses the turn.
+
+For the next trial require a 30% reduction in mean error at draw eight with no worse peak, unchanged pre-turn pictures, no additional ray work in steady light and at most two levels per ordinary turn draw. Check the return to normal cadence, another camera and the cost of the slowest draws. Cold starts and cuts have a separate refill schedule. The last image is a recovery control. This check cannot establish visual quality or sustained game performance.
+
 ## Inspect Sponza curtain detail
 
 28 December 2026 · P4.1 · [Sponza controls](../examples/sponza-gi/README.md#inspect-the-fabric) · [GI measurements](#reflect-textured-daylight)

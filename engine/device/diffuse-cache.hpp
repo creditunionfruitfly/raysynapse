@@ -42,9 +42,35 @@ inline bool disjointProbeFields(glm::vec3 previous, glm::vec3 current, unsigned 
     return glm::any(glm::greaterThanEqual(glm::abs(current - previous), glm::vec3(16, 8, 16) * spacing));
 }
 
-// Prepare on a copy. Until submission the origin and the counters must
+struct ProbeLight {
+    glm::vec3 direction{0};
+    float total = 0, sun = 0;
+    unsigned haste = 0, turn = 0;
+
+    // Compare an upper bound on the change of the cosine term at fixed power
+    // with the same quarter-of-scene threshold used for a brightness jump.
+    void observe(glm::vec3 towards, float energy, float power, bool first, bool clouds) {
+        const float length = glm::length(towards);
+        const auto unit = length > 0 ? towards / length : glm::vec3(0);
+        const float threshold = .25f * std::max(total, power);
+        if (first)
+            haste = turn = 0;
+        if (clouds || (!first && std::abs(total - power) > threshold))
+            haste = 24;
+        if (haste)
+            turn = 0;
+        else if (!first && !turn && std::min(sun, energy) * glm::distance(direction, unit) > threshold)
+            turn = 16;
+        direction = unit;
+        sun = energy;
+        total = power;
+    }
+};
+
+// Prepare on a copy. Until submission the origin, light and counters must
 // still describe the probes that the next view will actually read.
 struct ProbeView {
+    ProbeLight light;
     glm::vec3 eye{0};
     std::uint64_t pixels = 0;
     unsigned target = UINT32_MAX, idle = 0, rest = 0, refill = 0;
@@ -67,25 +93,40 @@ struct ProbeView {
 struct ProbeSchedule {
     unsigned level = 0, passes = 1;
     unsigned refill = 0; // Leading draws left after this one submits.
-    bool all = false;
+    unsigned levels = 1;
 };
 
-inline ProbeSchedule probeSchedule(unsigned update, unsigned settle, bool replace, bool haste, unsigned refill) {
+inline ProbeSchedule probeSchedule(unsigned update, unsigned settle, bool replace, bool haste, unsigned refill,
+                                   unsigned turn = 0) {
     if (settle)
-        return {.passes = settle, .all = true};
+        return {.passes = settle, .levels = 4};
     // During cooldown a cut still overwrites every slot once. For two draws
     // spend the same four levels of work on the nearest probes alone. After
     // seven more full updates every level has its eight turns of captureField.
     if (replace)
-        return {.refill = 9, .all = true};
+        return {.refill = 9, .levels = 4};
     if (refill > 7)
         return {.passes = 4, .refill = refill - 1};
     if (refill)
-        return {.refill = refill - 1, .all = true};
+        return {.refill = refill - 1, .levels = 4};
     if (haste)
-        return {.all = true};
+        return {.levels = 4};
+    // A turn renews eight phases per level. Start near the camera, but
+    // visit the other pair every fourth draw so distant walls respond too.
+    if (turn) {
+        const bool nearPair = (turn > 8) != (turn % 4 == 2);
+        return {.level = nearPair ? 0u : 2u, .levels = 2};
+    }
     constexpr unsigned levels[]{0, 1, 0, 2, 0, 1, 0, 3};
     return {.level = levels[update % 8]};
+}
+
+inline void advanceProbeLight(ProbeLight& light, const ProbeSchedule& schedule, bool restarted) {
+    light.haste -= light.haste > 0;
+    if (schedule.levels == 2)
+        --light.turn;
+    else if (restarted)
+        light.turn = 0;
 }
 
 // Relocate one complete, internally built mesh from the previous packing.
