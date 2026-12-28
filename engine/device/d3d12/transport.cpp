@@ -1084,7 +1084,7 @@ struct Pipeline::Impl {
     WindowReflection windowReflection; // Empty while the profile has no reflections.
     bool mirrors = false, temporalMirror = false;
     bool upscalePrepared = false; // Optional history allocations may be refused without losing the frame.
-    std::optional<Upscale> rasterRequest;
+    std::optional<unsigned> rasterEdits; // Of the request of the window, at the last change of the scene samples.
     UpscaleReason rasterReason = UpscaleReason::none;
     std::string rasterFault;
     struct UpscaleView {
@@ -1097,6 +1097,7 @@ struct Pipeline::Impl {
         std::unique_ptr<Foreground> foreground;
         UpscaleSupport support;
         std::optional<Upscale> request;
+        unsigned edits = 0; // upscaling::View::edits, as this view last saw them.
         upscaling::Extent supportSize{};
         bool supportSnapshot = false;
         UpscaleReason refused = UpscaleReason::none, stockReason = UpscaleReason::none;
@@ -4395,7 +4396,11 @@ upscaling::Choice Pipeline::prepareUpscale(unsigned target, upscaling::PlanInput
     const auto& motion = Impl::surface(*p.raster, d3d12::MOTION, offscreen);
     const auto& depth = offscreen ? offscreen->images[d3d12::TargetView::DEPTH] : p.raster->window.depth;
     const auto& reflection = offscreen ? offscreen->reflection : p.windowReflection.result;
-    const bool edited = view.request != input.request || view.supportSize != input.output || view.supportSnapshot != input.compositeSnapshot;
+    // Off and back again asks for a new attempt after a refusal, also when no picture was drawn with Off.
+    const unsigned edits = (slot ? views[target]->history.upscale : direct.upscale)->edits;
+    const bool again = std::exchange(view.edits, edits) != edits &&
+                       (view.refused != UpscaleReason::none || view.stockReason != UpscaleReason::none);
+    const bool edited = again || view.request != input.request || view.supportSize != input.output || view.supportSnapshot != input.compositeSnapshot;
     if (edited) {
         view.request = input.request;
         view.refused = view.stockReason = UpscaleReason::none;
@@ -4604,8 +4609,8 @@ upscaling::Choice Pipeline::prepareUpscale(unsigned target, upscaling::PlanInput
     return choice;
 }
 bool Pipeline::switchRaster() {
-    if (direct.upscale && impl_->rasterRequest != direct.upscale->requested) {
-        impl_->rasterRequest = direct.upscale->requested;
+    if (direct.upscale && impl_->rasterEdits != direct.upscale->edits) {
+        impl_->rasterEdits = direct.upscale->edits;
         impl_->rasterReason = UpscaleReason::none;
         impl_->rasterFault.clear();
     }

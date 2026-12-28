@@ -6,6 +6,7 @@ namespace engine::gpu::upscaling {
 // backend resources stay with that view's device/target generation.
 struct View {
     Upscale requested{};
+    unsigned edits = 0; // Of the request. Off and back again counts, even when no picture was drawn with Off.
     UpscaleState state{};
     HistoryStamp previous{};
     unsigned phaseCount = 0;

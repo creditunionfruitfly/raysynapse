@@ -43,6 +43,19 @@ test('a window raster switch waits for window users, not unrelated target submis
   assert.match(fence, /else\s+for\s*\(const auto& flight : slots\)/);
 });
 
+test('Off and back again retries a refusal, also when Off was never drawn', () => {
+  const requests = readFileSync(new URL('../transport.cpp', import.meta.url), 'utf8');
+  assert.equal(requests.match(/\+\+view(?:\.|->)edits;/g)?.length, 2, 'The window and a target count their edits');
+  for (const backend of ['transport.cpp', '../webgpu/transport.cpp']) {
+    const prepare = body(readFileSync(new URL(backend, import.meta.url), 'utf8'), 'upscaling::Choice Pipeline::prepareUpscale(');
+    assert.match(prepare, /std::exchange\(view\.edits, edits\) != edits &&\s*\(view\.refused != UpscaleReason::none \|\| view\.stockReason != UpscaleReason::none\)/, backend);
+    assert.match(prepare, /const bool edited = again \|\|/, backend);
+  }
+  const raster = body(transport, 'bool Pipeline::switchRaster()');
+  assert.match(raster, /rasterEdits != direct\.upscale->edits/);
+  assert.match(raster, /rasterReason = UpscaleReason::none;\s*impl_->rasterFault\.clear\(\)/);
+});
+
 test('history charges are cached at creation and cleared with their images', () => {
   const stock = body(transport, 'UINT64 stockBytes(');
   assert.doesNotMatch(stock, /GetResourceAllocationInfo|GetDesc|\bfor\s*\(/);

@@ -366,6 +366,7 @@ struct Pipeline::Impl final : MapScene {
         double seconds = 0;
         wgpu::Texture inputColor, inputReflection;
         std::optional<Upscale> request;
+        unsigned edits = 0; // upscaling::View::edits, as this view last saw them.
         bool stockOnly = false; // Existing effects still consume stock physical-depth history.
         wgpu::TextureView foregroundResult;
         std::array<wgpu::BindGroup, 2> foregroundResolve;
@@ -4070,7 +4071,11 @@ upscaling::Choice Pipeline::prepareUpscale(unsigned target, upscaling::PlanInput
     auto& view = p.upscales[slot];
     auto& images = target == UINT32_MAX ? p.camera.window : p.display.items.at(target).scene;
     if (!slot && input.request) p.observeRasterRequest(*input.request);
-    const bool edited = view.request != input.request || view.supportSize != input.output || view.supportSnapshot != input.compositeSnapshot;
+    // Off and back again asks for a new attempt after a refusal, also when no picture was drawn with Off.
+    const unsigned edits = (slot ? views[target]->history.upscale : direct.upscale)->edits;
+    const bool again = std::exchange(view.edits, edits) != edits &&
+                       (view.refused != UpscaleReason::none || view.stockReason != UpscaleReason::none);
+    const bool edited = again || view.request != input.request || view.supportSize != input.output || view.supportSnapshot != input.compositeSnapshot;
     if (edited) {
         p.retryUpscaleCamera();
         view.request = input.request;

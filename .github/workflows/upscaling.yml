@@ -362,7 +362,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scene: [fsr-start, fsr-enable, fsr-enable-four, fsr-resize, fsr-target, fsr-temporal, fsr-four]
+        scene: [fsr-start, fsr-enable, fsr-enable-four, fsr-resize, fsr-target, fsr-temporal, fsr-four, fsr-four-hasty]
     steps:
       - name: Fetch the check built from this commit
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4

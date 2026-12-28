@@ -104,7 +104,7 @@ Active upscaling uses one scene sample; Off can restore four where supported. Re
 - **Invalid setting:** correct the named mode or technique. C++ throws `invalid_argument`; TypeScript reports an option error. The old request survives.
 - **Not prepared:** while `preparing` is true, keep drawing and let the current technique run. If `upscale` was absent at construction, recreate with it present and the staged programs. For a bad C++ target index, use a current target.
 - **Program refused:** read the program name in `detail`; a fallback keeps drawing. Correct missing shader files or update a failing graphics driver before retrying the setting.
-- **Too little memory or an unsupported combination:** read `reason`, lower the size or choose Off. The renderer uses a fallback or keeps the last picture.
+- **Too little memory or an unsupported combination:** read `reason`, lower the size or choose Off. The renderer uses a fallback or keeps the last picture. To try again, choose Off and then the mode.
 - **Device lost:** use the game’s device recovery. A browser without WebGPU shows guidance before downloading the game.
 
 [Compiled example](recipes/upscaling.md) · [How it works](engineering/how-it-works.md#upscaling)

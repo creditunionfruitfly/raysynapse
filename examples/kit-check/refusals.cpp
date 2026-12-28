@@ -136,6 +136,7 @@ struct Scene {
     int from = 0;      // The first moment to refuse something.
     int narrow = 0;    // Frames for which the window is smaller. Something is refused in the last of them.
     bool fsr = false, enableFsr = false, resizeFsr = false, temporalFsr = false, samples4 = false;
+    bool hasty = false; // Off is asked for in one draw only, which may still wait for the picture before it.
     int until = 7; // Last injection moment; FSR fixtures isolate each allocation boundary.
     // One body stands still. It moves once, in the frame that is refused something, so only that frame knows of it.
     [[nodiscard]] bool still() const { return bounce || traced; }
@@ -160,7 +161,8 @@ constexpr Scene scenes[]{{.name = "bodies", .bodies = true}, {.name = "pictures"
                          {.name = "fsr-resize", .from = GROWS, .fsr = true, .resizeFsr = true},
                          {.name = "fsr-target", .target = true, .fsr = true, .until = 0},
                          {.name = "fsr-temporal", .from = GROWS, .fsr = true, .temporalFsr = true},
-                         {.name = "fsr-four", .fsr = true, .samples4 = true, .until = 0}};
+                         {.name = "fsr-four", .fsr = true, .samples4 = true, .until = 0},
+                         {.name = "fsr-four-hasty", .fsr = true, .samples4 = true, .hasty = true, .until = 0}};
 
 bool softwareCard = false; // --software: draw with the processor of Windows, for a computer without a graphics card.
 
@@ -364,7 +366,10 @@ struct Run {
             if (scene.beside)
                 attempt([&] { pipeline.renderTo(0, view, l, e, place.policy()); });
             Card::asked = 0, Card::refuse = way != Way::refused ? Card::NEVER : opens ? refuse : then, Card::open = now;
-            const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+            // The processor builds the programs of a picture as it draws the first one,
+            // and a change of the scene samples waits until that picture is there.
+            const int patience=softwareCard ? 30 : 5;
+            const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(patience);
             unsigned polls=0;
             for(;;) {
                 gpu::FrameStats::Totals submitted{};
@@ -387,9 +392,9 @@ struct Run {
                     if(!memory.tracked || memory.bytes > (1ull<<30)) text="FSR refusal fixture exceeded 1 GiB";
                 }
                 const bool held=!status.preparing && status.heldLastPicture;
-                if(!scene.fsr || !text.empty() || submitted.views==1 || held) break;
-                if(++polls>=2500 || std::chrono::steady_clock::now()>=deadline) {
-                    text="FSR logical frame did not finish preparation within five seconds"; break;
+                if(!scene.fsr || !text.empty() || submitted.views==1 || held || (scene.hasty && frame==moment+scene.lost)) break;
+                if(++polls>=unsigned(patience)*500 || std::chrono::steady_clock::now()>=deadline) {
+                    text="FSR logical frame did not finish preparation within "+std::to_string(patience)+" seconds: "+status.detail; break;
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
                 // Same time, camera, cut and authored contents. No Stage update,

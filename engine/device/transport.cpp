@@ -990,6 +990,7 @@ void Pipeline::setUpscale(Upscale request) {
     if (view.requested == request)
         return;
     view.requested = view.state.requested = request;
+    ++view.edits;
     view.reset = true;
 }
 void Pipeline::setUpscale(unsigned target, Upscale request) {
@@ -1004,6 +1005,7 @@ void Pipeline::setUpscale(unsigned target, Upscale request) {
     if (view->requested == request)
         return;
     view->requested = view->state.requested = request;
+    ++view->edits;
     view->reset = true;
 }
 UpscaleState Pipeline::upscaleState() const {
