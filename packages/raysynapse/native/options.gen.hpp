@@ -155,6 +155,7 @@ static_assert(unsigned(engine::gpu::PictureLayer::facing) == 15);
 static_assert(unsigned(engine::gpu::PictureLayer::objects) == 16);
 static_assert(unsigned(engine::gpu::PictureLayer::textureSpace) == 17);
 static_assert(unsigned(engine::gpu::PictureLayer::sunMaps) == 18);
+static_assert(unsigned(engine::gpu::PictureLayer::clusters) == 19);
 static_assert(unsigned(engine::gpu::PictureLayer::light) == 32);
 static_assert(unsigned(engine::gpu::PictureLayer::faults) == 33);
 static_assert(unsigned(engine::gpu::ReflectionQuality::low) == 0);

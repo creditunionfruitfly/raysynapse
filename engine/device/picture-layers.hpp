@@ -27,6 +27,7 @@ enum class PictureLayer {
     objects = 16,       // Every instance in a colour of its own.
     textureSpace = 17,  // Texture coordinates as a checkerboard, eight fields for one repeat.
     sunMaps = 18,       // Which shadow map of the sun a place reads. Grey reads none.
+    clusters = 19,      // Every cluster of virtual geometry in a colour of its own. Grey for triangles.
     light = 32,         // The light alone, on matte grey surfaces.
     faults = 33,        // Light that is no number, endless or below zero, in magenta.
 };

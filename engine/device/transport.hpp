@@ -207,12 +207,13 @@ inline bool movesVertices(const std::filesystem::path& directory, const std::str
 // Whether such a shader can also move what Quality::virtualGeometry draws, with or without Quality::bakedLight.
 inline bool movesClusters(const std::filesystem::path& directory, const std::string& name, bool baked) {
 #ifdef __EMSCRIPTEN__
-    const char* const extension = ".wgsl";
+    return std::filesystem::exists(directory / ((baked ? "baked-" : "") + materialVertexProgram(name, "cluster-scene") + ".wgsl")) &&
+           std::filesystem::exists(directory / (materialVertexProgram(name, "cluster-page") + ".wgsl"));
 #else
-    const char* const extension = ".dxil";
+    return std::filesystem::exists(directory / ((baked ? "baked-" : "") + materialVertexProgram(name, "cluster-scene") + ".dxil")) &&
+           std::filesystem::exists(directory / ((baked ? "baked-" : "") + materialVertexProgram(name, "cluster-layer") + ".dxil")) &&
+           std::filesystem::exists(directory / (materialVertexProgram(name, "cluster-page") + ".dxil"));
 #endif
-    return std::filesystem::exists(directory / ((baked ? "baked-" : "") + materialVertexProgram(name, "cluster-scene") + extension)) &&
-           std::filesystem::exists(directory / (materialVertexProgram(name, "cluster-page") + extension));
 }
 // One entry per Quality::shaders entry, or empty when none moves vertices: 1 when it does and 2 when it
 // also moves clusters. Throws before any
@@ -771,7 +772,9 @@ enum CameraPart : unsigned {
     PART_SURFACE = 4096,
     // A layer of the picture. In a browser only the programs of ScenePass::layered have it. With
     // PART_SURFACE the program ends with the layer and has no light. See PictureLayer.
-    PART_LAYERS = 32768
+    PART_LAYERS = 32768,
+    // PictureLayer::clusters, for draws from virtual geometry alone.
+    PART_CLUSTERS = 524288
 };
 // The parts of the programs that show a layer, for a frame that needs `camera`. Zero without one, and for
 // the three layers of the surfaces that every program with PART_RARE has.
@@ -779,7 +782,8 @@ inline unsigned layerParts(unsigned camera, int debug) {
     if (debug <= Finish::layers)
         return 0;
     if (debug < int(PictureLayer::light))
-        return (camera & (PART_COATS | PART_DETAIL | PART_CUTAWAYS | PART_WEATHER | PART_AIR)) | PART_RARE | PART_SURFACE | PART_LAYERS;
+        return (camera & (PART_COATS | PART_DETAIL | PART_CUTAWAYS | PART_WEATHER | PART_AIR)) | PART_RARE | PART_SURFACE | PART_LAYERS |
+               (debug == int(PictureLayer::clusters) ? PART_CLUSTERS : 0u);
     return (camera & ~PART_FLASH) | PART_RARE | PART_LAYERS;
 }
 // The parts that lead to the surface of a pixel, of those a frame needs.

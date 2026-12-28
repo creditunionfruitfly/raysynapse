@@ -322,14 +322,21 @@ RenderPipeline build(const wgpu::Device& gpu, uint32_t maxColorAttachments, cons
     // changing shader packaging, the pipeline count or the draw loop.
     const ConstantEntry emitter{.key = "12", .value = 1.0};
     const auto* constants = transparent && program.emitterPass ? &emitter : nullptr;
+    std::array<ConstantEntry, 2> vertexConstants;
+    size_t vertexConstantCount = 0;
+    if (constants)
+        vertexConstants[vertexConstantCount++] = emitter;
+    if (program.collects && program.parts != ~0u && (program.parts & gpu::detail::PART_CLUSTERS))
+        vertexConstants[vertexConstantCount++] = {.key = "15", .value = 1.0};
     // Match body-shade.slang and constants.slang, for the fragment stage alone.
     std::array<ConstantEntry, 3> pixel;
     size_t pixelCount = 0;
     if (constants)
         pixel[pixelCount++] = emitter;
     if (program.parts != ~0u) {
-        pixel[pixelCount++] = {.key = "13", .value = program.parts & 32u ? 1.0 : 0.0};
-        pixel[pixelCount++] = {.key = "14", .value = double(program.parts & ~32u)};
+        const unsigned mask = program.collects ? program.parts : (program.parts & ~gpu::detail::PART_CLUSTERS);
+        pixel[pixelCount++] = {.key = "13", .value = mask & 32u ? 1.0 : 0.0};
+        pixel[pixelCount++] = {.key = "14", .value = double(mask & ~32u)};
     }
     const FragmentState fragment{.module = program.fragment,
                                  .entryPoint = program.ps,
@@ -341,8 +348,8 @@ RenderPipeline build(const wgpu::Device& gpu, uint32_t maxColorAttachments, cons
         .layout = program.layout,
         .vertex = {.module = program.vertex,
                    .entryPoint = program.vs,
-                   .constantCount = constants ? 1u : 0u,
-                   .constants = constants,
+                   .constantCount = vertexConstantCount,
+                   .constants = vertexConstantCount ? vertexConstants.data() : nullptr,
                    .bufferCount = post || program.collects ? 0u : streamCount,
                    .buffers = post || program.collects ? nullptr : streams.data()},
         .primitive = {.topology = lines ? PrimitiveTopology::LineList : PrimitiveTopology::TriangleList,
@@ -708,7 +715,10 @@ Prepared ScenePass::single(const Program& program, bool transparent, bool bothSi
     const WGPUShaderModule shaded = (program.fragment ? program.fragment : program.vertex).Get();
     const auto known = refusals->shaders.find(shaded);
     const auto shader = known == refusals->shaders.end() ? Refusals::Shader{"a shader of the scene", std::hash<const void*>{}(shaded)} : known->second;
-    const Refusals::Key key{shader.text, recipe->parts};
+    const unsigned effectiveParts = recipe->parts == ~0u || recipe->collects
+                                        ? recipe->parts
+                                        : (recipe->parts & ~gpu::detail::PART_CLUSTERS);
+    const Refusals::Key key{shader.text, effectiveParts};
     const auto makeTask = [](const auto& fn, std::shared_ptr<Prepared::State> state) -> std::function<void()> {
         return [fn, state = std::move(state)] { fn(state, true); };
     };

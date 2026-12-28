@@ -130,6 +130,7 @@ struct Check {
     fs::path shaders, models;
     std::string canvas = "#view", rig;
     bool debug = false;
+    bool clusterLayer = false;
     materials::Environment light = materials::bakeEnvironment(64, 32, std::vector<glm::vec3>(64 * 32, {.42f, .48f, .58f}), 32, 64);
     std::unique_ptr<gpu::Pipeline> pipeline;
     std::unique_ptr<stage::Stage> place;
@@ -412,6 +413,8 @@ struct Check {
         e.indirect = e.bounceRadius = 0;
         e.reflections = look.mirror ? 1.f : 0.f;
         e.samples = 1;
+        if (clusterLayer)
+            e.finish.layer = gpu::PictureLayer::clusters;
         e.rayShadows.enabled = look.rays;
         e.contactShadows.enabled = look.contact;
         if (look.outlined)
@@ -673,6 +676,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE const char* bodiesLog() {
 int main(int argc, char** argv) try {
     std::vector<std::string_view> args(argv + 1, argv + argc);
     const bool debug = std::erase(args, "--debug") > 0;
+    const bool clusterLayer = std::erase(args, "--cluster-layer") > 0;
     std::vector<std::string> rigs;
     std::string world;
     const auto take = [&](std::string_view name, auto use) {
@@ -786,6 +790,7 @@ int main(int argc, char** argv) try {
     if (!fs::create_directories(out))
         throw std::runtime_error("Choose a fresh folder");
     Check check(root / "shaders", root / "bodies", debug, rigs.empty() ? "" : rigs[0]);
+    check.clusterLayer = clusterLayer;
     std::erase_if(check.shots, [&](const Shot& shot) { return !shot.name.starts_with(only); });
     for (std::size_t i = 0; i < check.shots.size(); ++i) {
         while (check.draw(i)) {

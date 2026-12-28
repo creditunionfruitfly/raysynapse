@@ -2342,7 +2342,7 @@ Guide: [See the layers of a picture](../picture-layers.md).
 
 **What is turned off.** `revealLayer` runs before anything else in a view. It takes out averages over frames and footprints for layers that show values, and sharpening, bloom and lens blur for all of them.
 
-**Programs in a browser.** The largest camera program is close to what Apple's compiler accepts: with the layers in it, one with a surface shader made that compiler stop. So no usual program has them. Every program remembers how it was made. When a view shows a layer, the draw loop asks for the same program with other parts: only the surface and the layer, or the light as well. The view shows the finished picture until every program it drew with has its other version. On D3D12 the code is in all programs behind a branch.
+**Programs in a browser.** The largest camera program is close to what Apple's compiler accepts: with the layers in it, one with a surface shader made that compiler stop. So no usual program has them. Every program remembers how it was made. When a view shows a layer, the draw loop asks for the same program with other parts: only the surface and the layer, or the light as well. The view shows the finished picture until every program it drew with has its other version. On D3D12 the other layers sit in all programs behind a branch; `clusters` swaps in `cluster-layer-vs.dxil` in pipelines built on first view.
 
 ## The report of a stopped graphics card
 
