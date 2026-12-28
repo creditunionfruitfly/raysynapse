@@ -92,8 +92,11 @@ struct SkinUpdates {
         if (submitted && setup.changes(submitted->layout, [&](std::uint32_t first, std::uint32_t n) {
                 if (first < count)
                     pieces.push_back({first, std::uint32_t(std::min<size_t>(n, count - first))});
-            }))
+            })) {
+            // Edits can overlap across abandoned frames. Stage the final bytes only once.
+            render::SkinNeed::join(pieces);
             return false;
+        }
         pieces.assign(1, {0, std::uint32_t(count)});
         return true;
     }

@@ -326,6 +326,13 @@ void skinRetry() {
     uploads.begin();
     uploads.committed(); // An intervening view without a pose must not adopt the abandoned changes.
     require(!plan() && std::ranges::equal(uploads.pieces, changes), "retry every unsubmitted change");
+    const render::SkinRun overlap{0, 2};
+    for (int i = 0; i < 8; ++i) {
+        shape[0].position.x += 1;
+        require(setup.reshape(0, shape, std::span(&overlap, 1)), "edit the same range before a retry");
+        require(!plan() && uploads.pieces.size() == 1 && uploads.pieces.front() == render::SkinRun{0, 3},
+                "upload each final vertex once even with overlapping retries");
+    }
     uploads.committed();
     require(!plan() && uploads.pieces.empty(), "do not replay submitted changes");
     uploads.submitted.reset();
