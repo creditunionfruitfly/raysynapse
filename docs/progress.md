@@ -2,6 +2,14 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Measure daylight in Sponza
+
+28 December 2026 · P4.1 · [Sponza GI benchmark](../examples/sponza-gi/README.md) · [Credits and terms](../examples/sponza-gi/CREDITS.md)
+
+On the renderer at `25b6e609` the 1600 × 900 aisle shot with the [registered pack](../examples/sponza-gi/assets.json) ran on a GeForce RTX 4090, Direct3D 12. It used software probes, 64 warmup frames per mode and the same camera and light for each capture. All 420 draws fit the selection budget. Daylight reported full coverage. The original 22 emissive bulbs exceeded the four-light sampling budget at 1280 × 720 with `--lamps`. Both checks passed the image and mode checks.
+
+The shaded arcade went very dark. The secondary hits used material factors alone. A glTF metallic factor of one with a mostly nonmetallic map could suppress diffuse return. Compare the same camera against texture-aware hits next. These stills do not qualify motion, frame time or browser rendering.
+
 ## Share light points within a group
 
 28 December 2026 · P4.1 · [Contact shadows](ambient-occlusion.md#contact-shadows-for-probes) · [Partial groups](../examples/kit-check/README.md#automatic-diffuse-light)
