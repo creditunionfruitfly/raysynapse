@@ -246,6 +246,14 @@ When a probe level supplies almost all the light, the shader stops sampling coar
 
 Every probe sees the completed field from the previous pass. Before each update, `diffuse-snapshot` copies the data read from neighbours in the levels being updated. Other levels stay readable in place. The copy reuses the space that light points and contact shadows occupy later. It needs 2,195,456 bytes per level, up to 8,781,824 bytes for all four. With light points at 1080p the existing space suffices. The backing buffer retains its high-water capacity. `diffuseBytes()` counts the larger of the active probe copy and light points once for the view. If the shader is missing, rebuild the player with `engine_stage_diffuse_grid` and replace the old shader directory with the matching staged set. [Check repeatability](../../docs/progress.md#give-every-probe-the-same-previous-light).
 
+### Texture colour at indirect hits
+
+Set `Quality::diffuseTextureMips = true` with `diffuseGrid` to try bounced colour from stock material maps. This experimental option is off by default. It runs on the CPU before the shared light upload. It changes the RGB return at a secondary hit, keeping the camera shading, visibility, geometry, sample counts and buffer layouts intact.
+
+For a complete `srgb8` albedo chain, decode the 1×1 RGB texel to linear light and multiply the instance colour. For `rgba8` ORM, multiply the metallic factor by the blue channel. The diffuse share is one minus that product. An unlit surface still contributes no diffuse return. There is no texture lookup per ray. Deferred pack readers must [keep the last texel](../assets/README.md) at load. Rebuild consumers for the new source interface.
+
+If any necessary map lacks a usable tail, the entire material uses factors. That includes block compression and partial chains. Custom shaders and pipelines with `materialMaps` use factors as well. A single colour cannot follow atlas regions, holes or metal patterns. Use the existing path there and compare [the two modes](../../examples/sponza-gi/README.md#try-textured-bounce).
+
 ### Hardware traversal for probes
 
 [Set the preference](../../docs/indirect-light.md#try-hardware-tracing-for-probes) on an existing raster pipeline with a diffuse grid. The default remains software. D3D12 stages `diffuse-field-trace.dxil` with the grid and loads the matching variant on demand. A missing file is a staging error. Rebuild the executable and restage its shaders together after the change to `Effects`.

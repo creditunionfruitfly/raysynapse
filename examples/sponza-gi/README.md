@@ -41,4 +41,12 @@ Use a fresh output directory per run. For a view down the aisle with light on th
 
 Read `report.json`. Check the actual adapter, `diffuseLight` and `diffuseLimited` after each mode. Try `--dxr` to prefer hardware tracing. Unsupported hardware falls back to software probes. The daylight control turns off the 22 emissive bulb draws. `--lamps` keeps them and should report reduced coverage because only four mesh lights get explicit sampling. Serialized GPU samples omit capture, startup and CPU work. Use them for diagnostics only. Omit `--timings` with a normal build.
 
+## Try textured bounce
+
+Repeat the aisle command with a fresh directory and `--texture-mips`. This opts into [texture colour at indirect hits](../../engine/device/README.md#texture-colour-at-indirect-hits). It retains four encoded bytes per complete map in deferred packs. The player records `textureMips` in the report. Compare the shaded columns, the red folds on the left and the doorway at the back. Both runs should give the same `off.png`. For a closer look from the opposite end, try
+
+```powershell
+& $player "$d/sponza.pack" "$d/reverse" --eye 5.85 1.52 0.1 --target -6.75 2.98 0 --sun 0.165 1 0.34 --ambient 3.6 --energy 42 --width 1920 --height 1080 --warmup 96 --contact --texture-mips
+```
+
 If import fails, check the two paths and extract the original glTF, BIN and PNG files again. If capture fails, keep the executable beside its staged shaders and credit file. Run `--help` for camera and lighting controls. Compare exposure, framing, settings and input hashes before comparing [results](../../docs/progress.md#measure-daylight-in-sponza).

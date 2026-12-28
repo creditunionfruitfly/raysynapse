@@ -4,6 +4,7 @@
 #include "panel.hpp"
 #endif
 #include "diffuse-cache.hpp"
+#include "diffuse-material.hpp"
 #include <algorithm>
 #include <utility>
 #include <array>
@@ -448,8 +449,8 @@ void Pipeline::prepareDiffuse(Packet& packet, const Lighting& lighting, const Ef
                 simple = false;
         }
         store(at, {center, kind});
-        store(at + 16, {glm::clamp(vec3(instance.base), 0.f, 1.f) *
-                            (instance.detail.w > 0 ? 0.f : 1.f - glm::clamp(instance.surface.y, 0.f, 1.f)), 0});
+        store(at + 16, {detail::diffuseReflectance(scene, scene.materials[draw.material], vec3(instance.base),
+                                                  instance.surface.y, instance.detail.w > 0, diffuseTextureMips), 0});
         const bool dark = !chosen(id).bounces || packet.diffuseSet.dark(id) || (!open.empty() && chosen(id).glow > 0 && !detail::DiffuseSet::walled(open, chosen(id)));
         const auto emission = dark ? vec3(0) : vec3(instance.emissive);
         if (glm::any(glm::greaterThan(emission, vec3(0)))) {

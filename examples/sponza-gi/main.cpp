@@ -39,6 +39,7 @@ The output directory must be new. report.json records the actual technique per v
   --height H         Height in pixels (720)
   --warmup N         Draw 0..400 frames per mode before capture (32)
   --contact          Also capture probes plus traced ambient occlusion in contact.png
+  --texture-mips     Use the coarsest albedo and metallic mips for indirect hits
   --lamps            Keep the original emissive bulbs (exceeds the probe light budget)
   --dxr              Prefer hardware probes, with reported software fallback
   --debug            Enable the D3D12 debug layer
@@ -52,7 +53,7 @@ struct Options {
     vec3 sun{-28.18274f, 42.39006f, -5.39046f};
     float fov = 58.512f, energy = 8, ambient = .3f, exposure = 1;
     unsigned width = 1280, height = 720, warmup = 32, timings = 0;
-    bool contact = false, lamps = false, dxr = false, debug = false, json = false;
+    bool contact = false, mips = false, lamps = false, dxr = false, debug = false, json = false;
 };
 
 Options options(int argc, char** argv) {
@@ -97,6 +98,8 @@ Options options(int argc, char** argv) {
             o.timings = number(1u, 240u);
         else if (flag == "--contact")
             o.contact = true;
+        else if (flag == "--texture-mips")
+            o.mips = true;
         else if (flag == "--lamps")
             o.lamps = true;
         else if (flag == "--dxr")
@@ -184,6 +187,8 @@ void capture(std::ostream& report, const fs::path& output, const fs::path& shade
     quality.sunDistance = 48;
     quality.ambientOcclusion = o.contact;
     quality.diffuseGrid = true;
+    quality.diffuseTextureMips = o.mips;
+    report << ",\"textureMips\":" << o.mips;
     quality.diffuseDraws = 2048;
 #ifdef ENGINE_STUDIO_BENCHMARK
     quality.benchmark = o.timings != 0;
@@ -299,7 +304,7 @@ int main(int argc, char** argv) try {
                                         std::string(argv[2]));
     }
     auto scene = engine::assets::loadScene(
-        input, {.magic = "SCENE002", .validateSurface = true, .deferTextureBytes = 1});
+        input, {.magic = "SCENE002", .validateSurface = true, .deferTextureBytes = 1, .keepLastTexel = o.mips});
     std::ostringstream report;
     report << std::boolalpha << std::setprecision(std::numeric_limits<float>::max_digits10);
     if (inspect) {

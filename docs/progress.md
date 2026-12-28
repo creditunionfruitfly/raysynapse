@@ -2,6 +2,25 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Reflect textured daylight
+
+28 December 2026 · P4.1 · Experimental · [Try it in Sponza](../examples/sponza-gi/README.md#try-textured-bounce) · [Earlier baseline](#measure-daylight-in-sponza)
+
+**The shaded arches and curtain folds regained detail.** The previous hit colour multiplied a white base factor by one minus the metallic factor. On the supplied curtains that factor is one. The camera shader scales it by a map, whose blue channel averages only 30/255. With `Quality::diffuseTextureMips` the probes also use the maps. See the [limits and fallback](../engine/device/README.md#texture-colour-at-indirect-hits).
+
+We followed the separation of visibility, hit shading and previous-field feedback in [DDGI](https://jcgt.org/published/0008/02/01/) and its [production improvements](https://jcgt.org/published/0010/02/01/). [RTXGI](https://github.com/NVIDIAGameWorks/RTXGI-DDGI/blob/main/samples/test-harness/shaders/CHS.hlsl#L148-L185) uses a coarser texture lookup with hit coordinates. [Lumen](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-technical-details-in-unreal-engine) caches surface attributes and [Godot SDFGI](https://github.com/godotengine/godot/blob/master/servers/rendering/renderer_rd/shaders/environment/sdfgi_direct_light.glsl#L185-L201) stores colour per voxel. One mip value per draw needs no new GPU storage. It loses spatial variation and can produce a false tint if metal and paint occupy different parts of a texture.
+
+Repeat the [aisle shot](../examples/sponza-gi/README.md#capture-and-check) with `--timings 48`. Compare factors (A) to `--texture-mips` (B) in AB, BA, AB order. The 1600 × 900 D3D12 test used a GeForce RTX 4090, driver 616.92, Release, 64 warmup frames per mode. Both modes reported software probes with full coverage. Each PNG repeated exactly across the three trials of its mode. All GI-off PNGs matched the renderer at `2b9b6d13`. The share of pixels with Rec. 709 weighted RGB8 at most 8 fell from 56.63% to 27.46%. This measures visibility of dark detail, not error against ground truth.
+
+| Full frame on GPU | A mean / p95 | B mean / p95 | B worst |
+| --- | --- | --- | --- |
+| Probes | 3.42 / 4.29 ms | 3.39 / 3.97 ms | 5.35 ms |
+| Probes and traced contact | 4.87 / 6.19 ms | 4.97 / 6.22 ms | 7.01 ms |
+
+These serialized samples exclude startup, CPU work, capture and presentation. Tracked GPU storage stayed at 987,365,376 bytes for probes and 1,001,062,400 bytes with contact. Probe times changed direction between batches. Contact averaged about 0.1 ms slower in both. The 1080p DXR request used software probes because the full geometry exceeds the hardware path's limit.
+
+Independent still review found a dark far doorway, speckling on sunlit cloth and subtle colour transfer to stone. The 1×1 method stays off by default. Check mixed-material atlases against hit-local reference colours, other games, motion and hardware WebGPU before considering a default.
+
 ## Measure daylight in Sponza
 
 28 December 2026 · P4.1 · [Sponza GI benchmark](../examples/sponza-gi/README.md) · [Credits and terms](../examples/sponza-gi/CREDITS.md)

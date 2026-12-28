@@ -1,6 +1,7 @@
 #include "transport.hpp"
 #include "raster-options.hpp"
 #include "diffuse-cache.hpp"
+#include "diffuse-material.hpp"
 #include "panel.hpp"
 #include "lobe-packing.hpp"
 #include "scatter.hpp"
@@ -490,6 +491,41 @@ void probeFieldCuts() {
                 "A smaller target preserves the leading origin while it waits");
     require(submitted.select(2, 200, eye, false, false) && submitted.eye == eye && !submitted.idle,
             "A smaller target can take over after eight missed lead draws");
+}
+
+void diffuseTextureMips() {
+    using namespace engine;
+    using glm::vec3;
+    using render::Format;
+    render::Scene scene;
+    render::Material material;
+    material.albedo = 0;
+    material.orm = 1;
+    scene.textures.push_back({"paint", 2, 1, 2, Format::srgb8, {0, 0, 0, 255, 255, 255, 255, 255, 188, 0, 255, 255}});
+    scene.textures.push_back({"surface", 1, 1, 1, Format::rgba8, {255, 255, 0, 255}});
+    const auto value = [&](float metal, bool enabled = true, bool unlit = false) {
+        return gpu::detail::diffuseReflectance(scene, material, vec3(1, .2f, .5f), metal, unlit, enabled);
+    };
+    const vec3 paint(.5028865f, 0.f, .5f);
+    require(value(1, false) == vec3(0), "Disabled hits keep the metallic factor");
+    require(glm::length(value(1) - paint) < 1.e-5f, "Read the sRGB tail in linear light and the blue channel as metal");
+    require(value(1, true, true) == vec3(0), "Unlit paint returns no diffuse light");
+    scene.textures[1].bytes[2] = 255;
+    require(value(1) == vec3(0) && glm::length(value(.5f) - .5f * paint) < 1.e-5f, "Metallic edits modulate the live factor");
+    material.shader = 0;
+    require(value(.5f) == value(.5f, false), "A custom material owns its map semantics");
+    material.shader = -1;
+    scene.textures[1].format = Format::bc7;
+    require(value(.5f) == value(.5f, false), "Do not combine a decoded colour with an unknown metallic map");
+    material.orm = -1;
+    auto& colour = scene.textures[0];
+    colour.levels = 1;
+    colour.bytes.resize(8);
+    require(value(.5f) == value(.5f, false), "A partial mip chain has no representative texel");
+    colour.levels = 2;
+    require(value(.5f) == value(.5f, false), "A truncated chain cannot be read");
+    material.albedo = -1;
+    require(value(.5f) == value(.5f, false), "Constant materials keep their exact return");
 }
 
 void diffuseReservations() {
@@ -3370,6 +3406,7 @@ int main() try {
     bends();
     mirroredViews();
     probeFieldCuts();
+    diffuseTextureMips();
     diffuseReservations();
     diffuseTreeRelocation();
     diffuseMeshes();

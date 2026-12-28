@@ -171,7 +171,7 @@ Keep `Quality::tracing` at `Tracing::raster`. Choose the grid or supplied panels
 
 Without `Quality::diffuseGrid`, a dim lamp on a white wall loses some of its bounce under dark clouds.
 
-A metal needs [reflections](reflections.md) instead. Moving contact shadows can flash. The grid can miss thin blockers. Secondary light uses material factors, not textures or cut-outs. Use finite transforms with perpendicular axes and nonzero scale. See [how the grid and panels work](engineering/how-it-works.md#indirect-lighting).
+A metal needs [reflections](reflections.md) instead. Moving contact shadows can flash. The grid can miss thin blockers. Secondary hits use material factors by default. For a painted fabric or stone, try [the smallest mip of each map](../engine/device/README.md#texture-colour-at-indirect-hits) with `quality.diffuseTextureMips = true`. This averages each whole map. It misses cut-outs and texture variation. Use finite transforms with perpendicular axes and nonzero scale. See [how the grid and panels work](engineering/how-it-works.md#indirect-lighting).
 
 ## When it fails
 
