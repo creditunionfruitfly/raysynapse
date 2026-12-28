@@ -22,6 +22,10 @@
 namespace {
 // Exercise the shader's scalar functions here. The hardware checks cover the
 // vector operations, texture sampling, history buffers and display encoding.
+namespace probeMath {
+using uint = std::uint32_t;
+#include "shaders/field-solid.slang"
+} // namespace probeMath
 namespace finishMath {
 using std::abs;
 using std::clamp;
@@ -419,6 +423,39 @@ void mirroredViews() {
             "Trace the same rectangle with the mirrored view's inverse exposure and strength");
     detail::mirrorTrace(trace, m, frame, 0);
     require(trace.mirror.w == 0, "Zero strength disables a previously requested mirror");
+}
+
+void probeSolidity() {
+    using probeMath::fieldSolidState;
+    constexpr unsigned ready = 1u << 30, solid = 1u << 31;
+    // Two observed fixed sites. Alternate phases alone can reject either.
+    constexpr unsigned turns[][8]{{5, 5, 7, 8, 6, 5, 9, 3}, {7, 10, 9, 7, 10, 7, 5, 8}};
+    for (const auto& counts : turns)
+        for (unsigned phase = 0; phase < 8; ++phase) {
+            unsigned state = 0;
+            for (unsigned i = 0; i < 32; ++i) {
+                state = fieldSolidState(state | 0x7ffffu, counts[(phase + i) % 8], true);
+                require(!(state & 0x7ffffu), "The sweep cannot overwrite age or relocation");
+                if (i >= 7)
+                    require((state & (ready | solid)) == ready, "A stationary probe keeps its full-sphere decision");
+            }
+        }
+    for (unsigned last = 0; last < 16; ++last) {
+        unsigned state = ready | solid;
+        for (unsigned i = 0; i < 7; ++i) {
+            state = fieldSolidState(state, 8, true);
+            require((state & (ready | solid)) == (ready | solid), "A partial sweep cannot reopen a solid");
+        }
+        state = fieldSolidState(state, last, true);
+        require(state == (ready | (last > 8 ? solid : 0)), "Strictly more than one quarter blocks the site");
+    }
+    for (unsigned backs = 0; backs <= 32; ++backs) {
+        auto stale = fieldSolidState(ready, 10, true);
+        require(fieldSolidState(stale, backs, false) == (backs > 8 ? solid : 0),
+                "A mover invalidates the partial sweep immediately");
+        if (backs >= 16)
+            require(fieldSolidState(stale, backs, true) == solid, "Strong evidence of enclosure blocks immediately");
+    }
 }
 
 void probeSunTurn() {
@@ -3448,6 +3485,7 @@ int main() try {
     bends();
     mirroredViews();
     probeFieldCuts();
+    probeSolidity();
     probeSunTurn();
     diffuseTextureMips();
     diffuseReservations();

@@ -9,19 +9,20 @@ import { PNG } from 'pngjs';
 const usage = 'node examples/sponza-gi/check.mjs PLAYER INPUT.pack CAPTURE_DIR';
 
 function compare(a, b, name) {
-  let changedPixels = 0, absolute = 0, peak = 0;
+  let changedPixels = 0, overEightPixels = 0, absolute = 0, peak = 0;
   for (let i = 0; i < a.length; i += 4) {
-    let changed = false;
+    let worst = 0;
     for (let c = 0; c < 3; c++) {
       const delta = Math.abs(b[i + c] - a[i + c]);
       absolute += delta;
-      peak = Math.max(peak, delta);
-      if (delta) changed = true;
+      worst = Math.max(worst, delta);
     }
-    if (changed) changedPixels++;
+    peak = Math.max(peak, worst);
+    if (worst) changedPixels++;
+    if (worst > 8) overEightPixels++;
   }
   if (name) assert(changedPixels > 0, name + ' did not change RGB values');
-  return { changedPixels, meanAbsoluteRGB8: absolute / (3 * a.length / 4), peakRGB8: peak };
+  return { changedPixels, overEightPixels, meanAbsoluteRGB8: absolute / (3 * a.length / 4), peakRGB8: peak };
 }
 
 function pixels(dir, file, { width, height }) {
@@ -70,7 +71,11 @@ function gradeRoute(dir, report, shot) {
     }
   }
   // Compare only like poses under the same light. Zero differences are valid during recovery.
-  const differences = {};
+  // The initial route pose is also the still pose. Vary --warmup to
+  // check a stationary site at a different phase of its 256-ray sweep.
+  const differences = {
+    coldVsStill: compare(pixels(dir, at.get(0).file, report), pixels(dir, shot.file, report)),
+  };
   for (const [reference, ...others] of [
     [32, 0, 1, 128, 160], [47, 113], [48, 112], [49, 111],
     [96, 64, 225, 226, 229, 257], [192, 161, 162, 165], [224, 193, 194, 197, 160],

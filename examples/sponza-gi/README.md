@@ -66,4 +66,8 @@ Each mode starts cold after the still. The camera walks forward and back over tw
 
 The route runs for 354 ticks at a fixed 30 Hz simulation step and saves 34 PNGs per mode. Stay within 2,073,600 pixels. For a short walk, move `--target` farther away. The checker compares matching poses and light settings. For example, `265vs353` measures the eighth frame after the turn against a later frame. These differences measure recovery. With `--timings` each entry of `routeGpuMs` gives serialized lighting and total GPU milliseconds for one tick before any screenshot readback. This excludes capture cost and does not measure live frame pacing.
 
+## Check a stationary camera
+
+Repeat the route command with `--width 640 --height 360 --warmup 39` in place of its dimensions and warmup. Keep temporal sampling off. Under `route`, read `coldVsStill` for `probes.png`. This compares the initial route image with the still after 39 warmup draws at the same camera. `overEightPixels` counts pixels where at least one channel changed by more than eight RGB8 levels. Inspect the left edge of the curtain and the right folds. Compare `0vs32` too. A single phase can miss the flicker. See the [stationary test](../../docs/progress.md#keep-stationary-probes-stable) for measured values.
+
 If import fails, check the two paths and extract the original glTF, BIN and PNG files again. If capture fails, keep the executable beside its staged shaders and credit file. Run `--help` for camera and lighting controls. Compare exposure, framing, settings and input hashes before comparing [results](../../docs/progress.md#measure-daylight-in-sponza).

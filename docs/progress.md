@@ -2,6 +2,18 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Keep stationary probes stable
+
+29 December 2026 · P4.1 · [Stationary replay](../examples/sponza-gi/README.md#check-a-stationary-camera) · [Earlier sun turn](#refresh-probes-after-a-sun-turn)
+
+At a fixed site, alternate sets of 32 directions can make the probe appear to cross a wall. Two measured sequences were 5, 5, 7, 8, 6, 5, 9, 3 and 7, 10, 9, 7, 10, 7, 5, 8 back hits. Each totals less than 65 of 256. Until now, a single phase with nine hits could remove the probe. [The scalar test](../engine/device/shaders/field-solid.slang) now uses the entire sphere at a stationary site. It uses spare bits in the existing state word. Motion boxes, posed geometry and strong evidence of enclosure retain the immediate response. Relocation still uses current rays. The C++ tests execute the same scalar code, including all starting phases and the threshold.
+
+Against 0721f638 at 640 × 360, D3D12 software probes on the RTX 4090, the reverse view after 39 warmup draws differed from the initial image by 0.02331 mean absolute RGB8 levels, down from 0.03749. Peak change fell from 24 to 6. Pixels changing by more than eight levels fell from 271 to zero. A 32-draw comparison already had peak six before the fix. Probe availability stopped flipping at fixed mature sites in a separate 144-draw trace. After motion and a turn that trace still showed peak 63 and mean drift rose from 1.002 to 1.011. The trace isolates the shader on the earlier update schedule. The combined player kept mean error at 0.415 sixteen draws after the turn.
+
+All 14 room and house controls on each of D3D12 and hardware Chromium WebGPU matched their previous PNGs byte for byte. The closed-house sky tests still peaked at zero, including per-pixel evaluation. Room traversal returned to software after DXR. Check a wall moving slowly through a probe and newly inserted furniture next. A change that does not register as motion may need a full sweep. This does not resolve excess skylight near high openings.
+
+Three alternating pairs of 100 timed draws after 39 warmup draws reproduced the stationary PNGs exactly within each build. Mean serialized frame time was 2.877 ms before and 2.864 after. Median was 2.850 and 2.849, p95 4.139 and 4.270, p99 4.708 and 4.567, worst 5.141 and 4.830. Median by run ranged from 2.841–2.862 to 2.836–2.856 ms. Mean light time was 2.161 and 2.152 ms. The device reported 53,411,840 diffuse bytes in both builds. No speedup established. These measurements exclude capture, CPU work and presentation.
+
 ## Refresh probes after a sun turn
 
 29 December 2026 · P4.1 · [Replay](../examples/sponza-gi/README.md#replay-a-light-change) · [Baseline and rejection rules](#replay-a-sun-turn-in-sponza)
