@@ -2,6 +2,69 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Sun tiles on High
+
+28 December 2026 · [Sun shadows](sun-shadows.md) · [How the cache works](engineering/how-it-works.md#sun-shadows)
+
+We first tried sliding the old cascades by whole texels and drawing the exposed strips. The camera fit also changes the size and depth of a texel. Reusing the overlap could lose a shadow or keep the wrong detail. With the checks needed to keep it safe, **neither camera path had a single safe shift**. We kept the grid fixed in the sun's axes instead. A camera turn now changes which tiles a view needs.
+
+### How much space keeps the picture
+
+The first count used 224 pages of 256². Cove needed 148 to 196 at once and added 119 after the first frame. Cliff needed 177 to 202 and added 33. A first warm Direct3D 12 run took 1.160 and 1.712 ms per frame, with shadow medians of 0.005 and 0.009 ms. That run warmed for 1,750 draws. Matching the 425 draws below gave 1.202 and 1.692 ms. This 56 MiB trial lost detail on Cliff.
+
+At the Cove ledge, rays from three pixels on frame 55 met rock after 1.368, 1.220 and 0.380 m. The 4096² reference agreed. Light reached the ledge later than the old maps suggested. Asking for one texel of geometry error and reducing bias got 7 of 12 frames as close as main at 1.230 and 1.822 ms. Removing the extra allowance on slopes rising towards the sun made all six Cliff frames worse at 1.238 and 1.816 ms. We restored the slope correction, half-texel offset and 36 samples. Doubling the linear density gave a finer edge without dropping the filter.
+
+The reference drew every triangle into six 4096² layers. Main used six 1024² layers. Both followed the same path and history. We took Cove frames 50, 52 and 54–57 and Cliff frames 0–2, 30, 31 and 59. Count an 8 × 8 block when any mean RGB channel misses by more than two codes out of 255. Each pair below gives Cove then Cliff, averaged over six frames per path. A pass needs both the block share and mean absolute RGB error at least as good as main.
+
+| Depth layers | Blocks over two codes | Mean absolute error in codes | Frames passing | GPU median in ms |
+|---|---|---|---|---|
+| Main, 6 × 1024² | 1.554% / 2.672% | 0.0924 / 0.1696 | Baseline | — |
+| 96 × 512² | 2.538% / 4.231% | 0.1452 / 0.2532 | 0/12 | 1.710 / 2.507 |
+| 128 × 512² | 2.539% / 4.230% | 0.1451 / 0.2532 | 0/12 | 1.722 / 2.569 |
+| 192 × 512² | 0.406% / 1.545% | 0.0395 / 0.1198 | 12/12 | 1.253 / 1.903 |
+| Automatic High | 0.408% / 1.545% | 0.0395 / 0.1198 | 12/12 | 1.291 / 1.890 |
+
+The two smaller trials used fitted 512² cascades for all 333 timed frames. Peak demand was 172 and 164 pages. **192 MiB was the smallest tested pool that kept the picture.** The 192 row uses the five runs below. Each other trial had one timing. Automatic High used the same film distances. A 191 MiB cap and then a 1 MiB cap each kept six 1024² layers, drew cascades and reported `SunFallback::memory`. Switching to Low left six 128² layers. Both returns to High recovered 192 MiB. All 333 frames used tiles, with no geometry overflow in that check.
+
+### Five runs in turns with Unreal
+
+RTX 4090, Direct3D 12, 1920 × 1080 off screen. The same 9,301 placements hold 3,675,958,927 triangles. Everything stood still except the camera. We left out the sea, mist and boat. Unreal Engine 5.9.0, build 61469031, ran first in each pair with Nanite, virtual shadow maps and TSR at 100%. Dynamic resolution, motion blur, global illumination and reflections were off. RaySynapse used virtual geometry with 1,024 MiB, occlusion culling, one sample and temporal reconstruction at native resolution. Four fitted cascades reach 105 m and the far maps reach 650 m. The tile pool holds 192 layers of 512² depth, 192 MiB plus tables and uploads. The starter uses 80 and 320 m.
+
+Both ran eight Cove and nine Cliff poses for 25 draws each at 30 Hz, then held the first pose for 60 more draws before each path. Each engine controls its own history and streaming. Take the median of five run medians and the median of five 95th percentiles. All times are GPU milliseconds. The first RaySynapse draw before warming took 2.12 to 5.43 ms, including 1.48 to 3.31 ms for shadows.
+
+| Path and renderer | Frame | Run median range | Frame p95 | Shadow depth | Depth p95 | Frames with depth work |
+|---|---:|---|---:|---:|---:|---:|
+| Cove, RaySynapse | 1.25 | 1.241–1.260 | 1.91 | 0.195 | 0.701 | 681/1,050 |
+| Cove, Unreal | 2.00 | 1.992–2.015 | 2.48 | 0.406 | 0.621 | 947/1,050 |
+| Cliff, RaySynapse | 1.90 | 1.842–1.904 | 2.37 | 0.196 | 0.689 | 356/615 |
+| Cliff, Unreal | 2.13 | 2.125–2.141 | 2.57 | 0.425 | 0.646 | 542/615 |
+
+RaySynapse sampled tiles on every timed frame. It updated 1,186 of 157,025 requests on Cove and 477 of 95,310 on Cliff. The timer includes selection and depth updates. Receiver filtering runs in the scene pass. Unreal counts draw calls in ShadowDepths and separately reports 0.056 and 0.087 ms median in ShadowProjection. The frame is the common measure. Local graphics memory readings were 3,499 MiB median and 3,618 peak for RaySynapse, 4,223 and 4,290 for Unreal. The whole card used about 6.0–6.2 and 6.8–6.9 GB respectively.
+
+**Limits of the timing.** Some pages were still arriving. The virtual geometry full flag was set on 94 and 26 Cove frames in runs two and five, zero in the other runs and on Cliff. That flag can mean omitted detail in the picture or a shadow. No frame reported a missing mesh. The largest shadow error multiplier was 14.30. The page tables also counted 89 and 13 substitutions per run while tiles were active. The timings establish a lead on these two warm paths. They cannot establish complete geometry or equal pictures on every timed frame.
+
+### Where a player can still see a difference
+
+- In the twelve focused frames, four of six adjacent pairs had at least one block where the error changed by more than four codes and main stayed within four. In an earlier 60-frame check the worst change on Cliff 30–31 reached 9.81 codes on Windows and 9.84 in the browser against 8.45 on main. The earlier comparison to 1024² maps missed its 0.228% / 0.641% limits at 1.311% / 1.597% on Windows and 1.304% / 1.576% on WebGPU. Both backends passed the twelve stills against 4096².
+- At 960 × 540 on the same card, all twelve sun changes and the first four cold and cut frames matched forced 512² cascades pixel for pixel. Returning to tiles changed a held image by up to ten codes. The first cold and cut shadow times were 0.056 and 0.028 ms against 0.057 and 0.027 with 1024² cascades. Filling after the cut peaked at 0.024 against 0.004 ms. A point and a moving spot kept their shadows through twelve steps with one update per step.
+- For 24 bodies and 192 plants, switching crowded views to cascades cut shadow medians from 1.604 / 1.362 ms to 0.288 / 0.329 ms. Forced 512² took 0.280 / 0.306 and stock 1024² took 0.580 / 0.335. One body pixel differed by six codes from forced. At 8 and 32 km the still and pan matched forced. Mean error during the pan against the origin was 0.178 and 0.614 codes, against 0.133 and 0.548 on stock.
+- At 10,000 and 100,000 placements, building the shadow set took 0.703 / 7.285 ms on the CPU against 0.835 / 9.621 for fitted maps. These are medians of 41 builds after 100 holds. An earlier browser build grew by 25,283 bytes raw and 9,742 bytes compressed.
+
+### Known misses on both backends
+
+Before the High selection change, all ten rows passed their existing checks. Direct3D 12 and WebGPU each compared 36 scroll pairs without a changed pixel, 64 culling pairs and 84 cluster shots. Shadows covered 3,848 and 4,008 images. Bodies covered 257 and 254 shots. The stricter misses below also occur on main.
+
+| Receiver over 88 views | 1× specks | 4× specks |
+|---|---:|---:|
+| Cascades, soft or contact | 6 | 3 |
+| Cascades, compact or hard | 11 | 6 |
+| Nested pages, soft or compact | 19,232 | 10,685 |
+| Nested pages, hard | 19,233 | 10,685 |
+
+All 14 receiver counts match the earlier verdict on both backends. Main at `77e01caa` carries the same receiver, checker and shadow page code as the alpha.12 capture. All 3,182 Windows receiver images matched that archive byte for byte.
+
+All eight body misses match main at `9c4f4c49`. Pixels over three codes on Windows and WebGPU were 10/12 at rest, 8/7 sharp, 32/40 moving, 35/40 on CPU, 1/1 for star-CPU and 12/9 for lit-fine. Lit-star reached 0.22% against 0.16% for detail levels, both peaking at 5.8. Rising baked light had nine affected blocks against six for the sun. The limit allows two more.
+
 ## Give every probe the same previous light
 
 28 December 2026 · P4.1 · [Use probes](indirect-light.md#light-a-level-with-probes) · [Room check](../examples/kit-check/README.md#automatic-diffuse-light)

@@ -4473,8 +4473,11 @@ void Pipeline::configureTargets(std::span<const RenderTarget> list) {
 void Pipeline::configureViews(const ViewProfile& profile) {
     impl_->configureViews(profile);
 }
-void Pipeline::resizePages(unsigned side) {
+bool Pipeline::resizePages(unsigned, unsigned side, bool optional) {
+    if (optional)
+        return false; // No local memory budget to size a larger array.
     impl_->resizePages(side);
+    return true;
 }
 bool Pipeline::prepareDetail(unsigned target) {
     if (target == UINT32_MAX)

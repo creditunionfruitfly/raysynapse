@@ -204,6 +204,8 @@ This table covers photometric raster. Ray tracing and non-photometric paths are 
 | `Quality::sunCascades` | One to four fitted cascades | — |
 | `Quality::sunDistance` | Positive metres with sunCascades | — |
 | `Quality::sunReach` | More metres than sunDistance | — |
+| `Quality::sunCache` | Cache fitted sun shadows when the reserved pages fit | — |
+| `Quality::sunPoolMiB` | Optional depth budget in MiB for fitted sun tiles | — |
 | `Quality::probeEnvironment` | Requires `Quality::environment`. Supply the distant environment or omit the local bake | — |
 | `Effects::center` | Focus of the directional map | — |
 | `Effects::extent` | Positive extent in metres | — |

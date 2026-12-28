@@ -18,6 +18,14 @@ Four-sample preparation retains a legal alternate profile without overwriting a 
 
 Guide: [Sun shadows over a whole level](../sun-shadows.md). See also the [technical notes](measurements.md#sun-shadows-95).
 
+**What stays fixed on High.** A tile is one depth layer. Its address contains the view, the level and two signed grid coordinates in the plane perpendicular to the sun. Camera motion changes the list of addresses. It leaves the sampling grid in place. The five near levels start at 1/256 m per texel in the large pool and double in pitch. Two wide levels use one and two metres. Each 512² layer has a four-texel guard on each edge. The shader chooses the level from the projected pixel size, blends at the boundary and tries a coarser tile when needed. It follows the receiver plane under the filter.
+
+The CPU projects the corners of each depth slice into the grid. It reserves the roots of lamps and cascades before spending the rest on detail. A tile keeps its depth range until a caster outgrows it. Edits invalidate the affected cells. The renderer tracks moving casters and the arrival of finer geometry. Both use the same update list as other shadow pages.
+
+**When the cache can take over.** The first four frames after a cold start or large cut use fitted maps. During filling, each reused cascade frees work for one new tile, up to three in a frame. Large central regions come first. Once the grid is ready the receiver blends to it over eight frames. A change of sun direction returns to cascades through three more quiet frames. More than two moving draws per cascade keeps them for twelve quiet frames. A view also keeps them when coordinate error reaches half a fine texel.
+
+**What happens on a small card.** The game supplies an ordinary pool and an optional depth budget. The renderer checks local headroom with the ordinary pool still live. The replacement needs 192 MiB, twice that with a separate still layer. Direct3D 12 creates every required depth array before draining the queue and changing the views. On refusal the old dimensions still work. WebGPU has no local budget reading and keeps the ordinary pool. Read [the two camera paths and remaining limits](../progress.md#sun-tiles-on-high).
+
 **Where the cascades end.** The first cascade ends near `near × (D / near)^(1/N)` blended with `D / N`. With N = 3, D = 80, near = 0.1 and the default split it covers the first 7 m, so the ground around the player gets the finest texels. A texel of cascade *i* is about `2 × radius / pageSize` metres, where the radius bounds that slice of the view. Doubling `pageSize` halves it. Halving D shrinks the far cascades most.
 
 **When a cascade is redrawn.**

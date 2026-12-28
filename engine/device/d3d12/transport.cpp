@@ -1092,6 +1092,7 @@ struct Pipeline::Impl {
     std::array<d3d12::Resource, d3d12::FRAME_COUNT> localUpload;
     d3d12::Resource shadowDepth;
     d3d12::Resource shadowStill; // The depth of what stands still, with Quality::movingShadows. Waits to be copied from.
+    UINT pageCapacity = 0;
     std::array<d3d12::Resource, d3d12::FRAME_COUNT> shadowUpload;
     bool reverse = false;
     bool hasEnvironment = false;
@@ -1292,8 +1293,11 @@ struct Pipeline::Impl {
             field = std::make_unique<FieldPass>(context, config.shaderDirectory, quality.field);
         if (quality.photometric)
             ++firstMaterial;
-        if (quality.shadowPages)
+        if (quality.shadowPages) {
             ++firstMaterial;
+            // Keep the alternate profile's depth views clear of a later upgrade.
+            pageCapacity = quality.sunCache ? (std::max)(quality.shadowPages, render::shadows::TILE_COUNT) : quality.shadowPages;
+        }
         if (quality.lobes || !seeing.empty()) {
             colour = std::make_unique<d3d12::SceneColour>();
             colour->srv = firstMaterial;
@@ -1339,8 +1343,8 @@ struct Pipeline::Impl {
             alternate->profile = *quality.alternateRaster;
             alternate->srv = firstMaterial;
             alternate->rtv += COUNT;
-            // Page slices own slots [2, 2 + shadowPages).
-            alternate->dsv = 2 + quality.shadowPages;
+            // Page slices own slots [2, 2 + pageCapacity).
+            alternate->dsv = 2 + pageCapacity;
             firstMaterial += RESERVED;
             if (alternate->profile.sceneSamples == primary.profile.sceneSamples) {
                 alternate->states = primary.states;
@@ -1468,7 +1472,7 @@ struct Pipeline::Impl {
         }
         if (quality.scatterBlur)
             scatter.create(context, primary.states.mesh.Get(), config.shaderDirectory, quality.sceneSamples);
-        dsv.create(*context.gpu.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 2 * profiles + quality.shadowPages);
+        dsv.create(*context.gpu.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 2 * profiles + pageCapacity);
         if (quality.shadowPages)
             allocatePages(quality.shadowPages, quality.pageSize, quality.movingShadows);
         if (trace) {
@@ -1565,12 +1569,14 @@ struct Pipeline::Impl {
         view.Texture2DArray.ArraySize = layers;
         context.gpu->CreateShaderResourceView(shadowDepth.Get(), &view, table.cpu(RESERVED + 1));
     }
-    d3d12::Resource pageImage(UINT layers, UINT size, D3D12_RESOURCE_STATES first = d3d12::READ) {
+    d3d12::Resource pageImage(UINT layers, UINT size, D3D12_RESOURCE_STATES first = d3d12::READ, bool optional = false) {
         using namespace d3d12;
         auto desc = imageDesc(size, size, DXGI_FORMAT_R32_TYPELESS, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL);
         desc.DepthOrArraySize = static_cast<UINT16>(layers);
         D3D12_CLEAR_VALUE clear{};
         clear.Format = DEPTH_FORMAT;
+        if (optional)
+            return context.tryCreate(desc, first, D3D12_HEAP_TYPE_DEFAULT, L"Shadow pages", &clear);
         return context.create(desc, first, D3D12_HEAP_TYPE_DEFAULT, L"Shadow pages", &clear);
     }
     void pageSlices(UINT layers) {
@@ -1591,14 +1597,20 @@ struct Pipeline::Impl {
             shadowStill = pageImage(layers, size, D3D12_RESOURCE_STATE_COPY_SOURCE);
         pageSlices(layers);
         for (auto& upload : shadowUpload)
-            upload = pageUpload(layers);
+            upload = pageUpload();
     }
     // The new pool exists before the queue is drained, so a failure keeps the old one.
-    void resizePages(UINT size) {
+    bool resizePages(UINT layers, UINT size, bool optional) {
         requireUsable();
-        const UINT layers = shadowDepth->GetDesc().DepthOrArraySize;
-        auto next = pageImage(layers, size);
-        auto still = shadowStill ? pageImage(layers, size, D3D12_RESOURCE_STATE_COPY_SOURCE) : d3d12::Resource{};
+        auto next = pageImage(layers, size, d3d12::READ, optional);
+        if (!next)
+            return false;
+        d3d12::Resource still;
+        if (shadowStill) {
+            still = pageImage(layers, size, D3D12_RESOURCE_STATE_COPY_SOURCE, optional);
+            if (!still)
+                return false;
+        }
         context.drain();
         shadowDepth = std::move(next);
         shadowStill = std::move(still);
@@ -1609,6 +1621,7 @@ struct Pipeline::Impl {
         if (sets && sets->budget.active())
             pageView(sets->budget.active()->heap, layers);
         context.diagnostics();
+        return true;
     }
     // Between the page array, ready to draw, and the layers that hold what stands still.
     std::vector<D3D12_RESOURCE_BARRIER> pageBarriers;
@@ -1648,8 +1661,9 @@ struct Pipeline::Impl {
             }
         turn(true);
     }
-    d3d12::Resource pageUpload(UINT layers) {
-        return context.buffer(render::shadows::MAX_BYTES + layers * sizeof(detail::PageFrame),
+    d3d12::Resource pageUpload() {
+        // Up to 256 update records fit in the same 64 KiB allocation unit.
+        return context.buffer(render::shadows::MAX_BYTES + pageCapacity * sizeof(detail::PageFrame),
                               D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_HEAP_TYPE_UPLOAD, L"Shadow updates");
     }
     ~Impl() {
@@ -2840,7 +2854,7 @@ struct Pipeline::Impl {
         // so each flight stages its own table. slot.begin() waits for its last use.
         auto& pageStage = flight ? flight->shadows : shadowUpload[cursor];
         if (shadowDepth && !pageStage)
-            pageStage = pageUpload(shadowDepth->GetDesc().DepthOrArraySize);
+            pageStage = pageUpload();
         if (offscreen) {
             // A fresh target has no history, whatever the caller's renderer remembers.
             if (!views->drawn[packet.target])
@@ -4821,8 +4835,8 @@ void Pipeline::configureTargets(std::span<const RenderTarget> list) {
 void Pipeline::configureViews(const ViewProfile& profile) {
     impl_->configureViews(profile);
 }
-void Pipeline::resizePages(unsigned side) {
-    impl_->resizePages(side);
+bool Pipeline::resizePages(unsigned count, unsigned side, bool optional) {
+    return impl_->resizePages(count, side, optional);
 }
 bool Pipeline::prepareDetail(unsigned target) {
     if (target == UINT32_MAX)

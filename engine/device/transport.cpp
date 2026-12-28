@@ -381,10 +381,12 @@ void Pipeline::initShadows(const render::Scene& scene, const Quality& quality) {
     sunCache = quality.sunCache;
     keepStill = quality.movingShadows;
     directionalRefinement = quality.directionalRefinement;
-    pageCount = quality.shadowPages;
+    pageCount = reservedPageCount = quality.shadowPages;
     pageSize = reservedPageSize = quality.pageSize;
-    if (quality.sunCascades)
+    if (quality.sunCascades) {
         setSunCascades(quality.sunCascades, quality.sunDistance, quality.sunReach);
+        selectPagePool(pageSize, quality.sunPoolMiB);
+    }
     renderer.output().casters.resize(scene.draws.size());
 }
 
@@ -888,8 +890,9 @@ void Pipeline::setShadowPages(const render::shadows::Options& options) {
         throw std::invalid_argument(
             "Automatic shadow pages are internal. Use Tracing::raster and reserve Quality::shadowPages for manual selection");
     preparedOptions.call(detail::Option::Pipeline_setShadowPages);
-    detail::validatePages(pageCount, pageSize, directionalRefinement, options);
-    (void)render::shadows::requirePages(pageCount, options, sources);
+    // A lamp list must fit even when the optional sun pool is released.
+    detail::validatePages(reservedPageCount, reservedPageSize, directionalRefinement, options);
+    (void)render::shadows::requirePages(reservedPageCount, options, sources);
     if (options != shadowOptions) {
         if (batch || preparing)
             throw std::logic_error("Draw or present the window before changing shadow pages");
@@ -948,15 +951,40 @@ bool Pipeline::selectRaster(RasterProfile profile) {
     return true;
 }
 
-void Pipeline::selectRaster(RasterProfile profile, unsigned cascades, float distance, unsigned pageSide, float reach) {
+void Pipeline::selectPagePool(unsigned side, unsigned budgetMiB) {
+    using namespace render::shadows;
+    const auto select = [&](unsigned count, unsigned size, bool optional) {
+        if (count == pageCount && size == pageSize)
+            return true;
+        if (!resizePages(count, size, optional))
+            return false;
+        pageCount = count;
+        pageSize = size;
+        shadowSet->reset();
+        reset();
+        return true;
+    };
+    // Budget the whole replacement while the last usable pool is still live.
+    const bool asked = budgetMiB && sunCache && shadowOptions.sunDistance > 0 && reservedPageCount < TILE_COUNT;
+    const unsigned need = SUN_POOL_MIB * (keepStill ? 2 : 1);
+    const bool room = asked && budgetMiB >= need &&
+                      (pageCount == TILE_COUNT || localMemoryHeadroom().value_or(0) >= (std::uint64_t(need) << 20));
+    const bool granted = room && select(TILE_COUNT, TILE_SIDE, true);
+    if (!granted)
+        select(reservedPageCount, side, false);
+    sunPoolRefused = asked && !granted;
+}
+
+void Pipeline::selectRaster(RasterProfile profile, unsigned cascades, float distance, unsigned pageSide,
+                            float reach, unsigned sunPoolMiB) {
     if (batch || preparing)
         throw std::logic_error("Change the raster profile between frames");
     if (activeRaster != profile && spareRaster != profile)
         throw std::invalid_argument("Pipeline::selectRaster needs a prepared Quality::alternateRaster. Keep the current profile or reserve this one at construction");
-    if (cascades > pageCount || cascades > 4 || !std::isfinite(distance) ||
+    if (cascades > reservedPageCount || cascades > 4 || !std::isfinite(distance) ||
         (cascades ? distance <= 0 : distance != 0))
         throw std::invalid_argument("Pipeline::selectRaster needs enough Quality::shadowPages for 1..4 cascades and positive metres, or both zero");
-    if (reach != 0 && (!cascades || !std::isfinite(reach) || reach <= distance || cascades + render::shadows::WIDE_MAPS > pageCount))
+    if (reach != 0 && (!cascades || !std::isfinite(reach) || reach <= distance || cascades + render::shadows::WIDE_MAPS > reservedPageCount))
         throw std::invalid_argument("Pipeline::selectRaster needs a reach beyond the distance of its cascades and two more of Quality::shadowPages, or zero");
     // Without reserved pages there is nothing to size, so a level that casts no sun may name any size.
     const auto side = pageSide && pageCount ? pageSide : reservedPageSize;
@@ -964,12 +992,7 @@ void Pipeline::selectRaster(RasterProfile profile, unsigned cascades, float dist
         throw std::invalid_argument("Pipeline::selectRaster needs a supported pageSide within Quality::pageSize. Use zero for the reserved size");
     if (shadowSet) {
         setSunCascades(cascades, distance, reach);
-        if (pageSize != side) {
-            resizePages(side);
-            pageSize = side;
-            shadowSet->reset();
-            reset();
-        }
+        selectPagePool(side, sunPoolMiB);
     }
     (void)selectRaster(profile);
 }
@@ -1359,6 +1382,7 @@ void Pipeline::prepareShadows(Packet& packet, const Lighting& light, const Effec
                            !camera.orthographic() && viewId < 0x3fff &&
                            std::ranges::none_of(selected.directionalDivisions, [](unsigned n) { return n > 1; });
     const auto reason = !sunCache ? SunFallback::disabled
+                      : sunPoolRefused ? SunFallback::memory
                       : !supported ? SunFallback::unsupported
                       : pageCount <= 16 ? SunFallback::capacity : SunFallback::none;
     bool tiled = reason == SunFallback::none && selected.directional && selected.sunDistance > camera.nearClip;
@@ -1587,7 +1611,7 @@ void Pipeline::setLights(std::span<const render::lights::Light> lights, render::
     if (options == selection && std::ranges::equal(sources, lights))
         return;
     if (shadowSet)
-        (void)render::shadows::requirePages(pageCount, shadowOptions, lights);
+        (void)render::shadows::requirePages(reservedPageCount, shadowOptions, lights);
     sources.assign(lights.begin(), lights.end());
     selection = options;
     layeredLamps = std::ranges::any_of(lights, [](const auto& source) {

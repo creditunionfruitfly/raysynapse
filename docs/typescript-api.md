@@ -1467,7 +1467,7 @@ export type Sampling = 'single' | 'temporal' | 'progressive';
  */
 export type SkyTier = 'off' | 'low' | 'medium' | 'high';
 /** Why fitted cascades are drawing instead of a resident sun grid. */
-export type SunFallback = 'none' | 'disabled' | 'capacity' | 'movingSun' | 'warming' | 'movingCasters' | 'precision' | 'unsupported';
+export type SunFallback = 'none' | 'disabled' | 'capacity' | 'movingSun' | 'warming' | 'movingCasters' | 'precision' | 'unsupported' | 'memory';
 /** When a view settles, record which coverage observations feed the finer history. */
 export type TemporalCoverage = 'none' | 'estimated' | 'samples';
 export type TemporalHistory = 'automatic' | 'output' | 'surface';
@@ -1703,6 +1703,11 @@ export interface Quality {
      * @defaultValue true
      */
     sunCache: boolean;
+    /**
+     * Optional depth budget for fitted sun tiles, in MiB. Zero keeps the caller's pool.
+     * @defaultValue 0
+     */
+    sunPoolMiB: number;
     /**
      * Stage engine_stage_diffuse_grid after camera and material programs.
      * @defaultValue false

@@ -40,7 +40,7 @@ All means active on each starter tier. Opt-in needs an edit or explicit input. E
 | [Light with physical materials](meshes.md) | Yes | Yes | All | `Quality::photometric`, `Quality::environment`, `Effects::environmentScale` | Supply the environment for the life of the Pipeline. Its maps cost texture memory. |
 | [Draw a sun shadow](sun-shadows.md) | Yes | Yes | All | `Quality::shadowResolution`, `Effects::center`, `Effects::extent`, `Effects::bias`, `Effects::penumbra`, `Effects::shadows` | A 512² depth map takes 1 MiB. A single map follows the player and has finite reach. |
 | [Keep the shadows of a place while bodies move](sun-shadows.md#let-bodies-move-without-drawing-the-place-again) | Yes | Yes | Opt-in | `Quality::movingShadows` | Pages of the sun and of lamps keep the depth of what stands still. A second layer doubles page memory, adding up to 192 MiB. DrawStyle::moves marks what moves without a skeleton. Read shadowStats().kept. |
-| [Fit distant shadows](sun-shadows.md) | Yes | Yes | Medium, High | `Quality::sunCascades`, `Quality::sunDistance`, `Quality::sunReach`, `Quality::sunCache`, `Quality::pageSize`, `Quality::shadowPages`, `Pipeline::setSunCascades`, `Pipeline::setShadowPages` | The starter keeps 24 MiB, including two far maps to 320 m. A 192 MiB pool can cache the sun in tiles. 11 specks remain against a goal of zero, with a slight leak. |
+| [Fit distant shadows](sun-shadows.md) | Yes | Yes | Medium, High | `Quality::sunCascades`, `Quality::sunDistance`, `Quality::sunReach`, `Quality::sunCache`, `Quality::sunPoolMiB`, `Quality::pageSize`, `Quality::shadowPages`, `Pipeline::setSunCascades`, `Pipeline::setShadowPages` | High reuses sun tiles with 192 MiB available. The browser and smaller budgets keep 24 MiB of cascades and far maps to 320 m. A few specks and a slight leak remain. |
 | [Draw fine shadows where things touch](contact-shadows.md) | Yes | Yes | Medium, High | `Quality::contactShadows`, `Effects::contactShadows` | The sun and up to four lamps with a shadow map, 60 pixels far, from what the picture shows. 4 bytes a pixel, 8 with lamps. The shadow map alone draws elsewhere. Read contactShadows() and contactLamps(). |
 | [Adapt to the room](exposure.md) | Yes | Yes | Medium, High | `Effects::exposure` | Pass elapsed seconds. GPU metering and readback per view. A cut resets adaptation. |
 | [Send highlights to the display](hdr-display.md) | Yes | Yes | All if available | `Quality::outputPass`, `Pipeline::setOutput` | One output pass. SDR on unsupported displays. Check actual headroom on the panel. |
@@ -221,6 +221,7 @@ The renderer checks both construction and draw state. This list uses the same di
 | `Quality::sunDistance` | Positive metres with sunCascades | — |
 | `Quality::sunReach` | More metres than sunDistance | — |
 | `Quality::sunCache` | Cache fitted sun shadows when the reserved pages fit | — |
+| `Quality::sunPoolMiB` | Optional depth budget in MiB for fitted sun tiles | — |
 | `Quality::probeEnvironment` | Requires `Quality::environment`. Supply the distant environment or omit the local bake | — |
 | `Effects::center` | Focus of the directional map | — |
 | `Effects::extent` | Positive extent in metres | — |

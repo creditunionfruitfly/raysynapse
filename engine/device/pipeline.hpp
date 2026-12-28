@@ -383,6 +383,9 @@ struct Quality {
     // Cache fitted sun shadows on a fixed grid when the reserved pages suffice.
     // False keeps fitted cascades. See shadowStats() for the choice this frame.
     bool sunCache = true;
+    // Optional depth budget for fitted sun tiles, in MiB. High uses render::shadows::SUN_POOL_MIB
+    // (double with movingShadows). Zero keeps the caller's pool. See shadowStats() for refusal.
+    unsigned sunPoolMiB = 0;
     // Stage engine_stage_diffuse_grid after camera and material programs.
     bool diffuseGrid = false;
     // The most draws that live light sees at once, 1 to 2048. Those that are large and near the camera come
@@ -886,8 +889,9 @@ class Pipeline final {
     // pageSide selects smaller power-of-two pages (128..1024). Zero uses the reserved size. Only
     // pages of the selected size stay in memory. A change of size allocates them, redraws every
     // page and restarts history. D3D12 waits for the GPU once.
-    // `reach` is that of setSunCascades.
-    void selectRaster(RasterProfile profile, unsigned cascades, float distance, unsigned pageSide = 0, float reach = 0);
+    // reach follows setSunCascades. sunPoolMiB replaces the optional Quality budget for this level.
+    void selectRaster(RasterProfile profile, unsigned cascades, float distance, unsigned pageSide = 0,
+                      float reach = 0, unsigned sunPoolMiB = 0);
     // Choose between frames what the window and every render target hold: the scale and history of
     // the temporal resolve, and the images of screen reflections. Only this profile's images stay
     // in memory. Construct with Quality::temporalScale or Quality::screenReflections to prepare
@@ -1470,7 +1474,8 @@ class Pipeline final {
     const render::Scene* shadowScene = nullptr;
     std::unique_ptr<render::shadows::Set> shadowSet;
     render::shadows::Options shadowOptions;
-    unsigned pageCount = 0, pageSize = 0, reservedPageSize = 0;
+    unsigned pageCount = 0, pageSize = 0, reservedPageCount = 0, reservedPageSize = 0;
+    bool sunPoolRefused = false;
     bool sunCache = false;
     bool keepStill = false; // Quality::movingShadows with shadow pages.
     bool pagesSelected = false, automaticPages = false;
@@ -1500,7 +1505,8 @@ class Pipeline final {
     bool mirrorAvailable(unsigned target) const noexcept;
     bool prepareDetail(unsigned target); // True when the view holds a history pair for this frame.
     void configureViews(const ViewProfile& profile);
-    void resizePages(unsigned side);
+    void selectPagePool(unsigned side, unsigned budgetMiB);
+    bool resizePages(unsigned count, unsigned side, bool optional);
     void initShadows(const render::Scene&, const Quality&);
     clusters::Store* clusterStore = nullptr; // Of the device. Null where Quality::virtualGeometry cannot draw.
     bool geometryAsked = false;              // Quality::virtualGeometry.

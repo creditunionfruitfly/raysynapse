@@ -16,6 +16,9 @@ constexpr uint32_t capacity(uint32_t size) {
 // Camera-fitted sun cascades. Fade the shadow out over this last share of sunDistance.
 // Depth tolerance of fitted cascades in their own root texels, on top of Options::bias.
 constexpr uint32_t MAX_FITTED = 4;
+// One full density pool. Each 512 by 512 depth layer costs one MiB.
+constexpr uint32_t TILE_COUNT = 192, TILE_SIDE = 512;
+constexpr uint32_t SUN_POOL_MIB = TILE_COUNT * TILE_SIDE * TILE_SIDE * 4 / (1u << 20);
 constexpr float FADE = .1f, TEXEL_BIAS = .5f;
 // A point is shaded by the first cascade that holds it. Past this share of the half width it
 // blends with the next one. Matches pageVisibility in shadow-pages.slang.
@@ -177,7 +180,7 @@ struct State {
 };
 
 // Why fitted cascades are drawing instead of a resident sun grid.
-enum class SunFallback { none, disabled, capacity, movingSun, warming, movingCasters, precision, unsupported };
+enum class SunFallback { none, disabled, capacity, movingSun, warming, movingCasters, precision, unsupported, memory };
 
 struct Stats {
     uint32_t pages{}, requests{}, hits{}, updates{}, evictions{}, invalidations{}, fallbacks{}, draws{},
@@ -244,7 +247,7 @@ inline void validate(uint32_t slots, uint32_t size, const Options& options) {
         throw std::invalid_argument("shadows::Options::cascades must be 1 to 5");
     auto limit = capacity(size);
     // An explicit high-density reservation. Keep ordinary page counts and defaults unchanged.
-    if (size == 512 && slots == 192)
+    if (size == TILE_SIDE && slots == TILE_COUNT)
         limit = slots;
     if (!slots || slots > limit || !std::has_single_bit(options.divisions) ||
         options.divisions > 8 ||
