@@ -64,14 +64,6 @@ std::string state(const gpu::UpscaleState& s) {
         ",\"support\":{\"fsr\":" + availability(s.support.fsr) + ",\"dlss\":" + availability(s.support.dlss) +
         ",\"fsrRuntime\":" + availability(s.support.fsrRuntime) + ",\"temporal\":" + availability(s.support.temporal) + "}}";
 }
-unsigned sceneSamples(int mode) {
-#ifndef __EMSCRIPTEN__
-    // The software adapter of Windows may never end a frame with four samples and an earlier picture, also without
-    // upscaling. docs/roadmap.md keeps the case among the parked issues.
-    if(nativeSoftware) return 1;
-#endif
-    return mode == -2 ? 1 : 4;
-}
 void begin(int mode, unsigned width, unsigned height) {
         if(mode < -2 || mode > 5) throw std::invalid_argument("diagnostic mode");
         profiler.reset();
@@ -96,7 +88,7 @@ void begin(int mode, unsigned width, unsigned height) {
             config.shaderDirectory = nativeRoot / "shaders"; config.debug = nativeDebug; config.softwareAdapter = nativeSoftware;
 #endif
             config.trackMemory = true; config.repeatable = true;
-            gpu::Quality quality{.shadowResolution=512, .sceneSamples=sceneSamples(mode), .photometric=true, .environment=&sky};
+            gpu::Quality quality{.shadowResolution=512, .sceneSamples=mode == -2 ? 1u : 4u, .photometric=true, .environment=&sky};
             quality.virtualGeometry = 0;
             quality.temporalScale = gpu::TemporalScale::native;
             quality.temporalHistory = gpu::TemporalHistory::output;

@@ -19,8 +19,8 @@ test('all shared effect scenes can be selected individually and as a comma-separ
     assert.throws(()=>effectNames(text));
 });
 test('software and hardware capture the intended logical frames at their own sizes',()=>{
-  assert.deepEqual(effectSettings(true),{width:480,height:270,frames:24,captures:[8,24],quiet:4,samples:1});
-  assert.deepEqual(effectSettings(false),{width:1920,height:1080,frames:40,captures:[8,24,40],quiet:12,samples:4});
+  assert.deepEqual(effectSettings(true),{width:480,height:270,frames:24,captures:[8,24],quiet:4});
+  assert.deepEqual(effectSettings(false),{width:1920,height:1080,frames:40,captures:[8,24,40],quiet:12});
 });
 function result(scene,settings=effectSettings(true)) {
   return Object.fromEntries(effectKinds.map(kind=>{
@@ -29,7 +29,7 @@ function result(scene,settings=effectSettings(true)) {
       reason:kind==='fsr'?(scene.fallback??'none'):'none',detail:'',requestedMode:absent?0:2,
       preparing:false,heldLastPicture:false,outputWidth:absent?0:settings.width,outputHeight:absent?0:settings.height};
     const frames=Array.from({length:settings.frames},(_,i)=>({frame:i+1,views:1,state:{...state},cloudsComing:false,
-      rasterSamples:absent?settings.samples:1,allocations:0,compilations:0,rootSignatures:0}));
+      rasterSamples:absent?4:1,allocations:0,compilations:0,rootSignatures:0}));
     return [kind,{state,warm:settings.quiet,held:0,frames}];
   }));
 }
@@ -41,9 +41,9 @@ test('FSR effects and declared fallbacks satisfy the same final acceptance as th
   const leaked=result(scene);leaked.samples.frames[0].state.outputWidth=480;
   assert.throws(()=>effectResult(scene,leaked,effectSettings(true)),/absent output width/);
   effectResult(scene,result(scene,effectSettings(false)),effectSettings(false));
-  for(const [software,drawn,words] of [[true,4,/one sample/],[false,1,/four samples/]]) {
-    const settings=effectSettings(software),wrongSamples=result(scene,settings);wrongSamples.samples.frames[0].rasterSamples=drawn;
-    assert.throws(()=>effectResult(scene,wrongSamples,settings),words);
+  for(const software of [true,false]) {
+    const settings=effectSettings(software),wrongSamples=result(scene,settings);wrongSamples.samples.frames[0].rasterSamples=1;
+    assert.throws(()=>effectResult(scene,wrongSamples,settings),/four samples/);
   }
   const zeroFsr=result(scene);zeroFsr.fsr.frames[0].state.outputWidth=0;
   assert.throws(()=>effectResult(scene,zeroFsr,effectSettings(true)),/output width/);

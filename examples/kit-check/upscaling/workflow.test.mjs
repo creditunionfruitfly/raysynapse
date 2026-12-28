@@ -112,7 +112,8 @@ function contract(source) {
   const refusals = job(source, 'refusals'), refusal = steps(refusals).find(step => /kit-check-refusals\.exe/.test(step));
   assert.equal(scalar(refusals, 'needs'), 'direct3d12');
   assert.equal(scalar(refusals, 'fail-fast'), 'false');
-  assert.equal(scalar(refusals, 'continue-on-error'), "${{ endsWith(matrix.scene, '-four') }}", 'Only the parked scenes with four samples may fail');
+  assert.equal(scalar(refusals, 'continue-on-error'), undefined, 'Every refusal scene gates the workflow');
+  assert.equal(scalar(refusal, 'timeout-minutes'), '30', 'Every refusal scene gets the full allocation-refusal budget');
   assert.equal(runs(refusals, { previous: 'failure' }), true, 'A failed picture does not hide the refusals');
   assert.match(refusal ?? '', /--software\s+--debug\s+--only/);
   assert.equal(scalar(refusal, 'shell'), 'bash', 'Explicit bash preserves pipefail through tee');

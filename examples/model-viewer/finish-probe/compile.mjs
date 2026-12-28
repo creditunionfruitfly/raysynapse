@@ -33,7 +33,11 @@ export function extractResolve(source) {
     if (end < 0) throw Error('Incomplete Slang function: ' + signature);
     return source.slice(start, end + 2);
   }
+  const macroStart = one('#if defined(RECONSTRUCTION) && defined(FOUR_SAMPLES) && !defined(WEB)\n');
+  const macroEnd = source.indexOf('\n#endif', macroStart);
+  if (macroEnd < 0) throw Error('Incomplete Slang macro: RESOLVE_LOOP');
   const lines = [
+    source.slice(macroStart, macroEnd + 7),
     'static float bloomExposureScale=1.;',
     body('float3 sceneUnits(float3 stored) {'), body('float4 readScene(int2 p) {'),
     body('float3 bloomPixel(int2 p) {'), body('float3 coveredBloom(int2 p,float3 clearGlow) {'),

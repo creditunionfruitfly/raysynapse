@@ -183,14 +183,14 @@ test('Off leaves the ordinary history to the view until another technique gave i
   assert.match(native, /needsDetail = off \?[^;]*!p\.stockImage\(slot, 0\) &&\s*detail::temporalBytes\([^;]*\) != 0/);
 });
 
-test('only the software check of Windows asks for one sample, and its assertions know it', () => {
+test('the software check of Windows asks for four samples and draws every triangle', () => {
   const host = clean(read('examples/kit-check/upscaling/diagnostic.cpp'));
-  assert.match(host, /unsigned sceneSamples\(int mode\) \{\s*#ifndef __EMSCRIPTEN__\s*if\(nativeSoftware\) return 1;\s*#endif\s*return mode == -2 \? 1 : 4;\s*\}/);
-  assert.match(host, /\.sceneSamples=sceneSamples\(mode\)/);
-  const runner = read('examples/kit-check/upscaling/diagnostic-native.mjs');
-  assert.match(runner, /const samples=software\?1:4;/);
-  assert.equal(runner.match(/checks\.active\(row,mode,name,samples\)/g)?.length, 2);
-  assert.match(runner, /frameCount,samples\)\)/);
-  assert.match(runner, /checks\.targetSettled\(row,2,targetBox\.width,samples\)/);
+  assert.match(host, /\.sceneSamples=mode == -2 \? 1u : 4u/);
+  assert.doesNotMatch(host, /sceneSamples\s*\(/);
   assert.match(host, /#ifndef __EMSCRIPTEN__\s*if\(nativeSoftware\) world->stage\.detail\(0\);\s*#endif/);
+  const runner = read('examples/kit-check/upscaling/diagnostic-native.mjs');
+  assert.doesNotMatch(runner, /samples\s*=\s*software\s*\?\s*1\s*:\s*4/);
+  assert.equal(runner.match(/checks\.active\(row,mode,name\)/g)?.length, 2);
+  assert.match(runner, /checks\.offEquivalent\(record,records\.find\(row=>row\.name==='absent'\),frameCount\)/);
+  assert.match(runner, /checks\.targetSettled\(row,2,targetBox\.width\)/);
 });

@@ -5,8 +5,8 @@ import {steady} from './diagnostic-checks.mjs';
 
 export const effectKinds=['samples','temporal','fsr'];
 export function effectSettings(software) {
-  return software ? {width:480,height:270,frames:24,captures:[8,24],quiet:4,samples:1} :
-    {width:1920,height:1080,frames:40,captures:[8,24,40],quiet:12,samples:4};
+  return software ? {width:480,height:270,frames:24,captures:[8,24],quiet:4} :
+    {width:1920,height:1080,frames:40,captures:[8,24,40],quiet:12};
 }
 export function effectNames(text) {
   assert.ok(typeof text==='string' && /^[a-z0-9]+(?:-[a-z0-9]+)*(?:,[a-z0-9]+(?:-[a-z0-9]+)*)*$/.test(text),
@@ -40,7 +40,7 @@ export function effectResult(scene,rows,settings) {
         assert.equal(frame.state.active,'off',`${name} leaves upscaling absent`);
         assert.equal(frame.state.outputWidth,0,`${name} absent output width`);
         assert.equal(frame.state.outputHeight,0,`${name} absent output height`);
-        assert.equal(frame.rasterSamples,settings.samples,`${name} uses ${settings.samples===4?'four samples':'one sample'}`);
+        assert.equal(frame.rasterSamples,4,`${name} uses four samples`);
       } else {
         assert.equal(frame.state.outputWidth,settings.width,`${name} output width`);
         assert.equal(frame.state.outputHeight,settings.height,`${name} output height`);

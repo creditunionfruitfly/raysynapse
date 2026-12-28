@@ -2,6 +2,25 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Keep four-sample temporal resolve loops rolled on Direct3D 12
+
+28 December 2026 · [Lighting and motion](lighting-motion.md) · [Upscaling record](engineering/upscaling.md#scenes-on-windows)
+
+**Problem.** With four scene samples and a temporal history, the software adapter of Windows Server 2025 hung or drew broken pixels, both at native size and in most scenes at 67%, even without upscaling. One sample and four samples without a history drew normally, and an RTX 4090 drew four samples with a history right on 24 December 2026.
+
+**Cause.** The compiled length of the Direct3D 12 four-sample temporal resolve (`physical-temporal-resolve4-ps.dxil`, 133 KB). On `kit-check-open-sky` (`nosky=1 frames=6 width=480 height=270 lobes=0` on the software adapter), removing either of two disjoint blocks of code that never run in the scene repaired it, and turning unrolled gather loops back into loops repaired it too. Camera programs of 399 KB draw right on the same adapter, so this is a measured threshold for this program rather than a general size limit.
+
+| Variant of `physical-temporal-resolve4-ps` | DXIL | Result on Windows Server 2025 software adapter |
+|---|---:|---|
+| Original, `-O0`/`-O1`, or inner 3×3 loop alone | 133–179 KB | Hangs at 40 s, broken single picture |
+| Integration or detail-buffer reads stubbed | 123–127 KB | Draws without hanging, broken picture |
+| Disjoint unused paths removed separately, or supersample stubbed | 97–108 KB | Right, 3 of 3 |
+| Outer gathers rolled (**85 KB**, chosen), MSAA loops rolled (92 KB), or all loops rolled (40 KB) | 40–92 KB | Right, 3 of 3, also with debug layer (0 messages) and at 67%; 85 KB matches single-picture reference with RMS 0 |
+
+**Change.** `engine/device/shaders/resolve.slang` keeps the 5×5 `opticalBloom`, 4×4 `recenter` and ordinary 3×3 history gathers as `[loop]` only when `RECONSTRUCTION && FOUR_SAMPLES && !WEB`, leaving every WGSL program, every one-sample program and every non-temporal Direct3D 12 program unchanged. The Windows upscaling checks and four-sample refusal scenes ask for four samples again.
+
+**Result.** `physical-temporal-resolve4-ps.dxil` shrinks from 133 KB to 85 KB and matches the single-picture reference exactly (RMS 0) on the Windows software adapter, passing `native`, `single`, 67% and `--debug`. No PC graphics card was measured with these loops rolled; an RTX 4090 drew four samples right before this change, and the starter's default is one sample.
+
 ## Prepare upscaling before a player enables it
 
 27 December 2026 · [Guide](upscaling.md) · [Preparation and live-switch limits](engineering/upscaling.md#preparation-and-live-switches)

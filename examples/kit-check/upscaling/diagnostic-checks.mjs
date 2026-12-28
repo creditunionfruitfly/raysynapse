@@ -2,11 +2,11 @@
 // Pure assertions shared with CPU negative controls; no browser imports.
 import assert from 'node:assert/strict';
 
-export function active(row,mode,name,samples=4) {
+export function active(row,mode,name) {
   if(mode<=0)return;
   assert.equal(row.state.active,'fsr31',`${name} draws FSR`);
   assert.equal(row.state.sceneSamples,1,`${name} uses one scene sample`);
-  assert.equal(row.state.requestedSamples,samples,`${name} reports the requested ${samples===4?'four samples':'one sample'}`);
+  assert.equal(row.state.requestedSamples,4,`${name} reports the requested four samples`);
   // Automatic may report an earlier vendor refusal while built-in FSR draws.
   assert.equal(row.state.preparing,false,`${name} finished preparation`);
 }
@@ -28,7 +28,7 @@ export function absent(current,base) {
   assert.deepEqual(current,base,'Absent option changes pictures, shader texts/fetches, allocations, memory or draw calls');
 }
 
-export function offEquivalent(current,base,frames=40,samples=4) {
+export function offEquivalent(current,base,frames=40) {
   const name=current.name,limitExtraBytes=1024*1024;
   for(const record of [base,current]) {
     assert.equal(record.pictures?.length,frames,`${record.name} has ${frames} pictures`);
@@ -39,10 +39,10 @@ export function offEquivalent(current,base,frames=40,samples=4) {
   let maximumExtraBytes=-Infinity,maximumBytes=0,absentMaximumBytes=0;
   for(let i=0;i<frames;++i) {
     const row=current.frames[i],ordinary=base.frames[i];
-    assert.equal(ordinary.rasterSamples,samples,`absent comparison uses ${samples===4?'four samples':'one sample'}`);
-    assert.equal(row.rasterSamples,samples,`${name} restores the raster samples`);
-    assert.equal(row.state.sceneSamples,samples,`${name} reports the scene samples`);
-    assert.equal(row.state.requestedSamples,samples,`${name} keeps the requested samples`);
+    assert.equal(ordinary.rasterSamples,4,'absent comparison uses four samples');
+    assert.equal(row.rasterSamples,4,`${name} restores four raster samples`);
+    assert.equal(row.state.sceneSamples,4,`${name} reports four scene samples`);
+    assert.equal(row.state.requestedSamples,4,`${name} keeps the requested four samples`);
     assert.equal(row.state.requestedMode,0,`${name} request is off`);
     assert.equal(row.state.preparing,false,`${name} completed its profile restoration`);
     for(const observed of [ordinary,row]) {
@@ -65,17 +65,17 @@ export function initialOn(programs) {
   }
 }
 
-export function targetSettled(row,mode,side,samples=4) {
+export function targetSettled(row,mode,side) {
   for(const [name,state] of [['window',row.state],['target',row.target]]) {
     assert.ok(state,`${name} state exists`);
     assert.equal(state.requestedMode,mode,`${name} keeps its request`);
     assert.equal(state.preparing,false,`${name} completed target/profile preparation`);
     assert.equal(state.heldLastPicture,false,`${name} resumed drawing`);
-    assert.equal(state.sceneSamples,mode===0?samples:1,`${name} uses the requested active profile`);
-    assert.equal(state.requestedSamples,samples,`${name} keeps the samples of the game setting`);
+    assert.equal(state.sceneSamples,mode===0?4:1,`${name} uses the requested active profile`);
+    assert.equal(state.requestedSamples,4,`${name} keeps the four-sample game setting`);
     if(mode)assert.equal(state.active,'fsr31',`${name} draws FSR after the target edit`);
   }
-  assert.equal(row.rasterSamples,mode===0?samples:1,'window raster profile follows the requests');
+  assert.equal(row.rasterSamples,mode===0?4:1,'window raster profile follows the requests');
   assert.equal(row.target.outputWidth,side,'target replacement width');
   assert.equal(row.target.outputHeight,side,'target replacement height');
 }

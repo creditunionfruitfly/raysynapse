@@ -271,3 +271,69 @@ test('the sky and the weather stay inside their blocks of constants', () => {
     assert.match(made, /CONSTANT_REACH/, file), ++buffers;
   assert.equal(buffers, 5);
 });
+
+function checkResolveLoops(source) {
+  const code = source.replace(/\/\/[^\n]*/g, '');
+  assert.match(code, /#if\s+defined\(RECONSTRUCTION\)\s*&&\s*defined\(FOUR_SAMPLES\)\s*&&\s*!defined\(WEB\)\s*\n#define\s+RESOLVE_LOOP\s+\[loop\]\s*\n#else\s*\n#define\s+RESOLVE_LOOP\s+\[unroll\]\s*\n#endif/,
+    'RESOLVE_LOOP must emit [loop] only for Direct3D 12 four-sample temporal resolve and [unroll] elsewhere');
+  assert.match(code, /RESOLVE_LOOP\s+for\(int y=-2;y<=2;\+\+y\)\s*\{\s*RESOLVE_LOOP\s+for\(int x=-2;x<=2;\+\+x\)/,
+    'opticalBloom 5x5 gather must use RESOLVE_LOOP');
+  assert.match(code, /RESOLVE_LOOP\s+for\(int j=0;j<4;\+\+j\)\s*\{\s*RESOLVE_LOOP\s+for\(int i=0;i<4;\+\+i\)/,
+    'recenter 4x4 gather must use RESOLVE_LOOP');
+  assert.match(code, /RESOLVE_LOOP\s+for\(int k=0;k<9;\+\+k\)/,
+    'ordinary 3x3 history gather must use RESOLVE_LOOP');
+  const uses = code.replace(/#define\s+RESOLVE_LOOP[^\n]*/g, '').match(/\bRESOLVE_LOOP\b/g) ?? [];
+  assert.equal(uses.length, 5, 'exactly the five outer gather loops use RESOLVE_LOOP');
+}
+
+// Unrolling the outer gathers of four-sample temporal resolve makes the Windows software adapter hang or draw wrong pixels.
+test('four-sample temporal resolve keeps its outer gathers rolled only for Direct3D 12', () => {
+  const source = readFileSync(fileURLToPath(new URL('../engine/device/shaders/resolve.slang', import.meta.url)), 'utf8');
+  checkResolveLoops(source);
+  assert.throws(() => checkResolveLoops(source.replaceAll('RESOLVE_LOOP', '[unroll]')));
+  assert.throws(() => checkResolveLoops(source.replace(' && !defined(WEB)', '')));
+  assert.throws(() => checkResolveLoops(source.replace('defined(FOUR_SAMPLES) && ', '')));
+  assert.throws(() => checkResolveLoops(source.replace('defined(RECONSTRUCTION) && ', '')));
+  assert.throws(() => checkResolveLoops(source.replace('#define RESOLVE_LOOP [unroll]', '#define RESOLVE_LOOP [loop]')));
+  assert.throws(() => checkResolveLoops(source.replace('RESOLVE_LOOP for(int k=0;k<9;++k)', '[unroll] for(int k=0;k<9;++k)')));
+});
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const slangCompiler = process.env.SLANGC ?? join(root, 'out/tools/slang-2026.24/bin', process.platform === 'win32' ? 'slangc.exe' : 'slangc');
+
+test('resolve emits [loop] only for Direct3D 12 four-sample temporal programs and leaves other branches byte-identical', {
+  skip: !existsSync(slangCompiler) ? 'Set SLANGC to the local compiler; nothing is downloaded' : false,
+}, () => {
+  const shaders = join(root, 'engine/device/shaders');
+  const source = readFileSync(join(shaders, 'resolve.slang'), 'utf8');
+  const folder = mkdtempSync(join(tmpdir(), 'resolve-loops-'));
+  try {
+    const unrolled = join(folder, 'resolve-unrolled.slang');
+    writeFileSync(unrolled, source.replace('#define RESOLVE_LOOP [loop]', '#define RESOLVE_LOOP [unroll]'));
+    const emit = (input, name, target, defines) => {
+      const out = join(folder, `${name}.${target}`);
+      const flags = target === 'hlsl' ? ['-profile', 'sm_6_5'] : ['-DWEB=1'];
+      const step = spawnSync(slangCompiler, [input, '-stage', 'fragment', '-entry', 'psResolve', '-target', target,
+        '-matrix-layout-column-major', '-O2', ...flags, ...defines, '-I', shaders, '-o', out], { encoding: 'utf8', timeout: 60000 });
+      assert.ifError(step.error);
+      assert.equal(step.status, 0, `${name}\n${step.stdout}${step.stderr}`);
+      return readFileSync(out, 'utf8').replace(/^#line .*$/gm, '');
+    };
+    const count = (code, tag) => (code.match(new RegExp(`\\[${tag}\\]`, 'g')) ?? []).length;
+    const real = emit(join(shaders, 'resolve.slang'), 'real-4t', 'hlsl', ['-DPHOTOMETRIC=1', '-DRECONSTRUCTION=1', '-DFOUR_SAMPLES=1']);
+    const base = emit(unrolled, 'base-4t', 'hlsl', ['-DPHOTOMETRIC=1', '-DRECONSTRUCTION=1', '-DFOUR_SAMPLES=1']);
+    assert.equal(count(real, 'loop') - count(base, 'loop'), 5, 'five loops change from [unroll] to [loop]');
+    assert.equal(count(base, 'unroll') - count(real, 'unroll'), 5, 'five [unroll] attributes become [loop]');
+    for (const [name, target, defines] of [
+      ['non-temporal-4', 'hlsl', ['-DPHOTOMETRIC=1', '-DFOUR_SAMPLES=1']],
+      ['one-sample-temporal', 'hlsl', ['-DPHOTOMETRIC=1', '-DRECONSTRUCTION=1']],
+      ['web-four-temporal', 'wgsl', ['-DPHOTOMETRIC=1', '-DRECONSTRUCTION=1', '-DFOUR_SAMPLES=1']],
+    ]) {
+      const got = emit(join(shaders, 'resolve.slang'), `real-${name}`, target, defines);
+      const want = emit(unrolled, `base-${name}`, target, defines);
+      assert.equal(got, want, `${name} must stay byte-identical to the unrolled branch`);
+    }
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});

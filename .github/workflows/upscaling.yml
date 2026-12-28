@@ -357,8 +357,6 @@ jobs:
     name: Refuse memory in ${{ matrix.scene }} with Direct3D 12
     needs: direct3d12
     if: ${{ !cancelled() }}
-    # The software adapter may never end a frame with four samples and an earlier picture: docs/roadmap.md, parked issues.
-    continue-on-error: ${{ endsWith(matrix.scene, '-four') }}
     runs-on: windows-latest
     timeout-minutes: 40
     strategy:
@@ -373,7 +371,7 @@ jobs:
           path: out/refusals-player
 
       - name: Refuse every allocation of FSR once
-        timeout-minutes: ${{ endsWith(matrix.scene, '-four') && 8 || 30 }}
+        timeout-minutes: 30
         shell: bash
         run: |
           mkdir -p out/drawn

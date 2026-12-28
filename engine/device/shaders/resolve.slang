@@ -6,6 +6,14 @@
 [[vk::binding(5,0)]] Texture2D<float4> atmosphereAtlas : register(t3);
 #endif
 
+// Unrolling the outer gathers inside the four-sample temporal resolve makes the
+// Windows software adapter hang or draw broken pixels. Keep those loops rolled there.
+#if defined(RECONSTRUCTION) && defined(FOUR_SAMPLES) && !defined(WEB)
+#define RESOLVE_LOOP [loop]
+#else
+#define RESOLVE_LOOP [unroll]
+#endif
+
 // Bloom extraction exposure relative to the stored pre-exposure. 1 except in the
 // output pass variant, where it follows the gain the view displayed last frame.
 static float bloomExposureScale=1.;
@@ -155,8 +163,8 @@ float3 opticalBloom(int2 pixel,float3 center) {
     // bright subpixel should contribute to a contiguous halo on both paths.
     int2 size=int2(frame.screen.xy);
     float3 sum=0;
-    [unroll] for(int y=-2;y<=2;++y) {
-        [unroll] for(int x=-2;x<=2;++x) {
+    RESOLVE_LOOP for(int y=-2;y<=2;++y) {
+        RESOLVE_LOOP for(int x=-2;x<=2;++x) {
             int2 p=int2(bloomIndex(pixel.x+x,size.x),bloomIndex(pixel.y+y,size.y));
             float3 tap=x==0 && y==0 ? center : bloomPixel(p);
             float3 c=max(0,tap*(frame.ambientExposure.w*bloomExposureScale));
@@ -664,8 +672,8 @@ Resolved psResolve(float4 position:SV_Position) {
         float3 hi=max(max(value,x),max(y,xy));
         float4 wx=catmullWeights(f.x),wy=catmullWeights(f.y);
         float3 stable=0;
-        [unroll] for(int j=0;j<4;++j) {
-            [unroll] for(int i=0;i<4;++i) {
+        RESOLVE_LOOP for(int j=0;j<4;++j) {
+            RESOLVE_LOOP for(int i=0;i<4;++i) {
                 int2 p=clamp(pixel+delta*int2(i-1,j-1),0,int2(frame.screen.xy)-1);
                 stable+=bloomPixel(p)*(wx[i]*wy[j]);
             }
@@ -752,7 +760,7 @@ Resolved psResolve(float4 position:SV_Position) {
             float3 mean=around.sum,second=around.squares,lo=around.low,hi=around.high;
 #else
             float3 mean=0,second=0,lo=1e10,hi=-1e10;
-            [unroll] for(int k=0;k<9;++k) {
+            RESOLVE_LOOP for(int k=0;k<9;++k) {
                 int2 q=clamp(pixel+int2(k%3-1,k/3-1),0,size-1);
 #ifdef FOUR_SAMPLES
                 float3 xyz=yCoCg(readScene(q).rgb);

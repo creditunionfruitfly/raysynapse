@@ -36,8 +36,6 @@ const began=performance.now(), logs=[], timings=new Map(), writtenInsets=new Set
 const limitMs=wantedEffects.length?285000:software?(part==='all'?285000:240000):86000;
 const effectPlan=effectSettings(software);
 const width=software?softwareSize.width:1920,height=software?softwareSize.height:1080;
-// The software adapter may never end a frame with four samples and an earlier picture (docs/roadmap.md, parked).
-const samples=software?1:4;
 const frameCount=wantedEffects.length?effectPlan.frames:software?softwareSize.frames:40;
 let child, hard;
 function deadline() {assert.ok(performance.now()-began<limitMs,`${limitMs/1000}-second diagnostic deadline`);}
@@ -153,7 +151,7 @@ try {
       deadline();
       const frames=json(`${name}-frames.json`),trace=json(`${name}-trace.json`),programs=json(`${name}-programs.json`);
       assert.equal(frames.length,frameCount,`${name} records ${frameCount} frames`);
-      frames.forEach((row,i)=>{checks.active(row,mode,name,samples);checks.steady(row,i+1,name);memory(row,name);
+      frames.forEach((row,i)=>{checks.active(row,mode,name);checks.steady(row,i+1,name);memory(row,name);
         if(i>=7) {
           assert.equal(row.rootSignatures,0,`${name} steady root signature creation`);
           assert.equal(row.preparationPolls,0,`${name} still preparing during steady frames`);
@@ -176,7 +174,7 @@ try {
       const pictures=(software || mode<=0?Array.from({length:frameCount},(_,i)=>i+1):[1,8,40]).map(i=>picture(name,i));
       const record={name,adapter,frames,pictures,programs,elapsedSeconds:timings.get(name)??null,sceneGpu:software?null:checks.sceneTiming(trace,name)};
       records.push(record);
-      if(mode===0) save(`${name}-comparison.json`,checks.offEquivalent(record,records.find(row=>row.name==='absent'),frameCount,samples));
+      if(mode===0) save(`${name}-comparison.json`,checks.offEquivalent(record,records.find(row=>row.name==='absent'),frameCount));
       console.log(`CHECK PASS: ${name}, ${frameCount} frames, state/memory/programs/pictures${software?'':'/scene timing'}${formatElapsed(name)}`);
     }
     if(software) {
@@ -184,12 +182,12 @@ try {
         const frames=json(`${name}-frames.json`);assert.equal(frames.length,12,`${name} records twelve frames`);
         const pictures=frames.map((row,i)=>{
           const mode=name==='mode-change' && i>=6?1:2;
-          checks.active(row,mode,name,samples);checks.steady(row,i+1,name);memory(row,name);
+          checks.active(row,mode,name);checks.steady(row,i+1,name);memory(row,name);
           assert.equal(row.state.requestedMode,mode,`${name} keeps its edited request`);
           assert.equal(row.state.outputWidth,width);assert.equal(row.state.outputHeight,height);
           assert.equal(row.state.formatTier,1);
           if(i>=7) {assert.equal(row.rootSignatures,0,`${name} steady root signatures`);assert.equal(row.preparationPolls,0,`${name} steady preparation`);}
-          if(name==='target')checks.targetSettled(row,2,targetBox.width,samples);
+          if(name==='target')checks.targetSettled(row,2,targetBox.width);
           return picture(name,i+1);
         });
         const programs=name==='target'?json('target-programs.json'):null;

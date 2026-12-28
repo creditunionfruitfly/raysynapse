@@ -59,9 +59,9 @@ test('missing landmarks fail even in a detailed, nonblack picture',()=>{
   pictureContent(image,'detail without marker');
   assert.throws(()=>uprightScene(image,'detail without marker'),/upper red/);
 });
-function record(name,samples=4) {
+function record(name) {
   return {name,pictures:Array.from({length:12},(_,i)=>[i+1,`pixel-hash-${i}`]),frames:Array.from({length:12},()=>({
-    rasterSamples:samples,state:{sceneSamples:samples,requestedSamples:samples,requestedMode:0,preparing:false},memory:{tracked:true,bytes:1024}}))};
+    rasterSamples:4,state:{sceneSamples:4,requestedSamples:4,requestedMode:0,preparing:false},memory:{tracked:true,bytes:1024}}))};
 }
 test('the twelve-frame off comparison includes the last picture and memory observation',()=>{
   const base=record('absent'),off=record('off-after-quality');assert.equal(offEquivalent(off,base,12).frames,12);
@@ -69,9 +69,10 @@ test('the twelve-frame off comparison includes the last picture and memory obser
   off.pictures[11][1]=base.pictures[11][1];off.frames[11].memory.bytes+=1024*1024+1;
   assert.throws(()=>offEquivalent(off,base,12),/extra GPU bytes/);
   assert.throws(()=>offEquivalent(record('too-short'),base),/40 pictures/);
-  assert.equal(offEquivalent(record('off-after-quality',1),record('absent',1),12,1).frames,12);
-  assert.throws(()=>offEquivalent(record('off-after-quality',4),record('absent',1),12,1),/restores the raster samples/);
-  assert.throws(()=>offEquivalent(record('off-after-quality',1),record('absent',1),12),/four samples/);
+  const single=record('off-after-quality');single.frames[0].rasterSamples=1;
+  assert.throws(()=>offEquivalent(single,base,12),/four raster samples/);
+  const singleBase=record('absent');singleBase.frames[0].rasterSamples=1;
+  assert.throws(()=>offEquivalent(record('off-after-quality'),singleBase,12),/four samples/);
 });
 test('software integration parts partition all six scenarios and reject unknown names',()=>{
   const all=softwarePartScenarios('all');
