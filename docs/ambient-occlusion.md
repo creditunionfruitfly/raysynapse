@@ -63,7 +63,7 @@ Some views look at every pixel instead and use the depth of the frame before. Th
 
 ## Cost
 
-Panel sampling shares the traced buffers. Partial shadows can use a second ray. Fully open or blocked pixels store finer bounce light instead.
+Panel sampling shares the traced buffers. Partial shadows can use a second ray. Fully open or blocked pixels store finer bounce light instead. Check the [newly exposed floor](progress.md#keep-the-moving-shadow-attached-to-the-floor) for flashes and dark streaks. Rebuild and restage all shaders together.
 
 At light points a view draws its depth first, runs three small compute steps and uses about 6.5 bytes per scene pixel. On a MacBook Air at Medium that costs [about a third of the time](progress.md#shade-corners-at-a-few-points-without-a-trail) of a look at every pixel, which makes two passes and uses about 12 bytes. A game that shows a [view of the second kind](#limits) pays the full price there, so plan for it. The first draw allocates the buffers. Higher quality takes more samples. A smaller scene saves both work and memory. On a MacBook Air at 1920 × 1080 `traced` adds [3 ms to probes in a room and 4.5 ms on a street](progress.md#trace-contact-from-light-points). District does not hold 60 frames a second with it.
 

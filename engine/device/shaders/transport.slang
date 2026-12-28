@@ -268,7 +268,7 @@ float3 panelReturn(uint base,float3 p,float3 n) {
 }
 
 #endif
-float3 occlusionScale(float4 previous,bool parallel,float slope,float3 albedo,float3 position,bool paired,float2 gradZ,out bool found) {
+float3 occlusionScale(float4 previous,bool parallel,float slope,float3 albedo,float3 position,bool paired,float2 gradZ,float3 face,out bool found) {
     found=false;
 #else
 float3 occlusionScale(float4 previous,bool parallel,float slope,float3 albedo,float3 position) {
@@ -303,7 +303,8 @@ float3 occlusionScale(float4 previous,bool parallel,float slope,float3 albedo,fl
 #ifdef RAYSYNAPSE_EXPERIMENTAL_PANEL_GI
         float predicted=paired ? depth+dot(gradZ,float2(q)-t) : depth;
         float allowed=paired ? .0015*depth+.0005 : tolerance;
-        if((!paired || (packed&0x7fff0000u)!=0u) && abs(f16tof32((packed>>16u)&32767u)-predicted)<=allowed && w>0.) {
+        float saved=paired?panelDepth(packed,face):f16tof32(packed>>16u);
+        if((!paired || saved>0.) && abs(saved-predicted)<=allowed && w>0.) {
 #else
         if(abs(f16tof32(packed>>16u)-depth)<=tolerance && w>0.) {
 #endif
@@ -329,8 +330,9 @@ float3 occlusionScale(float4 previous,bool parallel,float slope,float3 albedo,fl
             uint packed=occlusionField[uint(q.y)*uint(size.x)+uint(q.x)];
 #ifdef RAYSYNAPSE_EXPERIMENTAL_PANEL_GI
             float predicted=paired ? depth+dot(gradZ,float2(q)-t) : depth;
-            float miss=abs(f16tof32((packed>>16u)&32767u)-predicted);
-            if(miss<=closest && (!paired || (packed&0x7fff0000u)!=0u)) {
+            float saved=paired?panelDepth(packed,face):f16tof32(packed>>16u);
+            float miss=abs(saved-predicted);
+            if(miss<=closest && (!paired || saved>0.)) {
 #else
             float miss=abs(f16tof32(packed>>16u)-depth);
             if(miss<=closest) {
@@ -343,6 +345,30 @@ float3 occlusionScale(float4 previous,bool parallel,float slope,float3 albedo,fl
 #endif
             }
         }
+#ifdef RAYSYNAPSE_EXPERIMENTAL_PANEL_GI
+        // A newly exposed sliver can be wider than one pixel. Beyond the
+        // immediate neighbourhood require two adjacent depths on this plane.
+        [branch] if(paired) {
+            [loop] for(int axis=0;axis<4;++axis) {
+                int2 step=axis<2 ? int2(1,0) : int2(0,1);
+                if((axis&1)!=0) step=-step;
+                int2 q=centre+3*step, r=q+step;
+                if(any(q<0) || any(q>=int2(size)) || any(r<0) || any(r>=int2(size))) continue;
+                uint a=occlusionField[uint(q.y)*uint(size.x)+uint(q.x)];
+                uint b=occlusionField[uint(r.y)*uint(size.x)+uint(r.x)];
+                float2 z=float2(panelDepth(a,face),panelDepth(b,face));
+                float2 delta=float2(dot(gradZ,float2(q)-t),dot(gradZ,float2(r)-t));
+                // Axial depth is affine in parallel views and reciprocal affine in perspective.
+                float2 plane=parallel ? depth+delta : depth*depth/max(depth-delta,1.e-6);
+                float2 error=abs(z-plane);
+                if(all(z>0.) && max(error.x,error.y)<closest) {
+                    closest=max(error.x,error.y);
+                    kept=1.;
+                    signal=panelSignal(a);
+                }
+            }
+        }
+#endif
         if(!(kept>0.)) return 1.;
     }
     // OcclusionQuality::traced stores a quarter of the light's ratio to the probes. See RELIGHT.
@@ -1460,11 +1486,14 @@ Result psScene(Varying i,bool front:SV_IsFrontFace
 #ifdef RAYSYNAPSE_EXPERIMENTAL_PANEL_GI
         bool found=false,paired=false;
 #ifdef DIFFUSE_GRID
-        bool savedPair=false;
-        if(relit) savedPair=occlusionField[uint(frame.occlusion.z)*uint(frame.occlusion.w)+22u]==PANEL_HISTORY;
+        uint layoutTag=0u;
+        if(relit) layoutTag=occlusionField[uint(frame.occlusion.z)*uint(frame.occlusion.w)+22u];
+        // Only zero is an ordinary field. An unknown layout must fall back
+        // to the probes instead of being decoded as scalar occlusion.
+        bool savedPair=layoutTag!=0u;
         // The camera consumes the previous field. A change to per-pixel tracing
         // affects the next field, not the format of the one we are reading.
-        if(savedPair && useField) {
+        if(layoutTag==PANEL_HISTORY && useField) {
             uint base=uint(-frame.bounce.w);
             if((lightSet[base+10u]&32u)!=0u)
                 paired=occlusionField[uint(frame.occlusion.z)*uint(frame.occlusion.w)+23u]==
@@ -1477,7 +1506,7 @@ Result psScene(Varying i,bool front:SV_IsFrontFace
             float open=pointOpen(pointView,uint(frame.occlusion.z),int2(int(size%8192u),int(size/8192u)));
             scale=lerp(float3(1,1,1),occlusionBounce(open,saturate(s.base.rgb)),frame.occlusion.x-8.);
 #ifdef RAYSYNAPSE_EXPERIMENTAL_PANEL_GI
-        } else scale=occlusionScale(i.previous,parallel,occlusionSlope,s.base.rgb,i.position,paired,occlusionGrad,found);
+        } else scale=occlusionScale(i.previous,parallel,occlusionSlope,s.base.rgb,i.position,paired,occlusionGrad,facePlane,found);
 #else
         } else scale=occlusionScale(i.previous,parallel,occlusionSlope,s.base.rgb,i.position);
 #endif

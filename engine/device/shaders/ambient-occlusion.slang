@@ -99,11 +99,11 @@ static const float CLEAR_FIELD=1.;
 #ifdef AT_POINTS
 // Same-screen history is only a work hint. Never import last frame's radiance
 // or hit result here. Reset views and incompatible layouts get the original ray.
-bool partialPanel(int2 px,float depth) {
+bool partialPanel(int2 px,float depth,float3 n) {
     if(!panelHistory()) return false;
     uint width=uint(extent().x);
     uint old=history[uint(px.y)*width+uint(px.x)];
-    float z=f16tof32((old>>16u)&32767u);
+    float z=panelDepth(old,n);
     float openness=panelVisibility(old);
     // Ignore the outer 1/32 of the decoded visibility range.
     return z>0. && depth>0. && abs(z-depth)<=.0015*depth+.0005 &&
@@ -321,7 +321,7 @@ void horizonPass(uint3 id:SV_DispatchThreadID) {
         bool spare=false;
         [branch] if(lightSet[source+11u]!=0u || lightSet[lightSet[source+23u]+31u]!=0u) spare=vacantPartner(point);
         float3 terms=panelWeights(source,emitter,from,round,a,spare);
-        [branch] if(spare && partialPanel(place.pixel,depth)) {
+        [branch] if(spare && partialPanel(place.pixel,depth,n)) {
             float2 reflected=1.-noise;
             PanelPath b=panelPath(source,emitter,from,reflected);
             // The test is symmetric under exchange of a and b. Looking only at
@@ -574,16 +574,20 @@ void filterPass(uint3 id:SV_DispatchThreadID) {
                 float kept=0.;
                 float2 old=0.;
                 uint prior=3u;
+                // Equal half depths in the motion target cannot resolve a change.
+                // Use the receiver's depth in that case. Two independently rounded
+                // depths can otherwise reject a whole stationary column.
+                float previous=motion.z==motion.w ? depth : motion.z;
                 [unroll] for(int i=0;i<4;++i) {
                     int2 q=int2(base)+int2(i&1,i>>1);
                     if(any(q<0) || any(q>=size)) continue;
                     uint packed=history[uint(q.y)*uint(size.x)+uint(q.x)];
                     float w=((i&1)!=0?f.x:1.-f.x)*((i>>1)!=0?f.y:1.-f.y);
-                    float then=f16tof32((packed>>16u)&32767u);
+                    float then=panelDepth(packed,n);
                     // Difference from this receiver's plane at this tap, including subpixel jitter.
                     // Approximate the previous projected gradient by the current one for this short step.
                     float ds=dot(view.slope,float2(q)-t);
-                    float want=view.parallel?motion.z+ds:rcp(rcp(motion.z)+ds);
+                    float want=view.parallel?previous+ds:rcp(rcp(previous)+ds);
                     if(!(then>0. && want>0. && abs(then-want)<=.0015*want+.0005) || w<=0.) continue;
                     kept+=w;
                     old+=w*panelSignal(packed).xy;
@@ -620,7 +624,7 @@ void filterPass(uint3 id:SV_DispatchThreadID) {
         phaseCode^=phaseCode>>15u;
         phaseCode*=0x846ca68bu;
         phaseCode^=phaseCode>>16u;
-        field[index]=packPanel(pair,age,depth,phaseCode);
+        field[index]=packPanel(pair,age,depth,n,phaseCode);
         return;
 
     } else {

@@ -159,12 +159,58 @@ function checkSlide(read, check) {
     }
     return sum / count;
   };
+  // Project the front bottom edge of Room::shortBlock. A single bright row
+  // on the newly revealed floor is invisible to the 16 x 16 patch averages.
+  let dashes = 0, darkFaults = 0, tested = 0;
+  const floorEdge = (image, tick) => {
+    const phase = (tick - 5) / 30, theta = 25 * Math.PI / 180;
+    const cx = 1.24 + phase * .52, cz = .64 - phase * 1.65;
+    const focal = 540 / Math.tan(Math.PI / 8), c = Math.cos(theta), s = Math.sin(theta);
+    const project = u => 960 + focal * (cx + u * c + .72 * s) / (8.35 - cz + u * s - .72 * c);
+    const end = Math.floor(project(.52)), distance = 8.35 - cz - .72 / c - cx * s / c;
+    let count = 0, sum = 0, spikes = 0, fault = 0, faultSpikes = 0;
+    for (let x = Math.ceil(project(-.61)); x < end; ++x) {
+      const row = 539.5 + 2 * (focal - (x - 959.5) * s / c) / distance;
+      if (Math.abs(row - Math.round(row)) <= .01) continue; // Ambiguous raster coverage.
+      const i = 4 * (Math.ceil(row) * width * scale + x) + 1;
+      const next = image[i + 4 * width * scale], step = image[i] - next;
+      const injected = Math.min(255, next + 32) - next;
+      sum += Math.max(0, step);
+      fault += injected;
+      if (step > 15) ++spikes;
+      if (injected > 15) ++faultSpikes;
+      // Look behind the edge too. An old block sample can persist for several draws.
+      const stride = 4 * width * scale;
+      for (let j = i + stride; j <= i + 10 * stride; j += stride) {
+        const beside = .5 * (image[j - stride] + image[j + stride]);
+        if (beside - image[j] > 6) ++dashes;
+        if (beside - Math.max(0, beside - 16) > 6) ++darkFaults;
+        ++tested;
+      }
+      ++count;
+    }
+    assert(count > 120, 'Missing block edge at tick ' + tick);
+    check('room traced slide ' + tick + ' floor edge', sum / count, 5, fault / count);
+    check('room traced slide ' + tick + ' floor spikes', spikes / count, .05, faultSpikes / count);
+  };
   for (let tick = 0; tick <= 17; ++tick) {
     const image = read('traced-slide-' + tick, scale);
+    if (tick >= 6) floorEdge(image, tick);
+    // A column on the stationary tall block crosses a depth rounding boundary.
+    // Isolated grain cancels across rows. Rejected history along the column does not.
+    let seam = 0, line = 0;
+    for (let y = 458; y < 710; ++y) {
+      const i = 4 * (y * width * scale + 807);
+      const beside = .5 * (image[i - 4] + image[i + 4]);
+      seam += beside - image[i];
+      line += beside - Math.max(0, image[i] - 16);
+    }
+    check('room traced slide ' + tick + ' tall block seam', Math.abs(seam) / 252, 1, Math.abs(line) / 252);
     history.push({ wall: green(image, 1450, 766), floor: green(image, 1128, 920) });
     if (tick === 5)
       check('room traced slide 5 wall neighbours', wallStep(image, null), .75, wallStep(image, null, 4));
   }
+  check('room traced slide dark dashes', dashes / tested, .05, darkFaults / tested);
   // The wall should change slowly. The floor revealed by the block must brighten enough to fail that limit.
   const control = history[8].floor - history[5].floor;
   for (const tick of [9, 17])

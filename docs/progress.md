@@ -2,6 +2,24 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Keep the moving shadow attached to the floor
+
+28 December 2026 · P4.1 · [One rectangular light](ambient-occlusion.md#try-one-rectangular-light) · [Earlier wall and reset test](#reduce-grain-under-a-rectangular-light) · Experimental, off by default
+
+The moving block exposes about two floor pixels per draw at 1920 × 1080. The search for previous lighting reached only one. A missing tap let the probes light a bright line. The old block and the floor can also have the same depth at the contact edge. Reusing the block's lighting left diagonal dark marks on the floor.
+
+[AMD GI-1.0, pp. 10–11](https://gpuopen.com/download/GPUOpen2022_GI1_0.pdf#page=10) uses nearby probes and surface agreement for interpolation. [NRD RELAX](https://github.com/NVIDIA-RTX/NRD/blob/master/Shaders/RELAX_TemporalAccumulation.cs.hlsl#L89-L139) checks previous plane distance and [Brixelizer GI](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/v1.1.4/sdk/include/FidelityFX/gpu/brixelizergi/ffx_brixelizergi_main.h#L1708-L1734) tests normals and depth. Here the camera compares pairs of taps three and four pixels away in four directions after a failed bilinear lookup. Both must fit the receiver plane. Checking only when the inner search found nothing left 7.1% bright spikes at tick 13. Ranking the pair against the inner match passed the bright test, but left 1,153 dark marks.
+
+Use two bits of the same four-byte history for the dominant normal axis. Both the filter and camera reject a tap if the current normal has less than 35% of its length along that axis. Thirteen logarithmic depth bits leave rounding error below 0.51 of the original depth tolerance in a float32 interval check. This still produced a seam on the stationary tall block. The motion target rounds depths separately. When its two depths agree, use the current receiver depth for the centre of the reprojected plane. The tolerance stays fixed. A reviewer caught the seam and confirmed its removal on the corrected sequence. An axis cannot distinguish overlapping surfaces facing the same way.
+
+Run the [room slide](../examples/kit-check/README.md#automatic-diffuse-light) with the option enabled, one sample, fixed exposure, no jitter, 60 warmups. At `bf75f8e2` the first floor row contained 1,536 bright spikes in 1,878 samples over ticks 6–17. The next ten rows contained 2,519 dark marks in 18,780 samples. Check sensitivity with an injected bright edge, dark column and dark floor samples. The earlier 540p view missed most of the bright line.
+
+GeForce RTX 4090, driver 616.92. All 47 numerical slide checks passed on D3D12 and Chromium 160 hardware WebGPU. Neither showed a bright spike on the measured row. The next ten rows had 33 dark marks on native and 36 in the browser. At x 807 on the tall block, 153 of 252 samples were five red codes below their neighbours in a failed trial after 32 more still draws. The corrected native replay and earlier experiment each had ten. Mean absolute front-view RGB error against the same Cycles reference held at 2.757 display codes. The native switch retained sphere contact. Each backend's wall step stayed below two codes on this replay. No new rays, passes or history bytes. Rebuild and restage the [matching shaders](ambient-occlusion.md#try-one-rectangular-light) together.
+
+Short native timing diagnostic at 960 × 540. Check tick 5 after 60 warmups and ticks 0–4, then repeat the same pose without readback for six runs of 90 draws per build, alternating order. Summed GPU pass timestamps against `bf75f8e2` went from 0.399 to 0.402 ms median, 0.608 to 0.632 ms p95. Run medians spanned 0.394–0.432 and 0.399–0.438 ms respectively. The opaque median rose from 0.076 to 0.079 ms. Ambient occlusion stayed at 0.163 ms. This includes the storage and scheduling changes. It excludes presentation, startup, first growth, rapid cuts and moving edges. The preflight's largest change was the last green wall column. Across the 549 pixels changing by over 20 codes in any channel, mean absolute error against Cycles fell from 24.57 to 15.31. Full performance remains open.
+
+Keep the previous first-draw estimate. Blending a full-distance sample with its nearby correction reduced the difference from a 32-draw hold, but introduced rectangular patches on the first frame back. Using the full area-to-direction weight at the secondary hit also failed to improve both views and can produce large outliers very close to a panel. Remaining checks include jitter, moving emitters, thin receivers, long motion and unrelated scenes.
+
 ## Bring light back after a cut
 
 28 December 2026 · P4.1 · [Probe lighting](indirect-light.md#light-a-level-with-probes) · [Earlier camera-cut test](#keep-light-in-its-own-room)
