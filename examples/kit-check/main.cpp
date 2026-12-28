@@ -26,6 +26,7 @@
 #include "focus.hpp"
 #include "marks.hpp"
 #include "clusters.hpp"
+#include "cluster-layer.hpp"
 #include "culling.hpp"
 #include "edits.hpp"
 #include "dense-light.hpp"
@@ -1498,6 +1499,24 @@ extern "C" EMSCRIPTEN_KEEPALIVE const char* clustersLog() {
     bakedText = clusterShots().describe();
     return bakedText.c_str();
 }
+// PictureLayer::clusters: the same page protocol.
+std::unique_ptr<clusterlayercheck::Check> clusterLayered;
+clusterlayercheck::Check& clusterLayerShots() {
+    if (!clusterLayered)
+        clusterLayered = std::make_unique<clusterlayercheck::Check>("/shaders", "/clusters", false);
+    return *clusterLayered;
+}
+extern "C" EMSCRIPTEN_KEEPALIVE int drawClusterLayer(int shot) try {
+    clusterLayerShots().draw(std::size_t(shot));
+    return 1;
+} catch (const std::exception& e) {
+    std::cerr << e.what() << '\n';
+    return 0;
+}
+extern "C" EMSCRIPTEN_KEEPALIVE const char* clusterLayerLog() {
+    bakedText = clusterLayerShots().describe();
+    return bakedText.c_str();
+}
 // Occlusion culling: the same page protocol.
 std::unique_ptr<cullcheck::Check> culled;
 cullcheck::Check& cullShots() {
@@ -2067,6 +2086,7 @@ int main(int argc, char** argv) try {
     const bool marks = std::ranges::find(args, "--marks") != args.end();
     const bool focus = std::ranges::find(args, "--focus") != args.end();
     const bool clusters = std::ranges::find(args, "--clusters") != args.end();
+    const bool clusterLayer = std::ranges::find(args, "--cluster-layer") != args.end();
     const bool culling = std::ranges::find(args, "--culling") != args.end();
     const bool edits = std::ranges::find(args, "--edits") != args.end();
     const bool denseLit = std::ranges::find(args, "--dense-light") != args.end();
@@ -2082,10 +2102,10 @@ int main(int argc, char** argv) try {
 #endif
     if (args.empty() ||
         args.size() != 1u + debug + exposure + lobes + coats + scatter + eyes + hair + lobeShade + coatScene + skinScene + eyeScene + hairScene + motionScene + denseScene + occlusion + options + indirect + fog + bloom + temporal + ground + games + receivers +
-                           reflections + vectors + baked + shade + traced + blended + painted + behind + keeps + sky + marks + focus + clusters + culling + edits + denseLit + overlay + views ||
-        int(exposure) + lobes + coats + scatter + eyes + hair + lobeShade + coatScene + skinScene + eyeScene + hairScene + motionScene + denseScene + occlusion + options + indirect + fog + bloom + temporal + ground + receivers + reflections + vectors + baked + shade + traced + blended + painted + behind + keeps + sky + marks + focus + clusters + culling + edits + denseLit + overlay + views > 1 || (games && !fog))
+                           reflections + vectors + baked + shade + traced + blended + painted + behind + keeps + sky + marks + focus + clusters + clusterLayer + culling + edits + denseLit + overlay + views ||
+        int(exposure) + lobes + coats + scatter + eyes + hair + lobeShade + coatScene + skinScene + eyeScene + hairScene + motionScene + denseScene + occlusion + options + indirect + fog + bloom + temporal + ground + receivers + reflections + vectors + baked + shade + traced + blended + painted + behind + keeps + sky + marks + focus + clusters + clusterLayer + culling + edits + denseLit + overlay + views > 1 || (games && !fog))
         throw std::invalid_argument("Usage: kit-check <new directory> [--exposure | --lobes | --coats | --scatter | --eyes | --hair | --lobe-shade | --coat-scene | --skin-scene | --eye-scene | --hair-scene | --motion-scene | --dense-scene | --occlusion | --options | --indirect | --fog [--games] | "
-                                    "--bloom | --temporal | --vectors | --terrain | --receiver | --reflections | --baked | --shade | --rays | --panes | --painted | --behind | --kept | --sky | --marks | --focus | --clusters | --culling | --edits | --dense-light | --hud | --views] [--debug]");
+                                    "--bloom | --temporal | --vectors | --terrain | --receiver | --reflections | --baked | --shade | --rays | --panes | --painted | --behind | --kept | --sky | --marks | --focus | --clusters | --cluster-layer | --culling | --edits | --dense-light | --hud | --views] [--debug]");
     const fs::path out(argv[1]);
     if (coatScene) {
         lobecheck::drawCoatScene(fs::absolute(argv[0]).parent_path(), out, debug);
@@ -2281,6 +2301,16 @@ int main(int argc, char** argv) try {
         }
         std::ofstream(out / "clusters.json") << check.describe();
         std::cout << "clusters " << check.shots.size() << " shots " << check.pipeline->adapter() << '\n';
+        return 0;
+    }
+    if (clusterLayer) {
+        clusterlayercheck::Check check(root / "shaders", root / "clusters", debug);
+        for (std::size_t i = 0; i < check.shots.size(); ++i) {
+            check.draw(i);
+            check.pipeline->capture(out / (check.shots[i].name + ".png"));
+        }
+        std::ofstream(out / "cluster-layer.json") << check.describe();
+        std::cout << "cluster-layer " << check.shots.size() << " shots " << check.pipeline->adapter() << '\n';
         return 0;
     }
     if (culling) {

@@ -9,6 +9,7 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <set>
@@ -678,9 +679,49 @@ void cameraVersions() {
         const auto layer = entry.layer;
         const unsigned parts = engine::gpu::detail::layerParts(PART_ALL, int(layer));
         const bool surface = int(layer) > engine::gpu::Finish::layers && int(layer) < int(engine::gpu::PictureLayer::light);
-        require(parts == (surface ? PART_RARE | PART_COATS | PART_DETAIL | PART_CUTAWAYS | PART_SURFACE | PART_LAYERS
+        const unsigned extra = layer == engine::gpu::PictureLayer::clusters ? PART_CLUSTERS : 0u;
+        require(parts == (surface ? PART_RARE | PART_COATS | PART_DETAIL | PART_CUTAWAYS | PART_SURFACE | PART_LAYERS | extra
                           : layer == engine::gpu::PictureLayer::light || layer == engine::gpu::PictureLayer::faults ? PART_ALL | PART_LAYERS : 0u),
                 "A layer of the surfaces has no light in its program");
+    }
+    require((PART_ALL & PART_CLUSTERS) == 0 && (surfaceParts(PART_CLUSTERS) & PART_CLUSTERS) == 0,
+            "The finished picture and reflection pass never carry the cluster layer");
+    {
+        const auto dir = std::filesystem::temp_directory_path() / "engine-cluster-layer-obstacle-tests";
+        std::filesystem::remove_all(dir);
+        std::filesystem::create_directories(dir);
+        engine::gpu::Quality q;
+        q.photometric = true;
+        q.shadowPages = 1;
+        q.virtualGeometry = 16;
+        engine::render::Scene empty;
+        const auto has = [](const char* text, std::string_view needle) {
+            return text && std::string_view(text).find(needle) != std::string_view::npos;
+        };
+#ifdef __EMSCRIPTEN__
+        require(has(engine::gpu::detail::geometryObstacle(q, empty, dir), "engine_stage_virtual_geometry"),
+                "Missing cluster shaders must be refused upfront");
+        std::ofstream(dir / "cluster-records.wgsl") << "";
+        require(engine::gpu::detail::geometryObstacle(q, empty, dir) == nullptr, "Staged cluster shaders pass");
+        q.bakedLight = true;
+        require(has(engine::gpu::detail::geometryObstacle(q, empty, dir), "engine_stage_baked_light"),
+                "Missing baked cluster shader must be refused upfront");
+        std::ofstream(dir / "baked-cluster-scene-vs.wgsl") << "";
+        require(engine::gpu::detail::geometryObstacle(q, empty, dir) == nullptr, "Staged baked cluster shaders pass");
+#else
+        std::ofstream(dir / "cluster-records.dxil") << "";
+        require(has(engine::gpu::detail::geometryObstacle(q, empty, dir), "engine_stage_virtual_geometry"),
+                "Missing cluster-layer-vs.dxil must be refused upfront");
+        std::ofstream(dir / "cluster-layer-vs.dxil") << "";
+        require(engine::gpu::detail::geometryObstacle(q, empty, dir) == nullptr, "Staged cluster shaders pass");
+        q.bakedLight = true;
+        std::ofstream(dir / "baked-cluster-scene-vs.dxil") << "";
+        require(has(engine::gpu::detail::geometryObstacle(q, empty, dir), "engine_stage_baked_light"),
+                "Missing baked-cluster-layer-vs.dxil must be refused upfront");
+        std::ofstream(dir / "baked-cluster-layer-vs.dxil") << "";
+        require(engine::gpu::detail::geometryObstacle(q, empty, dir) == nullptr, "Staged baked cluster shaders pass");
+#endif
+        std::filesystem::remove_all(dir);
     }
     require(one([](auto& f) { f.reserved[0].y = 1; }) == PART_RARE, "Light meter");
     require(one([](auto& f) { f.reserved[1].z = 1; }) == PART_RARE, "Filtered normals");
@@ -1892,7 +1933,7 @@ void finish() {
         rejectFinish({.saturation = bad});
     for (float bad : {-0.01f, 1.01f, nan, inf, -inf})
         rejectFinish({.bloom = bad});
-    for (int bad : {-1, 19, 31, 34, 99})
+    for (int bad : {-1, 20, 31, 34, 99})
         rejectFinish({.debug = bad});
 
     for (float bad : {0.f, -1.f, nan, inf, -inf})
@@ -1978,7 +2019,11 @@ void finish() {
                         float(int(entry.layer)),
                     "The number of the layer reaches the shaders");
         }
-        require(gpu::pictureLayers().front().layer == gpu::PictureLayer::finished && names.size() == 21, "All layers are listed");
+        require(gpu::pictureLayers().front().layer == gpu::PictureLayer::finished && names.size() == 22, "All layers are listed");
+        require(gpu::pictureLayerNamed("clusters") == gpu::PictureLayer::clusters &&
+                    std::string_view(gpu::pictureLayerName(gpu::PictureLayer::clusters)) == "clusters" &&
+                    int(gpu::PictureLayer::clusters) == 19,
+                "The clusters layer has its own name and number");
         require(!gpu::pictureLayerNamed("nothing") && !*gpu::pictureLayerName(gpu::PictureLayer(20)), "Unknown layers have no name");
         auto wrong = base;
         wrong.finish.debug = 20;

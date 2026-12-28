@@ -4,6 +4,10 @@ Notable changes to the RaySynapse developer preview are recorded here.
 
 ## [Unreleased](https://github.com/georgevibing/raysynapse/compare/v0.1.0-alpha.12...HEAD)
 
+### Added
+
+- `PictureLayer::clusters` shows each cluster of [virtual geometry](docs/virtual-geometry.md) in its own colour and draws from triangles or detail levels in grey, on Windows and in the browser. See [picture layers](docs/picture-layers.md).
+
 ### Fixed
 
 - On Windows a game goes on when the [graphics card has no memory](docs/graphics-failures.md#go-on-after-a-frame-without-memory) for one frame. That frame still throws, and the error now names what was missing. Before, a refusal for a new body, a painted picture, a fire, fog, clouds or rain meant that no later frame could draw.

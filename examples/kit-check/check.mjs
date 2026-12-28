@@ -652,6 +652,11 @@ if (args[0] === '--vectors') {
   if (args[1] === '--web' && args.length === 4) await capture(serve, args[2], args[3], 'clusters');
   else if (args.length !== 2) throw Error('Usage: node check.mjs --clusters [--web <player folder>] <directory>');
   checkClusters(args.at(-1), args[1] === '--web');
+} else if (args[0] === '--cluster-layer') {
+  const [{ capture }, { checkClusterLayer }] = await Promise.all([import('./baked.mjs'), import('./cluster-layer.mjs')]);
+  if (args[1] === '--web' && args.length === 4) await capture(serve, args[2], args[3], 'cluster-layer');
+  else if (args.length !== 2) throw Error('Usage: node check.mjs --cluster-layer [--web <player folder>] <directory>');
+  checkClusterLayer(args.at(-1));
 } else if (args[0] === '--culling') {
   const [{ capture }, { checkCulling }] = await Promise.all([import('./baked.mjs'), import('./culling.mjs')]);
   if (args[1] === '--web' && args.length === 4) await capture(serve, args[2], args[3], 'culling');

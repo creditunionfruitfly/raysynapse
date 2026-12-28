@@ -273,23 +273,68 @@ struct TransportStates {
     // vertex stage that reads clusters, by the program they stand for.
     UINT clusterRoot = 0;
     struct Twins {
-        std::vector<std::pair<Shader, Shader>> pairs;
+        struct Pair {
+            Shader own, other;
+            std::string layerVs;
+        };
+        std::vector<Pair> pairs;
+        std::vector<std::shared_ptr<const std::vector<std::byte>>> psCopies;
+        std::shared_ptr<const std::vector<std::byte>> copyPs(const D3D12_SHADER_BYTECODE& code) {
+            const auto* bytes = static_cast<const std::byte*>(code.pShaderBytecode);
+            for (const auto& existing : psCopies)
+                if (existing->size() == code.BytecodeLength &&
+                    !std::memcmp(existing->data(), bytes, code.BytecodeLength))
+                    return existing;
+            return psCopies.emplace_back(std::make_shared<std::vector<std::byte>>(bytes, bytes + code.BytecodeLength));
+        }
         Twins(const std::filesystem::path& dir, const Quality& quality) {
-            const auto add = [&](const std::string& own, const std::string& other) {
-                pairs.emplace_back(Shader(dir / (own + ".dxil")), Shader(dir / (other + ".dxil")));
+            const auto add = [&](const std::string& own, const std::string& other, std::string layerVs = {}) {
+                pairs.push_back({Shader(dir / (own + ".dxil")), Shader(dir / (other + ".dxil")), std::move(layerVs)});
             };
             const std::string camera = quality.bakedLight ? "baked-" : "";
-            add(camera + "physical-scene-vs", camera + "cluster-scene-vs");
+            add(camera + "physical-scene-vs", camera + "cluster-scene-vs", camera + "cluster-layer-vs");
             add("page-vs", "cluster-page-vs");
             for (const auto& name : quality.shaders)
                 if (detail::movesClusters(dir, name, quality.bakedLight)) {
-                    add(camera + detail::materialVertexProgram(name, "scene"), camera + detail::materialVertexProgram(name, "cluster-scene"));
+                    add(camera + detail::materialVertexProgram(name, "scene"),
+                        camera + detail::materialVertexProgram(name, "cluster-scene"),
+                        camera + detail::materialVertexProgram(name, "cluster-layer"));
                     add(detail::materialVertexProgram(name, "page"), detail::materialVertexProgram(name, "cluster-page"));
                 }
         }
     };
-    std::shared_ptr<const Twins> twins; // While create() runs.
+    struct ClusterLayerRecipe {
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC desc;
+        std::shared_ptr<const std::vector<std::byte>> ps;
+        std::string vs;
+    };
+    struct ClusterLayerCache {
+        std::unordered_map<ID3D12PipelineState*, ClusterLayerRecipe> recipes;
+        std::unordered_map<std::string, Shader> shaders;
+        std::unordered_map<ID3D12PipelineState*, Pipeline> layered;
+    };
+    std::shared_ptr<Twins> twins; // While create() runs.
     std::unordered_map<ID3D12PipelineState*, Pipeline> clustered;
+    std::shared_ptr<ClusterLayerCache> clusterLayers;
+    bool hasClusterLayer(ID3D12PipelineState* base) const {
+        return clusterLayers && clusterLayers->recipes.contains(base);
+    }
+    ID3D12PipelineState* clusterLayer(Context& ctx, const std::filesystem::path& dir, ID3D12PipelineState* base) const {
+        auto& cache = *clusterLayers;
+        if (const auto found = cache.layered.find(base); found != cache.layered.end())
+            return found->second.Get();
+        const auto it = cache.recipes.find(base);
+        if (it == cache.recipes.end())
+            return clustered.at(base).Get();
+        const auto& recipe = it->second;
+        auto vsIt = cache.shaders.find(recipe.vs);
+        if (vsIt == cache.shaders.end())
+            vsIt = cache.shaders.emplace(recipe.vs, Shader(dir / recipe.vs)).first;
+        auto desc = recipe.desc;
+        desc.VS = vsIt->second.code();
+        desc.PS = {recipe.ps->data(), recipe.ps->size()};
+        return cache.layered.emplace(base, d3d12::build(ctx, desc)).first->second.Get();
+    }
     Pipeline build(Context& ctx, const D3D12_GRAPHICS_PIPELINE_STATE_DESC& desc) {
         auto made = d3d12::build(ctx, desc);
         if (!twins || desc.BlendState.RenderTarget[0].BlendEnable)
@@ -299,12 +344,21 @@ struct TransportStates {
             return desc.VS.BytecodeLength == code.BytecodeLength &&
                    !std::memcmp(desc.VS.pShaderBytecode, code.pShaderBytecode, code.BytecodeLength);
         };
-        const auto other = std::ranges::find_if(twins->pairs, same, [](const auto& pair) -> const Shader& { return pair.first; });
+        const auto other = std::ranges::find_if(twins->pairs, same, [](const Twins::Pair& pair) -> const Shader& { return pair.own; });
         if (other != twins->pairs.end() && !clustered.contains(made.Get())) {
             auto twin = desc;
-            twin.VS = other->second.code();
+            twin.VS = other->other.code();
             twin.InputLayout = {};
             clustered.emplace(made.Get(), d3d12::build(ctx, twin));
+            if (!other->layerVs.empty() && desc.NumRenderTargets > 0 && desc.PS.pShaderBytecode && desc.PS.BytecodeLength) {
+                if (!clusterLayers)
+                    clusterLayers = std::make_shared<ClusterLayerCache>();
+                auto saved = twins->copyPs(desc.PS);
+                auto recipeDesc = twin;
+                recipeDesc.VS = {};
+                recipeDesc.PS = {};
+                clusterLayers->recipes.emplace(made.Get(), ClusterLayerRecipe{recipeDesc, std::move(saved), other->layerVs + ".dxil"});
+            }
         }
         return made;
     }
@@ -398,7 +452,7 @@ struct TransportStates {
                                   &occlusionField, reflect, withClusters ? &clusterRoot : nullptr,
                                   quality.hostPictures.empty() ? nullptr : &pictures);
         if (withClusters)
-            twins = std::make_shared<const Twins>(dir, quality);
+            twins = std::make_shared<Twins>(dir, quality);
         fogVolume = physical && !sky ? UINT(pages ? ATMOSPHERE : PAGE_TABLE) : 0;
         if (reflect)
             reflectTable = fogVolume + 1;
@@ -2739,7 +2793,16 @@ struct Pipeline::Impl {
         ID3D12DescriptorHeap* heaps[] = {active.get()};
         list.SetDescriptorHeaps(1, heaps);
         list.SetGraphicsRootSignature(states.mesh.Get());
-        list.SetGraphicsRoot32BitConstants(DRAW, 2, std::array{0u, 0u}.data(), 1); // Draw::cutDone and points.
+        UINT pointsWord = 0;
+        const auto setPoints = [&](UINT value) {
+            pointsWord = value;
+            list.SetGraphicsRoot32BitConstant(DRAW, value, 2);
+        };
+        const auto clearDrawFlags = [&] {
+            pointsWord = 0;
+            list.SetGraphicsRoot32BitConstants(DRAW, 2, std::array{0u, 0u}.data(), 1); // Draw::cutDone and points.
+        };
+        clearDrawFlags();
         list.SetGraphicsRootConstantBufferView(FRAME, base);
         list.SetGraphicsRootShaderResourceView(INSTANCES, instances);
         const auto bindClusters = [&] {
@@ -2816,12 +2879,23 @@ struct Pipeline::Impl {
                 return;
             const auto triangles = picks.indexView();
             list.IASetIndexBuffer(&triangles);
+            const bool clusterView = effects.finish.debug == int(PictureLayer::clusters);
+            bool clusterFlag = false;
             for (const auto id : stand) {
                 const auto material = scene.draws[id].material;
-                list.SetPipelineState(states.clustered.at(pipelines[geometry.twoSided.at(material) ? 1 : 0].Get()).Get());
+                auto* const base = pipelines[geometry.twoSided.at(material) ? 1 : 0].Get();
+                const bool showClusters = clusterView && states.hasClusterLayer(base);
+                if (showClusters != clusterFlag) {
+                    list.SetGraphicsRoot32BitConstant(DRAW, pointsWord | (showClusters ? 2u : 0u), 2);
+                    clusterFlag = showClusters;
+                }
+                list.SetPipelineState(showClusters ? states.clusterLayer(context, shaderDirectory, base)
+                                                   : states.clustered.at(base).Get());
                 list.SetGraphicsRootDescriptorTable(MATERIAL, maps.gpu(geometry.materialOffset[material]));
                 picks.draw(list, standing.bin(id), unsigned(packet.picked.parts[clusters::PICTURE].bins.size()), standing.rounds);
             }
+            if (clusterFlag)
+                list.SetGraphicsRoot32BitConstant(DRAW, pointsWord, 2);
             list.IASetIndexBuffer(&geometry.ibv);
         };
         const auto draw = [&](const auto& ids, const auto& pipelines, FrameStats::Pass* counts = nullptr) {
@@ -2884,7 +2958,7 @@ struct Pipeline::Impl {
                                    first ? std::optional<Choice>(&shaded) : std::nullopt,
                                    [&](auto some, Choice chosen) {
                                        list.SetGraphicsRoot32BitConstant(DRAW, chosen == &shaded, 1);
-                                       list.SetGraphicsRoot32BitConstant(DRAW, chosen == &shaded && pointsDrawn, 2);
+                                       setPoints(chosen == &shaded && pointsDrawn ? 1u : 0u);
                                        draw(some, *chosen, counts);
                                    });
             };
@@ -2894,7 +2968,7 @@ struct Pipeline::Impl {
                 detail::splitGlass(ids, scene, [&](auto part, bool glass) { emit(part, first && !glass); });
             else
                 layered(list, active, ids, shader, [&](auto part) { emit(part, first); });
-            list.SetGraphicsRoot32BitConstants(DRAW, 2, std::array{0u, 0u}.data(), 1);
+            clearDrawFlags();
         };
         if (shadowDepth) {
             if (!packet.changes.empty()) {
@@ -3017,7 +3091,7 @@ struct Pipeline::Impl {
         const auto rebind = [&] {
             list.SetDescriptorHeaps(1, heaps);
             list.SetGraphicsRootSignature(states.mesh.Get());
-            list.SetGraphicsRoot32BitConstants(DRAW, 2, std::array{0u, 0u}.data(), 1);
+            clearDrawFlags();
             list.SetGraphicsRootConstantBufferView(FRAME, base);
             list.SetGraphicsRootShaderResourceView(INSTANCES, resolveBase + sizeof(frame));
             list.SetGraphicsRootShaderResourceView(LOCALS, localData->GetGPUVirtualAddress());
@@ -3355,14 +3429,14 @@ struct Pipeline::Impl {
                                [&](auto ids, const auto& statesForPart) {
                                    // Only the surfaces in front have points. All others look for probes themselves.
                                    const bool front = pointsDrawn && statesForPart[0] == stock->shaded[0];
-                                   list.SetGraphicsRoot32BitConstant(DRAW, front, 2);
+                                   setPoints(front ? 1u : 0u);
                                    draw(ids, statesForPart, opaqueStats);
                                },
                                effects.jointFiltering ? &states.integrated.value() : nullptr,
                                whole && stock ? &stock->shaded : nullptr);
         });
         // Thin and blended surfaces wrote no depth first, so no points stand for them.
-        list.SetGraphicsRoot32BitConstants(DRAW, 2, std::array{0u, 0u}.data(), 1);
+        clearDrawFlags();
         const auto splitDraw = [&](const auto& ids, const auto& pipelines, const auto& ranges) {
             if (splitIndices)
                 list.IASetIndexBuffer(&splitView);
@@ -3393,9 +3467,9 @@ struct Pipeline::Impl {
                            {packet.temporal.width, packet.temporal.height}, active, FRAME, MATERIAL,
                            [&] {
                                // With light points every one of these has written its depth first.
-                               list.SetGraphicsRoot32BitConstant(DRAW, pointsDrawn, 2);
+                               setPoints(pointsDrawn ? 1u : 0u);
                                draw(heldSkin, *states.scattering, opaqueStats);
-                               list.SetGraphicsRoot32BitConstant(DRAW, 0, 2);
+                               setPoints(0u);
                            });
             heldSkin.clear();
             const auto first = rtv(HDR);
@@ -3614,7 +3688,7 @@ struct Pipeline::Impl {
         // Scene geometry again after the resolve, which has a root signature of its own.
         const auto bindMesh = [&] {
             list.SetGraphicsRootSignature(states.mesh.Get());
-            list.SetGraphicsRoot32BitConstants(DRAW, 2, std::array{0u, 0u}.data(), 1); // Draw::cutDone and points.
+            clearDrawFlags();
             list.SetGraphicsRootConstantBufferView(FRAME, base);
             list.SetGraphicsRootShaderResourceView(INSTANCES, resolveBase + sizeof(frame));
             list.SetGraphicsRootShaderResourceView(LOCALS, localData->GetGPUVirtualAddress());

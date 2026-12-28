@@ -101,14 +101,26 @@ void detection() {
     // Clusters have camera programs of their own, and others with baked light.
 #ifdef __EMSCRIPTEN__
     const std::array programs{"material-wave-cluster-page-vs.wgsl", "material-wave-cluster-scene-vs.wgsl", "baked-material-wave-cluster-scene-vs.wgsl"};
-#else
-    const std::array programs{"material-wave-cluster-page-vs.dxil", "material-wave-cluster-scene-vs.dxil", "baked-material-wave-cluster-scene-vs.dxil"};
-#endif
     for (const auto* program : programs) {
         quality.bakedLight = program == programs.back();
         require(gpu::detail::movingShaders(dir, quality) == std::vector<uint8_t>{0, 1}, "clusters need every program");
         std::ofstream(dir / program) << "";
     }
+#else
+    const std::array unbaked{"material-wave-cluster-page-vs.dxil", "material-wave-cluster-scene-vs.dxil", "material-wave-cluster-layer-vs.dxil"};
+    for (const auto* program : unbaked) {
+        quality.bakedLight = false;
+        require(gpu::detail::movingShaders(dir, quality) == std::vector<uint8_t>{0, 1}, "clusters need every program");
+        std::ofstream(dir / program) << "";
+    }
+    require(gpu::detail::movingShaders(dir, quality) == std::vector<uint8_t>{0, 2}, "wave moves clusters");
+    const std::array baked{"baked-material-wave-cluster-scene-vs.dxil", "baked-material-wave-cluster-layer-vs.dxil"};
+    for (const auto* program : baked) {
+        quality.bakedLight = true;
+        require(gpu::detail::movingShaders(dir, quality) == std::vector<uint8_t>{0, 1}, "baked clusters need every program");
+        std::ofstream(dir / program) << "";
+    }
+#endif
     require(gpu::detail::movingShaders(dir, quality) == std::vector<uint8_t>{0, 2}, "wave moves clusters with baked light");
     quality.bakedLight = false;
     require(gpu::detail::movingShaders(dir, quality) == std::vector<uint8_t>{0, 2}, "wave moves clusters");

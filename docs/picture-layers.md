@@ -30,6 +30,7 @@ Look at one part of the picture alone when something looks wrong: colour without
 | | `history` | Green reuses earlier frames, red has none |
 | Black, flashing or full of sparks | `faults` | Magenta where the light is no number, endless or below zero |
 | Slow | `objects` | A colour for each part that is drawn |
+| | `clusters` | A colour for each cluster of [virtual geometry](virtual-geometry.md). Triangles and detail levels are grey |
 | | `overdraw` | Surfaces behind each other. Orange and red are many |
 | | `depth` | Near is white, far is black |
 

@@ -531,6 +531,10 @@ float2 widen(inout Varying o,Instance a,float4 axis,Input v) {
     return coverage;
 }
 #endif
+#include "picture-layers.slang"
+#if defined(WEB) && defined(CLUSTERS)
+[[vk::constant_id(15)]] const bool clusterLayer = false;
+#endif
 #ifdef CLUSTERS
 Varying vsScene(uint index:SV_VertexID) {
     uint id,vertexIndex;
@@ -627,9 +631,18 @@ Varying vsScene(Input v,uint object:TEXCOORD6
     // Clear after the orthographic depth reconstruction as well.
     if(frame.finishBloom.w>=4. && all(instances[o.id].previous.x.xyz==0.))
         o.previous=float4(0.);
+#if defined(CLUSTERS) && (defined(WEB) || defined(CLUSTER_LAYER))
+    if(
+#ifdef WEB
+        clusterLayer
+#else
+        true
+#endif
+    )
+        o.previous=float4(clusterLayerColor(drawnClusters[index>>7].place.z),1.);
+#endif
     return o;
 }
-#include "picture-layers.slang"
 
 // Estimate an isotropic footprint. Hardware anisotropy and sampler bias may differ.
 float3 albedoMipColor(float2 du,float2 dv) {
@@ -944,7 +957,7 @@ Result psScene(Varying i,bool front:SV_IsFrontFace
         [branch] if(inspectingMip()) rgb=albedoMipColor(du,dv);
         else [branch] if(holds(PART_LAYERS) && frame.finishBloom.y>8.)
             rgb=pictureLayer(uint(frame.finishBloom.y),s,a.emissive.rgb*frame.reserved[1].x*frame.reserved[1].w,i.id,
-                             facePlane,front,i.uv,i.position,v);
+                             facePlane,front,i.uv,i.position,v,i.previous.rgb);
         // Count each surviving layer once, including a blended surface regardless
         // of opacity. The diagnostic PSO adds red and skips the depth test.
         inspection.hdr=inspectingLayers()?float4(1,0,0,0):float4(rgb,s.base.a);

@@ -31,6 +31,7 @@ constexpr PictureLayerName layerNames[] = {
     {PictureLayer::triangles, "triangles", "Triangles, by the way they face"},
     {PictureLayer::facing, "facing", "Front sides blue, back sides red"},
     {PictureLayer::objects, "objects", "A colour for each instance"},
+    {PictureLayer::clusters, "clusters", "Clusters of virtual geometry, one colour each"},
     {PictureLayer::textureSpace, "textureSpace", "Texture coordinates, eight fields for one repeat"},
     {PictureLayer::textureDetail, "textureDetail", "Texture levels. Cyan is the sharpest"},
     {PictureLayer::overdraw, "overdraw", "Surfaces drawn over each other"},
@@ -401,16 +402,18 @@ const char* detail::geometryObstacle(const Quality& quality, const render::Scene
         if (set)
             return name;
 #ifdef __EMSCRIPTEN__
-    const char* const program = "cluster-records.wgsl";
-    const char* const baked = "baked-cluster-scene-vs.wgsl";
-#else
-    const char* const program = "cluster-records.dxil";
-    const char* const baked = "baked-cluster-scene-vs.dxil";
-#endif
-    if (!std::filesystem::exists(shaders / program))
+    if (!std::filesystem::exists(shaders / "cluster-records.wgsl"))
         return "Its shaders are not staged. Call engine_stage_virtual_geometry";
-    if (quality.bakedLight && !std::filesystem::exists(shaders / baked))
+    if (quality.bakedLight && !std::filesystem::exists(shaders / "baked-cluster-scene-vs.wgsl"))
         return "Its shaders for Quality::bakedLight are not staged. Call engine_stage_baked_light after engine_stage_virtual_geometry";
+#else
+    if (!std::filesystem::exists(shaders / "cluster-records.dxil") ||
+        !std::filesystem::exists(shaders / "cluster-layer-vs.dxil"))
+        return "Its shaders are not staged. Call engine_stage_virtual_geometry";
+    if (quality.bakedLight && (!std::filesystem::exists(shaders / "baked-cluster-scene-vs.dxil") ||
+                               !std::filesystem::exists(shaders / "baked-cluster-layer-vs.dxil")))
+        return "Its shaders for Quality::bakedLight are not staged. Call engine_stage_baked_light after engine_stage_virtual_geometry";
+#endif
     return nullptr;
 }
 

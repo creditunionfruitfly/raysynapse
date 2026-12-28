@@ -654,6 +654,7 @@ function(engine_material_vertex list target dir stem source include vertex)
                 "$<TARGET_FILE_DIR:${target}>/shaders/${stem}-light-vs.dxil"
                 "$<TARGET_FILE_DIR:${target}>/shaders/${stem}-page-vs.dxil"
                 "$<TARGET_FILE_DIR:${target}>/shaders/${stem}-cluster-scene-vs.dxil"
+                "$<TARGET_FILE_DIR:${target}>/shaders/${stem}-cluster-layer-vs.dxil"
                 "$<TARGET_FILE_DIR:${target}>/shaders/${stem}-cluster-page-vs.dxil" VERBATIM)
         endif()
         return()
@@ -674,6 +675,11 @@ function(engine_material_vertex list target dir stem source include vertex)
     # The same for Quality::virtualGeometry.
     engine_shader(clusterScene "${dir}" ${stem}-cluster-scene-vs "${shaders}/transport.slang" vsScene vertex
                   ${camera} -DCLUSTERS=1)
+    if(NOT EMSCRIPTEN)
+        engine_shader(clusterLayer "${dir}" ${stem}-cluster-layer-vs "${shaders}/transport.slang" vsScene vertex
+                      ${camera} -DCLUSTERS=1 -DCLUSTER_LAYER=1)
+        list(APPEND clusterScene "${clusterLayer}")
+    endif()
     engine_shader(clusterPage "${dir}" ${stem}-cluster-page-vs "${shaders}/shadow-pages.slang" vsPage vertex
                   -DPAGE_CAST=1 -DMATERIAL=1 -DMATERIAL_VERTEX=1 -DCLUSTERS=1 -I "${include}")
     set(${list} ${${list}} "${scene}" "${light}" "${page}" "${clusterScene}" "${clusterPage}" PARENT_SCOPE)

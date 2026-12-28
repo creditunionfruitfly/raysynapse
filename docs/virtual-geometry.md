@@ -8,7 +8,7 @@ Use a model with millions of triangles as it comes from the scanner or the sculp
 
 ### In your own loop
 
-Import your models again and create the pipeline with shadow pages. `engine_stage_photometric` already stages the shaders.
+Import again and create the pipeline with shadow pages; `engine_stage_photometric` stages the shaders.
 
 ```cpp
 engine::gpu::Quality q{.photometric = true};
@@ -76,7 +76,9 @@ if (state.technique != engine::gpu::GeometryTechnique::clusters)
 | `clusters`, `triangles` | What a frame a moment ago drew, for the camera and the shadows |
 | `coarser`, `coarserShadows` | Over 1 when more triangles were needed than fit, for the picture or for a shadow in it. Shadows then take a larger error, and the picture after them. Three frames late, as `full` |
 
-The starter writes `technique` and `reason` to its [state](agents.md) as `rendering.geometry` and `rendering.geometryReason`. The [TypeScript package](typescript.md) has the option `virtualGeometry` and reports `renderer.stats.geometry`. It needs an imported pack, because a `.glb` that it loads directly has no pieces.
+The starter writes `technique` and `reason` to its [state](agents.md) as `rendering.geometry` and `rendering.geometryReason`. [TypeScript](typescript.md) has `virtualGeometry` and reports `renderer.stats.geometry`; it needs an imported pack, not a direct `.glb`.
+
+Set `effects.finish.layer = engine::gpu::PictureLayer::clusters` to see each cluster in its own colour ([picture layers](picture-layers.md)).
 
 ## Cost
 
@@ -86,7 +88,7 @@ The starter writes `technique` and `reason` to its [state](agents.md) as `render
 - **Streaming.** A pack shrinks to about a twentieth, and its detail lies beside it. A new view starts coarse and is sharp within half a second from a fast disk. Pieces and images each move at most 8 MB a frame, so no frame waits. Compressed images take twice the disk space.
 - **Files.** A model with pieces has a file about 85% larger and takes twice as long to import. The shaders add 10 KB to a compressed browser download.
 - **Start.** A browser starts such a scene up to half a second later. Placing a model takes 0.3 ms for each 100,000 triangles, there 0.5.
-- **Processor.** It visits every object once a frame, but no hidden piece.
+- **Processor.** Visits each object once a frame, skipping hidden pieces.
 
 ## Limits
 
