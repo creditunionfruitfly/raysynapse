@@ -16,7 +16,11 @@
 
 **Initial skin upload.** For a large fixed setup the Direct3D 12 pass used to stage 128 bytes per vertex in a frame slot. It now reuses a 32 MiB buffer during pipeline creation and allocates exactly 192 bytes of device storage per vertex before alignment. The software adapter test checks both streams across the batch boundary, a short final copy, rejection of a stale scene, and that small and editable setups skip early submission.
 
-**Scope.** These changes reduce temporary and duplicate CPU data. The final texture resolution and graphics buffers are unchanged. Extra fence waits and repeated file opens can affect startup time. Measure setup and recovery separately from steady drawing.
+**Retries.** Abandoned frames keep the last submitted version of each skin. Eight successive overlapping edits in the retry test still stage each final vertex once.
+
+**Scope.** These changes reduce temporary and duplicate CPU data and unused capacity in fixed GPU buffers. Texture resolution stays the same. Extra fence waits and repeated file opens can affect startup time. Measure setup and recovery separately from steady drawing.
+
+**Windows checks.** All 100 native tests passed. The seven affected tests passed again after the retry change. The combined recipe job timed out. On a separate RTX 4090 run the loading test passed, but the `show-the-sounds` example reported different reasons for a silent alarm in its HUD and state snapshot. Its HUD still said the sound was starting. The full hardware recipe set and browser run remain unqualified.
 
 ## Reverse scene depth before contact shadows in WebGPU
 
