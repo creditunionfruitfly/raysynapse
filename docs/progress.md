@@ -2,6 +2,18 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Share light points within a group
+
+28 December 2026 · P4.1 · [Contact shadows](ambient-occlusion.md#contact-shadows-for-probes) · [Partial groups](../examples/kit-check/README.md#automatic-diffuse-light)
+
+Adjacent points were decoding the same surfaces up to 25 times. Direct3D 12 now reads both surfaces and a two-point border into group memory. An 8 × 8 group uses the original 5 × 5 neighbourhood and keeps every ray. The screen edges participate in the load and barrier before returning. A new kit check repeats two fresh traced views at 960 × 540, where the final group spans seven rows of light points. No preset changed.
+
+Compared with `643817f6` on a GeForce RTX 4090, driver 616.92, four alternating runs of 60 measured ticks after 16 warmups gave these median sums of GPU pass times in the moving room at 960 × 540. With the optional rectangular light, software probes went from 0.474 to 0.462 ms and DXR from 0.491 to 0.478 ms. With another lamp and ordinary traced contact, the median went from 0.506 to 0.495 ms and p95 from 0.802 to 0.836 ms. These timings exclude presentation and readback. The 1080p software comparison favoured sharing in each trial, though the first baseline was unusually slow.
+
+Across 65 ticks plus the first draw with camera movement and cuts, the largest difference was one RGB code. With the moving box it was two. An independent frame review saw no new defect. Both versions still show slight stripes on the box and weak contact just after a cut. In the first six matched poses the absolute error against Cycles stayed at 2.826 codes. Check longer playback and other scenes before drawing wider conclusions.
+
+Chromium 160 WebGPU repeated the 19 comparison images exactly with either implementation. Its median went from 1.705 to 1.738 ms. One baseline run was unusually fast. This missed the 0.025 ms regression limit and gives no evidence of a benefit, so WebGPU keeps its previous shader.
+
 ## Give every probe the same previous light
 
 28 December 2026 · P4.1 · [Use probes](indirect-light.md#light-a-level-with-probes) · [Room check](../examples/kit-check/README.md#automatic-diffuse-light)

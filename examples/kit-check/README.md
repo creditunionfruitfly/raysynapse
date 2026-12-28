@@ -197,6 +197,8 @@ Turn off the sun and keep the sky at unit intensity to isolate probe coverage. A
 
 **Disabling probes on a live view.** The slide ends with `room-off-mode`, `room-off-strength` and `room-off-geometry`, each followed by a `room-traced-restart-` shot. The first selects off at full strength. The second keeps probes selected at zero strength. The third excludes all draws from bounce lighting while leaving them visible. The exposed floor must go dark, then light again after each restart. The player also checks that high screen-space contact replaces tracing on each off frame and that probe reads stop immediately. Run the entire sequence without changing the order.
 
+**Repeat a partial group.** The two `room-traced-tile` shots use fresh fields at 960 × 540. The last row of groups spans seven of its eight rows of light points. Require a lit frame and an exact repeat across all three colour channels.
+
 **Rays from light points.** The pair `room-traced-large-` draws the front at 1280 × 720 with [traced contact](../../docs/ambient-occlusion.md#contact-shadows-for-probes), once with a ray at every pixel and once from light points. At most 1% of the pixels may differ by more than 4 codes. The small views must trace at every pixel.
 
 **Light points.** The `room-probes-1x-` and `room-probes-4x-` pairs draw the front, the doorway and the yard with settled probes, once read at every pixel and once at [light points](../../docs/indirect-light.md#light-a-level-with-probes), with one and four samples. At most 1% of the pixels may differ by more than 4 steps. The same view without probes must fail that. In the browser the check also stops if `Pipeline::lightPoints()` reports the wrong one.

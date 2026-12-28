@@ -59,6 +59,8 @@ To combine reflections with occlusion in the [starter](../examples/starter/templ
 
 The renderer draws the depth of the view first. It looks for nearby objects at a few **light points** of the picture and spreads the shade over every pixel. The shade belongs to the frame on screen, so nothing trails and a cut shows it at once. `pipeline.lightPoints().occlusion` tells whether the last view did so.
 
+On Direct3D 12, [neighbouring points share their samples](progress.md#share-light-points-within-a-group) when smoothing the result. WebGPU reads them directly. Neither path changes how many rays you request.
+
 Some views look at every pixel instead and use the depth of the frame before. They draw the same shade [one frame late](#limits). `traced` starts its rays at light points too, but it keeps a history and is one frame late as well. Set `fx.lightPoints = engine::gpu::LightPoints::everyPixel;` to compare. The [engineering record](engineering/how-it-works.md#ambient-occlusion-on-visible-surfaces) explains both.
 
 ## Cost
