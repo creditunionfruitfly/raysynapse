@@ -333,6 +333,11 @@ export interface Quality {
    * @defaultValue 'automatic'
    */
   reflectionTechnique: ReflectionTechnique;
+  /**
+   * Experimental.
+   * @defaultValue false
+   */
+  diffuseTextureMips: boolean;
 }
 
 export interface Effects {
@@ -3808,6 +3813,7 @@ export const structs: readonly (readonly [name: keyof Structs, fields: readonly 
     ['upscale', 'optional', 'Upscale'],
     ['temporalHistory', 'enum', 'TemporalHistory'],
     ['reflectionTechnique', 'enum', 'ReflectionTechnique'],
+    ['diffuseTextureMips', 'bool'],
   ]],
   ['Effects', [
     ['center', 'vec3'],

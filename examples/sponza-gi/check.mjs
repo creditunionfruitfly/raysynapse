@@ -67,6 +67,8 @@ function check(args) {
   const names = ['off.png', 'probes.png', 'contact.png'];
   const images = captures.map((shot, i) => {
     assert.equal(shot.file, names[i]);
+    if (report.taa) assert(['stock', 'shared', 'supersampled'].includes(shot.sampling));
+    else if (report.taa !== undefined) assert.equal(shot.sampling, 'single');
     if (i === 0) assert.equal(shot.diffuseLight, 'off');
     else {
       assert(shot.diffuseLight === 'probes' || (report.preferHardware && shot.diffuseLight === 'hardwareProbes'));

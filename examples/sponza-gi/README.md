@@ -19,7 +19,7 @@ The converter joins both layers at the original scale, removes the external swat
 
 ## Capture and check
 
-Use Windows, a D3D12 GPU and a developer shell with Ninja and Slang on the path. On other platforms build without the timestamp option for CPU inspection only. This is a batch test with a fixed, unjittered camera.
+Use Windows, a D3D12 GPU and a developer shell with Ninja and Slang on the path. On other platforms build without the timestamp option for CPU inspection only. This is a batch test with a fixed camera and no jitter by default.
 
 ```powershell
 cmake -S examples/sponza-gi -B "$d/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DSPONZA_TIMESTAMPS=ON
@@ -40,5 +40,17 @@ Use a fresh output directory per run. For a view down the aisle with light on th
 ```
 
 Read `report.json`. Check the actual adapter, `diffuseLight` and `diffuseLimited` after each mode. Try `--dxr` to prefer hardware tracing. Unsupported hardware falls back to software probes. The daylight control turns off the 22 emissive bulb draws. `--lamps` keeps them and should report reduced coverage because only four mesh lights get explicit sampling. Serialized GPU samples omit capture, startup and CPU work. Use them for diagnostics only. Omit `--timings` with a normal build.
+
+## Try textured bounce
+
+Repeat the aisle command with a fresh directory and `--texture-mips`. This opts into [texture colour at indirect hits](../../engine/device/README.md#texture-colour-at-indirect-hits). It retains four encoded bytes per complete map in deferred packs. The player records `textureMips` in the report. Compare the shaded columns, the red folds on the left and the doorway at the back. Both runs should give the same `off.png`. For a closer look from the opposite end, try
+
+```powershell
+& $player "$d/sponza.pack" "$d/reverse" --eye 5.85 1.52 0.1 --target -6.75 2.98 0 --sun 0.165 1 0.34 --ambient 3.6 --energy 42 --width 1920 --height 1080 --warmup 96 --contact --texture-mips
+```
+
+## Inspect the fabric
+
+Repeat the reverse view with `--taa` and a fresh output directory. This uses the renderer's native-resolution jitter and history. Add `--filter-normals` to sample normal detail over the pixel footprint. Try both together by appending `--taa --filter-normals`. The same switches apply to every image in a run. Look at `sampling` for the active technique in each mode. The settled native view can report `supersampled`. The [still review](../../docs/progress.md#inspect-sponza-curtain-detail) keeps these results separate from the single-frame GI measurements.
 
 If import fails, check the two paths and extract the original glTF, BIN and PNG files again. If capture fails, keep the executable beside its staged shaders and credit file. Run `--help` for camera and lighting controls. Compare exposure, framing, settings and input hashes before comparing [results](../../docs/progress.md#measure-daylight-in-sponza).

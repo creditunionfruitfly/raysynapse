@@ -13,7 +13,7 @@ Conventions: right-handed +Y up, metres, radians, linear RGB radiance, W moves t
 | [upscaling](upscaling.md) | `engine::device` | 57 | Optional per-view mode, technique, support, fallback reasons and owned completed-picture state. |
 | [volumes](volumes.md) | `engine::device` | 106 | Volume, its sources, solids, movers, colours and sparks for `Pipeline::setVolumes`, and VolumeState. |
 | [device](device.md) | `engine::device` | 146 | Direct forward Device, Lighting, Config, TextureStats, UASTC pre-transcoding, Hud composition, RenderTarget and FrameStats. |
-| [render](render.md) | `engine::render` | 246 | Perspective/orthographic camera, ray picking, Scene, Material, ViewInput, Texture Format/CompressionSupport, MeshBuilder and raycast. |
+| [render](render.md) | `engine::render` | 247 | Perspective/orthographic camera, ray picking, Scene, Material, ViewInput, Texture Format/CompressionSupport, MeshBuilder and raycast. |
 | [cameras](cameras.md) | `engine::render` | 168 | Follow, orbit and free-flight cameras, lenses, and a `Director` that blends, cuts, shakes and keeps out of walls, and film shots. |
 | [lights](lights.md) | `engine::render + engine::materials` | 122 | Point/spot lights, camera-fitted sun shadow cascades, shadow page options and baked IBL Environment. |
 | [animation](animation.md) | `engine::animation` | 252 | Rig, clip Player, blend-space animation Graph and Animator (IK, look-at, events, root motion), and joint attachment(). |
@@ -24,7 +24,7 @@ Conventions: right-handed +Y up, metres, radians, linear RGB radiance, W moves t
 | [characters](characters.md) | `engine::physics` | 275 | Characters that walk, ragdolls that flinch, fall and get up, cars, bikes and tanks, walls that fall to pieces and water that carries. Part of the physics module. |
 | [physics](physics.md) | `engine::physics` | 365 | Bodies, shapes, layers, triggers, contacts, joints, rays and sweeps, and levels that are solid. |
 | [sound](sound.md) | `engine::sound` | 319 | Mixer that plays files by name on Windows and in the browser: voices, groups, fades, places, the listener, state and problems. |
-| [assets](assets.md) | `engine::assets + engine::assets-stream` | 88 | Synchronous pack reading (`loadScene`), cancellation scopes and non-blocking background `Stream<T>`. |
+| [assets](assets.md) | `engine::assets + engine::assets-stream` | 89 | Synchronous pack reading (`loadScene`), cancellation scopes and non-blocking background `Stream<T>`. |
 | [gameplay](gameplay.md) | `engine::render` | 70 | Fixed-topology pooled `game::World`, per-actor `Style` and BVH-accelerated `Picker` for custom loops. |
 | [debug](debug.md) | `engine::render` | 384 | A profiler for the game and the graphics card, a console and a log, what fills the memory, pause and single steps, what a picked object is, shapes and words in the world, the layers of a picture, and the report of a stopped graphics card. |
 

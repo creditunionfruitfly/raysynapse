@@ -423,6 +423,9 @@ struct Quality {
     const materials::Environment* probeEnvironment = nullptr;
     // Copied at construction. Automatic uses one visible rectangle per view when it fits.
     std::span<const ReflectionPlane> reflectionPlanes{};
+    // Experimental. For indirect hits on stock materials use the 1x1 albedo and metallic mips
+    // of complete uncompressed maps. Missing data, custom shaders and materialMaps use factors.
+    bool diffuseTextureMips = false;
 };
 
 #ifdef ENGINE_STUDIO_BENCHMARK
@@ -1412,6 +1415,7 @@ class Pipeline final {
     std::vector<DiffuseRoot> diffuseRoots;
     std::vector<DiffuseTriangles> diffuseSources;
     unsigned diffuseMost = 0;
+    bool diffuseTextureMips = false;
     unsigned diffusePass = 0;
     // All views share one store of bounce light. This is who wrote it last, and the technique of the
     // window while it draws, which render targets beside it then use too.

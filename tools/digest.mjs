@@ -938,9 +938,10 @@ function renderType(typeItem, indent = '') {
         // Adjacent overloads are one operation. Keep every exact signature,
         // comment and platform tag; notes and unrelated members stay separate.
         const next = typeItem.members[i + 1];
-        // The two fitted sun distances are set together and use the same units.
-        const sunDistances = typeItem.name === 'Quality' && member.name === 'sunDistance' && next?.name === 'sunReach';
-        if (!sunDistances && (m.kind !== 'func' || next?.kind !== 'func' || next.name !== m.name)) break;
+        // Fitted sun shadows have two pairs of fields that are set together.
+        const sunPair = { sunDistance: 'sunReach', sunCache: 'sunPoolMiB' };
+        const sunFields = typeItem.name === 'Quality' && Boolean(next) && Object.hasOwn(sunPair, member.name) && sunPair[member.name] === next.name;
+        if (!sunFields && (m.kind !== 'func' || next?.kind !== 'func' || next.name !== m.name)) break;
         member = typeItem.members[++i];
       } while (true);
       lines.push(`${indent}- ${entries.join('; ')}`);

@@ -158,8 +158,7 @@ Headers: `engine/device/pipeline.hpp`, `engine/device/pictures.hpp`, `engine/dev
 - `bool indirectSurfaces = false` — Replace the sun gather with setIndirectSurfaces.
 - `unsigned sunCascades = 0` — Fitted cascades at construction. Zero for both leaves page selection to the caller.
 - `float sunDistance = 0` — Metres. A zero shadowPages count reserves one page per cascade.; `float sunReach = 0` — Metres around the camera with sun shadows beyond the cascades, from two coarser maps of what stands still. Zero ends the shadows at sunDistance.
-- `bool sunCache = true` — Cache fitted sun shadows on a fixed grid when the reserved pages suffice.
-- `unsigned sunPoolMiB = 0` — Optional depth budget for fitted sun tiles, in MiB. Zero keeps the caller's pool.
+- `bool sunCache = true` — Cache fitted sun shadows on a fixed grid when the reserved pages suffice.; `unsigned sunPoolMiB = 0` — Optional depth budget for fitted sun tiles, in MiB. Zero keeps the caller's pool.
 - `bool diffuseGrid = false` — Stage engine_stage_diffuse_grid after camera and material programs.
 - `unsigned diffuseDraws = 128` — The most draws that live light sees at once, 1 to 2048. Mesh storage grows as needed up to 12 MiB per group of 512 draws. A browser whose buffers are too small for the full tier stays at 128.
 - `bool bakedLight = false` — Draw Scene::baked, DrawStyle::baked and lights::Light::bakedLamp: bounced light, the share of the sky and the shadows of up to four overlapping lamps, worked out ahead of time by the caller. 12 bytes a vertex.
@@ -171,6 +170,7 @@ Headers: `engine/device/pipeline.hpp`, `engine/device/pictures.hpp`, `engine/dev
 - `ReflectionTechnique reflectionTechnique = ReflectionTechnique::automatic` — screen forces the shared path.
 - `const materials::Environment* probeEnvironment = nullptr` — Optional local specular bake for Effects::probes. Borrowed during construction.
 - `std::span<const ReflectionPlane> reflectionPlanes{}` — Copied at construction.
+- `bool diffuseTextureMips = false` — Experimental.
 
 ### `engine::gpu::Finish` — Optional display-stage finishing. Defaults preserve the stock Reinhard sRGB output.
 - `static constexpr int shadedNormals = 6` — Inspect the mapped world normal in raster mode.

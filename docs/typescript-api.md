@@ -1743,6 +1743,11 @@ export interface Quality {
      * @defaultValue 'automatic'
      */
     reflectionTechnique: ReflectionTechnique;
+    /**
+     * Experimental.
+     * @defaultValue false
+     */
+    diffuseTextureMips: boolean;
 }
 export interface Effects {
     /**

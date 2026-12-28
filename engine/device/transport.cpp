@@ -344,6 +344,7 @@ void Pipeline::initShadows(const render::Scene& scene, const Quality& quality) {
     bakedLight = quality.bakedLight;
     bakedDraws.begin(scene);
     diffuseMost = quality.diffuseDraws;
+    diffuseTextureMips = quality.diffuseTextureMips && !quality.materialMaps;
     thinVertices = scene.thin.size();
     if (thinVertices) {
         thinRanges.reserve(scene.draws.size());
