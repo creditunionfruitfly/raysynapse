@@ -187,6 +187,8 @@ The [sequence](indirect-images.hpp) and [grader](indirect-images.mjs) cover the 
 
 **Closed house.** `room-probes-house` and `room-traced-house` look into a corner of a house with walls of 10 cm, closed on every side, in sun and sky. At most 1% of the pixels may be brighter than 4 codes. Most of what is left is the sun along a seam.
 
+**Camera cuts between sealed rooms.** Each `room-probes-cut-` run starts with a fresh pipeline in the only lit room. At tick 1 the camera cuts 768 m along X (1024 probe cells) or 780 m for the control. It stays there for tick 2. Both runs read probes at every pixel at 320 x 180 with one sample, no jitter and no ambient occlusion. On the central 16 x 16 floor patch, mean exposed green must start at 0.01 or higher. At both destination ticks the mean must stay at or below 0.0001 and the peak at or below 0.001.
+
 **Disabling probes on a live view.** The slide ends with `room-off-mode`, `room-off-strength` and `room-off-geometry`, each followed by a `room-traced-restart-` shot. The first selects off at full strength. The second keeps probes selected at zero strength. The third excludes all draws from bounce lighting while leaving them visible. The exposed floor must go dark, then light again after each restart. The player also checks that high screen-space contact replaces tracing on each off frame and that probe reads stop immediately. Run the entire sequence without changing the order.
 
 **Rays from light points.** The pair `room-traced-large-` draws the front at 1280 × 720 with [traced contact](../../docs/ambient-occlusion.md#contact-shadows-for-probes), once with a ray at every pixel and once from light points. At most 1% of the pixels may differ by more than 4 codes. The small views must trace at every pixel.

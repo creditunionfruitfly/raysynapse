@@ -2,6 +2,22 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Keep light in its own room
+
+28 December 2026 · P4.1 · [Probe lighting](indirect-light.md#light-a-level-with-probes) · [Earlier moving probes](#keep-a-probe-beside-a-moving-box)
+
+The [probe key](../engine/device/shaders/diffuse-grid.slang) stores ten bits per coordinate. A 768 m camera cut advances the nearest grid by exactly 1,024 cells. Both key and storage slot repeat. During the 30-draw cooldown after startup the usual settling burst is suppressed. A sealed dark room could therefore show the previous room's light.
+
+[Godot SDFGI](https://github.com/godotengine/godot/blob/4.5-stable/servers/rendering/renderer_rd/environment/gi.cpp#L1112-L1153) marks disjoint cascades dirty. [RTXGI DDGI](https://github.com/NVIDIAGameWorks/RTXGI-DDGI/blob/main/rtxgi-sdk/shaders/ddgi/ProbeBlendingCS.hlsl#L180-L201) clears newly scrolled planes. Keep the existing per-cell checks on normal movement. When even the largest grid is disjoint, change the field generation and write all four levels, including during cooldown. Replacing every slot prevents wraparound of the generation itself. Commit the generation on submission. A skipped replacement needs a fresh start.
+
+Run the [indirect room checks](../examples/kit-check/README.md#indirect-light) with probes, one sample, no jitter, fixed exposure, 320 × 180, no traced contact. Cut on draw two. The 16 × 16 central floor patch measures linear green. At `215ace0f` the starting floor and first 768 m destination both read 0.6195 on D3D12 and Chromium WebGPU at every pixel. Automatic light points on WebGPU gave 0.6193 at both. Even the fifth destination frame retained over 0.20. A cold destination, an unlit origin and the 780 m control stayed black.
+
+On the GeForce RTX 4090, driver 616.92, a small CMake parent using the kit fixture confirmed zero mean and peak for all five destination frames on both routes. Tested D3D12 at every pixel and Chromium 160 hardware WebGPU at every pixel and automatic light points. The kit's six native shots passed all eight mean and peak checks. The [device tests](../engine/device/tests.cpp) cover positive and negative crossings, partial overlap and all four wrap distances.
+
+Five rapid native round trips on each route kept the dark floors black. On the final return, both lit floors took 15 draws to exceed 0.01. During cooldown the disjoint update visits four levels once. It leaves the staggered refill and the eight-update minimum in place. Check a bounded faster refill against those dark controls, repeated cuts, dropped submissions, multiple render targets and the [frame budget](qualification.md). No full-game timing or reuse qualification.
+
+The [moving block](#reduce-grain-under-a-rectangular-light) still passed the native room checks at 1080p with the option off and on. Mean Cycles error stayed at 3.121 and 2.757 respectively. The 540p WebGPU panel replay scored 2.826 with no validation errors.
+
 ## Reduce grain under a rectangular light
 
 28 December 2026 · P4.1 · [Experimental, off by default](ambient-occlusion.md#try-one-rectangular-light) · [Previous moving shadow test](#follow-a-shadow-under-a-rectangular-light)
@@ -21,6 +37,8 @@ Release player, GeForce RTX 4090, driver 616.92, one sample, no jitter, fixed ex
 | D3D12 1920 × 1080 | 1.33 → 0.22 | 2.94 → 0.78 | 2.825 → 2.757 | 1.85 → 1.83 |
 
 At 1080p use the kit's scale 6 and 60 warmup frames. The ordinary trace scored 3.121 with a 13.88-level step. Both new checks passed on that trace and rejected the earlier experiment and checkerboard. Sphere contact, exposed floor, disable and restart checks passed on the revision under test. Substituting unshadowed floor under the sphere failed. The disabled build matched all 85 original native shaders. Hardware WebGPU reported NVIDIA Lovelace without fallback. No new pass, binding or buffer. Full timing remains open.
+
+Short D3D12 diagnostic on `215ace0f`, 960 × 540 offscreen, 60 warmup frames, then ticks 0–4. A separate tick 5 capture confirmed the active paths. Repeat tick 5 for 90 draws without readback, six runs each including reversed order. Summed GPU timestamps in ms, pooled median / p95, were 0.420 / 0.645 for ordinary, 0.402 / 0.596 for previous and 0.398 / 0.605 for revised. Revised p95 varied from 0.420 to 0.665. No clear speed change. All three reported 37,677,696 diffuse bytes. The room omits presentation and startup, and the machine was shared.
 
 With the doorway camera at 960 × 540 and 32 warmup frames, D3D12 error against Cycles fell from 1.891 to 1.654. The ordinary trace scored 2.315. A trial with separate sample dimensions for the secondary lamp ray reached 2.746 on the front view but increased stationary back-wall changes from 0.189 to 0.224. Leave that trial out.
 

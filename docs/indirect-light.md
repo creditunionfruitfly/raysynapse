@@ -63,7 +63,7 @@ Keep the reservation and staging above. Set `fx.diffuseLight = engine::gpu::Diff
 
 In the [light room](../examples/light-room/README.md) press **6** twice for probes and **Space** to slide the block. Watch the wall. A covered probe can move outside the box and retrace its rays. Press **6** again for [traced contact](ambient-occlusion.md#contact-shadows-for-probes).
 
-Probes shade `Lighting::ambient` and the environment without a bake. One field follows the largest view and serves all views. Updates stop after 400 unchanged frames nearby.
+Views share unbaked probes for `Lighting::ambient` and environment light. Updates pause after 400 unchanged frames. Rapid [long jumps](progress.md#keep-light-in-its-own-room) can look dim until probes refill.
 
 The renderer reads the probes at a few **light points** of the picture and spreads the result. Textures, normals and shadows keep every pixel. `pipeline.lightPoints()` tells whether the last view did so. Set `fx.lightPoints = engine::gpu::LightPoints::everyPixel;` to compare.
 

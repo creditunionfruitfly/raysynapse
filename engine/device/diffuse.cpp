@@ -509,6 +509,11 @@ void Pipeline::prepareDiffuse(Packet& packet, const Lighting& lighting, const Ef
         // one look around, at most twice a second.
         const bool jumped = leads && !fieldRest && glm::distance(fieldEye, packet.camera.eye) > 12;
         const unsigned settle = first ? 32 : jumped ? 10 : 0;
+        // The settle cooldown limits work. It cannot validate coordinates that
+        // wrapped around the probe key. Change generation on the leading view.
+        const bool replace = leads && (first || detail::disjointProbeFields(fieldEye, packet.camera.eye, fieldLevels));
+        if (replace)
+            packet.nextFieldEpoch = fieldEpoch % 3 + 1;
         if (leads) {
             fieldView = packet.target;
             fieldPixels = pixels;
@@ -629,7 +634,9 @@ void Pipeline::prepareDiffuse(Packet& packet, const Lighting& lighting, const Ef
             put(words, info + 36 + 8 * k, to + .02f, 0);
             ++words[info + 31];
         }
-        const bool all = settle || fieldHaste;
+        // Write every slot once on replacement, even during the cooldown.
+        // This keeps a previous occupant from surviving a full epoch cycle.
+        const bool all = settle || fieldHaste || replace;
         fieldHaste -= leads && fieldHaste;
         words[start + 1] = all ? 0 : fieldCount * levels[fieldUpdate % 8];
         // Rest once nothing near the camera has changed for long enough to settle every bounce.
@@ -667,16 +674,14 @@ void Pipeline::prepareDiffuse(Packet& packet, const Lighting& lighting, const Ef
             ++fieldUpdate;
         }
         const bool resting = fieldStill > 400;
-        if (first)
-            fieldEpoch = fieldEpoch % 3 + 1; // Old probes no longer match.
-        words[start + 31] = fieldEpoch;
+        words[start + 31] = replace ? packet.nextFieldEpoch : fieldEpoch;
         packet.diffuseOffset = start;
         packet.diffuseCells = all ? fieldCount * fieldLevels : fieldCount;
         packet.diffuseField = settle ? settle : 1;
         packet.lampMoved = fieldMoved > 0;
         packet.diffuseWide = false;
         packet.diffusePass = 0;
-        packet.diffuseReuse = !leads || (resting && !settle);
+        packet.diffuseReuse = !leads || (resting && !settle && !replace);
         packet.diffuseLeads = leads;
         packet.lightWords = words;
         packet.diffuseStorage = diffuseEnd(diffuseMost) - render::lights::MAX_BYTES;

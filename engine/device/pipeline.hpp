@@ -1213,6 +1213,7 @@ class Pipeline final {
         bool diffuseLimited = false, diffuseReuse = false, diffuseWide = false;
         bool diffuseLeads = false; // This view decides what the shared store of bounce light holds.
         unsigned diffuseField = 0; // Passes over the probe field, 0 for the surface grid.
+        unsigned nextFieldEpoch = 0; // Commit a replacement only after submitting its writes.
         // First of 16 words in lightWords for the light of an open sky, which the graphics card writes there. 0 for none.
         unsigned distantWord = 0;
         static constexpr unsigned distantScale = 21; // Words from there to the scale of that light.
@@ -1785,6 +1786,7 @@ class Pipeline final {
                                         activeRaster.sceneSamples == 1 && !effects.continuousLighting;
         // No probe passes until this draw supplies a field. Preparation can be skipped or find no receivers.
         output.diffuseOffset = output.diffuseCells = output.diffuseField = output.distantWord = 0;
+        output.nextFieldEpoch = 0;
         output.diffuseReuse = output.diffuseLimited = false;
         output.diffuseUpload = {};
         if (diffuse) {
@@ -1952,6 +1954,8 @@ class Pipeline final {
             recording.end();
             drew = submitted;
             if (submitted) {
+                if (packet.nextFieldEpoch)
+                    fieldEpoch = packet.nextFieldEpoch;
                 if (up) {
                     const auto next = upscaling::stamp(*up, packet.upscale, input.time, packet.view.reset,
                                                      target == UINT32_MAX ? 0 : targetSet);
@@ -2029,7 +2033,7 @@ class Pipeline final {
             } else {
                 if (up) upscaling::abandoned(*up);
                 volumePlan.lost();
-                if (output.diffuseField > 1)
+                if (output.diffuseField > 1 || output.nextFieldEpoch)
                     fieldUpdate = 0; // As below.
                 history.finer = history.steady = history.accumulated = false;
                 history.age = 0;
@@ -2048,7 +2052,7 @@ class Pipeline final {
             volumePlan.lost();
             active.output().field = {};
             lastDiffuse.clear();
-            if (active.output().diffuseField > 1)
+            if (active.output().diffuseField > 1 || active.output().nextFieldEpoch)
                 fieldUpdate = 0; // The probes got no light yet, although this frame was to give it all at once.
             if (stats)
                 *stats = {};

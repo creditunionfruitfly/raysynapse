@@ -420,6 +420,20 @@ void mirroredViews() {
     require(trace.mirror.w == 0, "Zero strength disables a previously requested mirror");
 }
 
+void probeFieldCuts() {
+    using engine::gpu::detail::disjointProbeFields;
+    const glm::vec3 eye(0);
+    require(!disjointProbeFields(eye, {95.9f, -47.9f, 95.9f}, 4), "Overlapping probe volumes keep their history");
+    require(disjointProbeFields(eye, {96, 0, 0}, 4) && disjointProbeFields(eye, {0, -48, 0}, 4) &&
+                disjointProbeFields(eye, {0, 0, -96}, 4),
+            "A cut across any coarsest extent replaces the probes");
+    for (float distance : {768.f, 1536.f, 3072.f, 6144.f}) {
+        const glm::vec3 from(-distance / 2, 1, 0), to(distance / 2, 1, 0);
+        require(disjointProbeFields(from, to, 4) && disjointProbeFields(to, from, 4),
+                "A ten-bit probe key wrap cannot preserve light in either direction");
+    }
+}
+
 void diffuseTreeRelocation() {
     // Five half-unit triangles point along +X, -X, +Y, -Y and +Z. The
     // missing -Z site stays zero. Area samples land on triangles 2 and 4.
@@ -3261,6 +3275,7 @@ int main() try {
     hostPictures();
     bends();
     mirroredViews();
+    probeFieldCuts();
     diffuseTreeRelocation();
     diffuseMeshes();
     diffuseEdits();

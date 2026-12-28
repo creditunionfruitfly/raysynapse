@@ -1,10 +1,19 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#include "diffuse-mesh.hpp"
 #include <cstdint>
 #include <span>
 #include <vector>
 
 namespace engine::gpu::detail {
+// A slot and its ten-bit coordinates can repeat after a large camera cut.
+// Once even the coarsest grid has no overlap, nothing in the old field can
+// contribute. Match fieldSize and fieldSpacing in shaders/diffuse-grid.slang.
+inline bool disjointProbeFields(glm::vec3 previous, glm::vec3 current, unsigned levels) {
+    const auto spacing = DIFFUSE_SPACING * float(1u << (levels - 1));
+    return glm::any(glm::greaterThanEqual(glm::abs(current - previous), glm::vec3(16, 8, 16) * spacing));
+}
+
 // Relocate one complete, internally built mesh from the previous packing.
 // The nine words before the root hold eight absolute sample addresses
 // (zero means absent) and a float area. Every node has an absolute end

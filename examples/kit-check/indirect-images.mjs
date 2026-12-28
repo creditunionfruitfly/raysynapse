@@ -27,9 +27,7 @@ export async function captureRoom(browser, open, out) {
 function readRoom(out) {
   const states = new Map(readFileSync(join(out, 'room.txt'), 'utf8').trim().split(/\r?\n/).map(s => s.split(' ')));
   const automatic = states.get('room-automatic-front');
-  assert.equal(automatic, 'surface', 'Automatic must select shared visibility');
   const enhanced = states.get('room-enhanced-front');
-  assert(['surface', 'rayTraced'].includes(enhanced), 'Missing enhanced technique');
   const read = (name, scale = 1) => {
     const image = PNG.sync.read(readFileSync(join(out, 'room-' + name + '.png')));
     assert.deepEqual([image.width, image.height], [width * scale, height * scale], name + ' dimensions');
@@ -111,6 +109,30 @@ function checkMerged(channel, reference, check) {
   }
 }
 
+function checkCuts(channel, check) {
+  function floor(name) {
+    const green = channel(name);
+    let sum = 0, peak = 0;
+    for (let y = height / 2 - 8; y < height / 2 + 8; ++y)
+      for (let x = width / 2 - 8; x < width / 2 + 8; ++x) {
+        const value = green(y * width + x);
+        sum += value;
+        peak = Math.max(peak, value);
+      }
+    return { mean: sum / 256, peak };
+  }
+  for (const x of [768, 780]) {
+    const prefix = 'probes-cut-' + x + '-';
+    const origin = floor(prefix + 0);
+    assert(origin.mean >= .01, prefix + '0 missing light on the starting floor');
+    for (const tick of [1, 2]) {
+      const name = prefix + tick, dark = floor(name);
+      check(name + ' green mean', dark.mean, 1e-4, origin.mean);
+      check(name + ' green peak', dark.peak, 1e-3, origin.peak);
+    }
+  }
+}
+
 function checkSlide(read, check) {
   const scale = 6, history = [];
   const green = (image, cx, cy) => {
@@ -167,6 +189,8 @@ function checkSlide(read, check) {
 
 export function checkRoom(out, failures) {
   const { read, channel, linear, automatic, enhanced } = readRoom(out);
+  assert.equal(automatic, 'surface', 'Automatic must select shared visibility');
+  assert(['surface', 'rayTraced'].includes(enhanced), 'Missing enhanced technique');
   const reference = roomSamples(), report = { automatic, enhanced, results: [], motion: {}, observations: {} };
   const dark = linear('off-front'), off = read('off-front');
   const check = (label, value, limit, negative) => {
@@ -176,6 +200,7 @@ export function checkRoom(out, failures) {
     if (!pass) failures.push(label);
   };
   checkMerged(channel, reference, check);
+  checkCuts(channel, check);
   for (const [key, mode] of [['a', 'shared'], ['b', 'automatic'], ['c', 'shared'], ['d', 'off'],
     ['e', 'enhanced'], ['f', 'shared']]) {
     const target = read(mode + '-front');
