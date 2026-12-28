@@ -3,6 +3,7 @@
 #include "contact-shadows.hpp"
 #include "ray-shadows.hpp"
 #include "clusters.hpp"
+#include "diffuse-cache.hpp"
 #include "diffuse-set.hpp"
 #include "hidden.hpp"
 #include "baked-draws.hpp"
@@ -388,8 +389,8 @@ struct Quality {
     // Stage engine_stage_diffuse_grid after camera and material programs.
     bool diffuseGrid = false;
     // The most draws that live light sees at once, 1 to 2048. Those that are large and near the camera come
-    // first, and a lamp keeps the walls around it. Above 512 the light also takes room for more triangles,
-    // 12 MiB for each 512 draws. A browser whose buffers are too small stays at 128.
+    // first, and a lamp keeps the walls around it. Mesh storage grows as needed up to 12 MiB per
+    // group of 512 draws. A browser whose buffers are too small for the full tier stays at 128.
     unsigned diffuseDraws = 128;
     // Draw Scene::baked, DrawStyle::baked and lights::Light::bakedLamp: bounced light, the share
     // of the sky and the shadows of up to four overlapping lamps, worked out ahead of time by
@@ -1142,13 +1143,12 @@ class Pipeline final {
     std::unique_ptr<Impl> impl_;
     // The local light list and D3D12 page table keep their existing addresses.
     // Extra storage is reserved only on a camera with diffuseGrid.
-    static constexpr unsigned diffuseBegin = render::lights::MAX_BYTES + render::shadows::MAX_BYTES;
-    static constexpr unsigned triangleBegin = diffuseBegin + (4u << 20);
+    static constexpr unsigned fieldBegin = render::lights::MAX_BYTES + render::shadows::MAX_BYTES;
     static constexpr unsigned fieldCount = 2048, fieldLevels = 4;
-    // Room for the triangles of Quality::diffuseDraws, and what follows it.
-    static constexpr unsigned triangleBytes(unsigned draws) { return (12u << 20) * ((std::max(draws, 1u) + 511) / 512); }
-    static constexpr unsigned fieldBegin(unsigned draws) { return triangleBegin + triangleBytes(draws); }
-    static constexpr unsigned diffuseEnd(unsigned draws) { return fieldBegin(draws) + fieldCount * fieldLevels * 527 * 4; }
+    static constexpr unsigned triangleBegin = fieldBegin + fieldCount * fieldLevels * 527 * 4;
+    static constexpr unsigned diffuseEnd(unsigned draws) {
+        return triangleBegin + detail::DiffuseReservation::treeLimit(draws) + detail::DiffuseReservation::gridLimit;
+    }
     struct Packet : render::FramePacket<1> {
         FieldFrame field{};
         detail::Mirror mirror;
@@ -1201,7 +1201,9 @@ class Pipeline final {
         unsigned lobeOffset = 0;  // First word of the lobes of such surfaces behind both, 0 for none.
         unsigned patchOffset = 0;
         unsigned diffuseOffset = 0, diffuseCells = 0;
-        std::uint64_t diffuseStorage = 0;
+        detail::DiffuseReservation reservation;
+        [[nodiscard]] unsigned diffuseBegin() const { return triangleBegin + reservation.trees; }
+        [[nodiscard]] unsigned pointsBegin() const { return triangleBegin + reservation.bytes(); }
         std::span<const uint32_t> diffuseUpload;
         unsigned diffuseDestination = triangleBegin;
         std::vector<detail::DiffuseCandidate> nearby;
@@ -1214,6 +1216,11 @@ class Pipeline final {
         bool diffuseLeads = false; // This view decides what the shared store of bounce light holds.
         unsigned diffuseField = 0; // Passes over the probe field, 0 for the surface grid.
         unsigned nextFieldEpoch = 0; // Commit a replacement only after submitting its writes.
+        detail::ProbeView nextProbeView;
+        bool missedProbeStart() const {
+            // A missed refill can retry its turn. A missed settle needs a fresh start.
+            return nextFieldEpoch || (diffuseField > 1 && !nextProbeView.refill);
+        }
         // First of 16 words in lightWords for the light of an open sky, which the graphics card writes there. 0 for none.
         unsigned distantWord = 0;
         static constexpr unsigned distantScale = 21; // Words from there to the scale of that light.
@@ -1395,6 +1402,7 @@ class Pipeline final {
         DiffuseKey key{};
     };
     std::vector<uint32_t> diffuseWords, lastDiffuse, diffuseGeometry;
+    detail::DiffuseReservation diffuseReservation;
     std::vector<DiffuseRoot> diffuseRoots;
     std::vector<DiffuseTriangles> diffuseSources;
     unsigned diffuseMost = 0;
@@ -1411,8 +1419,7 @@ class Pipeline final {
     std::map<DiffuseKey, detail::DiffuseUse> diffuseUses;
     void editDiffuse(const render::SceneEdit& change);
     unsigned fieldUpdate = 0; // Updates since the probe field last started again.
-    unsigned fieldView = UINT32_MAX, fieldIdle = 0, fieldRest = 0;
-    std::uint64_t fieldPixels = 0;
+    detail::ProbeView probeView; // Last submitted field and its refill progress.
     unsigned fieldEpoch = 0, fieldStill = 0; // Updates in a row without a change.
     std::uint64_t fieldLamps = 0;            // Where the mesh lights are.
     unsigned fieldMoved = 0;
@@ -1422,6 +1429,7 @@ class Pipeline final {
         glm::vec3 low[2], high[2];
     };
     std::vector<Mover> fieldMovers;
+    bool moversPending = false; // Already aged for a leading draw which has not submitted yet.
     std::vector<std::pair<unsigned, std::array<glm::vec3, 2>>> fieldPlaces; // Each draw a frame ago.
     unsigned fieldHaste = 0;                 // Quick updates left after the light jumped.
     float fieldLight = 0;
@@ -1431,7 +1439,6 @@ class Pipeline final {
     glm::vec3 cloudsEye{0};
     bool cloudsLate = false; // They were still being made.
     std::uint64_t fieldState = 0;
-    glm::vec3 fieldEye{0};    // Where the main view last centred it.
     std::array<glm::vec3, 4> distantLight{}; // Quality::environment for the probes.
     bool activeDiffuseLimited = false, activeTraced = false;
     FocusTechnique activeFocus = FocusTechnique::none;
@@ -1786,6 +1793,7 @@ class Pipeline final {
                                         activeRaster.sceneSamples == 1 && !effects.continuousLighting;
         // No probe passes until this draw supplies a field. Preparation can be skipped or find no receivers.
         output.diffuseOffset = output.diffuseCells = output.diffuseField = output.distantWord = 0;
+        output.reservation = diffuseReservation; // Even an unlit view must leave room for the previous view's trees.
         output.nextFieldEpoch = 0;
         output.diffuseReuse = output.diffuseLimited = false;
         output.diffuseUpload = {};
@@ -1956,6 +1964,13 @@ class Pipeline final {
             if (submitted) {
                 if (packet.nextFieldEpoch)
                     fieldEpoch = packet.nextFieldEpoch;
+                if (packet.diffuseField) {
+                    probeView = packet.nextProbeView;
+                    if (packet.diffuseLeads) {
+                        ++fieldUpdate;
+                        moversPending = false;
+                    }
+                }
                 if (up) {
                     const auto next = upscaling::stamp(*up, packet.upscale, input.time, packet.view.reset,
                                                      target == UINT32_MAX ? 0 : targetSet);
@@ -2001,10 +2016,11 @@ class Pipeline final {
                                effects.ambientOcclusion.quality == OcclusionQuality::traced;
                 activePoints.panel = activeTraced && activePoints.probes && activePoints.occlusion &&
                                      (packet.lightWords[packet.diffuseOffset + packet.bounceFlags] & packet.bouncePanel);
-                surfaceBytes = packet.diffuseOffset ? packet.diffuseStorage : 0;
+                surfaceBytes = packet.diffuseOffset ? packet.pointsBegin() - render::lights::MAX_BYTES : 0;
                 if (target == UINT32_MAX)
                     windowLight = packet.diffuseOffset ? effects.diffuseLight : DiffuseLight::off;
                 if (packet.diffuseOffset) {
+                    diffuseReservation = packet.reservation;
                     diffuseUploaded = unsigned(diffuseGeometry.size());
                     diffusePass = packet.diffusePass;
                     lastDiffuse.swap(diffuseWords);
@@ -2033,7 +2049,7 @@ class Pipeline final {
             } else {
                 if (up) upscaling::abandoned(*up);
                 volumePlan.lost();
-                if (output.diffuseField > 1 || output.nextFieldEpoch)
+                if (output.missedProbeStart())
                     fieldUpdate = 0; // As below.
                 history.finer = history.steady = history.accumulated = false;
                 history.age = 0;
@@ -2052,7 +2068,7 @@ class Pipeline final {
             volumePlan.lost();
             active.output().field = {};
             lastDiffuse.clear();
-            if (active.output().diffuseField > 1 || active.output().nextFieldEpoch)
+            if (active.output().missedProbeStart())
                 fieldUpdate = 0; // The probes got no light yet, although this frame was to give it all at once.
             if (stats)
                 *stats = {};

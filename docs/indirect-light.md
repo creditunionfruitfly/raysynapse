@@ -132,7 +132,7 @@ Use `setIndirectSurfaces({})` to empty the list. An empty list, zero radius or z
 
 ## Cost
 
-The grid reservation adds 4 MiB for surface data, 12 MiB for triangle trees and 16 MiB for probes beside the light list. More than 512 draws take 12 MiB more for each further 512. `pipeline.diffuseBytes()` reports the renderer’s allocation and peak acceleration payload without driver overhead. See the [timing procedure](../examples/kit-check/README.md#time-the-room). Prepare the pipeline during loading, especially in Chromium. Light points add 6.5 bytes per pixel, 13.5 MB at 1920 × 1080.
+Probes use 16.47 MiB. The grid grows from 64 KiB to 4 MiB, trees from 256 KiB to 12 MiB per 512 draws. Points add 6.5 bytes per pixel. [Warm up](../examples/kit-check/README.md#time-the-room) during loading. Growth can stall Windows. `pipeline.diffuseBytes()` excludes [replacement overlap](progress.md#grow-the-grid-and-mesh-storage-as-needed). After [rapid cuts](progress.md#bring-light-back-after-a-cut), allow two dark draws.
 
 A still scene costs no update once its light has settled. Moving clouds of an [open sky](open-sky.md) keep it busy. On a fast desktop card the grid takes [about a millisecond](progress.md#light-a-level-from-probes) of a frame and the probes two thirds.
 

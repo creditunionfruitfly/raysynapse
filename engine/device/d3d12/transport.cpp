@@ -1041,7 +1041,7 @@ struct Pipeline::Impl {
     std::vector<unsigned> own, stand;
     ScatterMode lastScatter = ScatterMode::none;
     uint64_t lastPointBytes = 0;
-    uint64_t pointsBegin = 0; // Behind the lights, and behind the probes where there are any.
+    uint64_t lightPrefix = 0; // Point offset on a pipeline without a diffuse grid.
     // Room for what the largest view so far keeps there.
     void reserveLight(uint64_t bytes) {
         const auto kept = localData->GetDesc().Width;
@@ -1416,14 +1416,14 @@ struct Pipeline::Impl {
                 resolveViews(heap);
             }
             const auto lightBytes = quality.diffuseGrid
-                                        ? diffuseEnd(quality.diffuseDraws)
+                                        ? triangleBegin + detail::DiffuseReservation{}.bytes()
                                         : render::lights::MAX_BYTES + (quality.shadowPages ? render::shadows::MAX_BYTES : 0);
             localData = context.buffer(lightBytes,
                                        D3D12_RESOURCE_STATE_COMMON, D3D12_HEAP_TYPE_DEFAULT, L"Local lights",
                                        quality.diffuseGrid || quality.ambientOcclusion || quality.volumes || quality.contactShadows || quality.rayShadows
                                            ? D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS
                                            : D3D12_RESOURCE_FLAG_NONE);
-            pointsBegin = lightBytes;
+            lightPrefix = lightBytes;
             probeLight = quality.diffuseGrid;
             if ((quality.diffuseGrid || quality.ambientOcclusion) && !trace) {
                 lightPoints.create(context, config.shaderDirectory);
@@ -2586,7 +2586,7 @@ struct Pipeline::Impl {
             throw std::invalid_argument("Prepare the view at its render target size");
         const auto lightBytes = packet.lightWords.size_bytes();
         if (packet.instances.size() != geometry.draws.size() || !lightBytes ||
-            lightBytes > render::lights::MAX_BYTES + (packet.diffuseOffset ? triangleBegin - diffuseBegin : 0))
+            lightBytes > render::lights::MAX_BYTES + (packet.diffuseOffset ? packet.reservation.grid : 0))
             throw std::invalid_argument("Invalid render target packet");
         (void)skin.changed(); // Reject a changed vertex or draw range here.
         return &target;
@@ -2777,7 +2777,7 @@ struct Pipeline::Impl {
         if (packet.patchOffset)
             frame.bounce.w = -float(packet.patchOffset);
         if (packet.diffuseOffset)
-            frame.bounce.w = -float(diffuseBegin / 4);
+            frame.bounce.w = -float(packet.diffuseBegin() / 4);
         const bool opened = openSky.ready() && effects.openSky.enabled();
         if (localData)
             detail::configurePhotometry(frame, effects, hasEnvironment || opened, packet.hasLocalLights(),
@@ -2860,6 +2860,7 @@ struct Pipeline::Impl {
                                  depthHolds(states, packet.opaque, route, offscreen != nullptr);
         }
         const bool points = atPoints.probes || atPoints.occlusion;
+        const auto pointsBegin = probeLight ? packet.pointsBegin() : lightPrefix;
         // The shade of the view lies behind its light points.
         const auto contactBegin = pointsBegin + (points ? detail::pointLayout(packet.temporal.width, packet.temporal.height).bytes() : 0);
         const auto touching = contacts.created() && !rays && states.paged ? detail::contactShown(effects, frame, packet.shadowWords)
@@ -2913,7 +2914,7 @@ struct Pipeline::Impl {
                               : casting.full                      ? "The graphics card has too little free memory for rays"
                               : traced.any() && !casting.ready    ? "The trees of the scene are being built"
                                                                   : "This view has no shadow that rays could draw";
-        if (points || contact) {
+        if (points || contact || packet.diffuseOffset) {
             if (points && !lightPoints.ready(samples))
                 lightPoints.add(context, samples, probeLight, occlusion.ready());
             if (contact && !contacts.ready(samples))
@@ -3055,9 +3056,9 @@ struct Pipeline::Impl {
             const auto prefix = packet.diffuseOffset ? sizeof(uint32_t) * packet.diffuseOffset : bytes;
             list.CopyBufferRegion(localData.Get(), 0, stage.Get(), 0, prefix);
             if (bytes > prefix)
-                list.CopyBufferRegion(localData.Get(), diffuseBegin, stage.Get(), prefix, bytes - prefix);
+                list.CopyBufferRegion(localData.Get(), packet.diffuseBegin(), stage.Get(), prefix, bytes - prefix);
             if (opened && packet.distantWord) // Before any pass reads the probes.
-                list.CopyBufferRegion(localData.Get(), diffuseBegin + 4ull * (packet.distantWord - packet.diffuseOffset),
+                list.CopyBufferRegion(localData.Get(), packet.diffuseBegin() + 4ull * (packet.distantWord - packet.diffuseOffset),
                                       &openSky.shares(), 0, 64);
             if (!packet.diffuseUpload.empty()) {
                 const auto size = packet.diffuseUpload.size_bytes();
@@ -3778,7 +3779,7 @@ struct Pipeline::Impl {
             lightPoints.record(context, list, outputSlot, flightIndex, samples, depth,
                                *localData.Get(),
                                detail::pointFrame(frame.vp, glm::vec3(frame.eyeTime), packet.temporal.width,
-                                                  packet.temporal.height, reverse, atPoints.probes ? diffuseBegin / 4 : 0,
+                                                  packet.temporal.height, reverse, atPoints.probes ? packet.diffuseBegin() / 4 : 0,
                                                   unsigned(pointsBegin / 4), occlude, packet.shadeOffset),
                                {.probes = atPoints.probes, .occlusion = shadeAtPoints});
         }

@@ -290,8 +290,9 @@ export interface Quality {
    */
   diffuseGrid: boolean;
   /**
-   * The most draws that live light sees at once, 1 to 2048. Above 512 the light also takes room for
-   * more triangles, 12 MiB for each 512 draws.
+   * The most draws that live light sees at once, 1 to 2048. Mesh storage grows as needed up to 12
+   * MiB per group of 512 draws. A browser whose buffers are too small for the full tier stays at
+   * 128.
    * @defaultValue 128
    */
   diffuseDraws: number;

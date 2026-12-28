@@ -199,7 +199,7 @@ struct Images {
             shots.push_back({std::string("room-traced-large-") + read, Mode::probes, View::front, -1, 0, 150, true, 1, points, 4, true});
         // 1024 cells of 0.75 m repeat the low bits of the probe key. The control goes 16 cells farther.
         for (unsigned x : {768u, 780u})
-            for (unsigned tick = 0; tick <= 2; ++tick)
+            for (unsigned tick = 0; tick <= 5; ++tick)
                 shots.push_back({.file = "room-probes-cut-" + std::to_string(x) + "-" + std::to_string(tick),
                                  .mode = Mode::probes, .view = View::cut, .channel = 1, .tick = tick,
                                  .points = gpu::LightPoints::everyPixel, .destination = x});
@@ -247,10 +247,10 @@ struct Images {
             if (v == View::house)
                 light.ambient = vec3(1);
         } else if (v == View::cut) {
-            const float x = shot.tick ? float(shot.destination) : 0.f;
+            const float x = shot.tick == 1 || shot.tick == 2 ? float(shot.destination) : 0.f;
             view.camera = {{x, 1.5f, 2.1f}, glm::normalize(vec3(0, -1.5f, -2.1f)),
                            glm::radians(45.f), float(width) / height, .03f, 60.f};
-            view.cut = shot.tick == 1;
+            view.cut = shot.tick == 1 || shot.tick == 3;
         } else if (v == View::slide) {
             room.move(glm::clamp((float(shot.tick) - 5.f) / 30.f, 0.f, 1.f), 0.f);
         } else if (v != View::merged) {

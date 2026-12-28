@@ -123,13 +123,16 @@ function checkCuts(channel, check) {
   }
   for (const x of [768, 780]) {
     const prefix = 'probes-cut-' + x + '-';
-    const origin = floor(prefix + 0);
-    assert(origin.mean >= .01, prefix + '0 missing light on the starting floor');
+    const shots = [0, 1, 2, 3, 4, 5].map(tick => floor(prefix + tick));
+    assert(shots[0].mean >= .01, prefix + '0 missing light on the starting floor');
     for (const tick of [1, 2]) {
-      const name = prefix + tick, dark = floor(name);
-      check(name + ' green mean', dark.mean, 1e-4, origin.mean);
-      check(name + ' green peak', dark.peak, 1e-3, origin.peak);
+      const name = prefix + tick, dark = shots[tick];
+      check(name + ' green mean', dark.mean, 1e-4, shots[0].mean);
+      check(name + ' green peak', dark.peak, 1e-3, shots[0].peak);
     }
+    // The camera returns at tick 3. Substituting the dark floor must fail by tick 5.
+    const shortfall = shot => Math.max(0, .01 - shot.mean);
+    check(prefix + '5 green shortfall', shortfall(shots[5]), 0, shortfall(shots[2]));
   }
 }
 

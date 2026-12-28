@@ -422,6 +422,7 @@ void mirroredViews() {
 
 void probeFieldCuts() {
     using engine::gpu::detail::disjointProbeFields;
+    using engine::gpu::detail::probeSchedule;
     const glm::vec3 eye(0);
     require(!disjointProbeFields(eye, {95.9f, -47.9f, 95.9f}, 4), "Overlapping probe volumes keep their history");
     require(disjointProbeFields(eye, {96, 0, 0}, 4) && disjointProbeFields(eye, {0, -48, 0}, 4) &&
@@ -431,6 +432,95 @@ void probeFieldCuts() {
         const glm::vec3 from(-distance / 2, 1, 0), to(distance / 2, 1, 0);
         require(disjointProbeFields(from, to, 4) && disjointProbeFields(to, from, 4),
                 "A ten-bit probe key wrap cannot preserve light in either direction");
+    }
+    // The shader consumes a probe after eight complete updates at one position.
+    // Start the cut at every phase of the ordinary stagger, including a light change.
+    constexpr unsigned levels[]{0, 1, 0, 2, 0, 1, 0, 3};
+    for (unsigned phase = 0; phase < 8; ++phase) {
+        unsigned visits[4]{}, refill = 0;
+        for (unsigned draw = 1; draw <= 10; ++draw) {
+            const auto update = phase + draw - 1;
+            const auto work = probeSchedule(update, 0, draw == 1, phase == 7, refill);
+            require(work.passes * (work.all ? 4 : 1) == 4 && work.level == 0,
+                    "Refill spends at most one full field of work per draw");
+            if (draw == 1)
+                require(work.all, "Every replacement overwrites every slot before another generation can reuse it");
+            for (unsigned k = 0; k < (work.all ? 4u : 1u); ++k)
+                visits[k] += work.passes;
+            require((visits[0] >= 8) == (draw >= 3), "Stationary near probes finish their first sweep on draw three");
+            if (draw == 2 || draw == 8) {
+                const auto cut = probeSchedule(update, 0, true, false, refill);
+                require(cut.all && cut.passes == 1 && cut.refill == 9, "A new cut restarts the bounded refill");
+            }
+            refill = work.refill;
+        }
+        require(!refill && visits[0] == 16 && visits[1] == 8 && visits[2] == 8 && visits[3] == 8,
+                "Finish the distant levels too, then stop accelerating");
+        const auto resumed = probeSchedule(phase + 10, 0, false, false, refill);
+        require(!resumed.all && resumed.level == levels[(phase + 10) % 8] && resumed.passes == 1,
+                "A completed refill rejoins the existing stagger");
+    }
+    for (unsigned passes : {10u, 32u}) {
+        const auto settle = probeSchedule(0, passes, true, false, 9);
+        require(settle.all && settle.passes == passes && !settle.refill, "A full settle supersedes pending work");
+    }
+    const auto lighting = probeSchedule(3, 0, false, true, 0);
+    require(lighting.all && lighting.passes == 1 && !lighting.refill, "A light change still visits all four levels");
+
+    engine::gpu::detail::ProbeView submitted;
+    require(submitted.select(UINT32_MAX, 100, eye, false, true), "The window owns a fresh field");
+    submitted.refill = 9;
+    const glm::vec3 far(768, 0, 0);
+    auto skipped = submitted;
+    require(skipped.select(UINT32_MAX, 100, {90, 0, 0}, true, false), "Prepare a move inside the previous field");
+    skipped.refill = probeSchedule(1, 0, false, false, skipped.refill).refill;
+    const glm::vec3 later(180, 0, 0);
+    require(!disjointProbeFields(skipped.eye, later, 4) && disjointProbeFields(submitted.eye, later, 4) &&
+                submitted.refill == 9 && skipped.refill == 8,
+            "A skipped draw cannot move the submitted origin or consume a refill turn");
+    require(!submitted.select(1, 400, far, true, false) && submitted.eye == eye && !submitted.idle,
+            "A larger target beside an active window must read the window's probes");
+    require(submitted.select(1, 400, far, false, false), "A larger target takes over without a window");
+    for (unsigned i = 0; i < 8; ++i)
+        require(!submitted.select(2, 200, eye, false, false) && submitted.eye == far,
+                "A smaller target preserves the leading origin while it waits");
+    require(submitted.select(2, 200, eye, false, false) && submitted.eye == eye && !submitted.idle,
+            "A smaller target can take over after eight missed lead draws");
+}
+
+void diffuseReservations() {
+    using engine::gpu::detail::DiffuseReservation;
+    DiffuseReservation kept;
+    kept.fitTrees(kept.trees / 4, 128);
+    kept.fitGrid(kept.grid / 4);
+    require(kept.bytes() == 320u * 1024, "A small scene needs only the initial tree and grid blocks");
+    auto packet = kept;
+    packet.fitTrees(kept.trees / 4 + 1, 128);
+    require(packet.trees == 2 * kept.trees && packet.grid == kept.grid, "Grow only the part that overflowed");
+    packet.fitGrid(kept.grid / 4 + 1);
+    require(packet.grid == 2 * kept.grid && kept.bytes() == 320u * 1024, "A dropped packet cannot advance either cursor");
+    kept = packet;
+    kept.fitTrees(0, 128);
+    kept.fitGrid(1);
+    require(kept.bytes() == packet.bytes(), "A smaller view or repacking retains the committed space");
+
+    for (unsigned draws : {1u, 128u, 512u, 513u, 1024u, 1025u, 1537u, 2048u}) {
+        const auto limit = (12u << 20) * (1 + (draws - 1) / 512);
+        DiffuseReservation full;
+        full.fitTrees(limit / 4, draws);
+        full.fitGrid((4u << 20) / 4);
+        require(full.trees == limit && full.grid == (4u << 20), "Keep every previous draw tier, even non-power-of-two caps");
+        for (bool grid : {false, true}) {
+            try {
+                if (grid)
+                    full.fitGrid(full.grid / 4 + 1);
+                else
+                    full.fitTrees(limit / 4 + 1, draws);
+                throw std::runtime_error("Diffuse growth exceeded the original limit");
+            } catch (const std::length_error&) {
+                require(full.bytes() == limit + (4u << 20), "Rejected growth leaves the old layout available");
+            }
+        }
     }
 }
 
@@ -3276,6 +3366,7 @@ int main() try {
     bends();
     mirroredViews();
     probeFieldCuts();
+    diffuseReservations();
     diffuseTreeRelocation();
     diffuseMeshes();
     diffuseEdits();

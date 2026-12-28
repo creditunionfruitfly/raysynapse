@@ -134,14 +134,12 @@ struct Pipeline::Impl final : MapScene {
     webgpu::LightPointPass lightPoints;
     webgpu::ContactPass contacts; // Quality::contactShadows.
     unsigned diffuseDraws = 0; // Quality::diffuseDraws, or fewer where a buffer cannot hold them.
-    uint64_t pointsBegin = 0; // Behind the lights, and behind the probes where there are any.
-    // Room for what the largest view so far keeps there. False where a buffer of this device cannot
-    // hold it.
-    bool reserveLight(uint64_t bytes) {
+    // Room for what the largest view so far keeps there.
+    void reserveLight(uint64_t bytes) {
         if (bytes > std::min(limits.maxStorageBufferBindingSize, limits.maxBufferSize))
-            return false;
+            throw std::length_error("Diffuse grid exceeds this device's storage buffer limit");
         if (bytes <= localData.GetSize())
-            return true;
+            return;
         const auto grown = buffer(wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopySrc, bytes, nullptr, "Scene draws");
         const auto encoder = gpu.CreateCommandEncoder();
         encoder.CopyBufferToBuffer(localData, 0, grown, 0, localData.GetSize()); // The probes stay.
@@ -150,7 +148,6 @@ struct Pipeline::Impl final : MapScene {
         bindScene();
         if (diffuseKernels[0].program)
             bindDiffuse();
-        return true;
     }
     // Whether these programs can draw such surfaces now. Starts the compiler for one that was not asked for.
     bool available(const Sides& programs, Versions::Drawn drawn) const {
@@ -811,8 +808,8 @@ struct Pipeline::Impl final : MapScene {
                 std::min(limits.maxStorageBufferBindingSize, limits.maxBufferSize))
                 diffuseDraws = std::min(diffuseDraws, Quality{}.diffuseDraws);
             localData = buffer(wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopySrc,
-                               quality.diffuseGrid ? diffuseEnd(diffuseDraws) : render::lights::MAX_BYTES, nullptr, "Lights and bounce light");
-            pointsBegin = localData.GetSize();
+                               quality.diffuseGrid ? triangleBegin + detail::DiffuseReservation{}.bytes() : render::lights::MAX_BYTES,
+                               nullptr, "Lights and bounce light");
             if (quality.diffuseGrid)
                 prepareDiffusePrograms();
             auxiliaryProbes = quality.diffuseGrid;
@@ -2846,7 +2843,7 @@ fn gone(p: vec3<f32>) -> f32 {
         if (packet.patchOffset)
             uniforms.bounce.w = -float(packet.patchOffset);
         if (packet.diffuseOffset)
-            uniforms.bounce.w = -float(diffuseBegin / 4);
+            uniforms.bounce.w = -float(packet.diffuseBegin() / 4);
         checkMaps();
         // Reject CPU tail revisions and unsupported packing before acquiring.
         const auto skinning = skins.profile(effects.packedMotion, effects.firstPackedDraw);
@@ -2856,6 +2853,12 @@ fn gone(p: vec3<f32>) -> f32 {
         const detail::LobeRoute route = effects.disableLobes ? detail::LobeRoute{} : detail::LobeRoute{lobeProgram, lobedHosts};
         // Smooth light at a few points of the picture instead of at every pixel. It needs the depth first.
         const auto occlude = detail::supportedOcclusion(effects.ambientOcclusion, packet.diffuseField != 0);
+        const auto pointsBegin = auxiliaryProbes ? packet.pointsBegin() : render::lights::MAX_BYTES;
+        // Decide quality at full capacity so later mesh edits cannot disable light points or shadows.
+        const auto fitsLight = [&](uint64_t tail) {
+            const auto full = auxiliaryProbes ? diffuseEnd(diffuseDraws) : render::lights::MAX_BYTES;
+            return full + tail <= std::min(limits.maxStorageBufferBindingSize, limits.maxBufferSize);
+        };
         LightPointState atPoints;
         if (effects.lightPoints == LightPoints::automatic && lightPoints.ready(camera.samples) && camera.depth &&
             !effects.jointFiltering && effects.finish.debug != Finish::layers) {
@@ -2865,7 +2868,7 @@ fn gone(p: vec3<f32>) -> f32 {
                                   detail::pointsCarryRays(packet.temporal.width, packet.temporal.height)) &&
                                  depthHolds(packet.opaque, packet.instances, route, target != nullptr);
             if ((atPoints.probes || atPoints.occlusion) &&
-                !reserveLight(pointsBegin + detail::pointLayout(packet.temporal.width, packet.temporal.height).bytes()))
+                !fitsLight(detail::pointLayout(packet.temporal.width, packet.temporal.height).bytes()))
                 atPoints = {};
         }
         const bool points = atPoints.probes || atPoints.occlusion;
@@ -2873,13 +2876,15 @@ fn gone(p: vec3<f32>) -> f32 {
         const auto contactBegin = pointsBegin + (points ? detail::pointLayout(packet.temporal.width, packet.temporal.height).bytes() : 0);
         auto touching = contacts.ready(camera.samples) && camera.depth ? detail::contactShown(effects, uniforms, packet.shadowWords)
                                                                      : detail::ContactLights{};
-        const auto fits = [&](bool lamps) {
-            return reserveLight(contactBegin + detail::contactBytes(packet.temporal.width, packet.temporal.height, lamps));
+        const auto contactEnd = [&](bool lamps) {
+            return contactBegin + detail::contactBytes(packet.temporal.width, packet.temporal.height, lamps);
         };
         // Where the buffer cannot hold those of lamps, the sun keeps its own.
-        touching.lamps = touching.lamps && fits(true);
-        touching.sun = touching.sun && (touching.lamps || fits(false));
+        touching.lamps = touching.lamps && fitsLight(contactEnd(true) - pointsBegin);
+        touching.sun = touching.sun && (touching.lamps || fitsLight(contactEnd(false) - pointsBegin));
         const bool contact = touching.any();
+        if (points || contact || packet.diffuseOffset)
+            reserveLight(contact ? contactEnd(touching.lamps) : contactBegin);
         Submission submission(*this);
         const bool opened = openSky && effects.openSky.enabled();
         if (localData) {
@@ -2910,7 +2915,7 @@ fn gone(p: vec3<f32>) -> f32 {
             queue.WriteBuffer(localData, 0, packet.lightWords.data(), prefix * 4);
             if (packet.diffuseOffset) {
                 const auto grid = packet.lightWords.subspan(prefix);
-                queue.WriteBuffer(localData, diffuseBegin, grid.data(), grid.size_bytes());
+                queue.WriteBuffer(localData, packet.diffuseBegin(), grid.data(), grid.size_bytes());
                 if (!packet.diffuseUpload.empty())
                     queue.WriteBuffer(localData, packet.diffuseDestination, packet.diffuseUpload.data(), packet.diffuseUpload.size_bytes());
             }
@@ -3023,7 +3028,7 @@ fn gone(p: vec3<f32>) -> f32 {
             if (fsr && !upPart->prepareClouds(openSky->cloudInputs()))
                 return sendUnseen();
             if (packet.distantWord) { // Before any pass reads the probes.
-                const auto at = diffuseBegin + 4ull * (packet.distantWord - packet.diffuseOffset);
+                const auto at = packet.diffuseBegin() + 4ull * (packet.distantWord - packet.diffuseOffset);
                 const float scale = uniforms.reserved[0].w;
                 queue.WriteBuffer(localData, at + 4 * packet.distantScale, &scale, sizeof(scale));
                 encoder.CopyBufferToBuffer(openSky->shares(), 0, localData, at, 64);
@@ -3033,7 +3038,7 @@ fn gone(p: vec3<f32>) -> f32 {
         if (noClouds) {
             if (shade && packet.diffuseOffset) {
                 const std::uint32_t flags = packet.lightWords[packet.diffuseOffset + packet.bounceFlags] | packet.bounceClouds;
-                queue.WriteBuffer(localData, diffuseBegin + 4ull * packet.bounceFlags, &flags, sizeof(flags));
+                queue.WriteBuffer(localData, packet.diffuseBegin() + 4ull * packet.bounceFlags, &flags, sizeof(flags));
             }
             // The map goes away some time after the clouds.
             if (const auto& now = shade ? shade : noClouds; cloudsOnBounce.Get() != now.Get()) {
@@ -3535,7 +3540,7 @@ fn gone(p: vec3<f32>) -> f32 {
         if (points)
             lightPoints.encode(queue, encoder, outputSlot, camera.samples, images.depth.view, localData,
                                detail::pointFrame(uniforms.vp, glm::vec3(uniforms.eyeTime), packet.temporal.width,
-                                                  packet.temporal.height, reverse, atPoints.probes ? diffuseBegin / 4 : 0,
+                                                  packet.temporal.height, reverse, atPoints.probes ? packet.diffuseBegin() / 4 : 0,
                                                   unsigned(pointsBegin / 4), occlude, packet.shadeOffset),
                                {.probes = atPoints.probes, .occlusion = shadeAtPoints});
         const bool smoky = smoke.any();

@@ -162,7 +162,7 @@ Headers: `engine/device/pipeline.hpp`, `engine/device/pictures.hpp`, `engine/dev
 - `float sunDistance = 0` — Metres. A zero shadowPages count reserves one page per cascade.
 - `float sunReach = 0` — Metres around the camera with sun shadows beyond the cascades, from two coarser maps of what stands still. Zero ends the shadows at sunDistance.
 - `bool diffuseGrid = false` — Stage engine_stage_diffuse_grid after camera and material programs.
-- `unsigned diffuseDraws = 128` — The most draws that live light sees at once, 1 to 2048. Above 512 the light also takes room for more triangles, 12 MiB for each 512 draws.
+- `unsigned diffuseDraws = 128` — The most draws that live light sees at once, 1 to 2048. Mesh storage grows as needed up to 12 MiB per group of 512 draws. A browser whose buffers are too small for the full tier stays at 128.
 - `bool bakedLight = false` — Draw Scene::baked, DrawStyle::baked and lights::Light::bakedLamp: bounced light, the share of the sky and the shadows of up to four overlapping lamps, worked out ahead of time by the caller. 12 bytes a vertex.
 - `TemporalScale temporalScale = TemporalScale::off` — Opt in once at creation. A single-sampled view still uses the stock full-size resolve.
 - `std::optional<Upscale> upscale{}` — Optional temporal upscaling. ViewInput dimensions remain output pixels. Native is full-size temporal AA. Windows reports FSR notPrepared and uses reconstruction; its history-free fallback currently requires output size or holds a completed image.

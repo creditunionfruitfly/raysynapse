@@ -2,6 +2,26 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Bring light back after a cut
+
+28 December 2026 · P4.1 · [Probe lighting](indirect-light.md#light-a-level-with-probes) · [Earlier camera-cut test](#keep-light-in-its-own-room)
+
+At `bf75f8e2` repeated long cuts kept a dark room black, but returning to the lit room took 15 draws to light the floor. A probe needs eight complete updates in place. [Production DDGI §§6–7](https://jcgt.org/published/0010/02/01/paper-lowres.pdf) describes extra work for newly active probes. [Lumen's performance guide](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-performance-guide-for-unreal-engine) discusses the cost of updating the radiance cache. Keep the eight updates. During cooldown spend two draws on nearby probes after replacing all four levels. The schedule and view origin advance on submission.
+
+Run the [room check](../examples/kit-check/README.md#automatic-diffuse-light) with probes at every pixel. The new twelve shots include the return and a dark substitution. On GeForce RTX 4090, driver 616.92, native D3D12 passed all ten measurements. At both 768 and 780 m, the central 16 × 16 patch reached 0.3943 linear green on the third draw back, from 0.6195 at startup. The first two return draws were black. Separate tests repeated each trip five times at 320 × 180, one sample and fixed exposure. D3D12 at every pixel and Chromium 160 hardware WebGPU with automatic points and at every pixel all crossed 0.01 by draw three. All dark and unlit controls had zero peak.
+
+In the repeated-cut test the first ten draws now take 40 level updates in place of 13, with at most four per draw during cooldown. This is extra work. Retrying an unsubmitted leading draw can extend the swept bounds of moving objects but does not rotate them twice. Check frame costs on camera cuts, rapid view changes, object motion and failed submissions before claiming a frame budget. [CPU tests](../engine/device/tests.cpp) cover the sequence, skipped eye positions and secondary views.
+
+## Grow the grid and mesh storage as needed
+
+28 December 2026 · P4.1 · [Costs](indirect-light.md#cost) · [Earlier probe measurements](#keep-a-probe-beside-a-moving-box)
+
+The room previously reserved the entire mesh and grid allowance. Keep the four levels and all 256 directions per probe. Grow the grid and triangle storage independently. Keep trees and probes at stable base addresses when replacing the buffer. Compare [Bevy's retained buffer capacity](https://github.com/bevyengine/bevy/blob/main/crates/bevy_render/src/render_resource/buffer_vec.rs) and [DDGI volume accounting](https://github.com/NVIDIAGameWorks/RTXGI-DDGI/blob/main/rtxgi-sdk/src/ddgi/DDGIVolume.cpp).
+
+On the same RTX 4090 at 960 × 540 with one sample and automatic points, repeat the [moving room](../examples/kit-check/indirect-images.hpp) through tick five after 60 warmups. With the panel experiment off, active diffuse storage fell from 37,677,696 to 21,228,160 bytes. Native local lights including the prefix accounted for 25,427,968 bytes, peaking at 47,513,600 while both buffers were live. Replaying all 28 common 1080p slide, switch and restart shots against the previous ordinary trace gave 0.0037 mean absolute RGB difference in display codes. A repeat on the new build also differed. Both comparisons peaked at 23 codes on slide 17. No claim of identical output.
+
+An external parent drew the [tiled floor](../examples/kit-check/indirect-room.hpp) with one, four then sixteen active tiles at draw limits of 128 and 2048. Hide tiles, disable and restore the effect, change to the surface grid twice, return to probes, double the resolution and shrink again. All eleven draws passed on both APIs at both limits. At 128 draws nine captures matched exactly across APIs. Two differed by at most one RGB code. Chromium requested 22,052,864 bytes initially and 25,582,080 after resizing. All eleven native 128-draw images matched the same replay at `bf75f8e2` pixel for pixel. Native also recovered after invalid input. No forced out-of-memory, full scene timing, DXR or low-end device test. Check growth stalls and replacement peaks in a streaming level.
+
 ## Keep light in its own room
 
 28 December 2026 · P4.1 · [Probe lighting](indirect-light.md#light-a-level-with-probes) · [Earlier moving probes](#keep-a-probe-beside-a-moving-box)
