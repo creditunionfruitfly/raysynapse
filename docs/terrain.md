@@ -10,7 +10,7 @@ The chunks are ordinary static draws, so sun cascades, shadow pages, 4× samples
 
 ### Build terrain from your heights
 
-Link `engine::render`. This needs only GLM and the headers. The heights are yours; the terrain copies them.
+Link `engine::render`. Only GLM is required. Terrain copies the heights.
 
 ```cpp
 #include <engine/render/renderer.hpp>
@@ -45,7 +45,7 @@ int main() {
 - **With a [Pipeline](../engine/device/README.md),** create it after the `TerrainScene`, then every frame call `drawn.update(camera, height)` and `drawn.sync(pipeline)` before drawing.
 - **On a [Stage](stage.md),** use `stage::TerrainModel(stage, ground, material)` instead, call `render::checkTerrainDevice(pipeline)` once after making the pipeline, and call `update` before `stage.sync`.
 
-Pass the camera you draw with and the view's height in pixels. Keep the `Terrain`, and the `Scene` or `Stage`, alive and at the same address while they are used.
+Pass the active camera and view height in pixels. Keep the terrain and scene or stage alive at stable addresses.
 
 **Threads.** The queries may run on several threads at once. Never run `update`, `edit` or `paint` while a query or another call runs.
 
@@ -67,9 +67,13 @@ Everything is in world metres. `update` splits chunks until each is within `pixe
 
 ### Query the ground
 
-- **`height(x, z)`** returns the height in metres at a world position, or nothing outside the grid. It uses the same triangles as the mesh, so a character stands exactly on what is drawn.
+- **`height(x, z)`** returns metres at the finest mesh triangles or nothing outside coverage.
 - **`normal(x, z)`** returns the unit normal there.
 - **`raycast(ray)`** returns the nearest hit within `Ray::distance`: distance in metres, position and normal.
+
+### Stream tiles from disk
+
+[Stream nearby grids](../engine/world/README.md#load-height-tiles-as-you-travel) into a shared chunk pool. Keep coarse coverage while detail loads.
 
 ### Edit during play
 
@@ -143,9 +147,9 @@ It costs no texture or upload, but a thin path fades with distance. Without a ho
 - **Levels pop** by at most `pixelError`, without morphing.
 - **One cut for every view.** A second view in the same frame, such as a mirror or a minimap, draws the chunks chosen for the first camera. Update with the camera nearest the ground, or give the second view its own `Terrain` and scene.
 - **Queries read the finest level,** so far away they can be up to `pixelError` pixels off what is drawn.
-- **Placed by `Heights::origin` alone.** A rotated or scaled terrain is refused.
+- **Place with `Heights::origin`.** Use [`shiftOrigin`](physics.md#travel-far) to move a whole world. A rotated or scaled terrain is refused.
 - **Opaque, single-sided material.** Edits through `stage.materials(model)` are not checked again: keep `blend` and `doubleSided` off. Do not displace terrain in `materialVertex`: queries answer the undisplaced ground.
-- **No streaming from disk.** One `Terrain` holds all its heights. For a larger world give each region its own `Terrain` and `TerrainScene` and let neighbours share their border samples.
+- **One `Terrain` holds all its heights.** [Stream tiles](#stream-tiles-from-disk) for larger maps.
 - **Raster Pipeline and Stage only.** Not with ray tracing, `Quality::computeBend`, `Quality::materialMaps` or the forward Device, because the chunks change through scene edits.
 - **Sun cascades under a low sun** leave a few dark specks on curved ground ([sun shadow limits](sun-shadows.md#limits)).
 - **Layers stretch on steep slopes,** twice as long at 60°, because maps are projected straight down. There is no triplanar projection. Use a separate cliff mesh where necessary.
@@ -161,7 +165,7 @@ Input errors throw `std::invalid_argument` naming the field and change nothing.
 - **Bad heights or weights.** `Terrain Heights::metres[17] must be finite and within 100000 metres`. An empty grid is valid and draws nothing.
 - **Too many slots.** `Terrain slots need 152 MiB of vertices and indices at TerrainSettings::chunks = 4096 and TerrainSettings::chunk = 64; the limit is 128 MiB. Lower either`.
 - **Distant ground is too coarse.** `TerrainCost::limited` is true: the slots ran out. Give more slots or a larger error.
-- **The terrain was moved.** `update` and `sync` throw if a chunk node or the Stage copy is not at the identity.
+- **Moved chunks throw.** Pass the owner and adapter to `shiftOrigin` together.
 - **The material is blended or double-sided.** It is refused by name.
 - **An edit, paint or `sync` fails.** The terrain keeps drawing what it drew. A `sync` that the device rejects keeps the change and sends it on the next call.
 - **A second scene uses the same terrain.** It is refused naming the terrain. Build a second `Terrain`.

@@ -2,6 +2,14 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Join moving tiles
+
+29 December 2026 · [Terrain](terrain.md) · [Stage check](../examples/stage-check/README.md)
+
+[The transect](../engine/world/tiles-tests.cpp) advances five metres at each of 40,001 ticks. That covers 200 km at 300 m/s and 60 Hz. Two readers finish out of order, with a limit of 64 checks and one publication per tick. One coarse grid stays loaded. The other three slots admitted 202 finer grids. Every height agreed with the plane, including the shared samples, and every downward ray returned 300 m. Native C++, a standalone GLM build and Emscripten passed.
+
+On Chromium WebGPU on Apple Metal 3 at 960 × 540, the streamed pair of meshes and maps covered 136,541 pixels. Replacing one at a time matched loading both at once, pixel for pixel, in all six shadow and pose combinations. The separate ten-step scene edit run reached 30.9 ms at worst. The largest ratio of a step's longest frame to its local median was 1.49. These are fixture timings. A game's full route including file reads and decoding needs its own measurement. Direct3D 12 has the same checks and awaits a hardware run.
+
 ## Change the origin during a shot
 
 29 December 2026 · [Travel far](physics.md#travel-far) · [Stage check](../examples/stage-check/README.md)

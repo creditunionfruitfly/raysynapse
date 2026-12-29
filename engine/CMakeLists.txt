@@ -200,7 +200,7 @@ if(RAYSYNAPSE_INSTALL)
 endif()
 
 if(BUILD_TESTING)
-    foreach(component IN ITEMS coordinates residency)
+    foreach(component IN ITEMS coordinates residency tiles)
         set(test engine-${component}-tests)
         add_executable(${test} world/${component}-tests.cpp)
         target_link_libraries(${test} PRIVATE engine::render)

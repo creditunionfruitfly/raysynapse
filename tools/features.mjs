@@ -45,6 +45,7 @@ const rows = [
   ['Start later visits sooner','shaders','Opt-in','Q.fixedMaterials','Materials must keep their shader, blending and sides. A new combination can hold the page for seconds.','No effect','Yes'],
   ['Shade pixels and update fields','fields','Experimental','Q.field Q.resolve E.resolve','Supply Slang for the primary view. Storage scales with field records and uploaded images.'],
   ['Draw hills from heights','terrain','Opt-in','','TerrainModel updates visible chunks. 0.07–0.27 ms added on the 1 km test. Steep faces stretch.'],
+  ['Stream terrain tiles','terrain#stream-tiles-from-disk','Opt-in','','TileSet shares slots, checks common edges and keeps coarse coverage while the host reads detail. Queue one prepared image per layer and slot.'],
   ['Blend terrain layers','terrain#layers','Opt-in','P.setTerrainLayers','Supply terrain_layers and blend weights. 11 texture slots. No triplanar projection.'],
   ['Switch prepared profiles','game-api','All, internal selection','Q.alternateRaster P.selectRaster P.selectViews','A second raster profile is allocated up front. selectViews swaps history and reflection images between frames and compiles nothing.'],
   ['Sample geometry four times','lighting-motion','Opt-in','Q.sceneSamples','Use 4 in your own loop. More sample storage. A temporal edge can flash by 78 codes.'],

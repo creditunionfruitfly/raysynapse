@@ -21,7 +21,7 @@ const SKIN_PIXELS = 0;
 const PHASES = ['empty', ...Array.from({ length: STEPS }, (_, i) => `step${i}`), 'grown-feed', 'grown', 'grown-alt',
   'cleared', 'again', 'fresh', 'fresh-feed', 'fresh-alt', 'history-edit', 'history-plain',
   'some-hidden', 'shown-again', 'shown-settled', 'shape-starts', 'shape-moves', 'shape-plain', 'shape-stops',
-  'shape-returns', 'plain-grown', 'plain-fresh', 'origin-reference', 'origin-shift'];
+  'shape-returns', 'plain-grown', 'plain-fresh', 'origin-reference', 'origin-shift', 'tile-reference', 'tile-arrival'];
 
 async function capture(player, out) {
   mkdirSync(out);
@@ -95,6 +95,8 @@ function check(dir) {
     const flight = (name) => ({ width: 960, height: 540, data: image[name] });
     const difference = compareImages(flight('origin-reference'), flight('origin-shift'));
     assert(difference.ok, `${mode}: origin shift changed ${difference.percent}% of the picture`);
+    same('tile-reference', 'tile-arrival');
+    assert(differ('tile-arrival', 'empty') > 40000, `${mode}: the arriving patches are missing`);
     same('grown', 'fresh'); // Ten steps of edits look like one upload.
     same('grown-feed', 'fresh-feed'); // Also through a render target, where the mode has one.
     same('grown-alt', 'fresh-alt'); // Also with the second raster profile, where the mode has one.

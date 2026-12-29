@@ -12,9 +12,6 @@ Headers: `engine/save/store.hpp`, `engine/save/settings.hpp`, `engine/save/field
 - `bool engine::save::askForFile(std::function<void(Bytes file)> done)` — Lets the player choose a file and calls `done` with it, or not at all.
 - `template <class T> Bytes engine::save::pack(const T& value, Problems* problems = nullptr)`
 - `template <class T> bool engine::save::unpack(std::span<const std::byte> bytes, T& value, Problems* problems = nullptr)` — False when the bytes are damaged or are something else. `value` changes only when it returns true, except for a type that cannot be made or moved.
-- `template <class T, class Read> Field<T, Read>& Field<T, Read>::was(const char* name)`
-- `template <class T, class Read> template <class N> requires detail::Numeric<T> Field<T, Read>& Field<T, Read>::within(N low, N high)`
-- `template <class Base> template <std::derived_from<Base> T> Kinds<Base>& Kinds<Base>::add(std::string name)`
 - `template <class T> Bytes engine::save::pack(const T& value, Problems* problems)`
 - `template <class T> bool engine::save::unpack(std::span<const std::byte> bytes, T& value, Problems* problems)`
 - `using engine::save::Bytes = std::vector<std::byte>`

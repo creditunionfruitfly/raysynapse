@@ -30,6 +30,20 @@ test('an inline friend leaves following fields and methods in the public API', (
   assert.deepEqual(type.members.map((member) => member.name), ['x', 'busy']);
 });
 
+test('a default template argument can itself be a template without exposing private members', () => {
+  const types = parseHeader(`template <class T = std::vector<float>, class R = Reader> class Page {
+    bool ready() const;
+    public:
+    bool check() const;
+};
+template <class T, class R>
+bool Page<T, R>::ready() const { return true; }
+template <class T, class R>
+bool Page<T, R>::check() const { return ready(); }`, 'fixture.hpp');
+  assert.deepEqual(types.map((item) => item.name), ['Page']);
+  assert.deepEqual(types[0].members.map((item) => item.name), ['check']);
+});
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 function temporary(t) {

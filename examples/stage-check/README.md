@@ -19,6 +19,7 @@ Everything runs six times: with the sun map, with shadow pages and with shadow p
 
 - A scene that grew over ten steps matches the same scene uploaded at once by a new pipeline, pixel for pixel. This also holds through a render target and with the second raster profile.
 - After everything is removed the frame matches the empty stage, shadows included. Filling it again matches the first time.
+- Two terrain patches share an edge. One run loads their final geometry and maps together. A second run fills the same slots one at a time with earlier tiles and then replaces them on separate frames. The final pixels must match exactly.
 - Two flights approach the same mark. One shifts by 4,096 m on the last frame. Both retain twelve frames of history, the camera keeps its shot and the pictures match within the default tolerance of `./dev compare`. See [changing the origin](../../engine/render/README.md#change-the-origin).
 - Temporal history gathered before an edit is still used after it.
 - A scene edited by hand, without the stage, matches the same scene uploaded at once. An empty edit sends nothing and an edit outside the scene is refused.

@@ -4,7 +4,7 @@ Keep small motions exact when the camera is far from the origin, load immutable 
 
 ## Use it
 
-These are opt-in C++23 building blocks. Link `engine::render` for [coordinates](coordinates.hpp) and [residency](residency.hpp). Enable `ENGINE_BUILD_EDITOR` and link `engine::editor` for [world edits](../editor/world.hpp). Only the editor needs JSON.
+These are opt-in C++23 building blocks. Link `engine::render` for [coordinates](coordinates.hpp), [residency](residency.hpp) and [height tiles](tiles.hpp). Enable `ENGINE_BUILD_EDITOR` and link `engine::editor` for [world edits](../editor/world.hpp). Only the editor needs JSON.
 
 ### Keep small motions when far from the origin
 
@@ -55,6 +55,32 @@ Upload the two vectors once per view. In a shader, keep the subtraction order an
 3. Before writing any slot, require `current(ticket)`. Retire every issued read exactly once with `complete(ticket)` or `fail(ticket)`, including stale and cancelled reads. Use `retry()` to requeue failed pages.
 4. Use `resident(id)` for the slot of a ready page. A changed selection may reuse a slot at once, so order GPU copies against all prior readers or use per-frame copies.
 
+### Load height tiles as you travel
+
+Use [`TileSet`](tiles.hpp) for a pool of grids. Keep the coarse grid selected at highest priority. Use fixed map coordinates across [origin shifts](../../docs/physics.md#travel-far).
+
+```cpp
+#include <engine/world/tiles.hpp>
+
+using namespace engine::world;
+TileSet<> tiles(8, 2, 32ull * 1024 * 1024); // Slots, reads in flight, decoded bytes.
+TileDemand page{{1, 257 * 257 * sizeof(float), 0}, {{0, 0}, 10, 257, 257}};
+tiles.select(std::span(&page, 1));
+if (auto ticket = tiles.issue())
+    startRead(*ticket); // Your worker or browser loader.
+
+// On the owner thread, when the result arrives.
+tiles.stage(returnedTicket, std::move(decodedHeights));
+tiles.advance(8192);
+if (const auto y = tiles.height({east, south}))
+    placeMarker(east, *y, south);
+```
+
+1. Set the first sample's X and Z, spacing, columns, rows and optional fade distance in metres. Rows run toward positive Z. Include matching border samples.
+2. Return every ticket with `stage` or `fail`. Each frame `advance` checks up to the requested number of samples or shared pairs.
+3. Optionally pass `advance` a callback `bool publish(Ticket, const Tile&)`. Return false to defer. [Stage check](../../examples/stage-check/README.md) reuses a patch and [an image](../stage/tile-layers.hpp) per slot and queues both before drawing.
+4. Query `height`, `normal` or `raycast` in metres. `revision()` rises on admission or eviction. [Read packed channels and blend grids](../../docs/engineering/how-it-works.md#keep-height-queries-continuous).
+
 ### Edit independently of residency
 
 ```cpp
@@ -93,6 +119,7 @@ The document is a sparse overlay on a source you own. Assign stable nonzero 64-b
 
 - **Coordinates.** Upload two vectors per view for a local frame. Convert one anchor per cluster.
 - **Residency.** The scheduler counts selected bytes only. Budget staging, fallbacks and retired resources separately. In the recorded replay, prefetching a ring of cells around the camera read somewhat more than requesting only visible pages and showed far fewer fallback samples. Test your own travel speeds and IO before choosing a predictor.
+- **Height tiles.** Queries allocate nothing. Select only nearby grids as layout checks compare pairs. Budget all decoded channels.
 - **Editing.** Save and import are explicit operations, and a large file can take longer than an interactive frame. Keep serialization, import and disk work outside the frame loop.
 
 ## Limits
@@ -101,6 +128,7 @@ The document is a sparse overlay on a source you own. Assign stable nonzero 64-b
 - **Nothing restores lost detail.** `split` and `LocalFrame` cannot recover precision the source already lost.
 - **Cell steps.** One step must fit a signed 64-bit cell shift. For widths that are not a power of two, keep each displacement below 2^50 cells.
 - **Residency runs on one owner thread.** Workers read and check payloads and queue results back to it.
+- **Flat grids.** Bilinear heights fade toward coarser coverage at missing edges. Supply the loader and mesh stitching.
 - **Document size.** Up to 32,768 overrides including tombstones and 64 MiB of JSON. Each object has a unit quaternion, a nonzero scale per axis and up to 16 numeric properties. Scope names use 1 to 128 printable ASCII characters and property names 1 to 32, without whitespace, quotes or backslashes.
 - **Current edits only.** Collaborative merges, schema migrations and saved undo history are outside this API. A rename alone gives no power-loss durability.
 - **Do not read and mutate a live document at the same time.**
@@ -110,6 +138,7 @@ The document is a sparse overlay on a source you own. Assign stable nonzero 64-b
 - **Coordinates throw.** Invalid widths, coordinates and overflow throw. Fix the input or shorten the step.
 - **A read finishes after the selection changed.** `current(ticket)` is false. Call `complete(ticket)` anyway: a stale completion releases its IO permit without publishing.
 - **A read fails or a payload is bad.** Call `fail(ticket)`, then `retry()`. Draw your fallback until the page arrives.
+- **A tile never appears.** Correct sample counts, non-finite heights or mismatched borders before retrying. Allow enough upload bytes for a whole image.
 - **An import is malformed.** It throws without changing the existing document. Read bounded input. To validate your own ID ranges, capacity, prototypes or properties, import into a temporary document first.
 
 [How it works](../../docs/engineering/how-it-works.md#large-worlds)

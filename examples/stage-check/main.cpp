@@ -13,6 +13,7 @@
 #include <engine/render/origin.hpp>
 #include <engine/render/mesh.hpp>
 #include <engine/render/primitives.hpp>
+#include <engine/stage/tile-layers.hpp>
 #include <engine/stage/stage.hpp>
 
 #include <array>
@@ -47,10 +48,11 @@ constexpr std::array phases{"empty",      "step0",     "step1",   "step2", "step
                             "grown",      "grown-alt", "cleared", "again", "fresh", "fresh-feed",
                             "fresh-alt",  "history-edit", "history-plain", "some-hidden", "shown-again",
                             "shown-settled", "shape-starts", "shape-moves", "shape-plain", "shape-stops",
-                            "shape-returns", "plain-grown", "plain-fresh", "origin-reference", "origin-shift"};
+                            "shape-returns", "plain-grown", "plain-fresh", "origin-reference", "origin-shift",
+                            "tile-reference", "tile-arrival"};
 enum Phase { empty, firstStep, grownFeed = firstStep + steps, grown, grownAlt, cleared, again, fresh, freshFeed,
              freshAlt, historyEdit, historyPlain, someHidden, shownAgain, shownSettled, shapeStarts,
-             shapeMoves, shapePlain, shapeStops, shapeReturns, plainGrown, plainFresh, originReference, originShift };
+             shapeMoves, shapePlain, shapeStops, shapeReturns, plainGrown, plainFresh, originReference, originShift, tileReference, tileArrival };
 constexpr gpu::RasterProfile alternate{1, 512};
 
 std::vector<std::byte> read(const fs::path& path) {
@@ -473,6 +475,67 @@ struct Check {
             throw std::logic_error("Origin flight retained " + std::to_string(history) + " frames of history, expected 12");
         std::cout << "origin " << history << " frames of history. " << director.why() << '\n';
     }
+    // A pool of two adjacent patches. The reference admits both before
+    // drawing. The streaming path first draws two other tiles, then replaces
+    // just one mesh and its layer each frame in the same slots.
+    void landscape(bool arriving) {
+        renew();
+        const std::array<std::string_view, 2> names{"West", "East"};
+        const auto patch = [](unsigned slot, std::span<const float> heights) {
+            constexpr std::array<std::uint32_t, 24> indices{0, 3, 1, 1, 3, 4, 1, 4, 2, 2, 4, 5,
+                                                          3, 6, 4, 4, 6, 7, 4, 7, 5, 5, 7, 8};
+            std::array<glm::vec3, 9> points;
+            std::array<glm::vec2, 9> uv;
+            for (unsigned i = 0; i < points.size(); ++i) {
+                uv[i] = {.5f * float(i % 3), .5f * float(i / 3)};
+                points[i] = {6 * (float(slot) - 1 + uv[i].x), heights.empty() ? 0.f : heights[i], 6 * uv[i].y - 3};
+            }
+            return render::triangles(points, indices, uv);
+        };
+        render::MeshBuilder b;
+        for (unsigned i = 0; i < names.size(); ++i)
+            (void)b.mesh(b.geometry(patch(i, {})), b.material({.name = std::string(names[i]), .roughness = .8f}));
+        const auto model = stage->load(b.finish(), "Shared patches");
+        (void)stage->spawn(model);
+        stage::TileLayers layers(*stage, model, names);
+        world::TileSet maps(2, 2, 72);
+        const auto replace = [&](bool old) {
+            const auto page = [&](unsigned slot) {
+                return world::TileDemand{{(old ? 10u : 1u) + slot, 36, double(slot)},
+                                         {{6 * (double(slot) - 1), -3}, 3, 3, 3}};
+            };
+            maps.select(std::array{page(0), page(1)});
+            std::array<render::Texture, 2> images;
+            while (const auto ticket = maps.issue()) {
+                const auto slot = ticket->slot;
+                const std::uint8_t tint = old ? 25 : 215;
+                images[slot] = {"layer", 2, 2, 1, render::Format::srgb8,
+                                {70, tint, 110, 255, 180, tint, 70, 255, 70, tint, 110, 255, 180, tint, 70, 255}};
+                std::vector<float> h(9);
+                for (unsigned i = 0; i < h.size(); ++i)
+                    h[i] = float(slot * 2 + i % 3) * .25f + (old ? 1.f : 0.f);
+                if (!maps.stage(*ticket, std::move(h)))
+                    throw std::logic_error("Tile read failed");
+            }
+            while (maps.pending()) {
+                std::uint64_t room = arriving ? 16 : 32;
+                if (!maps.advance(24, [&](world::Ticket ticket, const auto& heights) {
+                        if (!layers.queue(maps, ticket, std::move(images[ticket.slot]), room))
+                            return false;
+                        if (!stage->reshape(model, ticket.slot * 9, patch(ticket.slot, heights).vertices))
+                            throw std::logic_error("Tile pool was unloaded");
+                        return true;
+                    }))
+                    throw std::logic_error("Tile publication stalled");
+                draw();
+            }
+            if (maps.ready() != 2 || maps.height({0, 0}) != (old ? 1.5 : .5))
+                throw std::logic_error("Shared edge mismatch");
+        };
+        if (arriving)
+            replace(true);
+        replace(false);
+    }
     void run(Phase phase) {
         if (phase == empty)
             return draw();
@@ -588,6 +651,10 @@ struct Check {
                 stretch(.25f);
             close = false;
             return;
+        case tileReference:
+            return landscape(false);
+        case tileArrival:
+            return landscape(true);
         case originReference:
             return fly(false);
         case originShift:

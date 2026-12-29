@@ -1,6 +1,7 @@
 // Stage contracts on the CPU. Pass one valid rig pack for the animated cases.
 #include "inspect.hpp"
 #include "stage.hpp"
+#include <engine/stage/tile-layers.hpp>
 #include "../animation/graph.hpp"
 #include "../render/mesh.hpp"
 #include "../render/primitives.hpp"
@@ -171,6 +172,68 @@ struct View {
 
 glm::mat4 at(float x, float y = 0, float z = 0) {
     return glm::translate(glm::mat4(1), glm::vec3(x, y, z));
+}
+
+// Retain fixed geometry, replace only the image of a ready terrain slot.
+void tileLayers() {
+    stage::Stage stage;
+    View view(stage);
+    const auto model = stage.load(strip(2, 2, 0, 0), "tile slots");
+    (void)stage.spawn(model);
+    (void)view.frame();
+    const std::array<std::string_view, 2> names{"part0", "part1"};
+    stage::TileLayers layers(stage, model, names);
+    for (auto bad : {"", "unknown", "part0"}) {
+        bool refused = false;
+        try {
+            stage::TileLayers duplicate(stage, model, std::array<std::string_view, 2>{"part0", bad});
+        } catch (const std::invalid_argument&) {
+            refused = true;
+        }
+        check(refused, "Every tile slot has a separate material");
+    }
+    world::TileSet maps(2, 2, 32);
+    const auto page = [](unsigned id) {
+        return world::TileDemand{{id, 16, double(id)}, {{double(id), 0}, 1, 2, 2}};
+    };
+    const auto image = [](std::uint8_t value) {
+        return render::Texture{"layer", 2, 2, 1, render::Format::srgb8, std::vector<std::uint8_t>(16, value)};
+    };
+    maps.select(std::array{page(1), page(2)});
+    const auto first = *maps.issue(), second = *maps.issue();
+    std::array images{image(10), image(20)};
+    auto room = std::uint64_t{16};
+    const auto publish = [&](world::Ticket ticket, const auto&) {
+        return layers.queue(maps, ticket, std::move(images[ticket.slot]), room);
+    };
+    const auto before = view.device.uploaded;
+    check(maps.stage(second, {0, 0, 0, 0}) && maps.stage(first, {0, 0, 0, 0}), "Accept reads out of order");
+    check(maps.advance(10, publish) == 1 && !room && !maps.find(2) && images[second.slot].byteCount() == 16,
+          "Leave a deferred image in the host queue");
+    check(view.device.uploaded == before, "Submitting a tile issues no device calls");
+    (void)view.frame();
+    check(view.device.uploaded == before + 16, "Send the admitted layer at sync");
+    room = 16;
+    check(maps.advance(0, publish) == 1 && maps.find(2), "A deferred layer resumes on the next frame");
+    (void)view.frame();
+    const auto count = stage.scene().textures.size();
+    maps.select(std::array{page(2), page(3)});
+    const auto third = *maps.issue();
+    auto stale = image(99);
+    room = 16;
+    check(!layers.queue(maps, first, std::move(stale), room) && room == 16 && stale.byteCount() == 16,
+          "Check ticket identity before queuing any replacement");
+    images[third.slot] = image(30);
+    check(third.slot == first.slot && maps.stage(third, {0, 0, 0, 0}) && maps.advance(6, publish) == 1,
+          "Use an existing slot for the next image");
+    (void)view.frame();
+    const auto colour = [&](std::uint32_t slot) {
+        const auto id = stage.material(model, names[slot])->albedo;
+        return stage.scene().textures.at(std::size_t(id)).bytes.front();
+    };
+    check(stage.scene().textures.size() == count && view.device.uploaded == before + 48 &&
+              colour(third.slot) == 30 && colour(second.slot) == 20,
+          "A reused layer changes only the chosen material");
 }
 
 void owners() {
@@ -830,12 +893,12 @@ void animated(const std::vector<std::byte>& rig) {
           "Animated vertices moved intact");
     auto ids = view.frame();
     check(ids.size() == shownFirst.size() + 80, "Everything is shown after the move");
+    const auto ribbonMaterials = stage.materials(ribbon);
+    const auto firstMaterial = std::size_t(ribbonMaterials.data() - scene.materials.data());
     for (const auto id : ids) {
         const bool moving = id >= scene.deform.firstDraw;
-        const bool ribbonDraw = scene.draws[id].material >= stage.materials(ribbon).data() - scene.materials.data() &&
-                                scene.draws[id].material <
-                                    stage.materials(ribbon).data() - scene.materials.data() +
-                                        std::ptrdiff_t(stage.materials(ribbon).size());
+        const bool ribbonDraw = scene.draws[id].material >= firstMaterial &&
+                                scene.draws[id].material < firstMaterial + ribbonMaterials.size();
         check(moving == ribbonDraw, "Static draws come before animated ones");
     }
     stage.update(.05f);
@@ -1843,6 +1906,7 @@ int main(int argc, char** argv) {
         check(argc == 2, "Pass the rig fixture");
         const auto rig = readFile(argv[1]);
         owners();
+        tileLayers();
         statics();
         lobeMaps();
         thickness(rig);

@@ -39,9 +39,9 @@ export const MODULES = Object.freeze([
     id: 'stage',
     title: 'Stage',
     target: 'engine::stage',
-    include: '#include <engine/stage/stage.hpp>',
+    include: '#include <engine/stage/stage.hpp> // + tile-layers.hpp',
     summary: 'Load, spawn, move, tint, retexture, animate and unload models at run time with handles and budgets, and put level files on a stage.',
-    headers: ['engine/stage/stage.hpp', 'engine/stage/level.hpp'],
+    headers: ['engine/stage/stage.hpp', 'engine/stage/level.hpp', 'engine/stage/tile-layers.hpp'],
     skipSymbols: new Set(),
   },
   {
@@ -98,7 +98,7 @@ export const MODULES = Object.freeze([
     id: 'render',
     title: 'Render Core, Camera, Materials and Textures',
     target: 'engine::render',
-    include: '#include <engine/render/camera.hpp> // + scene.hpp, material.hpp, frame.hpp, texture-format.hpp, mesh.hpp, thickness.hpp, cornea.hpp, origin.hpp',
+    include: '#include <engine/render/camera.hpp> // + scene.hpp, material.hpp, frame.hpp, texture-format.hpp, mesh.hpp, thickness.hpp, cornea.hpp, origin.hpp, engine/world/tiles.hpp',
     summary: 'Perspective/orthographic camera, ray picking, Scene, Material, ViewInput, Texture Format/CompressionSupport, MeshBuilder and raycast.',
     headers: [
       'engine/render/camera.hpp',
@@ -109,6 +109,8 @@ export const MODULES = Object.freeze([
       'engine/render/mesh.hpp',
       'engine/render/thickness.hpp',
       'engine/render/origin.hpp',
+      'engine/world/residency.hpp',
+      'engine/world/tiles.hpp',
       'engine/render/cornea.hpp',
     ],
     skipSymbols: new Set(['Instance', 'CutPolicy', 'FrameView', 'ShadowView', 'FramePacket', 'checkPoser', 'Deformation']),
@@ -490,7 +492,7 @@ function isOutOfLineMemberDef(sig) {
   if (paren <= 0) return false;
   const head = s.slice(0, paren).trim();
   // Match qualified declarator `ClassName::method` at the end of head (not return type `glm::vec3 foo`)
-  return /[A-Za-z_]\w*::[~A-Za-z_]\w*$/.test(head);
+  return /(?:\w|>)::[~A-Za-z_]\w*$/.test(head);
 }
 
 function extractSignatureName(sig) {
@@ -728,7 +730,7 @@ export function parseHeader(rawSource, relPath) {
     }
 
     // Class / Struct opening
-    const typeMatch = cleanStmt.match(/^(?:(template\s*<[^>]*>)\s+)?(struct|class)\s+(?:alignas\([^)]*\)\s+)?([A-Za-z_]\w*)(?:\s+final)?(?:\s*:\s*([^{;]+?))?\s*\{(.*)$/);
+    const typeMatch = cleanStmt.match(/^(?:(template\s*<[^{};]*?>)\s+)?(struct|class)\s+(?:alignas\([^)]*\)\s+)?([A-Za-z_]\w*)(?:\s+final)?(?:\s*:\s*([^{;]+?))?\s*\{(.*)$/);
     if (typeMatch) {
       const tpl = typeMatch[1] ? typeMatch[1].replace(/\s+/g, ' ') + ' ' : '';
       const kw = typeMatch[2];

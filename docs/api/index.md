@@ -7,19 +7,19 @@ Conventions: right-handed +Y up, metres, radians, linear RGB radiance, W moves t
 | Module | Target | Lines | Summary |
 |---|---|---:|---|
 | [host](host.md) | `starter template` | 220 | Game base class, input, world loading, presets, HUD overlay, free flight and state snapshot. |
-| [stage](stage.md) | `engine::stage` | 297 | Load, spawn, move, tint, retexture, animate and unload models at run time with handles and budgets, and put level files on a stage. |
+| [stage](stage.md) | `engine::stage` | 301 | Load, spawn, move, tint, retexture, animate and unload models at run time with handles and budgets, and put level files on a stage. |
 | [pipeline](pipeline.md) | `engine::device` | 420 | Photometric GPU pipeline with shadows, sun cascades, automatic exposure, HDR display output, custom shaders and multi-view targets. |
 | [diffuse-light](diffuse-light.md) | `engine::device` | 23 | Scene lighting, probe traversal, ambient occlusion and light points for Pipeline. |
 | [upscaling](upscaling.md) | `engine::device` | 57 | Optional per-view mode, technique, support, fallback reasons and owned completed-picture state. |
 | [volumes](volumes.md) | `engine::device` | 106 | Volume, its sources, solids, movers, colours and sparks for `Pipeline::setVolumes`, and VolumeState. |
 | [device](device.md) | `engine::device` | 146 | Direct forward Device, Lighting, Config, TextureStats, UASTC pre-transcoding, Hud composition, RenderTarget and FrameStats. |
-| [render](render.md) | `engine::render` | 248 | Perspective/orthographic camera, ray picking, Scene, Material, ViewInput, Texture Format/CompressionSupport, MeshBuilder and raycast. |
+| [render](render.md) | `engine::render` | 331 | Perspective/orthographic camera, ray picking, Scene, Material, ViewInput, Texture Format/CompressionSupport, MeshBuilder and raycast. |
 | [cameras](cameras.md) | `engine::render` | 168 | Follow, orbit and free-flight cameras, lenses, and a `Director` that blends, cuts, shakes and keeps out of walls, and film shots. |
 | [lights](lights.md) | `engine::render + engine::materials` | 122 | Point/spot lights, camera-fitted sun shadow cascades, shadow page options and baked IBL Environment. |
 | [animation](animation.md) | `engine::animation` | 252 | Rig, clip Player, blend-space animation Graph and Animator (IK, look-at, events, root motion), and joint attachment(). |
 | [text](text.md) | `engine::text` | 48 | TrueType/OpenType font loading, fallback chains, wrapping layout and HUD text drawing. engine::shaping adds joined letters and both directions. |
 | [input](input.md) | `engine::input` | 229 | Actions of a player from keyboard, mouse, gamepads and touch: presses, holds, sticks, camera turns, sets, prompts, rumble and the devices behind them. |
-| [save](save.md) | `engine::save` | 174 | Saved games with slots, facts, parts and autosaves, settings that stay, and the functions that say what belongs to a type. |
+| [save](save.md) | `engine::save` | 171 | Saved games with slots, facts, parts and autosaves, settings that stay, and the functions that say what belongs to a type. |
 | [navigation](navigation.md) | `engine::navigation` | 398 | The ground of a level, paths over it, obstacles, doors, links and many people who walk at once. Air and water, and many who fly or swim. |
 | [characters](characters.md) | `engine::physics` | 275 | Characters that walk, ragdolls that flinch, fall and get up, cars, bikes and tanks, walls that fall to pieces and water that carries. Part of the physics module. |
 | [physics](physics.md) | `engine::physics` | 365 | Bodies, shapes, layers, triggers, contacts, joints, rays and sweeps, and levels that are solid. |

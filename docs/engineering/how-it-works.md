@@ -1204,6 +1204,22 @@ Guide: [World coordinates, streaming and editing](../../engine/world/README.md).
 
 **Stale reads.** A stale completion releases its IO permit without publishing.
 
+### Keep height queries continuous
+
+[`TileSet`](../../engine/world/tiles.hpp) stores decoded data in the slots assigned by `Residency`. A request keeps its permit until publication, cancellation or failure. The owner moves the worker result into a slot and checks heights incrementally. Each equal-resolution edge or corner must agree with all live neighbours. If those neighbours change while a tile is staged, the edge check starts again. No ready slot can be overwritten by a late completion.
+
+Each finer level blends toward the preceding one over a smooth distance to any missing side or diagonal corner. The queries use the same weight. A ray walks cell boundaries from all resident levels. Bilinear height along a line is quadratic, so the three Bernstein coefficients bound the difference between the surface and the ray. Each absent side contributes a linear distance bound. An absent corner contributes the minimum and maximum distance to its point along this interval. Blending the three bounds at both weight limits lets a ray reject whole intervals, including grazing rays parallel to a fade. The remaining candidates are divided in nearest-first order.
+
+1. Select nearby grids when the neighbourhood changes. In `TileLayout`, give the first sample's X and Z in metres, sample spacing, column and row counts including the shared edge, and optionally a fade distance in metres. Rows run toward positive Z. Adjacent tiles at one spacing need matching edges and fade distances. Different resolutions may overlap on separate grids.
+2. Read off the owner thread using the ticket's ID. Return every ticket, including cancelled reads. Call `fail` for a failed read, `stage` for a decoded grid in row order. Use `complete` for a small grid that can be checked all at once.
+3. Call `advance` each frame. Its allowance counts new heights and shared sample comparisons. A second argument can be a callback `bool publish(Ticket, const Tile&)`. Return false to defer a busy upload. Only a true result makes the grid visible to queries. Leave the set unchanged during the callback.
+4. Use `ticket.slot` for a reusable mesh and its maps. With `engine::stage`, [`TileLayers`](../../engine/stage/tile-layers.hpp) takes one named material per slot. In the callback, call `layers.queue(tiles, ticket, std::move(image), room)` with a prepared image and the frame's remaining byte allowance. False leaves both untouched. On success, reshape the slot's vertices and call `stage.sync` before the next draw. Both players queue the changes after previous readers. [Stage check](../../examples/stage-check/README.md) shows both paths.
+5. `revision()` rises after publication or eviction. `find(id)` returns a borrowed grid until eviction. `layout(id)` returns the requested layout until the next selection. Query `height`, `normal` and `raycast` in metres. A ray accepts a direction of any finite nonzero length, a maximum distance and an optional precision. Queries return nothing outside coverage.
+
+For packed data, use `TileSet<Tile, Reader>`. Give the reader `size(const Tile&)` and `operator()(const Tile&, std::size_t)` for the sample count and height. Optionally compare other channels with `equal(const Tile&, std::size_t, const Tile&, std::size_t)`. Use `sample(point, visitor)` to blend your own attributes. It visits one cell per resolution from coarse to fine. Start at zero and interpolate toward each cell's value by its `weight`.
+
+Run [the synthetic transect](../../engine/world/tiles-tests.cpp) with `ctest --test-dir out/core -R engine-tiles-tests -V`. See [the stage example](../../examples/stage-check/README.md) to compare an initial upload with the same surface delivered on consecutive frames.
+
 ### Replay geometry and texture streaming independently
 
 The [residency test](../../engine/world/residency-tests.cpp) builds an instrument archive in a temporary directory, streams it and removes it. Reproduce the CPU comparison from the repository root in a C++23 developer shell. Use a fresh output filename for each export.
