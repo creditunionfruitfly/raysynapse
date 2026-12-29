@@ -235,7 +235,7 @@ struct Run {
         q.skinning = place.skinning();
         if(scene.fsr) q.upscale = gpu::Upscale{.mode = scene.enableFsr ? gpu::UpscaleMode::off : gpu::UpscaleMode::quality, .technique = gpu::UpscaleTechnique::fsr};
         if(scene.samples4) q.sceneSamples = 4;
-        gpu::Pipeline pipeline(place.scene(), {.width = WIDE, .height = HIGH, .shaderDirectory = root / "shaders", .debug = debug || shaders, .debugShaders = shaders, .softwareAdapter = softwareCard, .trackMemory = scene.fsr, .repeatable = true}, q);
+        gpu::Pipeline pipeline(place.scene(), {.width = WIDE, .height = HIGH, .shaderDirectory = root / "shaders", .debug = debug || shaders, .debugShaders = shaders, .trackMemory = scene.fsr, .softwareAdapter = softwareCard, .repeatable = true}, q);
         const gpu::RenderTarget screen{WIDE, HIGH};
         if (scene.target || scene.beside)
             pipeline.setTargets({&screen, 1});
@@ -391,8 +391,8 @@ struct Run {
                     const auto memory=pipeline.memory(); totalBytes=memory.bytes;
                     if(!memory.tracked || memory.bytes > (1ull<<30)) text="FSR refusal fixture exceeded 1 GiB";
                 }
-                const bool held=!status.preparing && status.heldLastPicture;
-                if(!scene.fsr || !text.empty() || submitted.views==1 || held || (scene.hasty && frame==moment+scene.lost)) break;
+                const bool frameHeld=!status.preparing && status.heldLastPicture;
+                if(!scene.fsr || !text.empty() || submitted.views==1 || frameHeld || (scene.hasty && frame==moment+scene.lost)) break;
                 if(++polls>=unsigned(patience)*500 || std::chrono::steady_clock::now()>=deadline) {
                     text="FSR logical frame did not finish preparation within "+std::to_string(patience)+" seconds: "+status.detail; break;
                 }
