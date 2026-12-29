@@ -19,6 +19,7 @@ export const structs = [
       photometric: 'always on in the package',
       tracing: 'browsers have no ray tracing',
       rayShadows: 'browsers have no ray tracing',
+      pathTracing: 'DXR 1.1 still pictures are available only on Direct3D 12',
       computeBend: 'needs a bend field, which only C++ supplies',
       environment: 'set with the sky option',
       sky: 'set with the sky option',
@@ -44,6 +45,7 @@ export const structs = [
       firstPackedDraw: 'set by the stage',
       packedMotion: 'set by the stage',
       rayShadows: 'browsers have no ray tracing',
+      pathTracing: 'DXR 1.1 still pictures are available only on Direct3D 12',
       lastPass: 'draws with the graphics interface of C++',
       debugDraw: 'Renderer.debug has the shapes',
     },
@@ -227,6 +229,7 @@ export const classes = [
     methods: {
       Pipeline: 'createRenderer', adapter: skipped('the GPUAdapter of the page reports it'), textureStats: 'Renderer.stats', compressionSupport: skipped('inside the frame loop'),
       localMemoryHeadroom: skipped('no browser reports it'), limits: skipped('the page asks for them, up to 1 GB'), compiling: 'Renderer.ready', tracing: skipped('browsers have no ray tracing'), shadowTechnique: skipped('always raster in a browser'), rayShadows: skipped('browsers have no ray tracing'),
+      pathTracing: skipped('always raster in a browser'),
       diffuseLight: 'Renderer.stats', diffuseLimited: 'Renderer.stats', lightPoints: 'Renderer.stats', occlusionTraced: 'Renderer.stats', contactShadows: 'Renderer.stats', contactLamps: 'Renderer.stats', diffuseBytes: 'Renderer.stats',
       editable: skipped('always true in the package'), prepareTexture: skipped('inside the frame loop'), resize: 'Renderer.resize', temporalState: 'Renderer.stats', reflectionState: 'Renderer.stats', outlineState: 'Renderer.stats', debugDrawStats: 'Debug.stats', lost: skipped('onError hears it'), loseDevice: skipped('device.destroy() does it'), memory: 'Renderer.memory', layerShown: skipped('effects.finish.layer takes a name'), shows: skipped('effects.finish.layer takes a name'), layerAfter: skipped('effects.finish.layer takes a name'), virtualGeometry: 'Renderer.stats', occlusionCulling: 'Renderer.stats',
       hasScreenReflections: skipped('prepared when a scene needs it'), hasLobes: skipped('prepared when a scene needs it'), hasScatterBlur: skipped('prepared when a scene needs it'), plainLobes: skipped('only the software adapter of Windows'), coatMapsLimited: 'Renderer.stats', scatterMode: 'Renderer.stats', focusBlur: 'Renderer.stats',

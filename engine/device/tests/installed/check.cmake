@@ -11,7 +11,7 @@ endif()
 set(cameras upscale-camera-physical-scene-ps upscale-camera-blend-physical-scene-ps upscale-camera-grid-physical-scene-ps
             upscale-camera-material-test-center-pages-ps)
 if(format STREQUAL "dxil")
-    list(APPEND cameras diffuse-field-trace)
+    list(APPEND cameras diffuse-field-trace path-guide path-shade path-vertex path-filter)
     foreach(name IN LISTS cameras)
         if(NOT EXISTS "${staged}/${name}.dxil")
             message(FATAL_ERROR "Missing staged DXIL program: ${name}")

@@ -25,6 +25,7 @@ engine_stage_sky(staging)
 engine_stage_ambient_occlusion(staging)
 engine_stage_contact_shadows(staging)
 engine_stage_open_sky(staging) # Its cameras and those for weather are made last, wherever the calls stand.
+engine_stage_path_tracing(staging)
 engine_stage_ray_shadows(staging) # Before the materials, the grid and baked light, which then get cameras for rays too.
 engine_stage_reflections(staging)
 engine_stage_indirect_light(staging)

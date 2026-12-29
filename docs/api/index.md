@@ -8,11 +8,11 @@ Conventions: right-handed +Y up, metres, radians, linear RGB radiance, W moves t
 |---|---|---:|---|
 | [host](host.md) | `starter template` | 220 | Game base class, input, world loading, presets, HUD overlay, free flight and state snapshot. |
 | [stage](stage.md) | `engine::stage` | 301 | Load, spawn, move, tint, retexture, animate and unload models at run time with handles and budgets, and put level files on a stage. |
-| [pipeline](pipeline.md) | `engine::device` | 420 | Photometric GPU pipeline with shadows, sun cascades, automatic exposure, HDR display output, custom shaders and multi-view targets. |
-| [diffuse-light](diffuse-light.md) | `engine::device` | 23 | Scene lighting, probe traversal, ambient occlusion and light points for Pipeline. |
+| [pipeline](pipeline.md) | `engine::device` | 410 | Photometric GPU pipeline with shadows, sun cascades, automatic exposure, HDR display output, custom shaders and multi-view targets. |
+| [diffuse-light](diffuse-light.md) | `engine::device` | 40 | Scene lighting, probe traversal, ambient occlusion, light points and path-traced stills for Pipeline. |
 | [upscaling](upscaling.md) | `engine::device` | 57 | Optional per-view mode, technique, support, fallback reasons and owned completed-picture state. |
 | [volumes](volumes.md) | `engine::device` | 106 | Volume, its sources, solids, movers, colours and sparks for `Pipeline::setVolumes`, and VolumeState. |
-| [device](device.md) | `engine::device` | 146 | Direct forward Device, Lighting, Config, TextureStats, UASTC pre-transcoding, Hud composition, RenderTarget and FrameStats. |
+| [device](device.md) | `engine::device` | 159 | Direct forward Device, Lighting, Config, TextureStats, UASTC pre-transcoding, Hud composition, RenderTarget and FrameStats. |
 | [render](render.md) | `engine::render` | 331 | Perspective/orthographic camera, ray picking, Scene, Material, ViewInput, Texture Format/CompressionSupport, MeshBuilder and raycast. |
 | [cameras](cameras.md) | `engine::render` | 168 | Follow, orbit and free-flight cameras, lenses, and a `Director` that blends, cuts, shakes and keeps out of walls, and film shots. |
 | [lights](lights.md) | `engine::render + engine::materials` | 122 | Point/spot lights, camera-fitted sun shadow cascades, shadow page options and baked IBL Environment. |

@@ -1,4 +1,5 @@
 #include "../transport.hpp"
+#include "../path-policy.hpp"
 #include "../lobe-packing.hpp"
 #include <map>
 #include <set>
@@ -4021,6 +4022,7 @@ Pipeline::Pipeline(render::Scene& scene, const Config& config, Quality quality)
       renderer(scene), width(config.width),
       height(config.height), bendSize(quality.computeBend ? impl_->skin.bindPose().size() : 0),
       photometric(quality.photometric) {
+    activePaths = detail::PathSupport{.browser = true}.state({});
     outputPass = quality.outputPass;
     outlineSamples = quality.outlineSamples;
     patchesReserved = quality.indirectSurfaces;

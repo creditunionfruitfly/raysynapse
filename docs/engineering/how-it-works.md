@@ -120,6 +120,24 @@ The passes run between the depth of a view and its colour, where contact shadows
 - **Memory before the frame.** Everything a frame needs is taken before its commands are recorded. When the card has none left, the maps draw and nothing else fails.
 - **The maps stay.** They shade what the depth does not hold: glass, thin lines, what a mirror shows, the surfaces of shaders that look behind them, and the other surface of a pixel with four samples. Where a host shader moves a caster or can cut holes in it, or its finest pieces stream, the triangles in the scene are not those on screen. Such a caster is in the maps alone, and the darker of both wins.
 
+## Path-traced stills
+
+[Enable the photograph](../path-tracing.md) on the window. The driver reports [inline ray queries](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html) and shader model 6.5. A request on an incompatible view keeps the raster image and publishes a reason. The WebGPU player stages no ray programs.
+
+The first pass records depth and motion. [RayScene](../../engine/device/d3d12/ray-shadows.hpp) adds triangles from visible copies, including glass, deforming meshes, cutouts and opaque surfaces that cast no shadow. One instance mask has separate bits for a normal shadow query, a camera path and an opaque blocker. A foliage query checks the texture alpha and vertex coverage before accepting the hit. The mesh, pose, index ranges and resident texture descriptors already belong to the scene.
+
+At each hit the [integrator](../../engine/device/shaders/path-shade.slang) samples the solar disc and one lamp chosen uniformly from the scene. The sky uses a cosine proposal and a power heuristic against the material proposal. The sun receives the air grid's cloud attenuation. A rough metal or dielectric uses [GGX slopes and Smith masking](https://pbr-book.org/4ed/Reflection_Models/Roughness_Using_Microfacet_Theory). The same glTF maps control transmission, sheen, anisotropy, specular colour, clear coat and its normal. The subsurface approximation walks a random distance to a neighbouring point on the same object. Fur uses fibre direction, roughness and tinted grazing reflection. Fresnel chooses the side of a dielectric. A medium uses exponential attenuation and an optional source term. Nested refractive solids and multi-scattering volumes remain outside this model.
+
+An optional planar displacement is bounded by the mesh's declared movement. Two probes estimate the rest coordinate and one final evaluation supplies the optical normal. A second query catches blockers between the original and revised intersections. The next segment skips the same rest plane once. This local method cannot grow a silhouette or find a surface where the ray missed the undeformed mesh.
+
+[Russian roulette](https://pbr-book.org/4ed/Light_Transport_I_Surface_Reflection/A_Better_Path_Tracer) starts after three hits. The scalar kernel is shared with two tests. The seed, pixel, sample and dimension determine each draw independently of the order of execution. Motion takes a pixel back to its history. A depth jump, changed normal or changed roughness rejects the old path. The optional spatial filter uses separate weights for glossy and diffuse radiance. Its influence tends to zero. The final pass writes linear HDR and the first hit's depth before the usual composition of air, clouds, particles, overlays and output.
+
+### Hardware checks
+
+Use the [kit check](../../examples/kit-check/README.md#path-traced-photographs). It rejects a D3D12 debug-layer warning. First verify that 4× sampling and temporal reconstruction reject paths, a cut restarts accumulation, moving windows start at one sample and two runs of one seed match pixel for pixel. Compare the linear green channel in a closed diffuse room with the analytic value 0.6 / (1 − 0.4) = 1. The relative sum of absolute errors must be below 2.5% after 128 samples and at least three times lower than the one-sample result. A white diffuse sphere in a unit radiance enclosure must differ by less than 1% at 64 samples.
+
+The final comparison reads the three linear channels of the same imported glTF once in Cycles and once in the Windows player. Use the full 160 × 90 frame and 512 samples in each renderer. In each channel the sum of absolute differences divided by the sum of the Cycles values must stay below 8%. This tolerance is for the fixture. It includes different pixel filters and the approximations above. A reference image alone establishes no result for DXR.
+
 ## Contact shadows of the sun and of lamps
 
 Guide: [Contact shadows](../contact-shadows.md). Plan, sources and limits: [Shadows plan](shadows.md).

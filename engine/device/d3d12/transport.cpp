@@ -29,6 +29,7 @@
 #include "depth-pyramid.hpp"
 #include "hidden.hpp"
 #include "contact-shadows.hpp"
+#include "path-tracing.hpp"
 #include "ray-shadows.hpp"
 #include "light-points.hpp"
 #include "lobes.hpp"
@@ -1022,6 +1023,9 @@ struct Pipeline::Impl {
     d3d12::ContactPass contacts; // Quality::contactShadows.
     bool lastContact = false;
     unsigned lastContactLamps = 0;
+    d3d12::PathCamera photograph;
+    PathTracingState lastPaths;
+    std::vector<unsigned> afterPhoto;
     d3d12::RayShadowPass rayShadows; // Quality::rayShadows, on a card that can trace.
     RayShadowState lastRays;
     d3d12::ScatterPass scatter; // Quality::scatterBlur.
@@ -1444,6 +1448,8 @@ struct Pipeline::Impl {
             if (quality.diffuseGrid && (quality.temporalScale != TemporalScale::off || quality.upscale))
                 (void)diffuse.prepare(context, shaderDirectory, airName, geometry, scene, skin.firstDraw(), DiffuseLight::shared);
         }
+        photograph.create(context, shaderDirectory, quality);
+        readableDepth |= photograph.created();
         if (quality.computeBend) {
             const auto pose = skin.bindPose();
             bends.create(context, config.shaderDirectory, pose, pose.size());
@@ -2890,8 +2896,18 @@ struct Pipeline::Impl {
                                                                           : detail::ContactLights{};
         // The trees of a new scene come in over some frames. The shadow maps draw until they are there.
         lastRays = {};
+        const auto& photo = effects.pathTracing;
+        bool requestedPhoto = false;
+        if (!offscreen && photograph.created()) {
+            const bool scaling = packet.temporal.scale != TemporalScale::off ||
+                                 (packet.upscalePrepared && packet.upscale.active != UpscaleActive::off);
+            lastPaths = photograph.status(photo, samples, scaling,
+                                          effects.measurement == Measurement::illuminance || effects.finish.inspectsSurface(),
+                                          packet.view.sampling != render::Sampling::single);
+            requestedPhoto = photo.enabled && lastPaths.available;
+        }
         d3d12::RayScene::Look casting;
-        if (traced.any())
+        if (traced.any() || requestedPhoto)
             casting = rayShadows.scene.look(context, scene, geometry, packet.instances, packet.casters, packet.rayLevels,
                                             frame.temporal.z >= 0 ? unsigned(frame.temporal.z) : UINT32_MAX,
                                             [&](unsigned id, const render::Material& material, const render::Instance& inst) {
@@ -2906,8 +2922,33 @@ struct Pipeline::Impl {
                                                 const auto mesh = packet.store && !packet.choices.empty() ? packet.choices[id].mesh : render::clusters::NONE;
                                                 return mesh != render::clusters::NONE && !scene.clusters.meshes[mesh]->away.empty() ? Caster::maps : Caster::rays;
                                             },
-                                            [&] { return localHeadroom(); });
+                                            [&] { return localHeadroom(); }, requestedPhoto ? &photo : nullptr);
         bool tracing = traced.any() && casting.ready;
+        bool takingPhoto = requestedPhoto && casting.ready;
+        if (requestedPhoto && !takingPhoto) {
+            lastPaths.available = !casting.full;
+            lastPaths.reason = casting.full ? "Not enough local memory for the ray scene" : "Preparing the ray scene";
+        }
+        if (takingPhoto) {
+            try {
+                photograph.prepare(context, UINT(cursor), slot.serial, scene,
+                                   {photo, frame.vp, {packet.temporal.width, packet.temporal.height}},
+                                   packet.hostCut, [&] { return localHeadroom(); });
+                // The compositor keeps particles and blended materials. Only the
+                // named medium and stock glass already belong to the photograph.
+                afterPhoto.clear();
+                afterPhoto.reserve(packet.transparent.size());
+                for (const auto id : packet.transparent)
+                    if (!detail::inPhotograph(photo, scene.materials[scene.draws[id].material], packet.instances[id]))
+                        afterPhoto.push_back(id);
+            } catch (const DeviceLost&) {
+                throw;
+            } catch (const std::runtime_error& e) {
+                takingPhoto = false;
+                lastPaths.available = false;
+                lastPaths.reason = std::string("Cannot allocate a photograph. ") + e.what();
+            }
+        }
         if (tracing)
             try {
                 rayShadows.prepare(context, packet.temporal.width, packet.temporal.height);
@@ -2917,6 +2958,11 @@ struct Pipeline::Impl {
             } catch (const std::runtime_error&) { // As without memory for the trees.
                 rayShadows.scene.pause();
                 casting.full = true, tracing = false;
+                if (takingPhoto) {
+                    takingPhoto = false;
+                    lastPaths.available = false;
+                    lastPaths.reason = "Not enough local memory for the shared ray scene";
+                }
             }
         const bool contact = touching.any() && !tracing;
         detail::ContactPlan contactPlan;
@@ -3788,9 +3834,9 @@ struct Pipeline::Impl {
             const TimedPass pass(list, "Contact shadows");
             contacts.record(context, list, outputSlot, flightIndex, samples, depth, *localData.Get(), contactPlan);
         }
-        if (traced.any()) {
+        if (traced.any() || requestedPhoto) {
             const TimedPass pass(list, "Trees for shadow rays");
-            rayShadows.scene.update(list, geometry, tracing);
+            rayShadows.scene.update(list, geometry, tracing || takingPhoto);
         }
         if (tracing) {
             const TimedPass pass(list, "Shadow rays");
@@ -3893,6 +3939,24 @@ struct Pipeline::Impl {
             list.OMSetRenderTargets(2, &first, TRUE, &z);
             list.SetGraphicsRootConstantBufferView(FRAME, base);
         }
+        if (takingPhoto) {
+            const TimedPass pass(list, "Progressive path tracing");
+            const auto z = dsv.cpu(raster->dsv);
+            photograph.record(context, list, {flightIndex, around, pictures.base, base, instances,
+                                             states.fogVolume ? air.address() : 0, depth,
+                                             *surface(*raster, MOTION, offscreen).Get(), *localData.Get(), rtv(HDR), z, reverse},
+                              geometry, active, rayShadows.scene, scene, frame, packet.camera, packet.instances);
+            lastPaths.drawn = true;
+            std::erase_if(held, [&](unsigned id) {
+                const auto& m = scene.materials[scene.draws[id].material];
+                return m.shader < 0 && detail::inPhotograph(photo, m, packet.instances[id]);
+            });
+            rebind();
+            const auto first = rtv(HDR);
+            list.OMSetRenderTargets(2, &first, TRUE, &z);
+            viewport(list, packet.temporal.width, packet.temporal.height);
+        }
+        const auto& remaining = takingPhoto ? afterPhoto : packet.transparent;
         // The snapshot still holds the preceding reflections here. Clouds borrow it next.
         if (fsr && reflectionHistoryValid) {
             upPart->reflectionMask(list, base);
@@ -3960,7 +4024,7 @@ struct Pipeline::Impl {
                 };
                 std::ranges::for_each(held, reach);
                 std::ranges::for_each(heldSeeing, reach);
-                for (const auto id : packet.transparent)
+                for (const auto id : remaining)
                     if (detail::anySeeing(std::span(&id, 1), scene, seeing))
                         reach(id);
                 while (gasDrawn < smoke.jobs.size() && smoke.jobs[gasDrawn].distance > nearest)
@@ -4004,7 +4068,7 @@ struct Pipeline::Impl {
                 measure(false);
                 heldSeeing.clear();
                 // Glass and blended surfaces that look behind them see these too, in a second copy.
-                if (!held.empty() || blendedSee || (!effects.disableLobes && detail::anyTransmissive(packet.transparent, scene, route)))
+                if (!held.empty() || blendedSee || (!effects.disableLobes && detail::anyTransmissive(remaining, scene, route)))
                     copyScene();
             }
             if (!held.empty()) {
@@ -4060,13 +4124,13 @@ struct Pipeline::Impl {
                 blendedDraws(some);
         };
         if (smoke.any())
-            detail::interleave(packet.transparent, smoke, gasDrawn,
+            detail::interleave(remaining, smoke, gasDrawn,
                                [&](unsigned id) { return detail::drawDistance(scene, packet.instances, packet.camera, id); },
                                blendedSurfaces, drawGas);
         else
-            blendedSurfaces(packet.transparent);
+            blendedSurfaces(remaining);
         if (states.alternate)
-            draw(packet.transparent, *states.alternate, stats ? &stats->transparent : nullptr);
+            draw(remaining, *states.alternate, stats ? &stats->transparent : nullptr);
         if (measured) {
             measured = false;
             list.SetGraphicsRootDescriptorTable(states.reflectTable + 1, secondTable(reflecting));
@@ -4334,6 +4398,7 @@ struct Pipeline::Impl {
             if (field)
                 field->submitted(fieldResult, plan, slot.serial);
             diffuse.submitted(technique, slot.serial, deformed);
+            if (!offscreen && photograph.created()) photograph.submitted(context, lastPaths, slot.serial);
             rayShadows.scene.submitted(context, slot.serial);
             lastRays.triangles = rayShadows.scene.triangles(), lastRays.bytes = rayShadows.scene.bytes();
             if (sets)
@@ -4395,6 +4460,9 @@ Pipeline::Pipeline(render::Scene& scene, const Config& config, Quality quality)
       impl_(std::make_unique<Impl>(scene, config, quality)), renderer(scene), width(config.width),
       height(config.height), bendSize(quality.computeBend ? impl_->skin.bindPose().size() : 0),
       photometric(quality.photometric) {
+    pathsPrepared = impl_->photograph.created();
+    activePaths = impl_->photograph.status({}, quality.sceneSamples, quality.temporalScale != TemporalScale::off, false);
+    impl_->lastPaths = activePaths;
     outputPass = quality.outputPass;
     outlineSamples = quality.outlineSamples;
     patchesReserved = quality.indirectSurfaces;
@@ -4920,6 +4988,7 @@ bool Pipeline::submit(const Packet& packet, const Lighting& light, const Effects
     activeDiffuse = packet.diffuseOffset ? impl_->diffuse.active() : DiffuseTechnique::off;
     activePoints = impl_->lastPoints;
     activeContact = impl_->lastContact;
+    if (packet.target == UINT32_MAX) activePaths = impl_->lastPaths;
     activeRays = impl_->lastRays;
     activeContactLamps = impl_->lastContactLamps;
     activeScatter = impl_->lastScatter;

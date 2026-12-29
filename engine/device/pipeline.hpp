@@ -1,6 +1,7 @@
 #pragma once
 #include "ambient-occlusion.hpp"
 #include "contact-shadows.hpp"
+#include "path-tracing.hpp"
 #include "ray-shadows.hpp"
 #include "clusters.hpp"
 #include "diffuse-cache.hpp"
@@ -426,6 +427,9 @@ struct Quality {
     // Experimental. For indirect hits on stock materials use the 1x1 albedo and metallic mips
     // of complete uncompressed maps. Missing data, custom shaders and materialMaps use factors.
     bool diffuseTextureMips = false;
+    // Reserve progressive photographs on DXR 1.1. A browser and an older card still draw the raster view.
+    // Pair with engine_stage_path_tracing and Effects::pathTracing. See docs/path-tracing.md.
+    bool pathTracing = false;
 };
 
 #ifdef ENGINE_STUDIO_BENCHMARK
@@ -595,6 +599,8 @@ struct Effects {
     // Experimental DXR 1.1 acceleration for DiffuseLight::probes. Other modes ignore this preference.
     // Unsupported devices and geometry keep software probes. Check Pipeline::diffuseLight after drawing.
     ProbeTracing probeTracing = ProbeTracing::software;
+    // Hold the scene still for one sample per successful window draw. Pipeline::pathTracing reports progress.
+    PathTracing pathTracing{};
     bool operator==(const Effects&) const = default;
 
     [[nodiscard]] float motionStart(unsigned firstDynamic, std::size_t drawCount) const {
@@ -630,6 +636,7 @@ struct Effects {
         previous.outlines = outlines; // Drawn over the finished picture.
         previous.outlineMargin = outlineMargin;
         previous.debugDraw = debugDraw;
+        previous.pathTracing = pathTracing; // The photograph keeps separate history.
         previous.lastPass = lastPass;
         previous.cutaways = cutaways; // They follow somebody who walks. The resolve settles each pixel.
         if (continuousLighting && previous.continuousLighting)
@@ -859,6 +866,8 @@ class Pipeline final {
     [[nodiscard]] LightPointState lightPoints() const noexcept { return activePoints; }
     // Whether rays drew the shadows of the last submitted view with Effects::rayShadows, and why not.
     [[nodiscard]] const RayShadowState& rayShadows() const noexcept { return activeRays; }
+    // The actual technique and last sample count of the window. A secondary view cannot reset the photograph.
+    [[nodiscard]] const PathTracingState& pathTracing() const noexcept { return activePaths; }
     // What Effects::openSky did in the last submitted view: its tier, and the light it gave the scene.
     [[nodiscard]] const OpenSkyState& openSkyState() const noexcept { return activeSky; }
     // What Effects::weather did in the last submitted view: its numbers, the drops and what is missing.
@@ -1469,6 +1478,8 @@ class Pipeline final {
     FocusTechnique activeFocus = FocusTechnique::none;
     LightPointState activePoints;
     bool activeContact = false;
+    bool pathsPrepared = false;
+    PathTracingState activePaths;
     RayShadowState activeRays;
     OpenSkyState activeSky;
     WeatherState activeWeather;

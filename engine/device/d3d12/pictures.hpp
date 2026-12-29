@@ -95,7 +95,8 @@ class PictureSet {
     }
 
   private:
-    static constexpr auto READ = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    // A photograph can read a host picture while following a ray.
+    static constexpr auto READ = D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE;
     struct Entry {
         HostPicture shape;
         Resource image;

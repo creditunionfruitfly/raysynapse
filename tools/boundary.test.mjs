@@ -85,6 +85,7 @@ function violations(file, source) {
 function stagedInclude(file, ref) {
   const name = file.slice("engine/device/shaders/".length);
   if (!file.startsWith("engine/device/shaders/")) return false;
+  if (name === "path-surfaces.slang") return ref === "path-medium.slang";
   if (name === "custom-resolve.slang") return ref === "resolve-user.slang";
   return ["field-step.slang", "field-graph.slang", "field-resolve.slang"].includes(name) &&
     ref === "field-user.slang";
@@ -93,6 +94,9 @@ function stagedInclude(file, ref) {
 test("only explicit shader staging can import application programs", () => {
   const root = "engine/device/shaders/";
   assert.ok(stagedInclude(root + "field-step.slang", "field-user.slang"));
+  assert.ok(stagedInclude(root + "path-surfaces.slang", "path-medium.slang"));
+  assert.ok(!stagedInclude(root + "scene.slang", "path-medium.slang"));
+  assert.ok(!stagedInclude(root + "path-surfaces.slang", "../path-medium.slang"));
   assert.ok(stagedInclude(root + "custom-resolve.slang", "resolve-user.slang"));
   assert.ok(!stagedInclude(root + "scene.slang", "resolve-user.slang"));
   assert.ok(!stagedInclude(root + "field-step.slang", "../field-user.slang"));

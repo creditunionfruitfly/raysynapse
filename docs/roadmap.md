@@ -38,6 +38,8 @@ The [earlier test](progress.md#compare-detail-and-reflections-in-play) retains t
 
 [Photometric automatic ray shadows](game-api.md#which-features-work-together) now fall back to raster pages. Read `shadowTechnique()` for the selected path. Prove progress by moving a custom-pass showcase such as [The Last Coal](../examples/last-coal/README.md) onto the stock path.
 
+**Rendering P4.1 · experimental stills.** [Progressive path tracing](path-tracing.md) shares the shadow trees on DXR 1.1. The [test log](progress.md#accumulate-a-still) separates portable results from the pending Windows comparison with Cycles. Live play and timing qualification remain open.
+
 ## Building a game
 
 Experimental [upscaling](upscaling.md) offers separate mode and technique menus, with TypeScript settings and readable state. The [technical record](engineering/upscaling.md) lists the missing measurements. Existing reconstruction defaults and production status are unchanged. Next, measure its speed on a PC graphics card.

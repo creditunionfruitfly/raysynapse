@@ -3,6 +3,7 @@
 // Ray-traced shadows of the D3D12 Pipeline, with Quality::rayShadows only. Compute between the depth of a view
 // and its colour, like contact-shadows.hpp, and the shade lies in the same words. See shaders/ray-shadows.slang.
 
+#include "../path-material.hpp"
 #include "../lost-device.hpp"
 #include "../ray-shadows.hpp"
 #include "../output.hpp"
@@ -453,7 +454,8 @@ class RayScene {
     // `levels` is Pipeline's choice for the animated draws, see detail::rayDraw. `memory` tells how many bytes are free. It is
     // asked only while trees are missing.
     Look look(Context& context, const render::Scene& scene, const Geometry& geometry, std::span<const render::Instance> instances,
-              std::span<const render::shadows::State> casters, std::span<const std::uint8_t> levels, unsigned packed, const auto& kind, const auto& memory) {
+              std::span<const render::shadows::State> casters, std::span<const std::uint8_t> levels, unsigned packed, const auto& kind, const auto& memory,
+              const PathTracing* photograph = nullptr) {
         if (remap)
             follow(scene);
         plan = {};
@@ -468,14 +470,17 @@ class RayScene {
         Look result;
         UINT64 missing = 0, whole = 0; // Triangles to build, and what their memory is for.
         for (unsigned id = 0; id < meshOf.size(); ++id) {
-            if (meshOf[id] == NONE || !casters[id].visible || !casters[id].castsShadow)
+            if (meshOf[id] == NONE || !casters[id].visible || (!photograph && !casters[id].castsShadow))
                 continue;
             const auto& material = scene.materials[scene.draws[id].material];
             const auto& inst = instances[id];
-            if (const auto k = kind(id, material, inst); k != Caster::rays) {
-                result.mapped |= k == Caster::maps;
+            const auto k = casters[id].castsShadow ? kind(id, material, inst) : Caster::none;
+            result.mapped |= k == Caster::maps;
+            // Bit 0 still means exactly what it did for the shadow shader.
+            // Bit 1 is a surface a path sees, bit 2 blocks a direct light.
+            const auto mask = detail::pathMask(k == Caster::rays, photograph, material, inst);
+            if (!mask)
                 continue;
-            }
             const bool cut = material.cutoff > 0 && inst.surface.w > 0;
             if (cut && inst.surface.w > inst.base.a)
                 continue;
@@ -490,7 +495,10 @@ class RayScene {
                     wanted.push_back(meshOf[id]), missing += mesh.size / 3, whole += mesh.count / 3;
             }
             owners.push_back(meshOf[id]);
-            cuts.push_back(cut ? Cut{mesh.from, geometry.materialOffset[scene.draws[id].material], inst.surface.w / inst.base.a, id >= packed} : Cut{});
+            cuts.push_back(cut || photograph
+                               ? Cut{mesh.from, geometry.materialOffset[scene.draws[id].material],
+                                     cut ? inst.surface.w / inst.base.a : 0.f, id >= packed}
+                               : Cut{});
             holes |= cut;
             auto& o = objects.emplace_back();
             o = {};
@@ -498,7 +506,7 @@ class RayScene {
                 for (int column = 0; column < 4; ++column)
                     o.Transform[row][column] = inst.world[column][row];
             o.InstanceID = id;
-            o.InstanceMask = 1;
+            o.InstanceMask = mask;
             // Rays tell the two sides of a triangle apart only where they start inside a body. ray-shadows.slang, blocked.
             // They go by the order of the corners before the object is placed, and a mirrored copy has it the other way round.
             o.Flags = (cut ? D3D12_RAYTRACING_INSTANCE_FLAG_FORCE_NON_OPAQUE : D3D12_RAYTRACING_INSTANCE_FLAG_FORCE_OPAQUE) |

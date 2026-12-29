@@ -22,6 +22,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -63,7 +64,7 @@ struct Settings {
 // What the pipeline is built with. Everything else changes from frame to frame.
 constexpr std::array reserved{"width", "height", "samples", "reversed", "scale", "fog", "volumes", "ao", "contact", "probes", "mirrors", "planes",
                               "lobes", "cutouts", "joint", "motion", "patches", "cascades", "output", "baked", "nosky", "plain", "rare", "alternate", "pages", "targets", "outlines", "yard", "panes", "rooms", "cloth", "seeing", "mountains", "wires", "weather", "card", "rays", "second",
-                              "knobs", "clusters", "track", "front"};
+                              "knobs", "clusters", "track", "front", "path", "enclosure"};
 
 struct Check {
     fs::path shaders, models;
@@ -216,6 +217,38 @@ struct Check {
         scene = b.finish();
     }
 
+#ifdef RAYSYNAPSE_PATH_TRACING
+    fs::path reference;
+    void enclosed(int fixture) {
+        place = std::make_unique<stage::Stage>();
+        if (fixture == 4) {
+            std::ifstream file(reference, std::ios::binary);
+            if (!file) throw std::runtime_error("The linear reference needs the imported room pack");
+            const std::vector<char> bytes(std::istreambuf_iterator<char>(file), {});
+            (void)place->spawn(place->load(std::as_bytes(std::span(bytes)), "Studio"));
+            return;
+        }
+        // 1. A glowing black enclosure, radiance one in all directions.
+        // 2. A uniform room of reflectance .4 and emission .6.
+        // 3. A purely diffuse white sphere, inside the first enclosure.
+        render::MeshBuilder b;
+        const float rho = fixture == 2 ? .4f : 0.f;
+        render::Material wall;
+        wall.base = glm::vec4(glm::vec3(rho), 1);
+        wall.emissive = glm::vec3(1 - rho);
+        wall.roughness = 1;
+        wall.lobes.specular = 0;
+        wall.doubleSided = true;
+        (void)b.mesh(b.geometry(render::box(12, 12, 12)), b.material(wall), glm::mat4(1));
+        if (fixture == 3) {
+            wall.base = glm::vec4(1);
+            wall.emissive = glm::vec3(0);
+            (void)b.mesh(b.geometry(render::sphere(1, 96, 48)), b.material(wall), glm::mat4(1));
+        }
+        (void)place->spawn(place->load(b.finish(), "Enclosure"));
+    }
+#endif
+
     void prepare(const Settings& s) {
         std::string wanted;
         for (const auto* name : reserved)
@@ -251,6 +284,10 @@ struct Check {
 #ifdef KIT_CHECK_OPEN_SKY
         q.weather = s("weather");
         place.reset();
+#ifdef RAYSYNAPSE_PATH_TRACING
+        q.pathTracing = s.has("path");
+        if (s("enclosure")) enclosed(int(s("enclosure")));
+#endif
         if (const int knobs = int(s("knobs")); knobs > 0) { // `knobs=24`: a knobbly ball of 16,000 triangles in rows of eight, one above the other, behind the scene.
             std::ifstream file(models / "knob.pack", std::ios::binary);
             const std::vector<char> bytes(std::istreambuf_iterator<char>(file), {});
@@ -320,6 +357,11 @@ struct Check {
         l.exposure = std::exp2(now("ev", -1.5f));
         l.direction = toward(40, 30);
         gpu::Effects e;
+#ifdef RAYSYNAPSE_PATH_TRACING
+        if (s("enclosure")) l.radiance = glm::vec3(0);
+        e.pathTracing = {.enabled = s("path") != 0, .bounces = unsigned(s("bounces", 8)), .seed = unsigned(s("seed", 417)),
+                         .epoch = unsigned(s("epoch")), .denoise = s("filter", 1) != 0};
+#endif
         e.indirect = e.bounceRadius = 0;
         e.extent = 60;
         e.continuousLighting = s("smooth");
@@ -537,6 +579,20 @@ struct Check {
         text << R"(,"weather":)" << falls.bytes << R"(,"drops":)" << falls.drops << R"(,"sheltered":)" << (falls.sheltered ? "true" : "false") << R"(,"size":[)" << width << ',' << height
              << R"(],"clustered":)" << (pieces.technique == gpu::GeometryTechnique::clusters ? "true" : "false") << R"(,"why":")" << pieces.reason << R"(","draws":)" << pieces.draws << R"(,"clusters":)" << pieces.clusters
              << R"(,"hides":)" << (hides.technique == gpu::CullingTechnique::occlusion ? "true" : "false") << R"(,"whyNot":")" << hides.reason << R"(","skipped":)" << gpu::clusters::Second::skipped;
+#ifdef RAYSYNAPSE_PATH_TRACING
+        if (s.has("path")) {
+            const auto& photo = pipeline->pathTracing();
+            auto reason = photo.reason;
+            for (auto& c : reason)
+                if (static_cast<unsigned char>(c) < 32) c = ' ';
+            text << R"(,"path":{"prepared":)" << (photo.prepared ? "true" : "false")
+                 << R"(,"available":)" << (photo.available ? "true" : "false")
+                 << R"(,"drawn":)" << (photo.drawn ? "true" : "false")
+                 << R"(,"samples":)" << photo.samples << R"(,"bounces":)" << photo.bounces
+                 << R"(,"bytes":)" << photo.bytes << R"(,"technique":)" << std::quoted(photo.technique)
+                 << R"(,"reason":)" << std::quoted(reason) << "}";
+        }
+#endif
         if (s("track")) {
             const auto memory = pipeline->memory();
             text << R"(,"memory":)" << memory.bytes << R"(,"most":)" << memory.peak;
@@ -579,13 +635,16 @@ int main(int argc, char** argv) try {
 #endif
     std::vector<std::string> args(argv + 1, argv + argc);
     const bool debug = std::erase(args, "--debug") > 0, software = std::erase(args, "--software") > 0, trace = std::erase(args, "--trace") > 0;
-    if (args.size() != 2)
-        throw std::runtime_error("Usage: kit-check-open-sky <new folder> <file of shots> [--debug] [--trace] [--software]");
+    if (args.size() != 2 && args.size() != 3)
+        throw std::runtime_error("Usage: kit-check-open-sky <new folder> <file of shots> [studio.pack] [--debug] [--trace] [--software]");
     const fs::path out(args[0]);
     if (!fs::create_directories(out))
         throw std::runtime_error("Choose a fresh folder");
     const auto here = fs::absolute(argv[0]).parent_path();
     Check check(here / "shaders", here / "models", debug, software, trace);
+#ifdef RAYSYNAPSE_PATH_TRACING
+    if (args.size() == 3) check.reference = args[2];
+#endif
     std::ifstream file(args[1]);
     std::ofstream states(out / "states.txt");
     int failed = 0;
@@ -605,6 +664,14 @@ int main(int argc, char** argv) try {
             do
                 check.draw(settings, 0);
             while (check.pipeline->openSkyState().cloudsComing);
+#ifdef RAYSYNAPSE_PATH_TRACING
+            if (settings("path"))
+                for (int tries = 0; tries < 600; ++tries) {
+                    const auto& photo = check.pipeline->pathTracing();
+                    if (!photo.available || photo.drawn) break;
+                    check.draw(settings, 0);
+                }
+#endif
             const auto ready = std::chrono::steady_clock::now();
             for (int k = 0; k < frames; ++k)
                 check.draw(settings, k);

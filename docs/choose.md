@@ -146,6 +146,10 @@ For options that exclude `alternateRaster` or custom shaders, leave `switchQuali
 
 **Particles need your emitter.** An unbounded burst can hide the scene and miss the frame deadline. No `raster.hpp` tier, Quality or Effects field or extra shader creates geometry. Start with `engine::render::fx::EmitterSpec sparks; sparks.emitRate = 24;` in your scene code for 24 particles per second. Use the same setup and bounded update below in either loop. Omit the emitter to turn it off.
 
+### [Path-traced stills](path-tracing.md)
+
+**Path tracing is off by default.** Add `engine_stage_path_tracing(game)` in CMakeLists.txt. In `raster.hpp` set `q.pathTracing = true;` in `quality`. For a still use one sample, turn off upscaling and temporal reconstruction, then set `fx.pathTracing.enabled = true;` in `frame`.
+
 ### Timing and inspection
 
 **Timing and inspection are off** because a blocking readback can hitch and diagnostic channels replace the normal picture. There is no tier entry in `raster.hpp`. With `ENGINE_STUDIO_BENCHMARK` defined consistently in the host and device, set `q.benchmark = true;` in `prepared` and read `pipeline.benchmarkSample()` when ready. There is no Effects field for timing. To count overdraw use `q.layerInspection = true;` and `fx.finish.layer = engine::gpu::PictureLayer::overdraw;` in a raster host with [one profile](choose.md#one-profile-without-material-hooks). [See the layers of a picture](picture-layers.md) has the others.

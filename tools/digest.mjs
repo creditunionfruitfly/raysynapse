@@ -50,16 +50,16 @@ export const MODULES = Object.freeze([
     target: 'engine::device',
     include: '#include <engine/device/pipeline.hpp>',
     summary: 'Photometric GPU pipeline with shadows, sun cascades, automatic exposure, HDR display output, custom shaders and multi-view targets.',
-    headers: ['engine/device/pipeline.hpp', 'engine/device/pictures.hpp', 'engine/device/output.hpp'],
+    headers: ['engine/device/pipeline.hpp', 'engine/device/output.hpp'],
     skipSymbols: new Set(['lightView', 'InferredFlag']), // InferredFlag reads and writes like a bool.
   },
   {
     id: 'diffuse-light',
-    title: 'Diffuse Light and Contact Shadows',
+    title: 'Diffuse Light, Contact Shadows and Path Tracing',
     target: 'engine::device',
     include: '#include <engine/device/pipeline.hpp>',
-    summary: 'Scene lighting, probe traversal, ambient occlusion and light points for Pipeline.',
-    headers: ['engine/device/light-points.hpp', 'engine/device/ambient-occlusion.hpp'],
+    summary: 'Scene lighting, probe traversal, ambient occlusion, light points and path-traced stills for Pipeline.',
+    headers: ['engine/device/light-points.hpp', 'engine/device/ambient-occlusion.hpp', 'engine/device/path-tracing.hpp'],
     skipSymbols: new Set(),
   },
   {
@@ -84,11 +84,12 @@ export const MODULES = Object.freeze([
     id: 'device',
     title: 'Forward Device, HUD and Frame Stats',
     target: 'engine::device',
-    include: '#include <engine/device/device.hpp>',
+    include: '#include <engine/device/device.hpp> // + pictures.hpp',
     summary: 'Direct forward Device, Lighting, Config, TextureStats, UASTC pre-transcoding, Hud composition, RenderTarget and FrameStats.',
     headers: [
       'engine/device/device.hpp',
       'engine/device/hud.hpp',
+      'engine/device/pictures.hpp',
       'engine/device/frame-stats.hpp',
     ],
     skipSymbols: new Set(['Uniforms', 'makeUniforms', 'validateLighting', 'HudQuad']),
@@ -943,10 +944,13 @@ function renderType(typeItem, indent = '') {
         // Adjacent overloads are one operation. Keep every exact signature,
         // comment and platform tag; notes and unrelated members stay separate.
         const next = typeItem.members[i + 1];
-        // Fitted sun shadows have two pairs of fields that are set together.
-        const sunPair = { sunDistance: 'sunReach', sunCache: 'sunPoolMiB' };
-        const sunFields = typeItem.name === 'Quality' && Boolean(next) && Object.hasOwn(sunPair, member.name) && sunPair[member.name] === next.name;
-        if (!sunFields && (m.kind !== 'func' || next?.kind !== 'func' || next.name !== m.name)) break;
+        // Keep paired controls and readings beside one another without
+        // truncating either signature, platform tag or explanation.
+        const pairs = typeItem.name === 'Quality' ? { sunDistance: 'sunReach', sunCache: 'sunPoolMiB' }
+          : typeItem.name === 'PathTracingState' ? { samples: 'bounces', technique: 'reason' }
+          : null;
+        const pair = pairs && next && Object.hasOwn(pairs, member.name) && pairs[member.name] === next.name;
+        if (!pair && (m.kind !== 'func' || next?.kind !== 'func' || next.name !== m.name)) break;
         member = typeItem.members[++i];
       } while (true);
       lines.push(`${indent}- ${entries.join('; ')}`);

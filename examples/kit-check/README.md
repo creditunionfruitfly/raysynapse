@@ -471,6 +471,26 @@ Something small changes in every frame: a place, 100 vertices, the map of a mate
 
 `kit-check --edits-cost` prints what [an edit](../../engine/device/README.md#edit-a-scene-under-its-pipeline) of each kind takes on the processor: the median of 1,000, the longest, and the frame that draws after it. Beside the clock it counts the cycles the thread worked. An edit that is long by the clock and short in work was put aside by Windows, or it waited, for the driver for example. Waits that come back at the same distance are ours. Each edit over 1 ms gets a line that says what it sent and whether a buffer grew. `node examples/kit-check/check.mjs --edits --cost <player folder>` does the same in Chromium.
 
+## Path-traced photographs
+
+Use the open sky player for these checks. Build target `kit-check-open-sky` and use the folder containing the executable or the WebGPU player. Each capture folder must be new. On a machine with WebGPU and Playwright run the following from the repository root.
+
+```sh
+node examples/kit-check/open-sky.mjs --path-web out/kit-check-web/open-sky-player out/path-web
+```
+
+The player draws a yard, glass with four samples and reversed depth, and a glowing enclosure. Requesting DXR must produce an explanation without changing any pixel.
+
+On Windows, use a debug layer and a real adapter. With no reference argument the first run checks the raster fallback on older hardware or the analytic and repeatability checks on DXR 1.1. Adding the reference folder makes DXR and a comparison of the same glTF mandatory. The supplied Blender script creates the test scene from primitives on the local machine. It imports its own exported glTF before rendering and saves linear light in top-to-bottom order.
+
+```sh
+node examples/kit-check/open-sky.mjs --path-native out/kit-native/open-sky-player out/stills
+blender --background --factory-startup --python-exit-code 1 --python examples/kit-check/path-reference.py -- out/path-reference
+node examples/kit-check/open-sky.mjs --path-native out/kit-native/open-sky-player out/stills-cycles out/path-reference
+```
+
+Read `analytic.json`, `cycles.json`, the debug logs and the state of each capture. See [acceptance limits](../../docs/engineering/how-it-works.md#hardware-checks).
+
 ## Glass and effects behind clouds
 
 Build the open sky player with Emscripten and run the five pictures twice on each tier, once with one sample and once with four.

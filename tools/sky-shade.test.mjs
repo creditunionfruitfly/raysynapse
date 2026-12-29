@@ -10,6 +10,7 @@ const known = {
   'bounce.slang': 'cloudLeft',
   'diffuse.slang': 'UNDER_CLOUDS',
   'fog.slang': 'cloudSun(',
+  'path-lights.slang': 'airSunShare(',
   'transport.slang': 'airSunShare(',
   'resolve-input.slang': 'a value for the resolve of a host',
   'atmosphere.slang': 'never with an open sky', 'forward.slang': 'never with an open sky', 'queries.slang': 'never with an open sky',

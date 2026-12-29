@@ -16,7 +16,7 @@ const lists = browser => {
   try {
     const run = spawnSync('cmake', ['-S', project, '-B', folder, `-DBROWSER=${browser ? 'ON' : 'OFF'}`], { encoding: 'utf8' });
     assert.equal(run.status, 0, run.stderr);
-    return Object.fromEntries([...run.stdout.matchAll(/^-- (none|last|first|twice): (.*)$/gm)].map(([, name, files]) => [name, files.trim().split(' ')]));
+    return Object.fromEntries([...run.stdout.matchAll(/^-- (none|last|first|twice|photograph|liquid): (.*)$/gm)].map(([, name, files]) => [name, files.trim().split(' ')]));
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
@@ -49,6 +49,16 @@ test('A browser gets no such cameras', { skip: !cmake && 'needs CMake' }, () => 
   const { none, last } = lists(true);
   assert(none.length > 8);
   assert.deepEqual(last, none);
+});
+
+test('Still camera programs stay opt-in and only stage on Direct3D', { skip: !cmake && 'needs CMake' }, () => {
+  const native = lists(false), web = lists(true);
+  const paths = files => files.filter(f => f.startsWith('path-')).sort();
+  assert.deepEqual(paths(native.none), []);
+  for (const target of ['photograph', 'liquid']) {
+    assert.deepEqual(paths(native[target]), ['path-filter.dxil', 'path-guide.dxil', 'path-shade.dxil', 'path-vertex.dxil']);
+    assert.deepEqual(paths(web[target]), []);
+  }
 });
 
 // Windows refuses to start a command with more than about 32,000 characters.

@@ -2,6 +2,16 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Accumulate a still
+
+29 December 2026 · rendering P4.1 · [Guide](path-tracing.md) · [Reproduce](../examples/kit-check/README.md#path-traced-photographs)
+
+The CPU reference found 0.999442 for the uniform diffuse room with analytic brightness one. The white object had a largest absolute error of 0.0106556 across the sampled points. Matching seeds repeated exactly. The scalar checks ran on Apple Silicon and Emscripten. The Windows transport and kit check passed a MinGW syntax check. The Slang programs compiled to shader model 6.5 HLSL with and without a host medium.
+
+On Chromium WebGPU with Apple Metal 3, requesting a photograph kept all pixels of three raster views. The named reason was present, including at four samples and reversed depth. The reference script exported the studio, imported that exact glTF again and rendered it with Blender 5.3.1 Cycles at 512 samples. The engine importer accepted the glTF.
+
+Still to measure on hardware are the native DXIL programs, validation layer, image error against Cycles, convergence on real rays, and speed. The portable and reference checks do not qualify Direct3D 12 output.
+
 ## Draw effects through clouds
 
 29 December 2026 · [Open sky](open-sky.md) · [Run the chart](../examples/kit-check/README.md#glass-and-effects-behind-clouds)

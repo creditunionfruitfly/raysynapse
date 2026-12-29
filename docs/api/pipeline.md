@@ -2,7 +2,7 @@
 # Pipeline, Exposure and HDR Output
 
 Target: `engine::device` · `#include <engine/device/pipeline.hpp>`
-Headers: `engine/device/pipeline.hpp`, `engine/device/pictures.hpp`, `engine/device/output.hpp`
+Headers: `engine/device/pipeline.hpp`, `engine/device/output.hpp`
 
 ## Free Functions, Enums and Constants
 - `enum class engine::gpu::ResolveSampler { nearestClamp, linearClamp, linearRepeat, anisotropicRepeat }`
@@ -21,8 +21,6 @@ Headers: `engine/device/pipeline.hpp`, `engine/device/pictures.hpp`, `engine/dev
 - `enum class engine::gpu::BloomFilter { local, pyramid }` — How Finish::bloom spreads light. local: the original 5x5 glow above a soft knee. pyramid: a linear, energy-conserving pyramid in the output pass that keeps the halo of a small moving source steady.
 - `enum class engine::gpu::GeometryTechnique { off, levels, clusters }` — What draws the models that have clusters.
 - `enum class engine::gpu::CullingTechnique { view, occlusion }` — How the camera leaves out objects.
-- `enum class engine::gpu::Picture { r8, rgba8 }` — One or four channels a texel. A byte of 0 to 255 reads as 0 to 1, without a colour curve.
-- `inline constexpr unsigned engine::gpu::maxHostPictures = 2` — hostPicture0 and hostPicture1 in a surface shader.
 - `enum class engine::gpu::ExposureMode { manual, automatic }`
 - `enum class engine::gpu::Hdr { off, available, always }`
 
@@ -171,6 +169,7 @@ Headers: `engine/device/pipeline.hpp`, `engine/device/pictures.hpp`, `engine/dev
 - `const materials::Environment* probeEnvironment = nullptr` — Optional local specular bake for Effects::probes. Borrowed during construction.
 - `std::span<const ReflectionPlane> reflectionPlanes{}` — Copied at construction.
 - `bool diffuseTextureMips = false` — Experimental.
+- `bool pathTracing = false` — Reserve progressive photographs on DXR 1.1.
 
 ### `engine::gpu::Finish` — Optional display-stage finishing. Defaults preserve the stock Reinhard sRGB output.
 - `static constexpr int shadedNormals = 6` — Inspect the mapped world normal in raster mode.
@@ -245,6 +244,7 @@ Headers: `engine/device/pipeline.hpp`, `engine/device/pictures.hpp`, `engine/dev
 - `unsigned diffuseSamples = 8` — 4, 8 or 16 area samples and four times as many visibility rays.
 - `ResolveFrame resolve{}`
 - `ProbeTracing probeTracing = ProbeTracing::software` — Experimental DXR 1.1 acceleration for DiffuseLight::probes.
+- `PathTracing pathTracing{}` — Hold the scene still for one sample per successful window draw.
 - `float motionStart(unsigned firstDynamic, std::size_t drawCount) const`
 - `bool sharesHistory(Effects previous, bool reflectionsReserved = false) const` — Surface inspection replaces scene colour before the history write. reflectionsReserved: Quality::screenReflections is on, so a change of reflections (the strength) changes the scene colour smoothly and keeps history, like fog.
 
@@ -317,6 +317,7 @@ Headers: `engine/device/pipeline.hpp`, `engine/device/pictures.hpp`, `engine/dev
 - `FocusTechnique focusBlur() const noexcept` — Which filter drew Finish::defocus in the last submitted view.
 - `LightPointState lightPoints() const noexcept` — What the last submitted view worked out at light points and not at every pixel.
 - `const RayShadowState& rayShadows() const noexcept` — Whether rays drew the shadows of the last submitted view with Effects::rayShadows, and why not.
+- `const PathTracingState& pathTracing() const noexcept` — The actual technique and last sample count of the window.
 - `const OpenSkyState& openSkyState() const noexcept` — What Effects::openSky did in the last submitted view: its tier, and the light it gave the scene.
 - `const WeatherState& weatherState() const noexcept` — What Effects::weather did in the last submitted view: its numbers, the drops and what is missing.
 - `bool contactShadows() const noexcept` — True when the last submitted view drew Effects::contactShadows.
@@ -377,17 +378,6 @@ Headers: `engine/device/pipeline.hpp`, `engine/device/pictures.hpp`, `engine/dev
 - `template <class Policy = render::ScenePolicy> void draw(render::ViewInput input, const Lighting& lighting = {}, const Effects& effects = {}, Policy&& policy = Policy{}, const render::Bend* bend = nullptr, FrameStats::Totals* stats = nullptr, FieldFrame field = {})` — Lighting changes invalidate history unless continuous motion is declared. Optional snapshot is overwritten, never retained. views == 1 only after a successful submission. When the HUD shows a target without a picture (std::logic_error) or one that is no longer declared (std::invalid_argument) nothing is drawn, the window keeps its last picture and the frame stays open. While the first picture of a target that renderTo asked for is still being prepared, the window keeps its last picture and nothing is thrown.
 - `template <class Policy = render::ScenePolicy> void renderTo(unsigned target, render::ViewInput input, const Lighting& lighting = {}, const Effects& effects = {}, Policy&& policy = Policy{}, FrameStats::Totals* stats = nullptr)` — Draw one offscreen view of this frame, before the draw or present that shows it.
 - `void capture(const std::filesystem::path& path) const` *(Windows only)* — Save the last presented frame as an 8-bit PNG at path (Windows only; waits for GPU).
-
-### `engine::gpu::HostPicture`
-- `unsigned width = 0` — Texels, 1 to 8192 each. One level, without smaller versions.
-- `unsigned height = 0`
-- `Picture format = Picture::rgba8`
-
-### `engine::gpu::PictureRect` — Texels from the first one of a picture, which lies at texture coordinate (0, 0).
-- `unsigned x = 0`
-- `unsigned y = 0`
-- `unsigned width = 0`
-- `unsigned height = 0`
 
 ### `engine::gpu::Exposure` — Per-frame, per-view metering. Automatic meters the scene luminance on the GPU after the temporal resolve, takes the mean log luminance between two percentiles of the pixels that are not black, and adapts towards it. Every EV value is EV100 at ISO 100 with the reflected-light constant K = 12.5 and the 1.2 lens factor of render::photometry::Camera, so the gain is 1 / (1.2 * 2^EV100).
 - `ExposureMode mode = ExposureMode::manual`

@@ -12,6 +12,9 @@
 //     measures the light of the sky on white land, a wall, a ceiling and in a mirror against the sky that a camera sees there.
 //     `rooms` measures how light that bounces follows the clouds, in a room and under a roof. `panes` compares three plates that
 //     blend with solid ones: they stand in the same air and in the shade of the same clouds
+//   node open-sky.mjs --path-web <player> <new folder>
+//   node open-sky.mjs --path-native <player> <new folder> [Cycles reference folder]
+//     raster fallback, seeded photos and a linear-light comparison. See docs/path-tracing.md.
 //   node open-sky.mjs --front <player> <new folder> [tier:samples...]
 //   node open-sky.mjs --front-native <player> <new folder> [tier:samples...]
 //     compare foreground and background glass, a ribbon, billboard and live flame on either side of a dense deck
@@ -656,7 +659,9 @@ async function frontCost(player, out, choices) {
 }
 
 const [way, ...rest] = process.argv.slice(2);
-if (way === '--front-cost' && rest.length >= 2) await frontCost(rest[0], rest[1], rest.slice(2));
+if (way === '--path-web' && rest.length === 2) await (await import('./path-check.mjs')).browser(...rest, visit, shoot);
+else if (way === '--path-native' && [2, 3].includes(rest.length)) await (await import('./path-check.mjs')).native(...rest);
+else if (way === '--front-cost' && rest.length >= 2) await frontCost(rest[0], rest[1], rest.slice(2));
 else if ((way === '--front' || way === '--front-native') && rest.length >= 2) await frontOf(rest[0], rest[1], rest.slice(2), way === '--front-native');
 else if (way === '--off' && rest.length === 3) await without(...rest);
 else if (way === '--light' && rest.length > 0) {

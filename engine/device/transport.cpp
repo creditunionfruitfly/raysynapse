@@ -372,7 +372,7 @@ void Pipeline::initShadows(const render::Scene& scene, const Quality& quality) {
     if (quality.atmosphere)
         atmosphereHeight = float(render::atmosphere::profile(*quality.atmosphere).height);
     weatherReserved = quality.weather;
-    if (weatherReserved)
+    if (weatherReserved || pathsPrepared)
         renderer.output().casters.resize(scene.draws.size());
     if (!quality.shadowPages)
         return;
@@ -506,6 +506,8 @@ const char* Pipeline::posesAll(const Packet& packet, const Effects& effects) con
 
 // Traced shadows meet a version of each body, wherever it stands, and the maps beside them cast from triangles too.
 const char* Pipeline::posesCasters(const Packet& packet, const Lighting& light, const Effects& effects) const {
+    if (pathsPrepared && effects.pathTracing.enabled && packet.target == UINT32_MAX)
+        return "Effects::pathTracing poses the triangles it can see";
     const auto& rays = effects.rayShadows;
     const bool traces = rays.enabled && raysReady() && !effects.jointFiltering && !packet.shadowWords.empty() &&
                         (glm::any(glm::greaterThan(light.radiance, glm::vec3(0))) || (rays.lamps > 0 && detail::contactPages(packet.shadowWords)));
@@ -520,6 +522,14 @@ void Pipeline::chooseRays(Packet& packet, const Lighting& light, const Effects& 
     const auto first = scene.deform.firstDraw;
     if (first >= packet.casters.size() || !posesCasters(packet, light, effects))
         return;
+    if (pathsPrepared && effects.pathTracing.enabled && packet.target == UINT32_MAX) {
+        // A visible copy behind the camera can be seen in a mirror or
+        // through glass. Keep the full resident pose for a still.
+        for (auto id = first; id < packet.casters.size(); ++id)
+            if (packet.casters[id].visible)
+                packet.rayBodies.push_back(id);
+        return;
+    }
     const auto lamps = effects.rayShadows.lamps;
     const auto& view = packet.view;
     const glm::vec3 eye(view.eyeTime);
@@ -1567,7 +1577,7 @@ SceneStorage Pipeline::edit(const render::SceneEdit& change) {
         view.output().firstDynamic = scene.deform.firstDraw;
         view.output().motion.grow(count);
         reserveMirror(view.output(), count);
-        if (shadowSet || weatherReserved)
+        if (shadowSet || weatherReserved || pathsPrepared)
             view.output().casters.resize(count);
     };
     refresh(renderer);
