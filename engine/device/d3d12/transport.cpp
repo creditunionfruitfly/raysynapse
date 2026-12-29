@@ -2792,6 +2792,13 @@ struct Pipeline::Impl {
             frame.bounce.w = -float(packet.patchOffset);
         if (packet.diffuseOffset)
             frame.bounce.w = -float(packet.diffuseBegin() / 4);
+        // Glass shows a copy of the solid scene, and so do the surfaces of host shaders that look behind them.
+        const bool blendedSee = detail::anySeeing(packet.transparent, scene, seeing);
+        const bool sees = blendedSee || detail::anySeeing(packet.opaque, scene, seeing);
+        const bool needColour = sees || (!effects.disableLobes && colour && (detail::anyTransmissive(packet.opaque, scene, route) ||
+                                                                             detail::anyTransmissive(packet.transparent, scene, route)));
+        const bool cloudLayers = effects.measurement != Measurement::illuminance && !effects.finish.inspectsSurface() &&
+                            (needColour || !packet.transparent.empty() || (packet.volumes && !packet.volumes->empty()));
         const bool opened = openSky.ready() && effects.openSky.enabled();
         if (localData)
             detail::configurePhotometry(frame, effects, hasEnvironment || opened, packet.hasLocalLights(),
@@ -2805,7 +2812,7 @@ struct Pipeline::Impl {
             openSky.plan(context, outputSlot, effects.openSky, packet.camera,
                          {.size = size, .jitter = glm::vec2(frame.jitter) * glm::vec2(size), .gain = frame.reserved[1].x,
                           .dim = effects.environmentScale, .ambient = exposed.ambient, .fog = effects.fog.ambientScale, .cut = packet.effectCut,
-                          .depth = detail::cloudDepth(drawn.vp, packet.camera.eye, packet.camera.forward), .held = detail::rainInAir(effects.openSky, effects.weather), .many = raster->profile.sceneSamples == 4});
+                          .depth = detail::cloudDepth(drawn.vp, packet.camera.eye, packet.camera.forward), .held = detail::rainInAir(effects.openSky, effects.weather), .many = raster->profile.sceneSamples == 4, .layers = cloudLayers});
             // The atlas holds light times a scale of its own.
             frame.reserved[0].w = effects.environmentScale / openSky.scale();
         }
@@ -3243,11 +3250,6 @@ struct Pipeline::Impl {
             list.SetGraphicsRootDescriptorTable(ATMOSPHERE, active.gpu(firstMaterial - 1));
         if (colour)
             list.SetGraphicsRootDescriptorTable(MAPS, active.gpu(colour->srv));
-        // Glass shows a copy of the solid scene, and so do the surfaces of host shaders that look behind them.
-        const bool blendedSee = detail::anySeeing(packet.transparent, scene, seeing);
-        const bool sees = blendedSee || detail::anySeeing(packet.opaque, scene, seeing);
-        const bool needColour = sees || (!effects.disableLobes && colour && (detail::anyTransmissive(packet.opaque, scene, route) ||
-                                                                             detail::anyTransmissive(packet.transparent, scene, route)));
         if (states.reflectTable) {
             list.SetGraphicsRootDescriptorTable(states.reflectTable, active.gpu(RESERVED));
             list.SetGraphicsRootDescriptorTable(states.reflectTable + 1, active.gpu(RESERVED));
@@ -3534,12 +3536,15 @@ struct Pipeline::Impl {
             if (drawn || strike.base.w > 0)
                 rebind();
         }
+        const auto frontBytes = opened && states.fogVolume ? openSky.frontBytes() : 0u;
+        UINT64 frontOffset = 0;
         if (states.fogVolume) {
             const glm::uvec2 size{packet.temporal.width, packet.temporal.height};
             const auto airs = detail::airTable(fogged ? fog.froxelBytes(size) : 0,
                                                {clear ? detail::airFarBytes : 0, shade ? detail::cloudShadowBytes : 0,
                                                 falling.ready() && packet.weather.shelter ? detail::shelterBytes : 0, wetted ? detail::groundBytes : 0,
-                                                misty ? sizeof(detail::WeatherMediumFrame) : 0});
+                                                misty ? sizeof(detail::WeatherMediumFrame) : 0, frontBytes});
+            frontOffset = 8ull * airs.at[std::size_t(detail::AirPart::front)];
             air.begin(context, list, airs, fogged, &slot);
             if (shade)
                 list.CopyBufferRegion(&air.buffer(), 8ull * airs.at[std::size_t(detail::AirPart::clouds)], shade, 0, detail::cloudShadowBytes);
@@ -3914,10 +3919,18 @@ struct Pipeline::Impl {
             list.OMSetRenderTargets(2, &first, TRUE, &z);
             viewport(list, packet.temporal.width, packet.temporal.height);
         }
-        if (cloudy) { // Glass, blended surfaces and smoke come after it, in front of all clouds.
+        if (cloudy) {
             openSky.over(context, list,
                          {offscreen ? offscreen->images[TargetView::DEPTH].Get() : raster->window.depth.Get(), {rtv(HDR), rtv(MOTION)}, base,
                           air.address(), samples, reverse}, &slot);
+            if (frontBytes) {
+                // SkyGraph leaves its buffers readable and ready to copy.
+                // Opaque draws finished reading the other parts of the air.
+                constexpr auto reads = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+                transition(list, air.buffer(), reads, D3D12_RESOURCE_STATE_COPY_DEST);
+                list.CopyBufferRegion(&air.buffer(), frontOffset, &openSky.front(), 0, frontBytes);
+                transition(list, air.buffer(), D3D12_RESOURCE_STATE_COPY_DEST, reads);
+            }
             rebind();
             const auto first = rtv(HDR);
             const auto z = offscreen ? offscreen->dsv.cpu(0) : dsv.cpu(raster->dsv);

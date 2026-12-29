@@ -12,6 +12,11 @@
 //     measures the light of the sky on white land, a wall, a ceiling and in a mirror against the sky that a camera sees there.
 //     `rooms` measures how light that bounces follows the clouds, in a room and under a roof. `panes` compares three plates that
 //     blend with solid ones: they stand in the same air and in the shade of the same clouds
+//   node open-sky.mjs --front <player> <new folder> [tier:samples...]
+//   node open-sky.mjs --front-native <player> <new folder> [tier:samples...]
+//     compare foreground and background glass, a ribbon, billboard and live flame on either side of a dense deck
+//   node open-sky.mjs --front-cost <player> <new folder> [tier:samples...]
+//     times 120 steady frames per view at 1080p. Run against a second player of the same kit check for comparison.
 //   node open-sky.mjs --deck <player>
 //     looks at a thick closed deck, whose clouds come in play and behind a cut: no hole, no sun and no moon through it
 //   node open-sky.mjs --windows <folder of the players> <new folder> [<name>...]
@@ -198,7 +203,7 @@ const wrong = {
 };
 
 // Opens a player in a browser and hands its page to `use`.
-async function visit(player, use) {
+async function visit(player, use, time = false) {
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || 'playwright');
   const port = await new Promise((done) => {
     const probe = createServer().listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => done(port)); });
@@ -209,7 +214,7 @@ async function visit(player, use) {
     const page = await browser.newPage({ viewport: { width: 1000, height: 600 }, deviceScaleFactor: 1 });
     page.on('console', (message) => message.text().trim() && console.log(message.text().slice(0, 600)));
     for (let tries = 0; ; ++tries) {
-      try { await page.goto(`http://127.0.0.1:${port}/`); break; } catch (error) {
+      try { await page.goto(`http://127.0.0.1:${port}/${time ? '?passes' : ''}`); break; } catch (error) {
         if (tries === 30) throw error;
         await new Promise((done) => setTimeout(done, 100));
       }
@@ -546,8 +551,114 @@ async function deckOf(visitor) {
   assert.equal(failed, 0, `${failed} decks have holes or let the sun through`);
 }
 
+// Each column contains one effect at a fixed angular size. A negative range
+// puts the same geometry behind the eye, as a reference for the background.
+// A dark, absent or never-staged effect cannot satisfy both positive checks.
+async function frontOf(player, out, choices, native) {
+  const shots = {};
+  const options = choices.length ? choices : ['1:1', '2:1', '3:1', '1:4', '2:4', '3:4'];
+  for (const option of options) {
+    assert.match(option, /^[123]:[14]$/);
+    const [tier, samples] = option.split(':').map(Number);
+    const common = 'width=480 height=270 x=0 y=2 z=0 pitch=45 fov=60 sun=35 azimuth=130 ev=1 ' +
+      'volumes=1 temporal=0 frames=24 tier=' + tier + ' samples=' + samples + ' reversed=' + Number(samples === 4);
+    const deck = 'clouds=1 heaps=0 cloud-height=800 cloud-depth=3200';
+    const name = option.replace(':', '-');
+    for (const [part, range, sky] of [
+      ['bare', -8000, 'clouds=0'], ['clear', 8000, 'clouds=0'],
+      ['deck', -8000, deck], ['close', 100, deck], ['behind', 8000, deck],
+    ]) shots[name + '-' + part] = common + ' front=' + range + ' ' + sky;
+  }
+  mkdirSync(out);
+  const checkState = (name, state) => {
+    console.log(name, 'tier', state.tier, state.reason);
+    assert.equal(state.tier, Number(name[0]), name + ' used a different tier');
+    assert(!state.coming, name + ' still has clouds to come');
+  };
+  const folder = native ? join(out, 'images') : out;
+  const list = join(out, 'shots.txt');
+  const entries = Object.entries(shots);
+  writeFileSync(list, entries.map(([name, settings]) => name + ' | ' + settings).join('\n') + '\n');
+  if (native) {
+    const result = spawnSync(resolve(player, 'kit-check-open-sky.exe'), [folder, list, '--debug'],
+      { encoding: 'utf8', timeout: 1200000, windowsHide: true });
+    const output = result.stdout + result.stderr;
+    writeFileSync(join(out, 'native.log'), output);
+    assert.equal(result.status, 0, output.slice(-3000));
+    assert.doesNotMatch(output, /D3D12 \[\d+\]|^fault /m);
+    const lines = readFileSync(join(folder, 'states.txt'), 'utf8').trim().split(/\r?\n/);
+    assert.equal(lines.length, entries.length);
+    for (const [i, line] of lines.entries()) {
+      const name = entries[i][0];
+      assert(line.startsWith(name + ' '));
+      checkState(name, JSON.parse(line.slice(name.length + 1)));
+    }
+  } else {
+    await visit(player, async (page) => {
+      for (const [name, settings] of entries) {
+        const { state } = await shoot(page, settings, join(folder, name + '.png'));
+        checkState(name, state);
+      }
+    });
+  }
+  const failed = [];
+  for (const option of options) {
+    const name = option.replace(':', '-');
+    const get = (part) => PNG.sync.read(readFileSync(join(folder, name + '-' + part + '.png')));
+    const measure = (shot, control) => {
+      const a = get(shot), b = get(control);
+      assert.deepEqual([a.width, a.height, b.width, b.height], [480, 270, 480, 270]);
+      const counts = [0, 0, 0, 0];
+      for (let i = 0; i < a.data.length; i += 4) {
+        const d = [0, 1, 2].map((c) => Math.abs(a.data[i + c] - b.data[i + c]));
+        if (Math.max(...d) > 12) ++counts[Math.floor((i / 4 % 480) / 120)];
+      }
+      return counts;
+    };
+    const near = measure('close', 'deck'), far = measure('clear', 'bare'), hidden = measure('behind', 'deck');
+    for (const [i, item] of ['glass', 'ribbon', 'billboard', 'volume'].entries()) {
+      const line = name + ' ' + item + ': ' + near[i] + ' in front, ' + far[i] + ' in clear air, ' + hidden[i] + ' behind';
+      console.log(line);
+      if (near[i] < 100 || far[i] < 100 || hidden[i] > 2) failed.push(line);
+    }
+  }
+  assert.equal(failed.length, 0, failed.join('\n'));
+}
+
+// Record both the GPU interval and submission through queue completion.
+// Keep individual pass stamps too. On Metal several cover the same work.
+async function frontCost(player, out, choices) {
+  mkdirSync(out);
+  await visit(player, async (page) => {
+    for (const option of choices.length ? choices : ['1:1', '2:1', '3:1']) {
+      assert.match(option, /^[123]:[14]$/);
+      const [tier, samples] = option.split(':').map(Number);
+      const name = option.replace(':', '-');
+      const settings = 'width=1920 height=1080 x=0 y=2 z=0 pitch=45 fov=60 sun=35 azimuth=130 ev=1 ' +
+        'volumes=1 temporal=0 frames=48 front=100 clouds=1 heaps=0 cloud-height=800 cloud-depth=3200 ' +
+        'tier=' + tier + ' samples=' + samples + ' reversed=' + Number(samples === 4);
+      const { state } = await shoot(page, settings, join(out, name + '.png'));
+      assert.equal(state.tier, tier);
+      assert(!state.coming);
+      const report = await page.evaluate(async (s) => {
+        const adapter = await window.ready, frames = [];
+        for (let k = 48; k < 168; ++k) frames.push(await window.time(s, k, true));
+        return { adapter, settings: s, frames };
+      }, settings);
+      writeFileSync(join(out, name + '.json'), JSON.stringify(report, null, 2) + '\n');
+      for (const metric of ['gpu', 'completed']) {
+        const totals = report.frames.map((sample) => sample[metric]).sort((a, b) => a - b);
+        assert(totals[0] > 0 && totals.every(Number.isFinite));
+        console.log(name, metric, 'ms, p50', totals[59].toFixed(3), 'p95', totals[113].toFixed(3));
+      }
+    }
+  }, true);
+}
+
 const [way, ...rest] = process.argv.slice(2);
-if (way === '--off' && rest.length === 3) await without(...rest);
+if (way === '--front-cost' && rest.length >= 2) await frontCost(rest[0], rest[1], rest.slice(2));
+else if ((way === '--front' || way === '--front-native') && rest.length >= 2) await frontOf(rest[0], rest[1], rest.slice(2), way === '--front-native');
+else if (way === '--off' && rest.length === 3) await without(...rest);
 else if (way === '--light' && rest.length > 0) {
   const [player, ...names] = rest, failed = [];
   await visit(player, async (page) => {
@@ -588,6 +699,6 @@ else if (way === '--web' && rest.length > 2) {
   }
   assert.equal(bad.length, 0, bad.join(', '));
 } else {
-  console.error('Usage: node open-sky.mjs --off <player> <player of the engine before> <new folder> | --web <player> <new folder> <name>... | --light <player> [<name>...] | --deck <player> | --windows <folder of the players> <new folder> [<name>...] | --rooms <folder of the players> <new folder> | --rays <folder of the players> <new folder> [--software]');
+  console.error('Usage: node open-sky.mjs --front|--front-native|--front-cost <player> <new folder> [tier:samples...] | --off <player> <player of the engine before> <new folder> | --web <player> <new folder> <name>... | --light <player> [<name>...] | --deck <player> | --windows <folder of the players> <new folder> [<name>...] | --rooms <folder of the players> <new folder> | --rays <folder of the players> <new folder> [--software]');
   process.exitCode = 2;
 }

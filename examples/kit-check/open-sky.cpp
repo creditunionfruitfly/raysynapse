@@ -63,12 +63,17 @@ struct Settings {
 // What the pipeline is built with. Everything else changes from frame to frame.
 constexpr std::array reserved{"width", "height", "samples", "reversed", "scale", "fog", "volumes", "ao", "contact", "probes", "mirrors", "planes",
                               "lobes", "cutouts", "joint", "motion", "patches", "cascades", "output", "baked", "nosky", "plain", "rare", "alternate", "pages", "targets", "outlines", "yard", "panes", "rooms", "cloth", "seeing", "mountains", "wires", "weather", "card", "rays", "second",
-                              "knobs", "clusters", "track"};
+                              "knobs", "clusters", "track", "front"};
 
 struct Check {
     fs::path shaders, models;
     bool debug = false, software = false, trace = false, landed = false;
-    float card = 0, panes = 0;
+    float card = 0, panes = 0, front = 0;
+    // A chart at the same angular size on either side of a cloud deck.
+    // Look up 45 degrees from (0,2,0). Negative puts it behind the eye.
+    [[nodiscard]] glm::vec3 marker(float across) const {
+        return glm::vec3(0, 2, 0) + front * (toward(45, 0) + glm::vec3(across, 0, 0));
+    }
     render::Scene scene;
     materials::Environment light = materials::bakeEnvironment(64, 32, std::vector<glm::vec3>(64 * 32, {.42f, .48f, .58f}), 32, 64);
     gpu::ReflectionPlane floor{{0, .06f, 6}, {0, 1, 0}, {1, 0, 0}, {5, 5}, .5f};
@@ -114,6 +119,24 @@ struct Check {
         const auto cube = b.geometry(render::box(1, 1, 1));
         const auto peak = b.geometry(render::cone(1, 1, 7));
         const auto lying = glm::rotate(glm::mat4(1), -glm::half_pi<float>(), {1, 0, 0});
+        if (front != 0) {
+            // A tinted glass lens, a cut-out ribbon, an unlit billboard
+            // and, on the right, a live flame with smoke and sparks.
+            const float d = std::abs(front);
+            clear.name = "Lens";
+            clear.base = {.35f, .06f, .06f, 1};
+            clear.emissive = {4, 0, 0};
+            (void)b.mesh(ball, b.material(clear), at(marker(-.6f), glm::vec3(.1f * d)));
+            const auto strip = b.material({.name = "Ribbon", .base = {0, 1, 0, .9f}, .emissive = {0, 4, 0},
+                                           .cutoff = .25f, .blend = true, .doubleSided = true, .unlit = true});
+            const auto mote = b.material({.name = "Billboard", .base = {0, 0, 1, .8f}, .emissive = {0, 0, 4},
+                                          .blend = true, .doubleSided = true, .unlit = true});
+            const auto tip = glm::rotate(glm::mat4(1), glm::quarter_pi<float>(), {1, 0, 0});
+            (void)b.mesh(flat, strip, at(marker(-.2f)) * tip * glm::scale(glm::mat4(1), glm::vec3(.27f, .04f, 1) * d));
+            (void)b.mesh(flat, mote, at(marker(.2f), glm::vec3(.13f * d)) * tip);
+            scene = b.finish();
+            return;
+        }
         if (landed) { // `mountains=1`: mountains around a lake instead of the balls on a plain.
             const auto soil = b.material({.name = "Land", .roughness = 1});
             (void)b.mesh(land::ground(), soil);
@@ -200,8 +223,8 @@ struct Check {
         if (pipeline && wanted == made)
             return;
         pipeline.reset(); // One pipeline per window.
-        if (yard != (s("yard") != 0) || rooms != (s("rooms") != 0) || cloth != (s("cloth") != 0) || seeing != (s("seeing") != 0) || landed != (s("mountains") != 0) || wired != (s("wires") != 0) || card != s("card") || panes != s("panes")) {
-            yard = s("yard") != 0, rooms = s("rooms") != 0, cloth = s("cloth") != 0, seeing = s("seeing") != 0, landed = s("mountains") != 0, wired = s("wires") != 0, card = s("card"), panes = s("panes");
+        if (yard != (s("yard") != 0) || rooms != (s("rooms") != 0) || cloth != (s("cloth") != 0) || seeing != (s("seeing") != 0) || landed != (s("mountains") != 0) || wired != (s("wires") != 0) || card != s("card") || panes != s("panes") || front != s("front")) {
+            yard = s("yard") != 0, rooms = s("rooms") != 0, cloth = s("cloth") != 0, seeing = s("seeing") != 0, landed = s("mountains") != 0, wired = s("wires") != 0, card = s("card"), panes = s("panes"), front = s("front");
             build();
         }
         width = unsigned(s("width", 960)), height = unsigned(s("height", 540));
@@ -446,9 +469,22 @@ struct Check {
         if (s("patches"))
             e.indirect = 1;
         if (s("volumes")) {
-            const gpu::VolumeSource fire{.radius = .35f, .soot = s("soot", .5f)};
+            gpu::VolumeSource fire{.radius = .35f, .soot = s("soot", .5f)};
             gpu::Volume v{.sources = {&fire, 1}};
             v.id = 1;
+            if (front != 0) {
+                const float d = std::abs(front);
+                fire.a = fire.b = marker(.6f);
+                fire.radius = .075f * d;
+                fire.strength = 3;
+                v.lower = fire.a - glm::vec3(.14f * d);
+                v.upper = fire.a + glm::vec3(.14f * d);
+                v.cells = 32768;
+                v.scale = std::min(1000.f, .2f * d);
+                v.flame.brightness = 8;
+                v.sparks = {.count = 96, .size = .003f * d, .brightness = 2};
+                v.steady = true;
+            }
             pipeline->setVolumes({&v, 1}, 1 / 60.);
         }
 #ifdef KIT_CHECK_OPEN_SKY

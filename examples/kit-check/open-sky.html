@@ -19,9 +19,11 @@ window.ready = (async () => {
     const mod = await create({ canvas: document.querySelector('#view'), preinitializedWebGPUDevice: gpu,
                                printErr: message => { console.error(message); window.errors.push(message); } });
     window.said = () => mod.UTF8ToString(mod._skySaid());
-    window.draw = async (settings, frame) => {
+    window.draw = async (settings, frame, timing = null) => {
+        const start = timing ? performance.now() : 0;
         const drawn = mod.ccall('drawSky', 'number', ['string', 'number'], [settings, frame]);
         await gpu.queue.onSubmittedWorkDone();
+        if (timing) timing.completed = performance.now() - start;
         await new Promise(done => requestAnimationFrame(done));
         if (!drawn || window.errors.length) throw Error(window.errors.splice(0).join('\n') || window.said());
         return JSON.parse(window.said());
@@ -42,9 +44,10 @@ window.ready = (async () => {
             };
         }
         // Milliseconds of each pass of one frame.
-        window.time = async (settings, frame) => {
+        window.time = async (settings, frame, span = false) => {
+            const timing = span ? {} : null;
             passes = [];
-            await window.draw(settings, frame);
+            await window.draw(settings, frame, timing);
             const commands = gpu.createCommandEncoder(), count = passes.length;
             commands.resolveQuerySet(stamps, 0, 2 * count, found, 0);
             commands.copyBufferToBuffer(found, 0, read, 0, 16 * count);
@@ -53,6 +56,16 @@ window.ready = (async () => {
             const ticks = new BigUint64Array(read.getMappedRange()).slice(0, 2 * count), parts = {};
             read.unmap();
             for (const [i, name] of passes.entries()) parts[name] = (parts[name] ?? 0) + Number(ticks[2 * i + 1] - ticks[2 * i]) / 1e6;
+            // On a tile renderer many pass stamps cover the same work.
+            // Measure the whole interval once, including gaps between passes.
+            if (timing) {
+                let first = ticks[0], last = ticks[1];
+                for (let i = 0; i < count; ++i) {
+                    if (ticks[2 * i] < first) first = ticks[2 * i];
+                    if (ticks[2 * i + 1] > last) last = ticks[2 * i + 1];
+                }
+                return { ...timing, gpu: Number(last - first) / 1e6, parts };
+            }
             return parts;
         };
     }

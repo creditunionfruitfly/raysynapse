@@ -94,7 +94,7 @@ enum CloudItem : std::uint32_t {
     CLOUD_SHADOWS = CLOUD_DEPTHS + 2, CLOUD_SKYLIGHTS = CLOUD_SHADOWS + 2,
     CLOUD_WHOLE = CLOUD_SKYLIGHTS + 2, CLOUD_BEFORE = CLOUD_WHOLE + 3, CLOUD_STRIP,
     HIGH_SEED, HIGH_HAIR, HIGH_STRANDS, HIGH_FIBRES, HIGH_CELLS, HIGH_WIDE, HIGH_OPTICS, HIGH_AIR, HIGH_SKY,
-    CLOUD_COVER, CLOUD_SHAFTS, CLOUD_AROUND,
+    CLOUD_COVER, CLOUD_SHAFTS, CLOUD_AROUND, CLOUD_FRONT,
     CLOUD_VIEWS
 };
 // What each view keeps from frame to frame: its rays, now and in the last frame, then what was traced last and where the
@@ -103,7 +103,7 @@ enum CloudItem : std::uint32_t {
 enum CloudOwn : std::uint32_t { CLOUD_RAYS, CLOUD_TRACE = 3, CLOUD_PLACES, CLOUD_SPOTS, CLOUD_NEXT = 3, CLOUD_OWN = CLOUD_TRACE + 2 * CLOUD_NEXT };
 enum CloudPass : std::uint32_t {
     CLOUD_MAKE_NOISE, CLOUD_NOISE_LEVEL, CLOUD_MAKE_NEAR, CLOUD_MAKE_STORM, CLOUD_MAKE_FAR, CLOUD_MAKE_HIGH, CLOUD_MAKE_DEPTHS, CLOUD_MAKE_SHADOW,
-    CLOUD_MAKE_SKYLIGHT, CLOUD_SHADOW_HEAD, CLOUD_SHADOW_TURN, CLOUD_MAKE_WHOLE, CLOUD_MAKE_COVER, CLOUD_COVER_MANY, CLOUD_MARCH, CLOUD_MAKE_SHAFTS, CLOUD_MAKE_AROUND, CLOUD_REBUILD,
+    CLOUD_MAKE_SKYLIGHT, CLOUD_SHADOW_HEAD, CLOUD_SHADOW_TURN, CLOUD_MAKE_WHOLE, CLOUD_MAKE_COVER, CLOUD_COVER_MANY, CLOUD_MARCH, CLOUD_MAKE_SHAFTS, CLOUD_MAKE_AROUND, CLOUD_REBUILD, CLOUD_MAKE_FRONT,
     HIGH_MAKE_SEED, HIGH_MAKE_HAIR, HIGH_MAKE_STRANDS, HIGH_MAKE_FIBRES, HIGH_MAKE_CELLS, HIGH_MAKE_WIDE, HIGH_MAKE_LEVEL, HIGH_MAKE_AIR,
     HIGH_PICTURE, HIGH_WHOLE, HIGH_SHADOW,
     CLOUD_PASSES
@@ -140,6 +140,8 @@ inline constexpr std::array shafts{SKY, CLOUD, SMOOTH, LAMP, THROUGH, AGAIN, SKY
 inline constexpr std::array around{SKY, CLOUD, LAMP, SkyBinding{11, reads, 6}, SkyBinding{12, reads, 7}, out(flat, half4), out(flat, bits4, 31, 1)};
 inline constexpr std::array rebuild{SKY, CLOUD, LAMP, SkyBinding{11, reads, 6}, SkyBinding{12, reads, 7}, SkyBinding{13, bits, 8},
                                     SkyBinding{14, bits, 9}, SkyBinding{15, reads, 10}, out(flat, bits2)};
+inline constexpr std::array front{SKY, CLOUD, SMOOTH, SkyBinding{11, bits, 6}, SkyBinding{12, reads, 7},
+                                  SkyBinding{13, bits, 8}, SkyBinding{14, reads, 9}, SHADE_OUT};
 // The maps of the high clouds, then what draws them.
 inline constexpr SkyBinding TURN{2, wrap, 1}, MADE{8, writes, 0, flat, byte4}, FIRST{3, reads, 0}, SECOND{4, reads, 1};
 inline constexpr std::array alone{CLOUD, TURN, MADE};
@@ -170,6 +172,7 @@ inline constexpr std::array<SkyProgram, CLOUD_PASSES> programs{{
     {"open-sky-cloud-shafts", "csCloudShafts", shafts},
     {"open-sky-cloud-around", "csCloudAround", around},
     {"open-sky-cloud-rebuild", "csCloudRebuild", rebuild},
+    {"open-sky-cloud-front", "csCloudFront", front},
     {"open-sky-high-seed", "csHighSeed", alone},
     {"open-sky-high-hair", "csHighStrands", fromOne},
     {"open-sky-high-strands", "csHighStrands", fromTwo},
@@ -206,6 +209,7 @@ class CloudWork {
         bool cut = false;
         bool drives = false; // The light of the sky belongs to this view.
         bool ready = false;  // The programs are there.
+        bool layers = false; // Something draws over the clouds.
     };
     friend void moveOrigin(CloudWork& work, glm::vec3 by) noexcept {
         // The maps live in the moving air. Keep their coordinates and
@@ -230,6 +234,7 @@ class CloudWork {
     bool grows = false;   // Those that are made do not stand in full yet.
     bool own = false;     // The view has pictures of its own. Otherwise it shows the whole sky.
     bool marched = false; // One of them has the low clouds, which lie over surfaces too.
+    std::uint32_t frontBytes = 0; // Of CLOUD_FRONT used by this view, including the pixel transform.
     // Of those. The second one is the next weather, or the same. `flashes`: the one with the storm that does.
     std::array<std::uint32_t, 2> picture{CLOUD_NOTHING, CLOUD_NOTHING}, distances{CLOUD_NOTHING, CLOUD_NOTHING};
     unsigned flashes = 0;
@@ -260,6 +265,7 @@ class CloudWork {
         lightning = {};
         mayFlash = false;
         on = own = marched = false;
+        frontBytes = 0;
         picture = distances = {CLOUD_NOTHING, CLOUD_NOTHING}, high = shafts = CLOUD_NOTHING;
         highConstants = {};
         held = 0;
@@ -427,6 +433,21 @@ class CloudWork {
             const std::uint32_t set = second == 0 ? low.at : 1 - low.at;
             const auto f = grown(low.change > LIT ? shape(set, s, drift) : cloud);
             (second == 0 ? over.spot.z : over.moved.z) = fallsHere(falling(low.maps[set].clouds, s, 1 - held), f, glm::vec3(frame.eye) / 1000.f, frame.eye.w);
+        }
+        if (in.layers && marched) {
+            // One shared scratch buffer. Keep a two-pixel pitch, or four
+            // on low. Bound each side even when rendering a large still.
+            const unsigned pitch = s.tier == render::SkyTier::low ? 4 : 2;
+            const auto size = glm::min((in.size + pitch - 1u) / pitch, glm::uvec2(1024));
+            frontBytes = 8u * (3u + size.x * size.y);
+            auto& front = items[CLOUD_FRONT];
+            if (front.size.x < frontBytes)
+                front = {"Clouds before effects", SkyShape::numbers, SkyFormat::half4, {frontBytes, 1, 1}};
+            auto data = over; // This pass does not need the transform from depth to metres.
+            data.depth = glm::vec4(size, 0.f, 0.f);
+            list.after.push_back(SkyList::pass(CLOUD_MAKE_FRONT, {{with.sky}, {list.add(data)}, {picture[0]}, {distances[0]},
+                                                                  {picture[1]}, {distances[1]}, {CLOUD_FRONT}},
+                                               {(size + 7u) / 8u, 1}));
         }
         for (std::size_t i = 0; i < s.clouds.storms.size() && marched && bolts.empty() && flash.color != glm::vec4(0); ++i)
             bolts = boltPieces(render::skyStorm(s, i), s.time, glm::dvec3(frame.eye), flashUnit(s));

@@ -172,14 +172,15 @@ sky.lightning = {.color = {1, .5f, 2}, .bolts = .6f, .branches = 2}; // Violet, 
 | `low` | Worked out for each view, at an eighth of its pixels across and down, with long steps. For phones and small laptops | 2 to 3 ms more | 0.8 and 1 ms more | 42 MB, 44 with a storm, up to 68 during a change of weather and for ten seconds after it |
 | `medium` | Worked out for each view, at a quarter of its pixels across and down | 4 to 5 ms more | 1 and 1.6 ms more | 99 MB, 103 with a storm, up to 160 during a change of weather and for a minute after it |
 | `high` | More pixels, more steps, every ray in every frame. For a fast graphics card | 17 to 23 ms more | 2 and 4 ms more | 175 MB, 182 with a storm, up to 298 during a change of weather and for a minute after it |
+| All | Low clouds before glass or effects | One extra pass | One extra pass | About 2 MiB on `low`, 8 MiB otherwise |
 
-New clouds in a clear sky appear in about a second, or up to two after a jump in time or place. A [camera cut](cameras.md) has them at once, for one longer frame.
+Clouds appear in a second or two after a jump. A [camera cut](cameras.md) shows them immediately at the cost of one longer frame.
 
 **A change of weather costs more, steady weather does not.** While clouds change, drawing two sets of them takes 2.5 ms more on `low` and `medium`: for six seconds in a quick change, nearly all of a one-minute change, half of a five-minute one. Without room for it, change the weather with `view.cut = true` while nobody sees the sky.
 
-On the processor the sky takes 0.2 ms a frame in a browser, 0.6 with clouds, 0.8 while they change. `openSkyState().bytes` is the memory of your setup. It keeps a little of the largest window until the tier changes.
+Browser CPU time per frame is 0.2 ms for clear skies, 0.6 with clouds, 0.8 during changes. `openSkyState().bytes` includes memory retained from larger windows until a tier change.
 
-On Windows the starter gets 120 more programs, 11 MB on disk, and a full build takes 80 seconds longer on four cores. With weather, a large shader of your own compiles up to a quarter longer.
+Before the extra pass, the open sky added 120 programs, 11 MB and 80 seconds of build time on four cores to the Windows starter. With weather, large custom shaders compile up to a quarter longer.
 
 Lightning costs a browser 1.4 ms on `low` and `medium` while a bolt burns, and nothing with `flashes = 0`. On Windows it takes 0.01 ms in every frame.
 
@@ -190,8 +191,8 @@ A game without `engine_stage_open_sky` pays nothing for it but 26 kB of download
 - **Clouds are softer while the weather changes.** Night to day in 5 seconds shows squares.
 - **Every tier draws the same sky.** On `low`, clouds are coarser, their edges show steps up close, and a night has fewer faint stars. Pictures less than 256 pixels wide and mirrors have softer clouds without lightning, which follow a change over half a second. The game reads what ran in `openSkyState().tier`, and why in `reason`.
 - **If a device cannot make the clouds,** the rest of the sky still draws.
-- **Glass, fire and particles** show in front of a cloud before them.
-- **One sky for all views of a frame.** A second camera high above the first gets the light of the first. All views draw with the tier of the window, or else of the first target.
+- **Glass, blended surfaces, fire and particles** fade behind low clouds, except in mirrors, pictures narrower than 256 pixels or when the fog buffer fills.
+- **One sky per frame.** Every camera shares the first camera’s light and either the window’s tier or the first target’s.
 - **Cloud shadows** reach 24 km from the camera. Farther away the ground is evenly lit. They dim light that bounces too.
 - **[Baked light](baked-light.md) and [local probes](local-probes.md)** stay the same at every hour and below every cloud. Leave the sun out of a bake.
 - **The light of a flash** has shade within 40 metres of the camera, and only while [Weather](weather.md) wets or covers the ground. Else it passes through walls. In a browser, glass catches none.

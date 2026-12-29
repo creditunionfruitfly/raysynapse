@@ -20,6 +20,7 @@ struct SkyWork {
         float held = 0;     // See rainInAir.
         bool many = false;  // The depth of the scene has four samples.
         bool ready = false; // The programs of the clouds are there.
+        bool layers = false; // The view also draws glass, particles, blended surfaces or live volumes.
     };
     static constexpr unsigned STEPS = skyTiles + 1;
     SkyTrack track;
@@ -49,7 +50,7 @@ struct SkyWork {
             stored = 1;
         else if (now.shine.blend)
             stored = now.shine.scale;
-        clouds.plan(slot, sky, now.frame, {in.size, in.gain, in.depth, in.held, in.many, in.cut, now.drives, in.ready});
+        clouds.plan(slot, sky, now.frame, {in.size, in.gain, in.depth, in.held, in.many, in.cut, now.drives, in.ready, in.layers});
         light = skyLightSteps(now.shine, tile, stored, in.dim, in.ambient + lightning(), in.fog);
         if (clouds.on)
             light.back().tile.w = clouds.over.whole.y, light.back().turns.w = clouds.over.whole.x, light.back().blend.w = clouds.over.whole.z;

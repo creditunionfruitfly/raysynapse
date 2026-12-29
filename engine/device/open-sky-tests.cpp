@@ -1124,6 +1124,63 @@ void bindings() {
 }
 
 // The passes of the clouds: every list must be one that both devices can run.
+// The last cloud pass is optional and per view. It consumes the new
+// histories after both weathers have been reconstructed.
+void cloudFront() {
+    using namespace gpu::detail;
+    using engine::render::SkyTier;
+    for (const auto tier : {SkyTier::low, SkyTier::medium, SkyTier::high}) {
+        engine::render::OpenSky sky;
+        sky.tier = tier;
+        engine::render::Perspective camera;
+        camera.eye = {0, 2, 0};
+        SkyWork work;
+        work.track = SkyTrack(2);
+        work.clouds = CloudWork(2);
+        auto& clouds = work.clouds;
+        const auto plan = [&](unsigned slot, glm::uvec2 size, bool layers, bool cut) {
+            sky.time += 1 / 60.;
+            work.plan(slot, sky, camera, {.size = size, .cut = cut, .ready = true, .layers = layers});
+            const auto error = skyListFault(clouds.list, gpu::detail::clouds::programs, clouds.items, CLOUD_GIVEN);
+            expect(error.empty(), "valid cloud front bindings: " + error);
+            const auto& passes = clouds.list.after;
+            const auto count = std::ranges::count(passes, CLOUD_MAKE_FRONT, &SkyPass::program);
+            const bool needed = layers && clouds.marched;
+            expect(count == int(needed) && (clouds.frontBytes != 0) == needed, "only for later layers and own clouds");
+            if (!needed || !count)
+                return;
+            const auto& end = passes.back();
+            const auto pitch = tier == SkyTier::low ? 4u : 2u;
+            const auto grid = glm::min((size + pitch - 1u) / pitch, glm::uvec2(1024));
+            expect(end.program == CLOUD_MAKE_FRONT && end.groups == glm::uvec3((grid + 7u) / 8u, 1u) &&
+                       end.uses[2].id == clouds.picture[0] && end.uses[3].id == clouds.distances[0] &&
+                       end.uses[4].id == clouds.picture[1] && end.uses[5].id == clouds.distances[1] &&
+                       end.uses[6].id == CLOUD_FRONT, "current histories in both halves and last dispatch of the view");
+            expect(clouds.frontBytes == 8u * (3u + grid.x * grid.y) &&
+                       clouds.items[CLOUD_FRONT].bytes() >= clouds.frontBytes, "bounded range for the air buffer");
+        };
+        plan(0, {961, 541}, true, true);
+        expect(!clouds.frontBytes, "clear sky");
+        sky.clouds.cover = .8f;
+        plan(0, {961, 541}, false, true);
+        expect(!clouds.items[CLOUD_FRONT].wanted(), "no allocation for opaque draws alone");
+        plan(0, {961, 541}, true, false);
+        expect(clouds.frontBytes > 0, "an arriving transparent draw");
+        plan(0, {4096, 2160}, true, true);
+        const auto largest = clouds.items[CLOUD_FRONT].bytes();
+        plan(1, {320, 180}, true, true);
+        expect(clouds.frontBytes && clouds.items[CLOUD_FRONT].bytes() == largest && clouds.frontBytes < largest,
+               "share the largest allocation between views, copy only the active range");
+        plan(1, {128, 128}, true, true);
+        expect(!clouds.frontBytes, "a small target uses only the far sky");
+        plan(0, {961, 541}, false, true);
+        expect(!clouds.frontBytes, "no stale range on returning to the window");
+        sky.clouds.cover = 0;
+        plan(0, {961, 541}, true, true);
+        expect(!clouds.frontBytes, "cut back to clear sky");
+    }
+}
+
 void clouds() {
     using namespace gpu::detail;
     namespace render = engine::render;
@@ -1816,6 +1873,7 @@ int main() {
     bindings();
     cloudMaps();
     cloudPace();
+    cloudFront();
     clouds();
     if (!failures)
         std::puts("open-sky: ok");

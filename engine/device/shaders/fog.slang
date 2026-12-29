@@ -13,6 +13,7 @@ static const uint AIR_CLOUDS=1u;  // What clouds leave of the sun around the cam
 static const uint AIR_SHELTER=2u; // Heights of what keeps rain and snow away from the ground around the camera.
 static const uint AIR_GROUND=3u;  // How wet the ground is, its puddles and its snow.
 static const uint AIR_WEATHER=4u; // Rain, snow, dust and a layer of fog in the air beyond the froxels.
+static const uint AIR_FRONT=5u;   // Where the clouds are, after the opaque depth is known.
 #include "weather-air.slang"
 
 float fogCoordinate(float depth,float k,float inverseLog) {
@@ -272,6 +273,35 @@ AirPath airPath(float2 pixel,float depth) {
     }
     return path;
 }
+
+#ifdef OPEN_AIR
+// Same depth profile as cloudsOver in open-sky-over.slang. The mean and
+// first distances are in kilometres along the ray. A short ray may also
+// start in rain. Measure opacity before filtering across cloud edges.
+float airBand(uint at,float km) {
+    float4 v=fogUnpack(fogVolume[at]);
+    float share=saturate(1.02-1.02*exp(-max(0.,km-v.x)/max(.01,v.y)));
+    float hidden=v.z*share;
+    if(km<.25 && v.w>0.) hidden=max(hidden,min(v.z,1.-exp(-v.w*km)));
+    return 1.-hidden;
+}
+// Later surfaces draw over the cloud light already in the view. A surface
+// in front of the first cloud keeps its whole signal. Header in uint2s:
+//   0 cols and rows. 1 and 2 scale and shift from a pixel to the grid.
+float airFront(float2 pixel,float metres) {
+    [branch] if(!airHas(AIR_FRONT)) return 1.;
+    uint at=airPart(AIR_FRONT);
+    uint2 size=fogVolume[at];
+    float2 p=clamp(pixel*asfloat(fogVolume[at+1u])+asfloat(fogVolume[at+2u]),0.,float2(size)-1.);
+    uint2 a=uint2(p), b=min(a+1u,size-1u);
+    float2 f=frac(p);
+    uint row0=at+3u+a.y*size.x, row1=at+3u+b.y*size.x;
+    float km=.001*metres;
+    float top=lerp(airBand(row0+a.x,km),airBand(row0+b.x,km),f.x);
+    float bottom=lerp(airBand(row1+a.x,km),airBand(row1+b.x,km),f.x);
+    return lerp(top,bottom,f.y);
+}
+#endif
 
 // 1 where there are no clouds.
 float airSunShare(float3 p) {

@@ -63,7 +63,7 @@ void checkStaticDraws() {
         bool unchangedSurfaces = false;
     };
     struct Style : ScenePolicy {
-        bool visible = true, casts = true, page = true, reflects = true;
+        bool visible = true, casts = true, page = true, reflects = true, blended = false;
         float gain = 0;
         std::uint32_t layers = 1, outline = 0;
         void configure(unsigned id, const Material&, DrawStyle& style) const {
@@ -72,6 +72,7 @@ void checkStaticDraws() {
                 style.castsShadow = casts;
                 style.castsShadowMap = page;
                 style.reflects = reflects;
+                style.blend = blended;
                 style.emissive.x = gain;
                 style.layers = layers;
                 style.outline = outline;
@@ -106,6 +107,14 @@ void checkStaticDraws() {
     style.reflects = true;
     style.layers = 0xffff;
     check(!unchanged() && renderer.output().instances[1].emissive.w == 65535, "All sixteen layers fit");
+    style.blended = true;
+    style.reflects = false;
+    (void)unchanged();
+    const float word = renderer.output().instances[1].emissive.w;
+    check(word < 0 && detail::packedBlend(word) && (unsigned(-word) & 0xffffu) == 0xffffu,
+          "A blended layer keeps all light bits and its reflection choice");
+    style.blended = false;
+    style.reflects = true;
     style.layers = 0;
     check(!unchanged() && renderer.output().instances[1].emissive.w > 0 &&
               unsigned(renderer.output().instances[1].emissive.w) == 0,

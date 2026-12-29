@@ -172,6 +172,8 @@ class OpenSkyPass final : public OpenSkyPart {
     [[nodiscard]] gpu::detail::FlashHead strike() const override { return flashHead(work.clouds.lightning); }
     // The map of what the clouds leave of the sun, as fog.slang reads it, or nothing without clouds.
     [[nodiscard]] wgpu::Buffer shadow() const override { return work.clouds.on ? graph.buffer(gpu::detail::CLOUD_SHADOW) : wgpu::Buffer{}; }
+    [[nodiscard]] std::uint32_t frontBytes() const override { return work.clouds.frontBytes; }
+    [[nodiscard]] wgpu::Buffer front() const override { return graph.buffer(gpu::detail::CLOUD_FRONT); }
     // This view has clouds of its own, which over() draws after its surfaces.
     [[nodiscard]] bool marched() const override { return work.clouds.marched; }
     [[nodiscard]] glm::vec2 carried() const override { return work.clouds.carried(); }

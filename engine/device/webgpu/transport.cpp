@@ -2893,6 +2893,14 @@ fn gone(p: vec3<f32>) -> f32 {
             reserveLight(std::max(viewEnd, pointsBegin + scratch));
         }
         Submission submission(*this);
+        // Glass shows a copy of the solid scene, and so do the surfaces of host shaders that look behind them.
+        const bool blendedSee = detail::anySeeing(packet.transparent, scene, seeing);
+        const bool sees = blendedSee || detail::anySeeing(packet.opaque, scene, seeing);
+        const bool needColour = sees || (!effects.disableLobes && images.colour &&
+                                         (detail::anyTransmissive(packet.opaque, scene, route) ||
+                                          detail::anyTransmissive(packet.transparent, scene, route)));
+        const bool cloudLayers = effects.measurement != Measurement::illuminance && !effects.finish.inspectsSurface() &&
+                            (needColour || !packet.transparent.empty() || (packet.volumes && !packet.volumes->empty()));
         const bool opened = openSky && effects.openSky.enabled();
         if (localData) {
             detail::configurePhotometry(uniforms, effects, hasEnvironment || opened, packet.hasLocalLights(),
@@ -2907,7 +2915,7 @@ fn gone(p: vec3<f32>) -> f32 {
                 openSky->plan(outputSlot, effects.openSky, packet.camera,
                              {.size = pixels, .jitter = glm::vec2(uniforms.jitter) * glm::vec2(pixels), .gain = uniforms.reserved[1].x,
                               .dim = effects.environmentScale, .ambient = exposed.ambient, .fog = effects.fog.ambientScale, .cut = packet.effectCut,
-                              .depth = detail::cloudDepth(drawn.vp, packet.camera.eye, packet.camera.forward), .held = detail::rainInAir(effects.openSky, effects.weather), .many = camera.samples == 4});
+                              .depth = detail::cloudDepth(drawn.vp, packet.camera.eye, packet.camera.forward), .held = detail::rainInAir(effects.openSky, effects.weather), .many = camera.samples == 4, .layers = cloudLayers});
                 // The atlas holds light times a scale of its own.
                 uniforms.reserved[0].w = effects.environmentScale / openSky->scale();
             }
@@ -3192,8 +3200,10 @@ fn gone(p: vec3<f32>) -> f32 {
         const bool clear = opened && effects.measurement != Measurement::illuminance && effects.finish.debug != Finish::layers;
         const bool wetted = falling && packet.weather.ground;
         const auto lightning = opened ? openSky->lightning() : glm::vec3(0);
+        const auto frontBytes = opened ? openSky->frontBytes() : 0u;
         const auto airs = detail::airTable(fogged ? fog.froxelBytes(viewSize) : 0, {clear ? detail::airFarBytes : 0, shade ? detail::cloudShadowBytes : 0,
-                                                                                        falling && packet.weather.shelter ? detail::shelterBytes : 0, wetted ? detail::groundBytes : 0, misty ? sizeof(detail::WeatherMediumFrame) : 0});
+                                                                                        falling && packet.weather.shelter ? detail::shelterBytes : 0, wetted ? detail::groundBytes : 0, misty ? sizeof(detail::WeatherMediumFrame) : 0, frontBytes},
+                                           std::min(limits.maxStorageBufferBindingSize, limits.maxBufferSize));
         if (air.begin(queue, airs, fogged))
             bindScene(); // The volume grew.
         if (shade)
@@ -3484,12 +3494,6 @@ fn gone(p: vec3<f32>) -> f32 {
             shading = occlusion.shading(outputSlot, sceneGeneration,
                                          [&](const wgpu::Buffer& field) { return shadingGroup(sun, field); });
         }
-        // Glass shows a copy of the solid scene, and so do the surfaces of host shaders that look behind them.
-        const bool blendedSee = detail::anySeeing(packet.transparent, scene, seeing);
-        const bool sees = blendedSee || detail::anySeeing(packet.opaque, scene, seeing);
-        const bool needColour = sees || (!effects.disableLobes && images.colour &&
-                                         (detail::anyTransmissive(packet.opaque, scene, route) ||
-                                          detail::anyTransmissive(packet.transparent, scene, route)));
         const bool scatters = images.colour && !effects.disableLobes && detail::anyScattering(packet.opaque, scene);
         const bool blurs = scatters && scatter.ready() && packedLobes && detail::scatterShown(effects) &&
                            scatterFits(outputSlot, viewWidth, viewHeight);
@@ -3657,8 +3661,13 @@ fn gone(p: vec3<f32>) -> f32 {
         if (fsr && opened && pictured) upPart->clouds(encoder, packet.view.reset);
         const bool compositeMasks = fsr && (needColour || smoky || cloudy);
         if (compositeMasks || (fsr && reflections)) upPart->snapshot(encoder, images.write);
-        if (cloudy) // Glass, blended surfaces and smoke come after it, in front of all clouds.
+        if (cloudy) {
             openSky->over(encoder, shading, images.hdr.view, images.motion.view, images.depth.view, viewSize, camera.samples, reverse);
+            // Only the later draws read this part. The opaque scene provided
+            // the depths that stopped the rays, in this same command buffer.
+            if (airs.at[std::size_t(detail::AirPart::front)])
+                encoder.CopyBufferToBuffer(openSky->front(), 0, air.buffer(), 8ull * airs.at[std::size_t(detail::AirPart::front)], frontBytes);
+        }
         webgpu::VolumePass::Scene behind;
         std::size_t gasDrawn = 0;
         if (smoky) {

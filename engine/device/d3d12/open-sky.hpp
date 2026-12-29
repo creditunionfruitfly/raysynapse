@@ -160,6 +160,8 @@ class OpenSkyPass {
     // and copies can read it after encode().
     [[nodiscard]] ID3D12Resource* shadow() const { return work.clouds.on ? &graph.resource(detail::CLOUD_SHADOW) : nullptr; }
     // This view has clouds of its own, which over() draws after its surfaces.
+    [[nodiscard]] std::uint32_t frontBytes() const { return work.clouds.frontBytes; }
+    [[nodiscard]] ID3D12Resource& front() const { return graph.resource(detail::CLOUD_FRONT); }
     [[nodiscard]] bool marched() const { return work.clouds.marched; }
     [[nodiscard]] glm::vec2 carried() const { return work.clouds.carried(); }
     // Clouds are in the picture, also those that the game took away a moment ago.

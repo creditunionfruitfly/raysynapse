@@ -196,6 +196,15 @@ Layer psMarch(float4 position:SV_Position) {
         sum.rgb=sum.rgb*fog.a+fog.rgb*(1.-sum.w);
 #endif
     }
+#ifdef OPEN_AIR
+    // The light is premultiplied. The fourth channel is transmittance,
+    // not opacity. Hot air must not bend an intervening cloud either.
+    float metres=(weights>0. ? weightedDepth/max(weights,1e-12) : .5*(start+stop))*unit;
+    float thru=airFront(pixel,metres);
+    sum.rgb*=thru;
+    sum.w=lerp(1.,sum.w,thru);
+    bend*=thru;
+#endif
     o.light=float4(min(sum.rgb,60000.),sum.w<.006 ? 0. : sum.w);
     o.bend=float4(bend.x,-bend.y,0,0);
     return o;
@@ -373,6 +382,11 @@ float4 psSpark(Streak i):SV_Target0 {
         light.rgb=light.rgb*fog.a+fog.rgb*light.w;
 #endif
     }
+#ifdef OPEN_AIR
+    float2 ndc=float2(2.*i.position.x/volume.screen.x-1.,1.-2.*i.position.y/volume.screen.y);
+    float stretch=volume.eye.w>0. ? 1. : length(volume.forward.xyz+volume.right.xyz*ndc.x+volume.up.xyz*ndc.y);
+    cover*=airFront(i.position.xy,i.size.y*stretch);
+#endif
     return min(light*cover,float4(6e4,6e4,6e4,1));
 }
 #endif

@@ -1833,6 +1833,28 @@ Result psScene(Varying i,bool front:SV_IsFrontFace
     lit*=frame.reserved[1].w;
 #endif
 #endif
+#ifdef OPEN_AIR
+    // The cloud picture was drawn over the solids and already contains
+    // the light of the air. Do not add that light a second time. Blended
+    // draws lose coverage. An opaque pane instead recovers the unchanged
+    // pixel behind it, after refraction and host shading below.
+    float cloudLeftHere=1.;
+    bool blendedDraw=(uint(abs(a.emissive.w))&524288u)!=0u;
+    bool late=blendedDraw;
+#ifdef BEHIND
+    late=true;
+#elif defined(LOBES)
+    late=late || s.lobe.transmission>0.;
+#endif
+#ifdef REFLECT
+    late=late && frame.occlusion.y>=0.;
+#endif
+    [branch] if(holds(PART_AIR) && late && !meter) {
+        float along=parallel ? max(0.,axialDepth) : length(i.position-frame.eyeTime.xyz);
+        cloudLeftHere=airFront(cameraPixel,along);
+        if(blendedDraw) s.base.a*=cloudLeftHere;
+    }
+#endif
     // Keep texture sampling in uniform flow on WebGPU. A fragment-local
     // return or discard before readSurface invalidates implicit derivatives.
 #ifdef PHOTOMETRIC
@@ -1842,6 +1864,9 @@ Result psScene(Varying i,bool front:SV_IsFrontFace
     [branch] if(emitterPass && a.detail.w==2.) {
 #endif
         float alpha=a.base.a*emitterWeight(cameraPixel-a.detail.xy,a.detail.z);
+#ifdef OPEN_AIR
+        alpha*=cloudLeftHere;
+#endif
         if(alpha<=0.) discard;
         Result source;
         float3 exposed=a.emissive.rgb*frame.reserved[1].x*frame.reserved[1].w;
@@ -1897,6 +1922,16 @@ Result psScene(Varying i,bool front:SV_IsFrontFace
         o.hdr.rgb=min(o.hdr.rgb+lobeTransmission(s.lobe,a,s.base.rgb,s.rough,s.metal,s.n,v,i.position,cameraPixel,
                                                        axialDepth,front),65000);
     }
+#endif
+#ifdef OPEN_AIR
+    // Keep the underlying depth and motion too when fully hidden.
+    if(cloudLeftHere<=0.) discard;
+#if defined(LOBES) || defined(BEHIND)
+    [branch] if(!blendedDraw && cloudLeftHere<1.) {
+        float3 untouched=sceneColour.Load(int3(int2(cameraPixel),0)).rgb;
+        o.hdr.rgb=lerp(untouched,o.hdr.rgb,cloudLeftHere);
+    }
+#endif
 #endif
     // The resolved history lives at pixel centers, independent of the sampling jitter.
     float previousW=parallel?1.:i.previous.w;

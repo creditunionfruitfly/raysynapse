@@ -215,6 +215,16 @@ void parts() {
     expect(two.bits == (2u | 8u), "a bit for each part");
     expect(two.at[0] == 8 + 100 && two.at[1] == 0 && two.at[2] == 8 + 100 + 13 && two.bytes == 8 * (8 + 100 + 13 + 8),
            "parts follow the froxels and begin at whole elements");
+    constexpr auto front = std::size_t(detail::AirPart::front);
+    bytes[front] = 8u * (3u + 481u * 271u);
+    const auto combined = detail::airTable(800, bytes);
+    const auto header = detail::airHeader(combined);
+    expect(combined.bits == (two.bits | 64u) && combined.bytes == two.bytes + bytes[front] &&
+               combined.at[front] == two.bytes / 8 && header[0] == combined.bits && header[8 + front] == two.bytes / 8,
+           "the cloud front follows other parts and agrees with the shader header");
+    expect(detail::airTable(800, bytes, combined.bytes) == combined &&
+               detail::airTable(800, bytes, combined.bytes - 1) == two,
+           "a tight binding keeps all earlier parts when the front will not fit");
 }
 } // namespace
 

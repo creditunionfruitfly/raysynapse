@@ -656,6 +656,7 @@ engine_open_shader(cloud-march open-sky-cloud-march csCloudMarch compute -DMARCH
 engine_open_shader(cloud-shafts open-sky-cloud-march csCloudShafts compute -DSHAFTS=1)
 engine_open_shader(cloud-around open-sky-cloud-march csCloudAround compute -DAROUND=1)
 engine_open_shader(cloud-rebuild open-sky-cloud-march csCloudRebuild compute -DREBUILD=1)
+engine_open_shader(cloud-front open-sky-cloud-front csCloudFront compute)
 engine_open_shader(high-seed open-sky-high-maps csHighSeed compute -DSEED=1)
 engine_open_shader(high-hair open-sky-high-maps csHighStrands compute -DSTRANDS=1)
 engine_open_shader(high-strands open-sky-high-maps csHighStrands compute -DSTRANDS=2)

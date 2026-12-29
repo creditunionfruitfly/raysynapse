@@ -288,7 +288,8 @@ enum class AirPart : unsigned {
     clouds,  // What clouds leave of the sun around the camera.
     shelter, // Heights of what keeps rain and snow away from the ground around the camera.
     ground,  // How wet the ground is, its puddles and its snow.
-    weather  // Rain, snow, dust and a layer of fog in the air beyond the froxels.
+    weather, // Rain, snow, dust and a layer of fog in the air beyond the froxels.
+    front    // How much cloud lies between the camera and a later surface or effect.
 };
 inline constexpr std::size_t airParts = 8; // Room in the header.
 // Where the parts lie in the volume of a view, in elements of 8 bytes.
@@ -299,11 +300,16 @@ struct AirTable {
     bool operator==(const AirTable&) const = default;
 };
 // `froxels` and `parts` in bytes, 0 for none.
-inline AirTable airTable(std::uint64_t froxels, const std::array<std::uint64_t, airParts>& parts) {
+inline AirTable airTable(std::uint64_t froxels, const std::array<std::uint64_t, airParts>& parts,
+                         std::uint64_t limit = UINT64_MAX) {
     AirTable t;
     std::uint64_t at = fogHeaderWords / 2 + (froxels + 7) / 8;
     for (std::size_t i = 0; i < airParts; ++i) {
         if (!parts[i])
+            continue;
+        // An unusually dense fog grid can leave no room for the optional
+        // map of clouds before effects. The rest must keep drawing.
+        if (i == std::size_t(AirPart::front) && at + (parts[i] + 7) / 8 > limit / 8)
             continue;
         t.at[i] = std::uint32_t(at);
         t.bits |= 2u << i;

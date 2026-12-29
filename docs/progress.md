@@ -2,6 +2,22 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Draw effects through clouds
+
+29 December 2026 · [Open sky](open-sky.md) · [Run the chart](../examples/kit-check/README.md#glass-and-effects-behind-clouds)
+
+On Chromium WebGPU on Apple Metal 3, the 480 × 270 chart without this pass still showed 1,908 pixels of the lens, 744 of the ribbon, 900 of the billboard and 699 of the flame and sparks behind a thick cloud. With this pass all four remained visible at 100 m and in clear air at 8 km. Behind the cloud at 8 km none differed from the empty deck by more than one RGB code. Five comparisons were byte identical. The sixth, low with four samples, differed by one code in 6,477 pixels. This covers all three sky tiers with one sample and with four samples and reversed depth. The pane test still measured matching light through blended and solid surfaces at 400, 1,500 and 5,000 m.
+
+The no-sky check passed all 21 scenes, each drawn twice here and once on the earlier engine. The CPU sky, view, fog, volume and frame contracts passed natively on macOS and under Emscripten. The Direct3D 12 transport passed a cross-compiler syntax check. The Windows debug layer and a hardware comparison using `--front-native` still need a Windows machine.
+
+The foreground chart at 1920 × 1080 with one sample ran before, after, after and before. Each run held the sky for 48 frames and measured the next 120. Each cell gives median / 95th percentile in milliseconds over 240 frames. GPU time spans the first pass to the last. Wall time starts just before drawing and ends when the queue completes, before presentation. Summing individual pass durations gave impossible times on this tile renderer because many shared timestamps.
+
+| Sky | GPU before | GPU after | Wall before | Wall after |
+|---|---|---|---|---|
+| Low | 17.12 / 22.11 | 17.62 / 20.78 | 21.35 / 25.80 | 21.85 / 25.20 |
+| Medium | 17.61 / 22.10 | 17.52 / 20.66 | 21.80 / 25.90 | 21.90 / 25.20 |
+| High | 34.82 / 36.36 | 35.23 / 36.91 | 39.20 / 41.00 | 39.40 / 41.40 |
+
 ## Join moving tiles
 
 29 December 2026 · [Terrain](terrain.md) · [Stage check](../examples/stage-check/README.md)

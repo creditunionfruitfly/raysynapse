@@ -38,6 +38,8 @@ struct OpenSkyPart {
     [[nodiscard]] virtual glm::vec2 carried() const = 0;
     [[nodiscard]] virtual std::uint64_t memory() const = 0;
     [[nodiscard]] virtual wgpu::Buffer shadow() const = 0;
+    [[nodiscard]] virtual std::uint32_t frontBytes() const = 0;
+    [[nodiscard]] virtual wgpu::Buffer front() const = 0;
     [[nodiscard]] virtual bool marched() const = 0;
     [[nodiscard]] virtual bool cloudy() const = 0;
     [[nodiscard]] virtual bool waits() const = 0;

@@ -471,6 +471,22 @@ Something small changes in every frame: a place, 100 vertices, the map of a mate
 
 `kit-check --edits-cost` prints what [an edit](../../engine/device/README.md#edit-a-scene-under-its-pipeline) of each kind takes on the processor: the median of 1,000, the longest, and the frame that draws after it. Beside the clock it counts the cycles the thread worked. An edit that is long by the clock and short in work was put aside by Windows, or it waited, for the driver for example. Waits that come back at the same distance are ours. Each edit over 1 ms gets a line that says what it sent and whether a buffer grew. `node examples/kit-check/check.mjs --edits --cost <player folder>` does the same in Chromium.
 
+## Glass and effects behind clouds
+
+Build the open sky player with Emscripten and run the five pictures twice on each tier, once with one sample and once with four.
+
+```sh
+emcmake cmake -S examples/kit-check -B out/sky-test -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build out/sky-test --target kit-check-open-sky
+node examples/kit-check/open-sky.mjs --front out/sky-test/open-sky-player out/sky-web-pictures
+```
+
+On Windows build the same target with native CMake and Ninja. Replace `--front` by `--front-native` and give the folder with `kit-check-open-sky.exe`. An optional list such as `1:1 2:4` selects tier and sample count.
+
+A pane of glass, a blended ribbon, a billboard and a fire must each show up in clear air at 8 km and below the cloud at 100 m. Behind the thick cloud the view should match the same weather without those objects. The test measures each quarter of the picture against both controls and keeps all pictures.
+
+With a browser adapter that offers timestamp queries, `--front-cost` runs the same foreground chart at 1920 × 1080. After 48 frames it records a picture and 120 frames of timings. The GPU interval runs from the first pass to the end of the last. A separate wall time includes submission and waiting for the queue, before presentation. Both report median and 95th percentile. On a tile renderer individual pass times can overlap. Use the same chart with `-DRAYSYNAPSE_ROOT=<folder of the previous engine>` for a matched comparison.
+
 ## Shaders that a Mac refuses
 
 A graphics driver can refuse a shader that every other one takes. Run this on a Mac before a release, and after a change to the shaders of surfaces or of the sky. GitHub has no Mac with such a graphics card. It draws nothing.
