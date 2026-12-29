@@ -1693,10 +1693,8 @@ fn gone(p: vec3<f32>) -> f32 {
             }
             if (pending.missingHistory) {
                 images.history = std::move(pending.history);
-                if (images.reflect.result) {
+                if (images.reflect.result)
                     reflect.history(images.reflect, images.history[0].view, images.history[1].view, false);
-                    if (images.colour) { images.colour->travel = {}; images.colour->glassSeen = {}; }
-                }
             }
             if (pending.temporal.bytes)
                 images.temporal = std::move(pending.temporal);
@@ -2418,7 +2416,7 @@ fn gone(p: vec3<f32>) -> f32 {
                                            shadingGroup(sun, noOcclusion, v.colour->image.view, result)};
                 if (v.history[0].texture)
                     for (unsigned i = 0; i < 2; ++i)
-                        v.colour->travel[i][2] = {sceneGeneration, noOcclusion,
+                        v.reflect.travel[i][2] = {sceneGeneration, noOcclusion,
                                                   shadingGroup(sun, noOcclusion, v.colour->image.view, v.history[i].view)};
             }
         }
@@ -3740,8 +3738,9 @@ fn gone(p: vec3<f32>) -> f32 {
                 // The copy is a scene input. Keep the same AO read field as the opaque pass.
                 const auto& copy = images.colour->image.view;
                 const auto seeingGroup = [&] {
-                    return cachedGroup(images.colour->seen[readIndex], copy, reflections ? reflection.reflected : wgpu::TextureView{},
-                                       images.colour->distance.view);
+                    const auto& distance = images.colour->distance.view;
+                    return reflections ? cachedGroup(reflection.seen[readIndex], copy, reflection.reflected, distance)
+                                       : cachedGroup(images.colour->seen[readIndex], copy, {}, distance);
                 };
                 if (!heldSeeing.empty()) {
                     bindings = seeingGroup();
@@ -3759,9 +3758,12 @@ fn gone(p: vec3<f32>) -> f32 {
                 }
                 if (!held.empty()) {
                     const auto travelled = reflections ? (fsr ? upPart->resultView() : images.history[images.write].view) : wgpu::TextureView{};
-                    bindings = sees ? cachedGroup(images.colour->glassSeen[images.write][readIndex], copy, travelled, images.colour->distance.view)
-                               : reflections ? cachedGroup(images.colour->travel[images.write][readIndex], copy, travelled)
-                                             : cachedGroup(images.colour->samples[readIndex], copy, {});
+                    if (sees)
+                        bindings = reflections ? cachedGroup(reflection.glassSeen[images.write][readIndex], copy, travelled, images.colour->distance.view)
+                                               : seeingGroup();
+                    else
+                        bindings = reflections ? cachedGroup(reflection.travel[images.write][readIndex], copy, travelled)
+                                               : cachedGroup(images.colour->samples[readIndex], copy, {});
                     if (cmds)
                         cmds.SetBindGroup(0, bindings);
                     resume();
@@ -4216,10 +4218,8 @@ upscaling::Choice Pipeline::prepareUpscale(unsigned target, upscaling::PlanInput
                     bind(3, view.foregroundResult), bind(4, p.clamp),
                     bind(6, p.noDetail[0]), bind(7, p.noDetail[1]));
         }
-        if (images.reflect.result && images.reflect.upscaleHistory.Get() != view.part->resultView().Get()) {
+        if (images.reflect.result && images.reflect.upscaleHistory.Get() != view.part->resultView().Get())
             p.reflect.history(images.reflect, view.part->resultView(), view.part->resultView(), true);
-            if (images.colour) { images.colour->travel = {}; images.colour->glassSeen = {}; }
-        }
         p.discardStock(view);
         if (!slot && p.spareCamera && p.spareCamera->window.temporal.fields[0].Get() == images.temporal.fields[0].Get())
             p.spareCamera->window.temporal = {};

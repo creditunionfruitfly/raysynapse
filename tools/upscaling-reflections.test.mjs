@@ -189,8 +189,14 @@ test('webgpu reflection views own all rebound handles and track profile and glas
   assert.match(reflect,/void bindTrace\(/);
   assert.match(transport,/wgpu::Texture inputColor, inputReflection;/);
   assert.match(transport,/view\.inputReflection\.Get\(\) != images\.reflect\.result\.Get\(\)/);
-  assert.match(transport,/if \(images\.reflect\.result\) \{\s*reflect\.history\(images\.reflect, images\.history\[0\]\.view, images\.history\[1\]\.view, false\);/);
-  assert.match(transport,/images\.colour->travel = \{\}; images\.colour->glassSeen = \{\};/);
+  assert.match(transport,/if \(images\.reflect\.result\)\s*reflect\.history\(images\.reflect, images\.history\[0\]\.view, images\.history\[1\]\.view, false\);/);
+  assert.match(transport,/p\.reflect\.history\(images\.reflect, view\.part->resultView\(\), view\.part->resultView\(\), true\);/);
+  assert.match(reflect,/void history\([\s\S]*?r\.travel = \{\};\s*r\.glassSeen = \{\};/);
+  assert.match(reflect,/std::array<Binding, 3> seen;\s*std::array<std::array<Binding, 3>, 2> travel, glassSeen;/);
+  assert.match(transport,/reflections \? cachedGroup\(reflection\.seen\[readIndex\], copy, reflection\.reflected, distance\)\s*: cachedGroup\(images\.colour->seen\[readIndex\], copy, \{\}, distance\)/);
+  assert.match(transport,/cachedGroup\(reflection\.travel\[images\.write\]\[readIndex\], copy, travelled\)/);
+  assert.match(transport,/cachedGroup\(reflection\.glassSeen\[images\.write\]\[readIndex\], copy, travelled, images\.colour->distance\.view\)/);
+  assert.doesNotMatch(transport,/images\.colour->(?:glassSeen|travel)/);
   assert.match(transport,/v\.history\[0\]\.texture \? v\.history\[0\] : noReflection/);
   assert.match(transport,/temporalMirror = mirrorFrame && \(quality\.temporalScale != TemporalScale::off \|\| \(quality\.photometric && quality\.upscale\.has_value\(\)\)\)/);
   assert.match(shared,/input\.compositeSnapshot = [^;]*\|\| activeViews\.screenReflections \|\| upscaleClouds;/);

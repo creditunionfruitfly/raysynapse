@@ -57,7 +57,12 @@ const passing = `width=1280 height=720 ev=-.7 lobes=0 yard=1 rooms=1 land=.8 sun
 const under = `${solid} yard=1 rooms=1 land=.8 sun=35 clouds=1 heaps=0 cloud-depth=1500 tier=1 x=40 z=-33 y=1.7`; // A roof under a closed deck.
 const models = 'ev=-.7 lobes=0 sun=35 clouds=.5 cirrus=.3 weather=1 rain=10 knobs=24 y=3 pitch=2 yaw-step=2';
 const two = 'width=512 height=120 ev=-.7 targets=1 probes=1 lobes=0 yard=1 rooms=1 land=.8 sun=35 clouds=.5 cirrus=.3 x=40 z=-33 y=1.7 weather=1 closed=0 wet=0 puddles=0 fog=1 fog-density=.002 rain=8 rain-from=5 turn=2 to-width=640 to-height=144';
+// See the same sheet and pool through manual changes and automatic downgrades. Keep the
+// canvas dimensions constant so a resize cannot hide a stale binding in a surviving scene copy.
+const profiles = `${solid} nosky=1 ambient=.3 sunlight=1 mirrors=1 scale=100 profiles=1 x-step=.015 frames=12`;
 const windows = {
+  profiles: [`${profiles} seeing=2`, 'checked'],
+  profiles4: [`${profiles} seeing=1 samples=4 targets=1 ao=1`, 'checked'],
   solid: [`${solid} sun=35 frames=4`, 'checked'], low: [`${solid} sun=35 clouds=.4 cirrus=.5 tier=1 frames=4`, 'checked'], settled: [`${solid} sun=35 clouds=.4 cirrus=.5 tier=1 frames=40`],
   turning: [`width=480 height=270 lobes=0 sun=34 azimuth=75 clouds=.5 pitch=14 tier=2 auto=1 film=1 yaw-step=.0833 frames=40`],
   medium: [`${solid} sun=20 clouds=.4 cirrus=.4 ripples=.3 tier=2 frames=8`, 'checked'], high: [`${solid} sun=35 clouds=.4 cirrus=.4 tier=3 frames=8`],
@@ -94,6 +99,7 @@ const change = (settings, changes) => [...settings.split(' ').filter((each) => !
 // For a real card, by name only. WARP of the runner takes minutes for the program that has lobes and shadow pages and
 // draws glass black or white and cloth grey (26 December 2026). An RTX 4090 draws the same files right in a second.
 const cards = {
+  'profiles-glass': [`${change(profiles, ['lobes=1'])} seeing=2 targets=1 ao=1`, 'checked'],
   clear: [`${small} sun=35 frames=3`, 'checked'], 'glass-alone': [`${small} nosky=1 baked=1 frames=3`, 'checked'],
   'cloth-alone': [`${small} nosky=1 baked=1 cloth=1 frames=3`, 'checked'],
   // The same place with shadow maps and with rays, below clouds that pass.
@@ -198,7 +204,12 @@ const clustered = (picture, state, levels) => [
   !state.hides && `nothing hides behind others: ${state.whyNot}`, !state.sheltered && 'nothing keeps the rain off',
   'browser' in state && !state.skipped && 'no frame did without a second look',
 ].filter(Boolean);
+const inView = (picture) => {
+  const { colours, brightness } = lookAt(picture);
+  return colours < 1000 || brightness < 3 || brightness > 95 ? ['lost the picture after a view change'] : [];
+};
 const wrong = {
+  profiles: inView, profiles4: inView, 'profiles-glass': inView,
   clusters: clustered, targets: besides, 'same-clusters': clustered, 'same-targets': besides,
   panes: beside([['at 400 m', 146, 102, 122], ['at 1500 m', 240, 102, 122], ['at 5000 m', 334, 102, 122]]), 'wet-panes': wetPlate, strike: struck,
   bounce: even, grid: even, patches: even,

@@ -22,12 +22,10 @@ struct SceneColour {
         wgpu::BindGroup group;
     };
     std::array<Binding, 3> samples;
-    std::array<std::array<Binding, 3>, 2> travel; // One group per feedback write and AO read pair.
     // How far the solid scene lies, for host shaders that look behind their surface. See behind-depth.slang.
     Image distance;
     wgpu::BindGroup measured;
-    std::array<Binding, 3> seen;
-    std::array<std::array<Binding, 3>, 2> glassSeen; // For glass whose host shader looks behind it too.
+    std::array<Binding, 3> seen; // No reflection. The groups with one live on ReflectionImages.
     unsigned width = 0, height = 0;
 
     [[nodiscard]] std::uint64_t bytes() const {

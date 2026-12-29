@@ -6,19 +6,15 @@ A moving lamp can leave the screen and stay in a polished floor. Supply the floo
 
 **Screen-space reflections are on at High** when the scene has a material under the `.5f` roughness cutoff or one with a roughness map. Low and Medium skip the extra surface draw. To turn them off, write `false` after `.01f` in the High row of `raster.hpp`. For a wet yard, lower Paving to `.3f`. Keep `engine_stage_reflections(game)` in CMakeLists.txt. In your loop set `q.screenReflections = true;` and `fx.reflections = 1;`. Keep glass and occlusion enabled. Zero strength restores the baked reflection.
 
-This first setup uses the screen alone. The robot’s dark visor picks up its orange body. With Paving at `.3f`, rebuild with `./dev check --all --json`, select High and look for the two lamps on the paving. In [District](../examples/district/README.md), set the environment variable `DISTRICT=wet` before launch or add `?district=wet` to the browser address.
+Lower Paving to `.3f`, rebuild with `./dev check --all --json` and select High. Look for the lamps on the paving and the orange body in the robot’s visor. Try [District](../examples/district/README.md) with `DISTRICT=wet` or `?district=wet`.
 
 ### In your own loop
-
-Stage these programs for your game target in CMake.
 
 ```cmake
 engine_stage_pipeline(my_game)
 engine_stage_photometric(my_game)
 engine_stage_reflections(my_game)
 ```
-
-Reserve the effect when you create the pipeline. Choose its strength each frame.
 
 ```cpp
 #include <engine/device/pipeline.hpp>
@@ -66,7 +62,19 @@ void configure(unsigned id, const engine::render::Material& m, engine::render::D
 }
 ```
 
-Such a draw still hides what is behind it and shows in the reflections of others.
+The draw still occludes and appears in other reflections.
+
+### Switching during play
+
+Between frames, change a prepared profile. This replaces reflection images and resets history across all views. [Surface shaders](shaders.md#look-behind-the-surface) keep using `behind()`.
+
+```cpp
+auto views = pipeline.viewProfile();
+views.screenReflections = false;
+pipeline.selectViews(views);
+```
+
+For a fade, vary `fx.reflections`.
 
 ### Ambient occlusion
 
@@ -76,7 +84,7 @@ For [indirect light](indirect-light.md) from nearby panels, stage `engine_stage_
 
 ### Check it
 
-Run `node examples/starter/review/tier.mjs ../my-game --compose` from the renderer root with a fresh starter. The [replay](../examples/starter/README.md#check-the-combined-effects) combines glass, reflections, shade, fog and [reconstruction](lighting-motion.md) at 67%. Add `--native --four --screen` to try four scene samples at native resolution on the shared path. Expect `rendering.screenReflections` and `rendering.ambientOcclusion` on both players.
+From the renderer root, run `node examples/starter/review/tier.mjs ../my-game --compose`. This [replay](../examples/starter/README.md#check-the-combined-effects) combines glass, reflections, shade, fog and [reconstruction](lighting-motion.md) at 67%. For four native samples, add `--native --four --screen`. Expect `rendering.screenReflections` and `rendering.ambientOcclusion` on both players.
 
 At High look for `planar` in `pipeline.reflectionState().technique` and `supersampled` in `pipeline.temporalState().technique`. The starter reports the latter as `rendering.temporal`. On `shared`, output-sized history can soften fine lines. A moving view or a glass draw keeps stationary coverage at `none`.
 

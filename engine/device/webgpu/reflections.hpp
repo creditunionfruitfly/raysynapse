@@ -48,6 +48,10 @@ struct ReflectionImages : ReflectionLevels {
         wgpu::BindGroup group;
     };
     std::array<std::array<Binding, 3>, 2> samples;
+    // A host shader that looks behind its surface samples this view's reflection result.
+    // Its scene copy can outlive the result when the caller selects another view profile.
+    std::array<Binding, 3> seen;
+    std::array<std::array<Binding, 3>, 2> travel, glassSeen; // Refraction history by write and AO field.
     void destroy() const {
         if (radiance.texture) {
             radiance.texture.Destroy();
@@ -271,6 +275,9 @@ class ReflectionPass {
             r.first[i] = gpu.CreateBindGroup(&firstGroup);
         }
         bindTrace(r, a, b, r.radiance.view, r.motion.view, r.frontRow != 0);
+        // Both sets of glass groups read the history being replaced.
+        r.travel = {};
+        r.glassSeen = {};
         r.upscaleHistory = upscaled ? a : TextureView{};
         r.source = {};
     }

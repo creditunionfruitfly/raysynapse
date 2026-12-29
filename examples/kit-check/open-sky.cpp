@@ -91,7 +91,8 @@ struct Check {
     // nobody sees them. `show=1`: the window looks as the second one does.
     std::array<gpu::RenderTarget, 2> beside{};
 
-    bool yard = false, rooms = false, cloth = false, seeing = false, wired = false;
+    bool yard = false, rooms = false, cloth = false, wired = false;
+    int seeing = 0;
 
     explicit Check(fs::path programs, fs::path packs, bool debugLayer = false, bool processor = false, bool traced = false)
         : shaders(std::move(programs)), models(std::move(packs)), debug(debugLayer), software(processor), trace(traced) { build(); }
@@ -198,6 +199,7 @@ struct Check {
         if (seeing) { // A sheet that shows what is behind it, so nothing of it may be seen, and a pool.
             render::Material sheet{.name = "Sheet", .base = {1, 1, 1, 1}, .roughness = 1};
             sheet.doubleSided = true, sheet.shader = 0;
+            sheet.blend = seeing == 2;
             auto pool = sheet;
             pool.name = "Pool", pool.parameters = {9, 0, 0, 0};
             (void)b.mesh(flat, b.material(sheet), at({0, 3, 3}, {7, 5, 1}));
@@ -256,8 +258,8 @@ struct Check {
         if (pipeline && wanted == made)
             return;
         pipeline.reset(); // One pipeline per window.
-        if (yard != (s("yard") != 0) || rooms != (s("rooms") != 0) || cloth != (s("cloth") != 0) || seeing != (s("seeing") != 0) || landed != (s("mountains") != 0) || wired != (s("wires") != 0) || card != s("card") || panes != s("panes") || front != s("front")) {
-            yard = s("yard") != 0, rooms = s("rooms") != 0, cloth = s("cloth") != 0, seeing = s("seeing") != 0, landed = s("mountains") != 0, wired = s("wires") != 0, card = s("card"), panes = s("panes"), front = s("front");
+        if (yard != (s("yard") != 0) || rooms != (s("rooms") != 0) || cloth != (s("cloth") != 0) || seeing != int(s("seeing")) || landed != (s("mountains") != 0) || wired != (s("wires") != 0) || card != s("card") || panes != s("panes") || front != s("front")) {
+            yard = s("yard") != 0, rooms = s("rooms") != 0, cloth = s("cloth") != 0, seeing = int(s("seeing")), landed = s("mountains") != 0, wired = s("wires") != 0, card = s("card"), panes = s("panes"), front = s("front");
             build();
         }
         width = unsigned(s("width", 960)), height = unsigned(s("height", 540));
@@ -485,7 +487,18 @@ struct Check {
             e.diffuseLight = s("probes") > 2 ? gpu::DiffuseLight::enhanced : s("probes") > 1 ? gpu::DiffuseLight::shared : gpu::DiffuseLight::probes, e.indirect = 1;
         if (s("bounce")) // `bounce=8`: from the map of the sun out to 8 m, or from the land under the roof with patches=1.
             e.bounceRadius = s("bounce"), e.indirect = 1;
-        if (s("mirrors") || s("planes"))
+        if (s("profiles")) {
+            // First manual edits, then the same two downgrades the starter's tuner can make.
+            // Repeated choices, effects off and the return trip keep the same window and targets.
+            constexpr gpu::ViewProfile high{gpu::TemporalScale::native, gpu::TemporalHistory::automatic, true};
+            constexpr gpu::ViewProfile low{}, medium{gpu::TemporalScale::native, gpu::TemporalHistory::output, true};
+            constexpr std::array choices{high, high, low, low, medium, high, high, medium, low, high, high, high};
+            const auto next = choices.at(std::size_t(k));
+            pipeline->selectViews(next);
+            if (pipeline->viewProfile() != next)
+                throw std::runtime_error("View profile not applied");
+            e.reflections = next.screenReflections && k != 10 ? 1.f : 0.f;
+        } else if (s("mirrors") || s("planes"))
             e.reflections = 1;
         if (s("auto"))
             e.exposure = {.mode = gpu::ExposureMode::automatic, .seconds = 1 / 60.f};
@@ -566,6 +579,8 @@ struct Check {
         paint();
 #endif
 #ifdef KIT_CHECK_OPEN_SKY
+        if (s("profiles") && (pipeline->reflectionState().technique != gpu::ReflectionTechnique::off) != (e.reflections > 0))
+            throw std::runtime_error("Reflection state does not match the selected view");
         const auto& state = pipeline->openSkyState();
         std::ostringstream text;
         auto reason = state.reason; // Messages of a compiler have lines and quotes, which JSON does not take.
