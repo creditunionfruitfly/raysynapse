@@ -12,6 +12,8 @@
 #include <stdexcept>
 #include <utility>
 
+#define RAYSYNAPSE_CAMERA_SIGHT_VELOCITY 1
+
 // Cameras for a game: what a camera is, how it moves and how it follows. GLM only, no allocation.
 // Lengths are in metres, times in seconds, angles in radians and focal lengths in millimetres.
 // A yaw of 0 looks along -Z and a positive one turns right. A positive pitch looks up.
@@ -97,6 +99,9 @@ struct State {
     float handheld = 0; // 1 moves the picture like a camera on a shoulder. 0 is a tripod.
     bool walls = false; // Keep `sight` in sight. Director::walls says what is in the way.
     std::uint64_t jumps = 0; // Raise it when this camera jumps to another place. The picture then cuts.
+
+    // World velocity of sight in metres per second. Provide both endpoints to account for acceleration.
+    std::optional<glm::vec3> sightVelocity{};
 
     friend void moveOrigin(State& s, glm::vec3 by) noexcept {
         s.eye += by;

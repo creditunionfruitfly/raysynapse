@@ -2207,6 +2207,12 @@ export interface CameraState {
    * @defaultValue 0
    */
   jumps: number;
+  /**
+   * World velocity of sight in metres per second.
+   * @defaultValue null
+   */
+  get sightVelocity(): Vector3Tuple | null;
+  set sightVelocity(value: Vec3 | null);
 }
 
 /** Something that belongs in the picture beside the subject: an enemy, a friend, a goal. */
@@ -4245,6 +4251,7 @@ export const structs: readonly (readonly [name: keyof Structs, fields: readonly 
     ['handheld', 'f32'],
     ['walls', 'bool'],
     ['jumps', 'u64'],
+    ['sightVelocity', 'point'],
   ]],
   ['Body', [
     ['position', 'vec3'],

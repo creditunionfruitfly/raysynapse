@@ -247,13 +247,14 @@ class Director {
 
     // Movement of the live camera that neither its last pace nor the other recent one explains. A camera
     // that turns around something in sight swings far and fast, so there the thing in sight counts.
-    bool leaps(glm::vec3 travel, float seconds, float was) {
+    bool leaps(glm::vec3 travel, float seconds, float was, const State& prior, const State& next) {
+        constexpr float tolerance = .25f;
         const auto near = [&](glm::vec3 a) {
             const float ratio = seconds > 0 && was > 0 ? std::min(seconds / was, 16.f) : 1;
-            return std::min(glm::length(travel - a), glm::length(travel - a * ratio)) <= .25f;
+            return std::min(glm::length(travel - a), glm::length(travel - a * ratio)) <= tolerance;
         };
         const bool steady = !paced || near(pace);
-        const bool known = steady || glm::length(travel) <= .25f || near(other);
+        const bool known = steady || glm::length(travel) <= tolerance || near(other);
         if (!paced)
             other = travel;
         else if (!steady)
@@ -262,6 +263,14 @@ class Director {
             other = travel;
         pace = travel;
         paced = true;
+        // Integrating the two endpoint velocities is exact under constant acceleration.
+        // Keep both recent paces above for a later frame without a usable velocity.
+        if (prior.sight && next.sight && prior.sightVelocity && next.sightVelocity) {
+            const auto expected = (*prior.sightVelocity + *next.sightVelocity) * (.5f * seconds);
+            const float error = glm::distance(travel, expected);
+            if (std::isfinite(error))
+                return error > tolerance;
+        }
         return !known;
     }
 
@@ -320,7 +329,8 @@ class Director {
         }
         if (!started || switched || change == Change::jump)
             paced = false;
-        else if (const auto travel = s.sight && was.sight ? *s.sight - *was.sight : s.eye - was.eye; leaps(travel, seconds, gone)) {
+        else if (const auto travel = s.sight && was.sight ? *s.sight - *was.sight : s.eye - was.eye;
+                 leaps(travel, seconds, gone, was, s)) {
             char text[96];
             std::snprintf(text, sizeof(text), "Cut on a guess: the camera leapt %.1f m", double(glm::length(travel)));
             restart(Change::guess, text);

@@ -358,6 +358,97 @@ void checkChoice() {
     check(d.frame(0, 0).camera.valid(), "A window without a size has a valid view");
 }
 
+// A rigid camera follows a point under constant acceleration. A steady-pace
+// guess misses by 0.6 m at 10 Hz, but the endpoint velocities explain every step.
+void checkSightVelocity() {
+    cam::Director directed, ordinary;
+    const vec3 speed{8, 2, -20}, acceleration{60, 0, 0};
+    vec3 origin(0);
+    const auto sample = [&](float t) {
+        const vec3 point = origin + speed * t + acceleration * (.5f * t * t);
+        auto s = cam::look(point + vec3(0, 2, 5), point);
+        s.sight = point;
+        s.sightVelocity = speed + acceleration * t;
+        return s;
+    };
+    const auto offer = [](cam::Director& d, const cam::State& s, float dt) {
+        d.offer(0, s);
+        d.step(dt);
+        return d.changed();
+    };
+    constexpr float frames[]{.1f, .1f, .1f, .037f, .1f, .016f, .063f, .1f};
+    unsigned guesses = 0;
+    float time = 0;
+    auto start = sample(0);
+    offer(directed, start, 0);
+    const auto number = directed.frame(16, 9).number;
+    start.sightVelocity.reset();
+    offer(ordinary, start, 0);
+    for (int j = 0; j < 3; ++j) {
+        for (float dt : frames) {
+            time += dt;
+            auto next = sample(time);
+            check(offer(directed, next, dt) == cam::Change::none, "Acceleration is continuous through uneven frames");
+            check(directed.frame(16, 9).number == number, "A moving subject keeps its shot number");
+            next.sightVelocity.reset();
+            guesses += offer(ordinary, next, dt) == cam::Change::guess;
+        }
+        const vec3 by{-4096, 0, 2048}, before = *directed.shown().sightVelocity;
+        moveOrigin(directed, by);
+        moveOrigin(ordinary, by);
+        origin += by;
+        check(*directed.shown().sightVelocity == before, "An origin shift never adds velocity");
+    }
+    check(guesses > 0, "Velocity is opt-in and the pace test still detects abrupt travel");
+
+    // A turn changes the direction of acceleration too. The chord and the
+    // integrated tangent need not match exactly on a long frame.
+    cam::Director around;
+    float phase = 0;
+    for (int i = 0; i < 16; ++i) {
+        for (float dt : frames) {
+            phase += dt;
+            const vec3 point{50 * std::sin(phase), 2, 50 * std::cos(phase)};
+            auto turn = cam::look(point + vec3(0, 2, 5), point);
+            turn.sight = point;
+            turn.sightVelocity = vec3(50 * std::cos(phase), 0, -50 * std::sin(phase));
+            check(offer(around, turn, dt) != cam::Change::guess, "A turn through uneven frames keeps its shot");
+        }
+    }
+    for (float offset : {.25f, .251f}) {
+        cam::Director edge;
+        auto s = cam::look({0, 1, 3}, {0, 0, 0});
+        s.sight = vec3(0);
+        s.sightVelocity = vec3(20, 0, 0);
+        offer(edge, s, 0);
+        moveOrigin(s, vec3(2 + offset, 0, 0));
+        check(offer(edge, s, .1f) == (offset > .25f ? cam::Change::guess : cam::Change::none),
+              "Exactly a quarter metre of error is allowed");
+    }
+
+    // A positional jump can occur at any speed. It must invalidate temporal history.
+    origin += vec3(0, 0, 3);
+    time += .1f;
+    check(offer(directed, sample(time), .1f) == cam::Change::guess, "A real leap still cuts");
+    time += .1f;
+    check(offer(directed, sample(time), .1f) == cam::Change::none, "Only the leap cuts");
+    auto explicitJump = sample(time);
+    ++explicitJump.jumps;
+    check(offer(directed, explicitJump, 0) == cam::Change::jump, "Explicit discontinuities take precedence");
+
+    for (int mode = 0; mode < 3; ++mode) {
+        cam::Director fallback;
+        auto s = sample(time);
+        offer(fallback, s, 0);
+        offer(fallback, s, 0);
+        moveOrigin(s, vec3(5, 0, 0));
+        if (mode == 0) s.sightVelocity.reset();
+        if (mode == 1) s.sightVelocity = vec3(NAN);
+        if (mode == 2) s.sight.reset();
+        check(offer(fallback, s, 0) == cam::Change::guess, "An unusable velocity cannot hide a jump");
+    }
+}
+
 void checkJumps() {
     cam::Director d;
     cam::Subject hero;
@@ -658,6 +749,7 @@ int main() {
         checkOrbit();
         checkFraming();
         checkChoice();
+        checkSightVelocity();
         checkJumps();
         checkBlends();
         checkWalls();

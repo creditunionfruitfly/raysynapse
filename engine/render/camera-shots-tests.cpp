@@ -115,6 +115,12 @@ void checkSample() {
     close(t.eye, vec3(door * glm::vec4(s.eye, 1)), 1e-4f, "The shot moves with its place");
     close(t.forward(), glm::mat3(door) * s.forward(), 1e-4f, "It turns with its place");
     close(t.roll, s.roll, 1e-3f, "It leans as before");
+    auto moving = s;
+    moving.sight = vec3(1, 2, -3);
+    moving.sightVelocity = vec3(5, 0, 4);
+    const auto placed = cam::within(door, moving);
+    close(placed.sight.value(), vec3(door * glm::vec4(*moving.sight, 1)), 1e-4f, "The tracked point turns and moves with its place");
+    close(placed.sightVelocity.value(), glm::mat3(door) * *moving.sightVelocity, 1e-4f, "Velocity turns without translation");
     close(t.focusing(), s.focusing(), 1e-3f, "It stays sharp");
 }
 

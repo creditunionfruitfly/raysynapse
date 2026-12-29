@@ -43,13 +43,13 @@ A blend starts from the picture on screen, at the speed it has. So you can inter
 
 ### Use your own camera
 
-Fill in a `cam::State`, aim one with `cam::look(eye, target)`, or convert the camera you already have with `cam::from(perspective)`. Offer it like the others. The director never moves a camera that you place, unless you set its `walls` and `pivot`.
+Offer a `cam::State` built by hand, with `cam::look(eye, target)`, or from `cam::from(perspective)`. The director leaves its position alone unless you set `walls` and `pivot`.
 
 ```cpp
 cameras.offer(View::scene, cam::look({3, 1.2f, 5}, door, {.focal = 50}), {.priority = 5, .enter = 1.2f, .name = "door"});
 ```
 
-You can also leave all of this out and hand the renderer a [`Perspective`](cameras.md) yourself.
+To bypass the director, give the renderer a [`Perspective`](cameras.md).
 
 ### Tune the follow camera
 
@@ -104,9 +104,13 @@ cameras.walls = [&](const engine::render::Ray& ray) {
 
 The [ray of a physics world](physics.md#ask-about-the-world) is faster and works the same way. The camera comes closer at once, waits `hold` seconds and eases back over `back` seconds. `room()` is the distance that is left. Fade the player when it is small.
 
+### Follow a fast subject
+
+Give `sight` the displayed position and `sightVelocity` its world velocity in m/s. The director cuts if travel differs from average velocity times elapsed seconds by over 25 cm. Missing or nonfinite velocities keep the usual pace check. Rebasing leaves velocities unchanged. For moving parents, set world velocity after `within`.
+
 ### Teleport and respawn
 
-Call `hero.teleport(place)` instead of `hero.move(place)`. The camera jumps along and the picture cuts.
+Call `hero.teleport(place)` to move the camera and cut.
 
 ## Cost
 

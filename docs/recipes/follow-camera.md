@@ -14,18 +14,23 @@ struct FollowCamera {
     engine::camera::Director cameras;
 
     // Once a frame, after the player has moved.
-    void update(const host::Input& input, glm::vec3 player, float seconds) {
+    void update(const host::Input& input, glm::vec3 player, float seconds, std::optional<glm::vec3> velocity = {}) {
         hero.move(player + glm::vec3(0, .9f, 0));
         cameras.offer(View::play, follow.update(hero, input.look, seconds), {.name = "follow"});
-        if (input.down(host::Key::e))
-            cameras.offer(View::above, engine::camera::look(player + glm::vec3(0, 9, 3), player),
-                          {.priority = 1, .enter = .6f, .leave = .4f, .name = "above"});
+        if (input.down(host::Key::e)) {
+            auto above = engine::camera::look(player + glm::vec3(0, 9, 3), player);
+            above.sight = player;
+            above.sightVelocity = velocity;
+            cameras.offer(View::above, above, {.priority = 1, .enter = .6f, .leave = .4f, .name = "above"});
+        }
         cameras.step(seconds);
     }
 };
 ```
 
 Call `update` at the end of your own `update`. In `draw` take the view with `const auto shot = followCam.cameras.frame(width, height);` and set `.camera = shot.camera` and `.shot = shot.number` in `ViewInput`.
+
+If the subject accelerates quickly, pass the velocity at the displayed position in world metres per second. The overhead camera uses both endpoint velocities to distinguish acceleration from a jump.
 
 ## What you should see
 

@@ -111,6 +111,10 @@ inline void check(std::span<const Key> keys) {
     out.walls = s.walls, out.jumps = s.jumps;
     if (s.pivot)
         out.pivot = put(*s.pivot);
+    if (s.sight && s.sightVelocity) {
+        out.sight = put(*s.sight);
+        out.sightVelocity = glm::mat3(place) * *s.sightVelocity;
+    }
     if (s.focus)
         out.focus = put(*s.focus);
     return out;

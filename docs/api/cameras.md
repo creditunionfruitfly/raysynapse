@@ -44,6 +44,7 @@ Headers: `engine/render/camera-rig.hpp`, `engine/render/camera-director.hpp`, `e
 - `float handheld = 0` — 1 moves the picture like a camera on a shoulder. 0 is a tripod.
 - `bool walls = false` — Keep `sight` in sight. Director::walls says what is in the way.
 - `std::uint64_t jumps = 0` — Raise it when this camera jumps to another place. The picture then cuts.
+- `std::optional<glm::vec3> sightVelocity{}` — World velocity of sight in metres per second.
 - `glm::vec3 forward() const`
 - `glm::mat3 axes() const` — The columns point right, up and back.
 - `float focusing() const` — How far in front of the camera it is sharp, in metres.
