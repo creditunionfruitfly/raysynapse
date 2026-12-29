@@ -639,6 +639,23 @@ struct Effects {
         return *this == previous;
     }
 };
+
+inline void moveOrigin(Effects& e, glm::vec3 by) noexcept {
+    e.center += by;
+    e.seaLevel += by.y;
+    if (e.probes.center.w > 0) {
+        e.probes.lower += glm::vec4(by, 0);
+        e.probes.upper += glm::vec4(by, 0);
+        e.probes.center += glm::vec4(by, 0);
+    }
+    for (auto& hole : e.cutaways)
+        if (hole.opens())
+            hole.position += by;
+    moveOrigin(e.fog, by);
+    moveOrigin(e.openSky, by);
+    moveOrigin(e.weather, by);
+}
+
 namespace detail {
 // Whether two still views show the same. The clock of a clear sky changes nothing in it, once the last cloud has left.
 inline bool sameStill(const Effects& was, Effects now, bool cloudy) {
@@ -1617,6 +1634,44 @@ class Pipeline final {
     std::vector<RenderTarget> targets;
     unsigned targetSet = 0; // How often they changed. A policy forgets the targets of an earlier set.
     std::vector<std::unique_ptr<View>> views;
+    void moveAtmosphere(glm::vec3 by) noexcept;
+    friend void checkOrigin(const Pipeline& p, glm::vec3) {
+        if (p.preparing || p.batch)
+            throw std::invalid_argument("Call shiftOrigin between frames, outside a draw or a batch");
+    }
+    friend void moveOrigin(Pipeline& p, glm::vec3 by) noexcept {
+        const auto moveView = [by](auto& active, History& history) {
+            moveOrigin(active, by);
+            if (!history.frames)
+                return;
+            active.output().camera.eye += by;
+            moveOrigin(history.light, by);
+            moveOrigin(history.effects, by);
+            for (auto& lamp : history.lights)
+                moveOrigin(lamp, by);
+        };
+        moveView(p.renderer, p.direct);
+        for (auto& view : p.views)
+            if (view)
+                moveView(view->renderer, view->history);
+        for (auto& lamp : p.sources)
+            moveOrigin(lamp, by);
+        for (auto& capsule : p.shadeCapsules)
+            moveOrigin(capsule, by);
+        for (auto& plane : p.planes)
+            moveOrigin(plane, by);
+        moveOrigin(p.volumePlan, by);
+        for (auto& eye : p.weatherEyes)
+            if (eye.known)
+                eye.camera.eye += by;
+        p.weatherTrack.drift += glm::dvec2(by.x, by.z);
+        p.weatherTrack.aloft += glm::dvec2(by.x, by.z);
+        p.shelterPlan.relocate();
+        if (p.shadowSet)
+            moveOrigin(*p.shadowSet, by);
+        p.skyEye += by.y;
+        p.moveAtmosphere(by);
+    }
     void configureTargets(std::span<const RenderTarget> list);
     void presentTargets(const Hud& hud, glm::vec4 clear);
     void storeHud(const Hud& hud, std::span<const std::uint8_t> declared);

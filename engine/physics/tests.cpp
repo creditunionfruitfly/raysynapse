@@ -1,5 +1,6 @@
 // Physics without a picture. The same checks run on Windows, Linux, macOS and as WebAssembly, and the last ones compare
 // a whole run with the result that every one of them has to reach.
+#include <engine/render/origin.hpp>
 #include "../render/debug.hpp"
 #include "character.hpp"
 #include "physics.hpp"
@@ -671,7 +672,9 @@ void shifts() {
     const glm::vec3 by{-1024, 64, 512};
     const auto awake = moves.world.stats().awake;
     moves.news = still.news = 0;
-    moves.world.shift(by);
+    glm::vec3 display = moves.world.where(moves.all[4]).at;
+    engine::shiftOrigin(by, display, moves.world);
+    check(display == moves.world.where(moves.all[4]).at, "A shared origin for physics and the display");
     check(moves.world.origin() == by && moves.world.where(moves.all[4]).at == still.world.where(still.all[4]).at + by, "Everything is somewhere else");
     check(moves.hero->where() == still.hero->where() + by && moves.hero->grounded(), "Who walks too");
     check(moves.world.ray(by + glm::vec3(0, 20, 0), {0, -30, 0}).has_value() && !moves.world.ray({0, 20, 0}, {0, -30, 0}), "Questions find it there");
@@ -689,6 +692,17 @@ void shifts() {
     check(moves.world.load(save) && moves.world.origin() == glm::vec3(0) && moves.world.exact(moves.all[0]).at.x == 0, "A save from before goes back there");
     moves.play(120, 120, {});
     check(moves.world.exact(moves.all[4]).at == still.world.exact(still.all[4]).at && moves.hero->exact() == still.hero->exact(), "To the last bit");
+    bool refused = false;
+    const auto marker = display;
+    moves.world.update(frame, [&](float) {
+        try {
+            engine::shiftOrigin(by, display, moves.world);
+        } catch (const std::invalid_argument&) {
+            refused = true;
+        }
+    });
+    check(refused && display == marker && moves.world.origin() == glm::vec3(0),
+          "A shift inside a step must leave every participant in place");
     moves.world.shift({0, std::numeric_limits<float>::infinity(), 0});
     check(moves.world.origin() == glm::vec3(0) && moves.world.problems().size() == 1, "Nowhere is no place");
 }

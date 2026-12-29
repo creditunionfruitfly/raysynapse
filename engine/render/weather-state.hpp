@@ -53,6 +53,15 @@ struct Weather {
     [[nodiscard]] bool any() const noexcept { return visibility > 0 || fog > 0 || dust > 0 || precipitation > 0; }
 };
 
+inline void moveOrigin(Weather& w, glm::vec3 by) noexcept {
+    if (w.fog > 0)
+        w.fogTop += by.y;
+    if (w.carried) {
+        w.drift += glm::dvec2(by.x, by.z);
+        w.driftAloft += glm::dvec2(by.x, by.z);
+    }
+}
+
 // What the ground remembers. It lags behind the weather, and a game may want wet ground without rain.
 struct GroundWater {
     float wetness = 0;   // Water in and on whatever takes it up. 0 dry, 1 soaked. [0, 1].

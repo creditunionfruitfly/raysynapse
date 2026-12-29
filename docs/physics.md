@@ -159,17 +159,22 @@ world.update(seconds, [&](float tick) {
 
 ### Travel far
 
-Places get less exact with the distance from 0. In a very large world, bring the player back to it now and then. Everything in the physics moves at once, and nothing notices:
+Places get less exact with the distance from zero. Between frames, bring the player back near zero and move everything else by the same amount. The camera keeps its shot and the last picture still lines up.
 
 ```cpp
+#include <engine/render/origin.hpp>
+
+// After advancing the world, before drawing the first view.
 const auto far = hero.exact();
 if (glm::length(glm::vec2(far.x, far.z)) > 4096) {
     const glm::vec3 by{-std::round(far.x), 0, -std::round(far.z)}; // Whole metres stay exact.
-    world.shift(by);
+    engine::shiftOrigin(by, world, stage, cameras, pipeline, effects);
 }
 ```
 
-Move your camera, lamps and still objects by the same, and draw that frame as a cut. `world.origin()` is the sum of all shifts.
+Pass each owner once. `stage` takes care of its copies and `pipeline` of the window, targets, lamps, mirrors and live gas. Add your own camera rigs, terrain adapter, trails and particle world to the same call. Leave out anything you create afresh each frame. Draw with the same shot number. Only an actual jump needs a cut.
+
+`world.origin()` is the sum of all displacements. Add it to any position you read from a file. With physics alone, `world.shift(by)` still works. With graphics alone, omit `world`. See [what else moves](../engine/render/README.md#change-the-origin) and [try a flight across a shift](../examples/stage-check/README.md).
 
 ### Go on from here
 

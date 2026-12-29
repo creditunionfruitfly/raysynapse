@@ -161,6 +161,7 @@ class OpenSkyPass final : public OpenSkyPart {
     // the light from everywhere in the unit of the scene, plain and for fog.
     [[nodiscard]] const wgpu::Buffer& shares() const override { return distant; }
     // The atlas holds light times this.
+    void relocate(glm::vec3 by) noexcept override { moveOrigin(work, by); }
     [[nodiscard]] float scale() const override { return work.stored; }
     [[nodiscard]] std::uint64_t memory() const override { return bytes + graph.memory(); }
     // The light of a flash at this moment around the camera, from everywhere, for drops. Fog, smoke and haze have it in shares().

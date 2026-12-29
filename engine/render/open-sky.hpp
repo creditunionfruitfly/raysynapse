@@ -119,6 +119,25 @@ struct OpenSky {
     [[nodiscard]] bool enabled() const { return tier != SkyTier::off; }
 };
 
+inline void moveOrigin(OpenSky& sky, glm::vec3 by) noexcept {
+    if (!sky.enabled())
+        return;
+    sky.air.seaLevel += by.y;
+    sky.driftX += by.x;
+    sky.driftZ += by.z;
+    for (auto& trail : sky.highClouds.trails)
+        if (trail.from != trail.to) {
+            trail.from += glm::vec2(by.x, by.z);
+            trail.to += glm::vec2(by.x, by.z);
+        }
+    for (auto* layer : {&sky.clouds, &sky.change.from, &sky.change.to})
+        for (auto& storm : layer->storms)
+            if (storm.radius > 0) {
+                storm.x += by.x;
+                storm.z += by.z;
+            }
+}
+
 // The light that falls on a scene from the brighter of sun and moon.
 struct SkyLight {
     glm::vec3 direction{0, 1, 0}; // Unit, toward it. For gpu::Lighting::direction.

@@ -210,7 +210,7 @@ if(BUILD_TESTING)
         add_test(NAME ${test} COMMAND ${test})
     endforeach()
     foreach(component IN ITEMS photometry lights shadow-pages atmosphere volumes fx emission fx-runtime trail medium
-                               mesh primitives paths instancing camera camera-director camera-shots weather weather-state weather-sky lod gameplay draw-tools debug-draw profile console roughness terrain
+                               mesh primitives paths instancing origin camera camera-director camera-shots weather weather-state weather-sky lod gameplay draw-tools debug-draw profile console roughness terrain
                                lobes body-shade ray-versions sky-optics lightning)
         set(test engine-${component}-tests)
         add_executable(${test} render/${component}-tests.cpp)
@@ -222,7 +222,7 @@ if(BUILD_TESTING)
     endforeach()
     # CPU contracts for device-side helpers. They need only the header-only
     # render core, so they run without a GPU on every platform.
-    foreach(component IN ITEMS hud frame-stats lost-device pacing cull output focus texture-format vertex-motion ambient-occlusion fog volume reflections raster-options light-points contact-shadows ray-shadows clusters baked-draws hidden open-sky open-sky-high open-sky-clouds weather-frame)
+    foreach(component IN ITEMS hud origin-view frame-stats lost-device pacing cull output focus texture-format vertex-motion ambient-occlusion fog volume reflections raster-options light-points contact-shadows ray-shadows clusters baked-draws hidden open-sky open-sky-high open-sky-clouds weather-frame)
         set(test engine-${component}-tests)
         add_executable(${test} device/${component}-tests.cpp)
         target_link_libraries(${test} PRIVATE engine::render)
@@ -231,6 +231,11 @@ if(BUILD_TESTING)
         endif()
         add_test(NAME ${test} COMMAND ${test})
     endforeach()
+    if(EMSCRIPTEN)
+        # The sky contracts hold several CPU work plans at once. Use the
+        # player's stack allowance for this test instead of the 64 KiB default.
+        target_link_options(engine-open-sky-tests PRIVATE -sSTACK_SIZE=1048576)
+    endif()
     add_executable(engine-mesh-stream-tests render/stream-tests.cpp)
     target_link_libraries(engine-mesh-stream-tests PRIVATE engine::render)
     add_test(NAME engine-mesh-stream-tests COMMAND engine-mesh-stream-tests)

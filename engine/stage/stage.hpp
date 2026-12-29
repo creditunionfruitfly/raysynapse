@@ -743,6 +743,14 @@ class Stage {
             }
         }
     }
+    friend void moveOrigin(Stage& stage, glm::vec3 by) noexcept {
+        for (auto& thing : stage.things) {
+            if (!thing.alive)
+                continue;
+            thing.at[3] += glm::vec4(by, 0);
+            stage.place(thing, false);
+        }
+    }
     static void checkPlace(const glm::mat4& at) {
         const float d = glm::determinant(glm::mat3(at));
         if (!std::isfinite(d) || std::abs(d) < 1e-30f || !std::isfinite(at[3].x + at[3].y + at[3].z))

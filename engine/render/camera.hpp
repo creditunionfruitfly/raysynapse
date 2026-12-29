@@ -19,6 +19,8 @@ struct Ray {
 // extent is orthoHeight world units. fovY is then ignored but must be finite.
 // Zero keeps the perspective lens. Clip depths always measure along forward.
 struct Perspective {
+    friend void moveOrigin(Perspective& camera, glm::vec3 by) noexcept { camera.eye += by; }
+
     glm::vec3 eye;       // Camera world position in metres.
     glm::vec3 forward;   // Unit look direction.
     float fovY;          // Vertical field of view in radians (ignored when orthographic).
@@ -54,7 +56,7 @@ struct Perspective {
         const auto finite = [](glm::vec3 v) {
             return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
         };
-        if (!finite(eye) || !finite(forward) || !finite(up) ||
+        if (!finite(eye) || !finite(forward) || !finite(up) || eye + forward == eye ||
             !(std::abs(glm::dot(forward, forward) - 1.f) <= .001f))
             return false;
         const auto side = glm::cross(forward, up);
@@ -82,7 +84,11 @@ struct Perspective {
         return true;
     }
 
-    [[nodiscard]] glm::mat4 view() const { return glm::lookAtRH(eye, eye + forward, up); }
+    [[nodiscard]] glm::mat4 view() const {
+        // Adding a one-metre direction to a distant eye first quantizes
+        // the orientation. Build the axes before translating the view.
+        return glm::translate(glm::lookAtRH(glm::vec3(0), forward, up), -eye);
+    }
     [[nodiscard]] glm::mat4 projection() const {
         if (orthographic()) {
             const auto extent = halfExtent();
@@ -93,8 +99,7 @@ struct Perspective {
 
     // Top-left normalized coordinates. Use the unjittered lens so a stationary
     // cursor keeps the same ray as temporal samples move across a pixel. The
-    // basis comes from view(), whose direction rounds far from the origin, so
-    // picking follows the drawn image even there.
+    // basis comes from view(), so picking follows the drawn image.
     [[nodiscard]] std::optional<Ray> ray(float u, float v) const {
         if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1) || !valid())
             return std::nullopt;

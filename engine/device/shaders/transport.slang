@@ -653,7 +653,7 @@ float2 widen(inout Varying o,Instance a,float4 axis,Input v) {
 Varying vsScene(uint index:SV_VertexID) {
     uint id,vertexIndex;
     Input v=clusterCorner(index,id,vertexIndex);
-    Varying o=vertex(v,id,frame.vp);
+    Varying o=vertex(v,id,frame.vp,true);
 #ifdef SURFACE_SAMPLES
     o.leadingVertex=vertexIndex;
 #endif
@@ -666,7 +666,7 @@ Varying vsScene(Input v,uint object:TEXCOORD6,uint vertexIndex:SV_VertexID
                 ,uint bounce:TEXCOORD3,float4 lamps:TEXCOORD4,float skyShare:TEXCOORD5
 #endif
 ) {
-    Varying o=vertexOf(v,object,frame.vp);
+    Varying o=vertexOf(v,object,frame.vp,true);
     o.leadingVertex=vertexIndex;
 #else
 // The host streams the number of each object, so that Quality::occlusionCulling can leave out some copies.
@@ -675,7 +675,7 @@ Varying vsScene(Input v,uint object:TEXCOORD6
                 ,uint bounce:TEXCOORD3,float4 lamps:TEXCOORD4,float skyShare:TEXCOORD5
 #endif
 ) {
-    Varying o=vertexOf(v,object,frame.vp);
+    Varying o=vertexOf(v,object,frame.vp,true);
 #endif
 #if defined(BAKED_LIGHT) && defined(CLUSTERS)
     // Draws with other values than these keep their triangles. See BakedDraws.

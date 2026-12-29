@@ -229,6 +229,10 @@ class FogPass {
         view = {};
     }
     // Why the latest frame of a view started its fog again: FogCut bits, zero if it kept history.
+    void relocate(glm::vec3 by) noexcept {
+        for (auto& view : views)
+            moveOrigin(view.memory, by);
+    }
     [[nodiscard]] unsigned lastCut(unsigned slot) const { return views.at(slot).cut; }
     [[nodiscard]] std::uint64_t historyBytes(unsigned slot) const {
         const auto& view = views.at(slot);

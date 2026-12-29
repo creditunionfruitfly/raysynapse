@@ -10,6 +10,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
+import { compareImages } from '../starter/compare.mjs';
 import { PNG } from 'pngjs';
 
 const STEPS = 10;
@@ -20,7 +21,7 @@ const SKIN_PIXELS = 0;
 const PHASES = ['empty', ...Array.from({ length: STEPS }, (_, i) => `step${i}`), 'grown-feed', 'grown', 'grown-alt',
   'cleared', 'again', 'fresh', 'fresh-feed', 'fresh-alt', 'history-edit', 'history-plain',
   'some-hidden', 'shown-again', 'shown-settled', 'shape-starts', 'shape-moves', 'shape-plain', 'shape-stops',
-  'shape-returns', 'plain-grown', 'plain-fresh'];
+  'shape-returns', 'plain-grown', 'plain-fresh', 'origin-reference', 'origin-shift'];
 
 async function capture(player, out) {
   mkdirSync(out);
@@ -91,6 +92,9 @@ function check(dir) {
     };
     const differ = (a, b) => count(image[a], image[b]);
     const same = (a, b) => assert.equal(differ(a, b), 0, `${mode}: ${a} and ${b} differ`);
+    const flight = (name) => ({ width: 960, height: 540, data: image[name] });
+    const difference = compareImages(flight('origin-reference'), flight('origin-shift'));
+    assert(difference.ok, `${mode}: origin shift changed ${difference.percent}% of the picture`);
     same('grown', 'fresh'); // Ten steps of edits look like one upload.
     same('grown-feed', 'fresh-feed'); // Also through a render target, where the mode has one.
     same('grown-alt', 'fresh-alt'); // Also with the second raster profile, where the mode has one.

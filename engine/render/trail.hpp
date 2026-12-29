@@ -37,6 +37,11 @@ class Trail {
         points_.resize(capacity);
     }
 
+    friend void moveOrigin(Trail& path, glm::vec3 by) noexcept {
+        for (std::size_t i = 0; i < path.count_; ++i)
+            path.points_[path.index(i)].point.position += by;
+    }
+
     void clear() noexcept { first_ = count_ = 0; }
     [[nodiscard]] std::size_t size() const noexcept { return count_; }
     [[nodiscard]] std::size_t capacity() const noexcept { return points_.size(); }

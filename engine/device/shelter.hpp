@@ -26,6 +26,9 @@ class ShelterPlan {
     // Views between two looks at the scene, and looks that something must stand still for.
     static constexpr unsigned every = 8, settle = 6;
 
+    // Rebuild the view with settled objects on the next draw. A change
+    // of coordinates otherwise looks like every roof moved at once.
+    void relocate() noexcept { owner = nullptr; }
     void reset() { *this = {}; }
     // One call for each view that is about to draw. `edits` are revisions of the meshes, by draw ID, or empty.
     const View& update(unsigned slot, const render::Scene& scene, std::span<const render::Instance> instances,

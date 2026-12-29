@@ -109,6 +109,25 @@ In `configure`, set `style.castsShadowMap = false` on backgrounds that would be 
 
 The sink names above belong to the example. There is no device base class. For a runnable, windowless host see the [print studio test](frame-tests.cpp). It also uses two shadow views, animation, live material edits and independent cameras.
 
+### Change the origin
+
+Between simulation and drawing, add the same displacement to the positions you own and to the systems that keep earlier frames. `shiftOrigin` works with the render core alone.
+
+```cpp
+#include <engine/render/origin.hpp>
+
+glm::vec3 by{-4096, 0, 0};
+engine::shiftOrigin(by, previousPosition, position, scene, cameras, renderer);
+```
+
+- Pass a mutable `glm::vec3`, a range of them or a participant. Zero does nothing. An infinite or NaN component throws before anything moves. Never rebase inside a physics step, a draw or a batch of views. Pass each owner only once.
+- Use `Stage` in place of its scene and `Pipeline` in place of its renderers. The pipeline retains the shot, sample sequence, transforms and camera history in each view. Add any `Effects`, `Lighting`, light list, reflection planes and shade capsules you keep to draw again. Keep host shader coordinates and other custom GPU storage consistent with your world.
+- Add a `camera::Director` plus any rigs you keep. The active shot, offers, blends and focus positions travel with it. Give `Director::step` the elapsed time of the interpolated movement. Keep the shot number on your view. A real jump is still a cut.
+- For heightfields, pass the owning stage and `stage::TerrainModel`, or the scene and `TerrainScene`. For queries alone pass the unattached `Terrain`. Existing chunks stay resident. Their heights, bounds and later edits follow the new origin.
+- Pass `fx::Trail` and `fx::World` for live trails, particles, emitters and their moving collider. For a `gpu::Volume` pass the box and the mutable arrays it reads for sources, solids and movers. Shared arrays belong in the call once.
+- Add the displacement to positions read later. For a sky made afresh each frame, carry it into cloud drift and any storm and ice trail positions. [Physics](../../docs/physics.md#travel-far) records the total for you if you use that module.
+- To include your own type, give its namespace a non-throwing `moveOrigin(T&, glm::vec3 by)`. An optional `checkOrigin(const T&, glm::vec3 by)` can reject a shift before anything moves. The header defines `RAYSYNAPSE_SHIFT_ORIGIN` as 1.
+
 ### Assemble static scenes
 
 Use [appendStatic](append.hpp) at load time to mount independently authored scenes. Supply a host node index to attach every incoming root to that node. Omitting the parent keeps the incoming roots independent. The [studio](../sample/main.cpp) mounts both prints before constructing the material policy and device.

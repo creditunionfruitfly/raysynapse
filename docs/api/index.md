@@ -13,7 +13,7 @@ Conventions: right-handed +Y up, metres, radians, linear RGB radiance, W moves t
 | [upscaling](upscaling.md) | `engine::device` | 57 | Optional per-view mode, technique, support, fallback reasons and owned completed-picture state. |
 | [volumes](volumes.md) | `engine::device` | 106 | Volume, its sources, solids, movers, colours and sparks for `Pipeline::setVolumes`, and VolumeState. |
 | [device](device.md) | `engine::device` | 146 | Direct forward Device, Lighting, Config, TextureStats, UASTC pre-transcoding, Hud composition, RenderTarget and FrameStats. |
-| [render](render.md) | `engine::render` | 247 | Perspective/orthographic camera, ray picking, Scene, Material, ViewInput, Texture Format/CompressionSupport, MeshBuilder and raycast. |
+| [render](render.md) | `engine::render` | 248 | Perspective/orthographic camera, ray picking, Scene, Material, ViewInput, Texture Format/CompressionSupport, MeshBuilder and raycast. |
 | [cameras](cameras.md) | `engine::render` | 168 | Follow, orbit and free-flight cameras, lenses, and a `Director` that blends, cuts, shakes and keeps out of walls, and film shots. |
 | [lights](lights.md) | `engine::render + engine::materials` | 122 | Point/spot lights, camera-fitted sun shadow cascades, shadow page options and baked IBL Environment. |
 | [animation](animation.md) | `engine::animation` | 252 | Rig, clip Player, blend-space animation Graph and Animator (IK, look-at, events, root motion), and joint attachment(). |

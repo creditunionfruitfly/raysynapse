@@ -98,6 +98,16 @@ struct State {
     bool walls = false; // Keep `sight` in sight. Director::walls says what is in the way.
     std::uint64_t jumps = 0; // Raise it when this camera jumps to another place. The picture then cuts.
 
+    friend void moveOrigin(State& s, glm::vec3 by) noexcept {
+        s.eye += by;
+        if (s.pivot)
+            *s.pivot += by;
+        if (s.sight)
+            *s.sight += by;
+        if (s.focus)
+            *s.focus += by;
+    }
+
     [[nodiscard]] glm::vec3 forward() const {
         return {std::cos(pitch) * std::sin(yaw), std::sin(pitch), -std::cos(pitch) * std::cos(yaw)};
     }
@@ -172,6 +182,7 @@ struct Subject {
     glm::vec3 position{0};
     std::uint64_t teleports = 0;
 
+    friend void moveOrigin(Subject& subject, glm::vec3 by) noexcept { subject.position += by; }
     void move(glm::vec3 to) { position = to; }
     // The subject is somewhere else at once. Every camera that follows it jumps along and the picture cuts.
     void teleport(glm::vec3 to) {
@@ -183,6 +194,7 @@ struct Subject {
 // Something that belongs in the picture beside the subject: an enemy, a friend, a goal.
 struct Body {
     glm::vec3 position{0};
+    friend void moveOrigin(Body& body, glm::vec3 by) noexcept { body.position += by; }
     float radius = 1; // Metres around the position that must show.
 };
 
@@ -210,6 +222,14 @@ struct Orbit {
     glm::vec3 goal{0}, was{0};
     float idle = 0;
     std::uint64_t seen = 0, jumps = 0;
+
+    friend void moveOrigin(Orbit& rig, glm::vec3 by) noexcept {
+        if (!rig.place.started)
+            return;
+        rig.goal += by;
+        rig.was += by;
+        rig.place.value += by;
+    }
 
     // Once a frame, after the subject has moved. `turn` is the look input of this frame, in radians.
     // `others` belong in the picture too. Pass whoever counts in this frame: the camera eases in and out.
@@ -298,6 +318,8 @@ struct Fly {
     Lens lens{};
 
     void begin(const State& at) { eye = at.eye, yaw = at.yaw, pitch = std::clamp(at.pitch, -1.5f, 1.5f), lens = at.lens; }
+    friend void moveOrigin(Fly& rig, glm::vec3 by) noexcept { rig.eye += by; }
+
     // `move` goes right, up and forward, each from -1 to 1.
     [[nodiscard]] State update(glm::vec3 move, glm::vec2 turn, float seconds) {
         yaw = std::remainder(yaw + turn.x, 2 * std::numbers::pi_v<float>);

@@ -282,6 +282,8 @@ inline void advance(FrameView& out, ViewPace& pace, const ViewInput& in, const V
     out.inverseVP = glm::inverse(out.viewProjection);
     out.screen = {w, h, 1 / w, 1 / h};
     out.previousTime = reset ? in.time : out.eyeTime.w;
+    out.previousEye = reset ? c.eye : glm::vec3(out.eyeTime);
+    out.clipAtEye = parallel ? 0.f : proj[3][2];
     out.eyeTime = {c.eye, in.time};
 }
 } // namespace detail
@@ -319,6 +321,39 @@ class Renderer {
     detail::ViewPace pace{};
     CutPolicy cuts;
     bool fresh = true;
+
+    friend void moveOrigin(Renderer& renderer, glm::vec3 by) noexcept {
+        if (renderer.fresh)
+            return;
+        auto& packet = renderer.packet;
+        auto& last = renderer.previous.camera;
+        last.eye += by;
+        auto& view = packet.view;
+        view.previousEye += by;
+        view.eyeTime += glm::vec4(by, 0);
+        // Rebuild from the displaced eye and the sample actually drawn.
+        // Multiplying the old VP by another large translation loses the low
+        // bits just where the next frame needs an accurate prior position.
+        auto projection = last.projection();
+        if (last.orthographic()) {
+            projection[3][0] = 2 * view.jitter.x;
+            projection[3][1] = -2 * view.jitter.y;
+        } else {
+            projection[2][0] = -2 * view.jitter.x;
+            projection[2][1] = 2 * view.jitter.y;
+        }
+        view.viewProjection = projection * last.view();
+        view.inverseVP = glm::inverse(view.viewProjection);
+        view.previousVP = glm::translate(view.previousVP, -by);
+        for (auto& shadow : packet.shadowVP)
+            shadow = glm::translate(shadow, -by);
+        // Extra instances after depths belong to the caller.
+        for (size_t id = 0; id < renderer.depths.size(); ++id) {
+            auto& instance = packet.instances[id];
+            instance.world[3] += glm::vec4(by, 0);
+            instance.previous[3] += glm::vec4(by, 0);
+        }
+    }
 
     template <size_t... I> auto targets(std::index_sequence<I...>) {
         return std::array<ShadowTarget, Layers>{

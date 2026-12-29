@@ -674,6 +674,17 @@ class Terrain {
     }
 
   private:
+    friend void checkOrigin(const Terrain& terrain, glm::vec3) {
+        if (terrain.drawer_.by)
+            throw std::invalid_argument("Pass the attached TerrainScene or TerrainModel to shiftOrigin instead of its Terrain");
+    }
+    friend void moveOrigin(Terrain& terrain, glm::vec3 by) noexcept {
+        terrain.origin_ += by;
+        for (auto& node : terrain.nodes_) {
+            node.low += by;
+            node.high += by;
+        }
+    }
     struct Node {
         float error = 0;
         glm::vec3 low{0}, high{0};
@@ -1102,6 +1113,15 @@ class TerrainScene {
     }
 
   private:
+    // Existing vertices stay in the same allocation. Their scene nodes move
+    // with all other roots. Newly written slots use that original mesh space.
+    glm::vec3 displaced_{};
+    friend void checkOrigin(const TerrainScene& drawing, glm::vec3) { drawing.checkNodes(); }
+    friend void moveOrigin(TerrainScene& drawing, glm::vec3 by) noexcept {
+        drawing.displaced_ += by;
+        moveOrigin(drawing.terrain_, by);
+    }
+
     Scene& scene_;
     Terrain& terrain_;
     std::uint32_t firstNode_ = 0, firstDraw_ = 0, firstVertex_ = 0, firstIndex_ = 0;
@@ -1110,7 +1130,7 @@ class TerrainScene {
     void checkNodes() const {
         for (std::uint32_t s = 0; s < terrain_.slots(); ++s) {
             const auto& node = scene_.nodes.at(firstNode_ + s);
-            if (node.local != glm::mat4(1) || node.parent >= 0)
+            if (node.local != glm::translate(glm::mat4(1), displaced_) || node.parent >= 0)
                 throw std::invalid_argument("Terrain chunk nodes must keep the identity transform. Place the "
                                             "terrain with Heights::origin");
         }
@@ -1118,11 +1138,14 @@ class TerrainScene {
     void apply() {
         const auto V = terrain_.chunkVertices();
         for (const auto s : terrain_.pending()) {
-            const auto bounds = terrain_.write(
-                s, std::span(scene_.vertices).subspan(firstVertex_ + std::size_t(s) * V, V));
+            auto vertices = std::span(scene_.vertices).subspan(firstVertex_ + std::size_t(s) * V, V);
+            const auto bounds = terrain_.write(s, vertices);
+            if (displaced_ != glm::vec3(0))
+                for (auto& vertex : vertices)
+                    vertex.position -= displaced_;
             auto& draw = scene_.draws[firstDraw_ + s];
-            draw.minimum = bounds.first;
-            draw.maximum = bounds.second;
+            draw.minimum = bounds.first - displaced_;
+            draw.maximum = bounds.second - displaced_;
             add(vertexRanges_, {firstVertex_ + s * V, V});
             add(drawRanges_, {firstDraw_ + s, 1});
         }

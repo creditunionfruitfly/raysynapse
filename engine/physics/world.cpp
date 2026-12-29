@@ -1170,6 +1170,13 @@ void World::gravity(glm::vec3 value) {
         if (slot.version && slot.motion == Motion::moving)
             data->wake(slot);
 }
+void checkOrigin(const World& world, glm::vec3 by) {
+    if (!world.data)
+        throw std::invalid_argument("Pass a live physics world to shiftOrigin");
+    const std::shared_lock lock(world.data->guard);
+    if (world.data->updating || !finite(world.data->origin + by))
+        throw std::invalid_argument("Call shiftOrigin between physics updates with a finite origin");
+}
 void World::shift(glm::vec3 by) {
     const std::unique_lock lock(data->guard);
     auto& d = *data;

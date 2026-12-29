@@ -528,6 +528,13 @@ class Set {
     const Scene* owner{};
     bool apart = false;
     bool detailed = false; // Some caster has State::levels.
+    glm::dvec3 gridOrigin{0};
+    friend void moveOrigin(Set& set, glm::vec3 by) noexcept {
+        set.gridOrigin += glm::dvec3(by);
+        for (auto& slot : set.slots)
+            if (slot.wide)
+                slot.center += by;
+    }
     uint32_t wideFace = UINT32_MAX; // The first of the sun's faces that Options::sunReach asks for.
 
     void gather(const Scene& scene, std::span<const Instance> instances, std::span<const State> states,
@@ -630,12 +637,21 @@ inline std::array<Projection, 6> cube(glm::vec3 center) {
             local(center, {0, -1, 0}, 1), local(center, {0, 0, 1}, 1),  local(center, {0, 0, -1}, 1)};
 }
 
-inline Projection sun(glm::vec3 center, glm::vec3 toSun, float radius, float depth, uint32_t interior) {
+// Keep the world-space texel grid fixed when the camera changes coordinate
+// systems. Only the fractional part of a displacement is needed locally.
+inline float snappedCenter(glm::vec3 axis, glm::vec3 center, float step, glm::dvec3 origin) {
+    if (origin == glm::dvec3(0))
+        return std::round(glm::dot(axis, center) / step) * step;
+    const double phase = std::remainder(glm::dot(glm::dvec3(axis), origin), double(step));
+    return float(std::round((glm::dot(glm::dvec3(axis), glm::dvec3(center)) - phase) / step) * step + phase);
+}
+inline Projection sun(glm::vec3 center, glm::vec3 toSun, float radius, float depth, uint32_t interior,
+                      glm::dvec3 origin = {}) {
     const auto x = right(-toSun);
     const auto y = glm::cross(x, -toSun);
     const float step = 2 * radius / float(interior);
     const auto snapped = [&](glm::vec3 axis) {
-        const float middle = std::round(glm::dot(axis, center) / step) * step;
+        const float middle = snappedCenter(axis, center, step, origin);
         return glm::vec4(axis, -middle) / radius;
     };
     const auto z = toSun / (2 * depth);
@@ -648,11 +664,11 @@ inline Projection sun(glm::vec3 center, glm::vec3 toSun, float radius, float dep
 // leaves the matrix bit for bit unchanged. Depth spans `below` away from the sun, where the
 // receivers in the column are, and `above` toward it, where casters outside the view stand.
 inline Projection fitted(glm::vec3 center, glm::vec3 toSun, float radius, float above, float below,
-                         uint32_t interior) {
+                         uint32_t interior, glm::dvec3 origin = {}) {
     const auto x = right(-toSun);
     const auto y = glm::cross(x, -toSun);
     const float step = 2 * radius / float(interior);
-    const auto snap = [&](glm::vec3 axis) { return std::round(glm::dot(axis, center) / step) * step; };
+    const auto snap = [&](glm::vec3 axis) { return snappedCenter(axis, center, step, origin); };
     const auto row = [&](glm::vec3 axis) { return glm::vec4(axis, -snap(axis)) / radius; };
     const float range = below + above, bottom = snap(toSun) - below;
     const auto z = glm::vec4(toSun, -bottom) / range;
@@ -1208,7 +1224,8 @@ inline void Set::prepare(uint32_t count, uint32_t pageSize, const Options& optio
                 // The column of the map with its guard band, around the place where fitted() puts it. Then a
                 // move by less than a texel changes no depth.
                 const float column = radius + float(GUARD + 1) * step;
-                const auto place = glm::round(middle / step) * step;
+                const glm::vec3 place(snappedCenter(x, center, step, gridOrigin), snappedCenter(y, center, step, gridOrigin),
+                                      snappedCenter(toSun, center, step, gridOrigin));
                 const auto foot = x * place.x + y * place.y + toSun * place.z, spread = column * (ax + ay);
                 // Every caster in the column toward the sun, including those outside the view,
                 // and every receiver in the column away from it, so no receiver inside the
@@ -1257,7 +1274,7 @@ inline void Set::prepare(uint32_t count, uint32_t pageSize, const Options& optio
                 const float above = quantize(top), below = quantize(low);
                 if (!std::isfinite(above) || !std::isfinite(below))
                     throw std::invalid_argument("Non-finite sun caster bounds");
-                return fitted(center, toSun, radius, above, below, table[3]);
+                return fitted(center, toSun, radius, above, below, table[3], gridOrigin);
             };
             float from = camera->nearClip;
             for (uint32_t i = 0; i < faces; ++i) {
@@ -1293,7 +1310,7 @@ inline void Set::prepare(uint32_t count, uint32_t pageSize, const Options& optio
                 radius = extent * std::exp2(std::ceil(std::log2(radius / extent)));
             for (uint32_t i = 0; i < options.cascades; ++i) {
                 const auto half = std::ldexp(radius, -int(options.cascades - 1 - i));
-                projections[i] = sun(focus, toSun, half * 1.02f, radius * 1.02f, table[3]);
+                projections[i] = sun(focus, toSun, half * 1.02f, radius * 1.02f, table[3], gridOrigin);
             }
         }
         source(SUN, DIRECTIONAL, {projections.data(), faces}, options.allPages, -1.f, options, 0,

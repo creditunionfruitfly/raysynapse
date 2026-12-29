@@ -1852,6 +1852,8 @@ void reverseDepth(Constants& frame, glm::vec2 planes) {
     // At clip w=d, z=n*(f-d)/(f-n). Form z directly from w. Subtracting
     // the already rounded forward projection from 1 loses the precision.
     const auto nearZ = double(planes.x), farZ = double(planes.y);
+    if (frame.spare[1].w != 0)
+        frame.spare[1].w = float(farZ * nearZ / (farZ - nearZ));
     const auto scale = nearZ / (farZ - nearZ);
     for (int i = 0; i < 4; ++i)
         frame.vp[i].z = float(((i == 3 ? farZ : 0.) - frame.vp[i].w) * scale);
@@ -2258,7 +2260,7 @@ Constants constants(const render::FramePacket<1>& packet, const Lighting& lighti
     // The golden ratio spreads the turns evenly, however many frames the resolve keeps.
     const float turn = temporal ? glm::fract(float(view.sample % 1024) * .61803399f) : 0.f;
     const float temporalFlags = (effects.recenter ? 1.f : 0.f) + (effects.guardHistory ? 2.f : 0.f);
-    return {view.viewProjection,
+    Constants frame{view.viewProjection,
             view.previousVP,
             sun,
             glm::inverse(sun),
@@ -2284,6 +2286,8 @@ Constants constants(const render::FramePacket<1>& packet, const Lighting& lighti
             effects.probes,
             {},
             cutawayData(effects.cutaways, turn)};
+    frame.spare[1] = {view.previousEye, view.clipAtEye};
+    return frame;
 }
 SkinUpload::SkinUpload(const render::Scene& source)
     : scene(source), count(scene.vertices.size()), draws(scene.draws.size()), first(scene.deform.firstVertex),

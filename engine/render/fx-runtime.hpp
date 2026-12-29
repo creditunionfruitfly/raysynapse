@@ -461,6 +461,23 @@ class World {
     }
 
   private:
+    friend void moveOrigin(World& world, glm::vec3 by) noexcept {
+        for (auto& e : world.emitters_)
+            for (std::uint32_t i = 0; i < e.count; ++i) {
+                e.sources[i].a += by;
+                e.sources[i].b += by;
+            }
+        for (auto& p : world.particles_) {
+            p.position += by;
+            p.previous += by;
+        }
+        for (auto& event : world.signals_)
+            event.position += by;
+        for (auto& anchor : world.anchors_)
+            anchor += by;
+        moveOrigin(world.collider_, by);
+    }
+
     static constexpr float dt = 1.f / ticksPerSecond;
     Limits limits_;
     std::vector<Instance> emitters_;

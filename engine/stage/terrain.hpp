@@ -59,9 +59,7 @@ class TerrainModel {
 
     // Choose detail for the camera and rewrite the chunks that changed. Call before stage.sync.
     render::TerrainCost update(const render::Perspective& camera, std::uint32_t viewHeight) {
-        if (terrain_.slots() && stage_.where(object_) != glm::mat4(1))
-            throw std::invalid_argument("The terrain's copy must keep the identity transform. Place the terrain "
-                                        "with Heights::origin");
+        checkOrigin(*this, glm::vec3(0));
         auto cost = terrain_.update(camera, viewHeight);
         apply();
         return cost;
@@ -91,6 +89,17 @@ class TerrainModel {
         return cost;
     }
 
+    glm::vec3 displaced_{};
+    friend void checkOrigin(const TerrainModel& model, glm::vec3) {
+        if (model.terrain_.slots() && model.stage_.where(model.object_) != glm::translate(glm::mat4(1), model.displaced_))
+            throw std::invalid_argument("The terrain's copy must keep the identity transform. Place the terrain "
+                                        "with Heights::origin or shiftOrigin");
+    }
+    friend void moveOrigin(TerrainModel& model, glm::vec3 by) noexcept {
+        model.displaced_ += by;
+        moveOrigin(model.terrain_, by);
+    }
+
     Stage& stage_;
     render::Terrain& terrain_;
     Model model_{};
@@ -102,6 +111,9 @@ class TerrainModel {
         const auto V = terrain_.chunkVertices();
         for (const auto s : terrain_.pending()) {
             (void)terrain_.write(s, scratch_);
+            if (displaced_ != glm::vec3(0))
+                for (auto& vertex : scratch_)
+                    vertex.position -= displaced_;
             if (!stage_.reshape(model_, s * V, scratch_))
                 throw std::logic_error("The terrain model was unloaded from its stage");
         }

@@ -208,7 +208,7 @@ struct Varying {
 #endif
 };
 
-Varying vertexOf(Input v,uint object,Transform vp) {
+Varying vertexOf(Input v,uint object,Transform vp,bool picture=false) {
     Varying o;
     o.id=object;
     Instance a=instances[o.id];
@@ -216,13 +216,28 @@ Varying vertexOf(Input v,uint object,Transform vp) {
     float3 before=moveVertex(v,a,o.id);
 #endif
     o.position=a.world.apply(float4(v.position,1)).xyz;
+    float4 point=float4(o.position,1);
+#ifdef TRANSPORT
+    // Subtract the eye from the object's translation before adding the
+    // small vertex offset. Adding it several kilometres away first loses
+    // subpixel motion every time the origin changes.
+    bool relative=picture && frame.spare[1].w!=0.;
+    if(relative) {
+        Transform here=a.world;
+        here.w.xyz-=frame.eyeTime.xyz;
+        point=float4(here.apply(float4(v.position,1)).xyz,0.);
+    }
+#endif
 #if !defined(WEB) && (defined(PRECISE_CAMERA) || defined(PAGE_CAST))
     // A one-ULP shift can change the winning face at a hard edge.
     // Constrain the world and camera operations that feed rasterisation.
-    precise float4 clip=vp.apply(float4(o.position,1));
+    precise float4 clip=vp.apply(point);
     o.clip=clip;
 #else
-    o.clip=vp.apply(float4(o.position,1));
+    o.clip=vp.apply(point);
+#endif
+#ifdef TRANSPORT
+    if(relative) o.clip.z+=frame.spare[1].w;
 #endif
     o.normal=a.normal.apply(float4(v.normal,0)).xyz;
     // A mirroring world transform turns the bitangent around, as skin.slang does for its poses.
@@ -236,6 +251,12 @@ Varying vertexOf(Input v,uint object,Transform vp) {
 #if defined(SHADOW_PAGES) && !defined(CENTER_PAGES)
     o.sunReceiver=o.position;
 #endif
+    // Previous XY and W receive the same treatment for motion vectors.
+    // The perspective pass reads no previous Z.
+    if(relative) {
+        a.previous.w.xyz-=frame.spare[1].xyz;
+        a.previous.w.w=0.;
+    }
     bool packed=motionPacked(o.id);
 #ifdef CLUSTERS
     packed=packed&&!v.posed;
@@ -257,11 +278,11 @@ Varying vertexOf(Input v,uint object,Transform vp) {
 #endif
     return o;
 }
-Varying vertex(Input v,uint instanceID,Transform vp) {
+Varying vertex(Input v,uint instanceID,Transform vp,bool picture=false) {
 #if defined(WEB) || defined(CLUSTERS)
-    return vertexOf(v,instanceID,vp);
+    return vertexOf(v,instanceID,vp,picture);
 #else
-    return vertexOf(v,command.id+instanceID,vp);
+    return vertexOf(v,command.id+instanceID,vp,picture);
 #endif
 }
 

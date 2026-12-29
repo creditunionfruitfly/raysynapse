@@ -207,6 +207,19 @@ class CloudWork {
         bool drives = false; // The light of the sky belongs to this view.
         bool ready = false;  // The programs are there.
     };
+    friend void moveOrigin(CloudWork& work, glm::vec3 by) noexcept {
+        // The maps live in the moving air. Keep their coordinates and
+        // carry both the last camera and the drift used to draw them.
+        const glm::dvec2 plane(by.x, by.z);
+        work.centre += plane;
+        work.moved += plane;
+        for (auto& view : work.views)
+            if (view.drifted)
+                view.drift += plane;
+        work.seen.eye.y += by.y;
+        moveOrigin(work.seen.rest, by);
+        work.seen.rest.driftX = work.seen.rest.driftZ = 0;
+    }
     // Changes to `items` count from the next list on: make what is new and drop what lost its size, then run it.
     std::vector<SkyItem> items;
     SkyList list;

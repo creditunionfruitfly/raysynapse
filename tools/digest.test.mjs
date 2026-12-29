@@ -11,10 +11,24 @@ import {
   MODULES,
   checkDigest,
   collectSymbols,
+  parseHeader,
   renderDigest,
   verifyDocSymbols,
   writeDigest,
 } from './digest.mjs';
+
+test('an inline friend leaves following fields and methods in the public API', () => {
+  const [type] = parseHeader(`struct Item {
+    friend void moveOrigin(Item& item, int by) noexcept { item.x += by; }
+    int x = 0;
+    friend void checkOrigin(const Item& item, int) {
+        if (item.busy())
+            throw 1;
+    }
+    bool busy() const;
+};`, 'fixture.hpp');
+  assert.deepEqual(type.members.map((member) => member.name), ['x', 'busy']);
+});
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 

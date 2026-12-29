@@ -141,6 +141,18 @@ class Director {
     }
 
   private:
+    // The settled poses and outstanding offers are places. Pace, spring
+    // velocities, wall clearance and blend offsets are differences.
+    friend void moveOrigin(Director& d, glm::vec3 by) noexcept {
+        for (auto& c : d.now)
+            moveOrigin(c.state, by);
+        for (auto& c : d.before)
+            moveOrigin(c.state, by);
+        moveOrigin(d.current.state, by);
+        moveOrigin(d.picture, by);
+        moveOrigin(d.last, by);
+    }
+
     struct Camera {
         std::uint64_t id = 0;
         State state;

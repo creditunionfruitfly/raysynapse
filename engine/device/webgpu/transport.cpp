@@ -3996,6 +3996,12 @@ fn gone(p: vec3<f32>) -> f32 {
     }
 };
 
+void Pipeline::moveAtmosphere(glm::vec3 by) noexcept {
+    impl_->fog.relocate(by);
+    if (impl_->openSky)
+        impl_->openSky->relocate(by);
+}
+
 Pipeline::Pipeline(render::Scene& scene, const Config& config, Quality quality)
     : upscaleRequestedSamples(quality.sceneSamples),
       upscalePreparedOffRaster(detail::startRaster(detail::prepareQuality(quality, scene.thin.empty()))), impl_([&] {

@@ -36,6 +36,7 @@ struct Light {
     // The draws this light reaches: those whose DrawStyle::layers share a bit with it. Zero reaches none.
     // Fog, live smoke and baked light belong to the first layer.
     uint32_t layers = EVERY_LAYER;
+    friend void moveOrigin(Light& light, glm::vec3 by) noexcept { light.position += by; }
     bool operator==(const Light&) const = default;
 };
 

@@ -32,6 +32,11 @@ struct Lighting {
     bool operator==(const Lighting&) const = default;
 };
 
+inline void moveOrigin(Lighting& light, glm::vec3 by) noexcept {
+    if (light.pointIntensity != glm::vec3(0))
+        light.pointPosition += by;
+}
+
 namespace detail {
 // Zero while the sun and every lamp reach every layer. Else one more than the layers the sun leaves out.
 [[nodiscard]] inline float layerWord(const Lighting& lighting, bool lamps = false) {

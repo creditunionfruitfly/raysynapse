@@ -93,6 +93,7 @@ const rows = [
   ['Fly and swim','flying','All','','Part of engine::navigation. Name the rooms of air or water. Short ways over roofs and through windows, and flocks that fly around each other. 500 birds take about 0.3 ms a frame, or 0.4 ms in a browser. Everybody can hover.','Air built on threads','Air built in small steps'],
   ['Save games and settings','saving','All','','Link engine::save and name what belongs to a type. Slots, autosaves, pictures and older versions. Under 2 ms a frame while it saves. A browser may delete what a site stores.','Files, on a thread','Browser storage, in small steps'],
   ['Bodies that fall and collide','physics','All','','Link engine::physics. 1,000 bodies in one restless pile take about 2 ms a step on one core. 200 kB in the browser. The same run gives the same result on both.','Threads','One thread'],
+  ['Change the origin on a long trip','physics#travel-far','All','','Pass each owner to engine::shiftOrigin once between frames. Keeps motion history and the current shot. Custom shader data stays with the host.'],
   ['A character that walks','walking','All','','Part of engine::physics. Stairs, slopes, lifts, crouching, ladders and shoving. Under 0.01 ms a step.'],
   ['A character that falls','ragdolls','All','','Part of engine::physics. Flinches, falls and gets up. 15 limbs, limits from your clips. Fifty falling take about 1.2 ms a step.'],
   ['Cars, bikes and tanks','vehicles','All','','Part of engine::physics. Engine, gears, brakes, grip by material, trailers. About 0.01 ms a step each.'],

@@ -98,7 +98,7 @@ export const MODULES = Object.freeze([
     id: 'render',
     title: 'Render Core, Camera, Materials and Textures',
     target: 'engine::render',
-    include: '#include <engine/render/camera.hpp> // + scene.hpp, material.hpp, frame.hpp, texture-format.hpp, mesh.hpp, thickness.hpp, cornea.hpp',
+    include: '#include <engine/render/camera.hpp> // + scene.hpp, material.hpp, frame.hpp, texture-format.hpp, mesh.hpp, thickness.hpp, cornea.hpp, origin.hpp',
     summary: 'Perspective/orthographic camera, ray picking, Scene, Material, ViewInput, Texture Format/CompressionSupport, MeshBuilder and raycast.',
     headers: [
       'engine/render/camera.hpp',
@@ -108,6 +108,7 @@ export const MODULES = Object.freeze([
       'engine/render/texture-format.hpp',
       'engine/render/mesh.hpp',
       'engine/render/thickness.hpp',
+      'engine/render/origin.hpp',
       'engine/render/cornea.hpp',
     ],
     skipSymbols: new Set(['Instance', 'CutPolicy', 'FrameView', 'ShadowView', 'FramePacket', 'checkPoser', 'Deformation']),
@@ -648,7 +649,9 @@ export function parseHeader(rawSource, relPath) {
 
     // Skip static_assert, friend, using namespace
     if (/^(static_assert|friend|using\s+namespace)\b/.test(stmt)) {
-      if (stmt.endsWith(';') && deltaBraces(stmt) === 0) {
+      // A friend function defined in the type ends with its closing brace.
+      const endsFriend = stmt.startsWith('friend ') && stmt.endsWith('}');
+      if ((endsFriend || stmt.endsWith(';')) && deltaBraces(stmt) === 0) {
         stmt = ''; stmtComment = ''; pendingComments = [];
       }
       continue;
@@ -987,7 +990,8 @@ export function extractDigest(rootDir) {
     for (const rel of mod.headers) {
       const full = join(rootDir, rel);
       const raw = readFileSync(full, 'utf8');
-      const parsed = parseHeader(raw, rel).filter((item) => !mod.skipSymbols.has(item.name));
+      // shiftOrigin is the entry point. Its per-type hooks are implementation details.
+      const parsed = parseHeader(raw, rel).filter((item) => item.name !== 'moveOrigin' && !mod.skipSymbols.has(item.name));
       items.push(...parsed);
     }
     modules.push({ ...mod, items });

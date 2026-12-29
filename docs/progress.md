@@ -2,6 +2,16 @@
 
 [Roadmap](roadmap.md) · [Acceptance tests](qualification.md)
 
+## Change the origin during a shot
+
+29 December 2026 · [Travel far](physics.md#travel-far) · [Stage check](../examples/stage-check/README.md)
+
+Two 60 Hz flights follow the same moving rig toward a mark 4,096 m from zero. On the last frame one translates everything back to zero after offering its camera. Both keep twelve frames of history. The director reports no change after the first frame. A separate CPU flight uses uneven display times, two camera offers and a blend across the shift.
+
+On Chromium WebGPU on Apple Metal 3, the pixels that changed at 960 × 540 were **0.1784%** with the sun map, **0.2760%** with shadow pages and **0.2849%** with fitted cascades. CPU and GPU poses gave the same counts. The usual comparison allows 0.5% without any per-channel tolerance. Check D3D12 on its own hardware before drawing a conclusion there.
+
+The first comparison with identical incoming histories missed that limit with pages and cascades at 1.0392% and 1.3092%. Carrying the phase of the sun grid across the shift lowered those to 0.5808% and 0.5799%. Projecting an object's centre separately from its vertices gave a larger error. Subtracting the eye from each instance's translation before adding the vertex gave the figures above. The lens also builds its axes before translating to the eye. The remaining differences include small details of the shadow edges.
+
 ## Sun tiles on High
 
 28 December 2026 · [Sun shadows](sun-shadows.md) · [How the cache works](engineering/how-it-works.md#sun-shadows)

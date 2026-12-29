@@ -376,6 +376,11 @@ class SkyTrack {
         bool drives = false; // This view renews the light.
         SkyShine shine{};
     };
+    friend void moveOrigin(SkyTrack& track, glm::vec3 by) noexcept {
+        for (auto& view : track.views)
+            if (view.valid)
+                view.basis.eye += by;
+    }
     explicit SkyTrack(unsigned slots = 1) : views(slots) {}
     // The light belongs to the window. A target lights the scene only while no window draws, or before the first one does: a game
     // may draw a portrait once and for all before anything else.

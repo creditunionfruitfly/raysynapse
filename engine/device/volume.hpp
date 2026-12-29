@@ -126,6 +126,26 @@ struct Volume {
     bool reset = false;  // Start again with clean air.
 };
 
+// Volume borrows spans of sources, solids and movers. Move their owners once,
+// even when several volumes use the same spans.
+inline void moveOrigin(Volume& v, glm::vec3 by) noexcept {
+    v.lower += by;
+    v.upper += by;
+}
+inline void moveOrigin(VolumeSource& v, glm::vec3 by) noexcept {
+    v.a += by;
+    v.b += by;
+}
+inline void moveOrigin(VolumeMover& v, glm::vec3 by) noexcept {
+    v.a += by;
+    v.b += by;
+}
+inline void moveOrigin(VolumeSolid& v, glm::vec3 by) noexcept {
+    v.a += by;
+    if (v.shape != VolumeShape::box)
+        v.b += by;
+}
+
 enum class VolumeTechnique {
     off,     // Nothing draws. VolumeState::reason says why.
     reduced, // The same gas in fewer cells, with fewer steps along a ray.
@@ -429,7 +449,8 @@ class VolumePlan {
             job.renew = s.renew;
             job.voxels = s.voxels;
             job.steps = s.steps;
-            const auto low = glm::vec3(s.steps.empty() ? s.lattice : s.next) * s.spacing, high = low + glm::vec3(s.count) * s.spacing;
+            const auto low = s.offset + glm::vec3(s.steps.empty() ? s.lattice : s.next) * s.spacing;
+            const auto high = low + glm::vec3(s.count) * s.spacing;
             job.rect = scene.shown ? rays.cover(low, high, scene.size) : VolumeRect{};
             job.visible = !job.rect.empty();
             const float width = float(std::max(job.rect.high.x - job.rect.low.x, job.rect.high.y - job.rect.low.y));
@@ -459,11 +480,32 @@ class VolumePlan {
     }
 
   private:
+    friend void moveOrigin(VolumePlan& plan, glm::vec3 by) noexcept {
+        for (auto& s : plan.slots) {
+            if (!s.used || !s.spacing)
+                continue;
+            // The displacement need not be a whole number of cells. Leave
+            // the gas, anchors and queued work in their own cell coordinates.
+            s.offset = glm::vec3(glm::dvec3(s.offset) + glm::dvec3(s.lattice) * double(s.spacing) + glm::dvec3(by));
+            s.lower += by;
+            s.upper += by;
+            s.first -= s.lattice;
+            s.next -= s.lattice;
+            s.lattice = {};
+            for (auto& solid : s.solids)
+                moveOrigin(solid, by);
+        }
+    }
+
     struct Slot {
         std::uint64_t key = 0, patternVersion = 0;
         bool used = false, fresh = true, renew = true, voxels = true;
         glm::uvec3 count{0};
         float spacing = 0, scale = 1;
+        glm::vec3 lower{0}, upper{0};
+        unsigned budget = 0;
+        float asked = 0;
+        glm::vec3 offset{0}; // World position of cell zero in the current coordinates.
         glm::ivec3 lattice{0}, next{0}, first{0}; // The lower corner in cells: of the gas, after `steps`, when it was new.
         double time = 0, owed = 0;       // Seconds of the gas in its own scale, steps not taken yet.
         float step = 0;                  // Time step of the last step, in its own scale.
@@ -489,9 +531,21 @@ class VolumePlan {
             s.owed += double(s.steps.size());
             s.time -= double(s.steps.size()) * s.step;
         }
-        const auto cells = volumeCells(v, limit);
+        // Subtracting two large, relocated float bounds can change the
+        // apparent width of a small box by enough to restart its solver.
+        // Keep the actual grid while the requested box remains unchanged.
+        const unsigned budget = v.cells ? std::min(v.cells, limit) : limit;
+        const bool same = !s.fresh && !v.reset && s.count.x && s.lower == v.lower && s.upper == v.upper &&
+                          s.budget == budget && s.asked == v.scale;
+        const auto cells = same ? VolumeCells{s.count, s.spacing, s.scale} : volumeCells(v, limit);
+        s.lower = v.lower;
+        s.upper = v.upper;
+        s.budget = budget;
+        s.asked = v.scale;
         const bool again = s.fresh || v.reset || cells.count != s.count || std::abs(cells.spacing - s.spacing) > 1e-4f * cells.spacing;
-        const glm::ivec3 lattice(glm::round(v.lower / cells.spacing));
+        if (again)
+            s.offset = {};
+        const glm::ivec3 lattice = same ? s.next : glm::ivec3(glm::round((v.lower - s.offset) / cells.spacing));
         glm::ivec3 shift = lattice - s.lattice;
         const bool jumped = !again && glm::any(glm::greaterThanEqual(glm::abs(shift), glm::ivec3(cells.count)));
         const bool start = again || jumped;
@@ -539,7 +593,7 @@ class VolumePlan {
         s.owed = std::max(0., s.owed - steps);
         s.steps.clear();
 
-        const auto origin = glm::vec3(lattice) * s.spacing;
+        const auto origin = s.offset + glm::vec3(lattice) * s.spacing;
         const float h = s.spacing / s.scale;
         const auto place = [&](glm::vec3 p) { return (p - origin) / s.scale; };
         s.foot = 1e9f;

@@ -10,6 +10,10 @@ namespace engine::render::shade {
 // A round limb from a to b in world metres. Capsules with the same body number in a row belong
 // together and are skipped together. Equal ends make a ball.
 struct Capsule {
+    friend void moveOrigin(Capsule& c, glm::vec3 by) noexcept {
+        c.a += by;
+        c.b += by;
+    }
     glm::vec3 a{};
     float radius = .1f;
     glm::vec3 b{};

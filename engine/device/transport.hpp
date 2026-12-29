@@ -65,6 +65,7 @@ inline Constants mirrorConstants(Constants frame, const Mirror& m, const Reflect
     frame.jitter.x = -frame.jitter.x;
     frame.jitter.z = -frame.jitter.z;
     frame.eyeTime = {glm::vec3(m.transform * glm::vec4(glm::vec3(frame.eyeTime), 1)), frame.eyeTime.w};
+    frame.spare[1] = {glm::vec3(m.transform * glm::vec4(glm::vec3(frame.spare[1]), 1)), frame.spare[1].w};
     const glm::vec2 size(m.size);
     glm::vec2 ratio(0);
     if (m.moving) {

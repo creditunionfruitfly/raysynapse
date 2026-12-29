@@ -59,6 +59,10 @@ struct FrameView {
     // example the version of a model that it drew last, must not reach another. `pictureSet` rises when the device gets
     // other targets, whose memory starts empty. Leave both at 0 if you fill this yourself and draw one picture.
     unsigned picture = 0, pictureSet = 0;
+    // Precision for perspective drawing. The eye is in the same frame as
+    // previousVP. A parallel view uses the complete matrix and zero here.
+    glm::vec3 previousEye{0};
+    float clipAtEye = 0;
 };
 
 struct ShadowView {

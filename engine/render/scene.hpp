@@ -179,6 +179,14 @@ struct Scene {
     // Optional clusters of static draws, for Quality::virtualGeometry. The importer makes them.
     render::clusters::Set clusters;
 
+    friend void moveOrigin(Scene& scene, glm::vec3 by) noexcept {
+        for (auto& node : scene.nodes) {
+            if (node.parent < 0)
+                node.local[3] += glm::vec4(by, 0);
+            node.world[3] += glm::vec4(by, 0);
+        }
+    }
+
     void updateWorld() {
         for (auto& n : nodes)
             n.world = n.parent < 0 ? n.local : nodes[static_cast<std::size_t>(n.parent)].world * n.local;

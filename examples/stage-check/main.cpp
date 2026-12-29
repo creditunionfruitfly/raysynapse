@@ -9,6 +9,8 @@
 // after each step is printed beside the usual one.
 #include <engine/device/pipeline.hpp>
 #include <engine/render/append.hpp>
+#include <engine/render/camera-director.hpp>
+#include <engine/render/origin.hpp>
 #include <engine/render/mesh.hpp>
 #include <engine/render/primitives.hpp>
 #include <engine/stage/stage.hpp>
@@ -45,10 +47,10 @@ constexpr std::array phases{"empty",      "step0",     "step1",   "step2", "step
                             "grown",      "grown-alt", "cleared", "again", "fresh", "fresh-feed",
                             "fresh-alt",  "history-edit", "history-plain", "some-hidden", "shown-again",
                             "shown-settled", "shape-starts", "shape-moves", "shape-plain", "shape-stops",
-                            "shape-returns", "plain-grown", "plain-fresh"};
+                            "shape-returns", "plain-grown", "plain-fresh", "origin-reference", "origin-shift"};
 enum Phase { empty, firstStep, grownFeed = firstStep + steps, grown, grownAlt, cleared, again, fresh, freshFeed,
              freshAlt, historyEdit, historyPlain, someHidden, shownAgain, shownSettled, shapeStarts,
-             shapeMoves, shapePlain, shapeStops, shapeReturns, plainGrown, plainFresh };
+             shapeMoves, shapePlain, shapeStops, shapeReturns, plainGrown, plainFresh, originReference, originShift };
 constexpr gpu::RasterProfile alternate{1, 512};
 
 std::vector<std::byte> read(const fs::path& path) {
@@ -432,6 +434,45 @@ struct Check {
         }
         return true;
     }
+    // Both flights start at the same coordinates. On the last frame
+    // only one rebases, so their incoming colour histories are identical.
+    void fly(bool shift) {
+        renew();
+        put({1000, {}, {1, 1, 1}, 0});
+        for (int k = -3; k <= 3; ++k)
+            put({k + 4, {float(k) * 2, 0, -1}, {1, 1, 1}, 0});
+        put({-1, {0, 1, 0}, {1, 1, 1}, 0});
+        gpu::Effects effects{.extent = 14, .indirect = 0, .reflections = 0, .samples = 1};
+        gpu::Lighting light;
+        light.direction = glm::normalize(glm::vec3(.5f, 1, .35f));
+        light.ambient = glm::vec3(.35f);
+        camera::Director director;
+        director.farClip = 60;
+        director.nearClip = .1f;
+        const glm::vec3 by(4096, 0, 0);
+        shiftOrigin(by, *stage, *pipeline, effects);
+        for (int i = 0; i <= 12; ++i) {
+            glm::vec3 at{(i - 12) * .125f, 1, 0};
+            at += by;
+            (void)stage->move(live.back().object, glm::translate(glm::mat4(1), at));
+            stage->update(1 / 60.f);
+            director.offer(1, camera::look(at + glm::vec3(0, 3, 9), at));
+            if (shift && i == 12)
+                shiftOrigin(-by, *stage, *pipeline, director, effects);
+            director.step(1 / 60.f);
+            if (i && director.changed() != camera::Change::none)
+                throw std::logic_error(director.why());
+            const auto shot = director.frame(width, height);
+            const render::ViewInput input{.camera = shot.camera, .width = width, .height = height, .time = i / 60.f,
+                                          .sampling = render::Sampling::temporal, .shot = shot.number};
+            (void)stage->sync(*pipeline);
+            pipeline->draw(input, light, effects, stage->policy());
+        }
+        const auto history = pipeline->temporalState().historyFrames;
+        if (history != 12)
+            throw std::logic_error("Origin flight retained " + std::to_string(history) + " frames of history, expected 12");
+        std::cout << "origin " << history << " frames of history. " << director.why() << '\n';
+    }
     void run(Phase phase) {
         if (phase == empty)
             return draw();
@@ -547,6 +588,10 @@ struct Check {
                 stretch(.25f);
             close = false;
             return;
+        case originReference:
+            return fly(false);
+        case originShift:
+            return fly(true);
         case plainGrown:
             return drawPlain(false);
         default:

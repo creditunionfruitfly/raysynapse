@@ -32,6 +32,11 @@ struct SkyWork {
     bool fixed = false;  // The other half of that atlas came from the game, so it stays 1.
     bool burned = false; // It has a flash in it.
 
+    friend void moveOrigin(SkyWork& work, glm::vec3 by) noexcept {
+        moveOrigin(work.track, by);
+        moveOrigin(work.clouds, by);
+    }
+
     // The light of a flash that drops and haze around the camera get, as if from everywhere.
     [[nodiscard]] glm::vec3 lightning() const {
         const auto& l = clouds.lightning;

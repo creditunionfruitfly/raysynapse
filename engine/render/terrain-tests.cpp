@@ -1,6 +1,7 @@
 // CPU contracts for heightfield terrain (terrain.hpp). Fixtures are generated here: two hills,
 // a terraced courtyard with a sharp step, and an empty grid. Every check has a negative control
 // that breaks the property on purpose and shows the same check fails.
+#include <engine/render/origin.hpp>
 #include "renderer.hpp"
 #include "terrain.hpp"
 #include "terrain-layers.hpp"
@@ -756,6 +757,16 @@ void checkScene() {
     }
     check(threw && !ground.edit().vertices.empty(), "A refused sync lost the pending terrain change");
     check(ground.sync(accept).has_value() && accept.ranges > 0 && ground.edit().vertices.empty(), "TerrainScene sync");
+    const glm::vec3 by(-4096, 32, 512);
+    const auto start = t.origin();
+    const auto eye = camera.eye;
+    rejects([&] { engine::shiftOrigin(by, camera, t); }, "TerrainScene");
+    check(camera.eye == eye, "A terrain with another owner moved an earlier participant");
+    engine::shiftOrigin(by, scene, ground, renderer, camera);
+    const auto moved = ground.update(camera, 720);
+    check(t.origin() == start + by && moved.rebuilt == 0 && ground.edit().vertices.empty(),
+          "An origin shift keeps resident chunks in place");
+    engine::shiftOrigin(-by, scene, ground, renderer, camera);
     // A refused edit leaves the scene's vertices as they were.
     const auto copy = scene.vertices;
     std::vector<float> bad(4, std::numeric_limits<float>::infinity());

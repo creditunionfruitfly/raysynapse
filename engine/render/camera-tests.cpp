@@ -354,7 +354,7 @@ void checkExtremes() {
                       "project and ray disagree at an extreme lens");
             }
     }
-    // view() rounds eye + forward this far out. Picking must follow the image.
+    // A distant eye must still pick what the image shows.
     for (const float height : {0.f, 10.f}) {
         const Perspective lens{{20000.3f, 5.7f, -30000.9f},
                                glm::normalize(glm::vec3(.3f, -.5f, -.8f)),

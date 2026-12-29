@@ -36,6 +36,8 @@ struct ReflectionPlane {
     float maxRoughness = .5f;
 };
 
+inline void moveOrigin(ReflectionPlane& plane, glm::vec3 by) noexcept { plane.center += by; }
+
 // One request. The state belongs to the last successfully submitted window or target.
 enum class ReflectionTechnique : std::uint32_t { automatic, screen, off, planar };
 [[nodiscard]] constexpr const char* reflectionName(ReflectionTechnique technique) noexcept {

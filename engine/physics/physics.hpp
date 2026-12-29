@@ -400,6 +400,7 @@ class World {
     [[nodiscard]] std::optional<Id> layer(std::string_view name) const;
 
   private:
+    friend void checkOrigin(const World& world, glm::vec3 by);
     std::unique_ptr<detail::WorldData> data;
     unsigned begin(float seconds);
     void finish();

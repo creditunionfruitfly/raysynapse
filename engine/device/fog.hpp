@@ -46,6 +46,13 @@ struct Fog {
     [[nodiscard]] bool enabled() const { return extinction > 0 || layerExtinction > 0 || volumeCount > 0; }
 };
 
+inline void moveOrigin(Fog& fog, glm::vec3 by) noexcept {
+    if (fog.layerExtinction > 0)
+        fog.layerHeight += by.y;
+    for (unsigned i = 0; i < fog.volumeCount && i < fog.volumes.size(); ++i)
+        fog.volumes[i].center += by;
+}
+
 namespace detail {
 // Slices follow d(w) = k((1 + D/k)^w - 1) with k = D / fogPivot: about 0.11 D / slices thick at
 // the eye and 3.5 D / slices at the far end, between a linear and an exponential spacing.
@@ -248,6 +255,12 @@ struct FogMemory {
     Fog fog{};
     float gain = 0;
 };
+inline void moveOrigin(FogMemory& memory, glm::vec3 by) noexcept {
+    if (memory.valid) {
+        memory.basis.eye += by;
+        moveOrigin(memory.fog, by);
+    }
+}
 inline unsigned fogCut(const FogMemory& last, bool host, glm::uvec2 size, const FogBasis& basis, const Fog& fog,
                        float gain) {
     if (!last.valid)

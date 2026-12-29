@@ -4371,6 +4371,11 @@ struct Pipeline::Impl {
     }
 };
 
+void Pipeline::moveAtmosphere(glm::vec3 by) noexcept {
+    impl_->fog.relocate(by);
+    impl_->openSky.relocate(by);
+}
+
 Pipeline::Pipeline(render::Scene& scene, const Config& config, Quality quality)
     : upscaleRequestedSamples(quality.sceneSamples),
       upscalePreparedOffRaster(detail::startRaster(detail::prepareQuality(quality, scene.thin.empty()))),

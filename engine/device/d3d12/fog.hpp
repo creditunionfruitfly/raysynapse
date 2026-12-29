@@ -214,6 +214,10 @@ class FogPass {
     // Only while no submitted list can read the view's buffers.
     void release(UINT slot) { views.at(slot) = {}; }
     // Why the latest frame of a view started its fog again: detail::FogCut bits, zero if it kept history.
+    void relocate(glm::vec3 by) noexcept {
+        for (auto& view : views)
+            moveOrigin(view.memory, by);
+    }
     [[nodiscard]] unsigned lastCut(UINT slot) const { return views.at(slot).cut; }
     // Bytes held for one view's history, and the shared volume.
     [[nodiscard]] UINT64 historyBytes(UINT slot) const {

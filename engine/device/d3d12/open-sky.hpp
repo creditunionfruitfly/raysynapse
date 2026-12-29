@@ -147,6 +147,7 @@ class OpenSkyPass {
     [[nodiscard]] ID3D12Resource& shares() const { return *distant.Get(); }
     static constexpr UINT64 EVERYWHERE = 64, FOG = 80;
     // The atlas holds light times this.
+    void relocate(glm::vec3 by) noexcept { moveOrigin(work, by); }
     [[nodiscard]] float scale() const { return work.stored; }
     [[nodiscard]] std::uint64_t memory() const { return bytes + graph.memory(); }
     // The light of a flash at this moment around the camera, from everywhere, for drops. Fog, smoke and haze have it in shares().

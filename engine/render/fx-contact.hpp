@@ -202,6 +202,18 @@ class Collider {
     }
 
   public:
+    friend void moveOrigin(Collider& collider, glm::vec3 by) noexcept {
+        const auto move = [by](Triangle& t) { t.a += by; t.b += by; t.c += by; };
+        for (auto& n : collider.nodes_) {
+            move(n.triangle);
+            move(n.previous);
+            n.low += by;
+            n.high += by;
+        }
+        for (auto& t : collider.interior_)
+            move(t);
+    }
+
     static constexpr std::uint64_t bytesPerTriangle = sizeof(Node);
     void reserve(std::uint32_t count, std::uint32_t segments = 1) {
         nodes_.reserve(count);

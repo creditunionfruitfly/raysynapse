@@ -1,4 +1,5 @@
 // Terrain on a Stage: chunk slots as one static model, reshaped and hidden part by part.
+#include <engine/render/origin.hpp>
 #include "terrain.hpp"
 
 #include <cmath>
@@ -103,12 +104,32 @@ int main() try {
     // A still camera sends nothing.
     (void)ground.update(camera, 720);
     check(!stage.sync(device).has_value(), "A still camera sent an edit");
+    const glm::vec3 by(-4096, 2, 2048);
+    const auto start = *terrain.height(0, 0);
+    const auto held = stage.where(ground.object());
+    rejects([&] { shiftOrigin(by, stage, terrain); }, "TerrainModel");
+    check(stage.where(ground.object()) == held, "A rejected shift changed a copy");
+    shiftOrigin(by, stage, ground, renderer, camera, top);
+    const auto moved = ground.update(camera, 720);
+    const auto& shifted = renderer.prepare({.camera = top, .width = 512, .height = 512}, {}, stage.policy());
+    check(moved.rebuilt == 0 && !stage.sync(device).has_value() && shifted.opaque.size() == cost.shown,
+          "A stage shift reuses the resident chunks without a mesh upload");
+    check(!shifted.view.reset && *terrain.height(by.x, by.z) == start + by.y,
+          "Terrain queries and the previous camera follow the stage");
+    for (const auto index : shifted.opaque) {
+        const auto& instance = shifted.instances[index];
+        check(instance.world == instance.previous && glm::vec3(instance.world[3]) == by,
+              "An unmoved copy should leave no motion vectors");
+    }
     // An edit sends only the chunks it marked.
     std::vector<float> patch(16, 2.f);
     const auto edited = ground.edit(60, 60, 4, 4, patch);
     (void)stage.sync(device);
     check(edited.rebuilt > 0 && count(device.vertices) == std::uint64_t(edited.rebuilt) * terrain.chunkVertices(),
           "A terrain edit on a stage sent other chunks");
+    check(*terrain.height(by.x - 2, by.z - 2) == by.y + 2 && drawn() == cost.shown,
+          "Chunks rebuilt after a stage shift still agree with height queries");
+    shiftOrigin(-by, stage, ground, renderer, camera, top);
     patch[0] = std::nanf("");
     rejects([&] { (void)ground.edit(60, 60, 4, 4, patch); }, "Terrain edit metres[0]");
     check(!stage.sync(device).has_value(), "A refused edit sent something");

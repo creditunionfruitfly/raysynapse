@@ -1,5 +1,6 @@
 // CPU contracts for live fire and smoke: the cells of a box, the caller's data, the steps a frame takes, the part of
 // the picture a box covers and the order in which volumes and blended surfaces draw.
+#include <engine/render/origin.hpp>
 #include "volume.hpp"
 #include "../render/lights.hpp"
 #include <glm/gtc/matrix_transform.hpp>
@@ -117,6 +118,32 @@ detail::VolumeFrame draw(VolumePlan& plan, const VolumePlan::Scene& scene, std::
     detail::VolumeFrame out;
     plan.frame(out, scene, lamps);
     return out;
+}
+
+void origin() {
+    VolumePlan plan;
+    plan.reserve(1, 1u << 15, false);
+    std::array<VolumeSolid, 1> solids{{{.shape = VolumeShape::box, .a = {0, .5f, 0}, .b = {.15f, .2f, .15f}}}};
+    std::array<VolumeSource, 1> sources{};
+    std::array<VolumeMover, 1> movers{};
+    std::array<Volume, 1> list{};
+    list[0].solids = solids;
+    list[0].sources = sources;
+    list[0].movers = movers;
+    vec3 eye{0, 1, 3}, at{0, .8f, 0};
+    plan.set(list, 1. / 60, 0);
+    const auto prior = draw(plan, view(eye, at)).jobs.front().view;
+    plan.recorded();
+    const vec3 by{4096.125f, -3, -4096};
+    const auto half = solids[0].b;
+    engine::shiftOrigin(by, plan, list, movers, sources, solids, eye, at);
+    expect(solids[0].b == half && sources[0].a == by && movers[0].b == by, "a box retains its half sizes");
+    plan.set(list, 1. / 60, 0);
+    const auto job = draw(plan, view(eye, at)).jobs.front();
+    expect(job.visible && !job.renew && !job.voxels && job.steps.size() == 1 && job.steps.front().control.w == 0,
+           "a shift retains the live gas and its solids");
+    expect(job.view.anchor == prior.anchor && glm::distance(vec3(job.view.origin), vec3(prior.origin) + by) < .001f,
+           "fractional cell displacements leave the noise and the field aligned");
 }
 
 void steps() {
@@ -386,6 +413,7 @@ void repeats() {
 int main() {
     cells();
     mistakes();
+    origin();
     steps();
     places();
     distance();

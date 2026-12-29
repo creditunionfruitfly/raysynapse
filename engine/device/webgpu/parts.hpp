@@ -28,6 +28,7 @@ struct OpenSkyPart {
     // Where shares() has the light from everywhere: in the unit of the scene, plain and for fog.
     static constexpr std::uint64_t EVERYWHERE = 64, FOG = 80;
 
+    virtual void relocate(glm::vec3 by) noexcept = 0;
     virtual ~OpenSkyPart() = default;
     virtual void create(const Device& device, const Load& load, const wgpu::BindGroupLayout& scene, std::initializer_list<unsigned> samples,
                         unsigned side, std::span<const std::uint16_t> local, bool backwards) = 0;
