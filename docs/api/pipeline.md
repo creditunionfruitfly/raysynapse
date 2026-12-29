@@ -239,12 +239,12 @@ Headers: `engine/device/pipeline.hpp`, `engine/device/output.hpp`
 - `unsigned indirectGrid = 4` — 1..8 cells per axis. Active draws require grid² × reflecting or emitting rectangles × all rectangles <= 256, including blockers in the last count.
 - `bool disableLobes = false` — Draw stock materials without their extra lobes on this view. Requires Quality::lobes.
 - `bool scatterBlur = true` — Blur the light under scattering surfaces where Quality::scatterBlur reserved it.
-- `DiffuseLight diffuseLight = DiffuseLight::off`
-- `LightPoints lightPoints = LightPoints::automatic` — Where the view works out probe light and ambient occlusion.
+- `DiffuseLight diffuseLight = DiffuseLight::off`; `LightPoints lightPoints = LightPoints::automatic` — Where the view works out probe light and ambient occlusion.
 - `unsigned diffuseSamples = 8` — 4, 8 or 16 area samples and four times as many visibility rays.
 - `ResolveFrame resolve{}`
 - `ProbeTracing probeTracing = ProbeTracing::software` — Experimental DXR 1.1 acceleration for DiffuseLight::probes.
 - `PathTracing pathTracing{}` — Hold the scene still for one sample per successful window draw.
+- `bool continuousProbes = false` — The camera travelled continuously through open space.
 - `float motionStart(unsigned firstDynamic, std::size_t drawCount) const`
 - `bool sharesHistory(Effects previous, bool reflectionsReserved = false) const` — Surface inspection replaces scene colour before the history write. reflectionsReserved: Quality::screenReflections is on, so a change of reflections (the strength) changes the scene colour smoothly and keeps history, like fog.
 

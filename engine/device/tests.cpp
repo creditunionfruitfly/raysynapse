@@ -500,6 +500,53 @@ void probeSunTurn() {
     require(!light.turn, "A replacement discards old directional work");
 }
 
+void probeTravel() {
+    using namespace engine::gpu::detail;
+    ProbeView last;
+    auto first = probeMotion(last, last, true, true, 4);
+    require(first.settle == 32 && first.replace && !first.rebase, "Travel keeps the initial field warm-up");
+    constexpr float steps[]{3.f, 12.f, 12.01f, 18.f, 33.f};
+    for (float distance : steps) {
+        for (bool moving : {false, true}) {
+            last = {};
+            unsigned bursts = 0;
+            for (unsigned i = 0; i < 100; ++i) {
+                const bool shifted = moving && i == 50;
+                if (shifted)
+                    last.shift.z = 4096;
+                ProbeView next = last;
+                next.select(UINT32_MAX, 100, last.eye + last.shift - glm::vec3(0, 0, distance), true, false);
+                const auto [settle, replace, rebase] = probeMotion(last, next, false, moving, 4);
+                require(rebase == shifted && replace == shifted && next.shift == glm::vec3(0), "Only the rebase re-keys nearby probes");
+                const auto schedule = probeSchedule(i, settle, replace, false, last.refill, 0, rebase);
+                if (settle) {
+                    require(!moving && settle == 10 && i % 31 == 0, "Only ordinary large steps trigger periodic settles");
+                    ++bursts;
+                } else
+                    require(schedule.passes == 1 && schedule.levels == (shifted ? 4u : 1u) && !schedule.refill,
+                            "Continuous travel keeps ordinary staggered work between rebases");
+                next.rest = settle ? 30 : last.rest - (last.rest > 0);
+                last = next;
+            }
+            require(bursts == (!moving && distance > 12 ? 4u : 0u), "An explicit continuous view suppresses each burst");
+        }
+    }
+    last = {};
+    ProbeView next;
+    next.eye.z -= 18;
+    next.target = 0;
+    require(probeMotion(last, next, false, true, 4).settle == 10, "Switching fields keeps the cut");
+    next.target = last.target;
+    next.eye.z = 96;
+    require(probeMotion(last, next, false, true, 4).settle == 10, "Disjoint fields still settle");
+    last.shift.z = 4096;
+    next.eye += last.shift;
+    require(probeMotion(last, next, false, true, 4).settle == 10, "A shift cannot mask a real jump");
+    last.rest = 10;
+    require(!probeMotion(last, next, false, true, 4).settle && probeSchedule(1, 0, true, false, 0).refill == 9,
+            "A real jump during cooldown still needs a refill");
+}
+
 void probeFieldCuts() {
     using engine::gpu::detail::disjointProbeFields;
     using engine::gpu::detail::probeSchedule;
@@ -3484,6 +3531,7 @@ int main() try {
     hostPictures();
     bends();
     mirroredViews();
+    probeTravel();
     probeFieldCuts();
     probeSolidity();
     probeSunTurn();

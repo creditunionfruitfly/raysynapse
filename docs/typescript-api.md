@@ -1941,6 +1941,11 @@ export interface Effects {
      * @defaultValue 'software'
      */
     probeTracing: ProbeTracing;
+    /**
+     * The camera travelled continuously through open space.
+     * @defaultValue false
+     */
+    continuousProbes: boolean;
 }
 /**
  * How the draws look that name it in `DrawStyle.outline`. No light, exposure or bloom changes

@@ -57,6 +57,8 @@ namespace engine::materials {
 struct Environment;
 struct SkyPicture;
 }
+#define RAYSYNAPSE_CONTINUOUS_PROBES 1
+
 namespace engine::gpu {
 // Application-authored photometric resolve. Borrowed only during construction.
 // Supply one tightly packed image, or one or more matching mip chains.
@@ -601,6 +603,9 @@ struct Effects {
     ProbeTracing probeTracing = ProbeTracing::software;
     // Hold the scene still for one sample per successful window draw. Pipeline::pathTracing reports progress.
     PathTracing pathTracing{};
+    // The camera travelled continuously through open space. Leave false on cuts.
+    // Keep overlapping probe grids on their ordinary update schedule.
+    bool continuousProbes = false;
     bool operator==(const Effects&) const = default;
 
     [[nodiscard]] float motionStart(unsigned firstDynamic, std::size_t drawCount) const {
@@ -636,6 +641,7 @@ struct Effects {
         previous.outlines = outlines; // Drawn over the finished picture.
         previous.outlineMargin = outlineMargin;
         previous.debugDraw = debugDraw;
+        previous.continuousProbes = continuousProbes; // A travelling view still shares colour history.
         previous.pathTracing = pathTracing; // The photograph keeps separate history.
         previous.lastPass = lastPass;
         previous.cutaways = cutaways; // They follow somebody who walks. The resolve settles each pixel.
@@ -1680,6 +1686,7 @@ class Pipeline final {
         p.shelterPlan.relocate();
         if (p.shadowSet)
             moveOrigin(*p.shadowSet, by);
+        p.probeView.shift += by;
         p.skyEye += by.y;
         p.moveAtmosphere(by);
     }

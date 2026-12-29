@@ -286,6 +286,12 @@ FieldLight fieldLight(uint base,float3 p,float3 n,float3 v
 #ifndef FIELD_ONLY
     static const float clear=1.e9;
 #endif
+#ifndef DIFFUSE_CAPTURE
+    // A fast view can outrun the eight updates a new probe needs. Measure
+    // readiness before visibility: a wall may block a perfectly good probe.
+    bool continuous=(GRID[base+10u]&128u)!=0u;
+    float waiting=1.;
+#endif
     float left=1.,hidden=0.,outside=1.;
     float4 guess=0.;
 #ifdef LIGHT_POINTS
@@ -307,6 +313,9 @@ FieldLight fieldLight(uint base,float3 p,float3 n,float3 v
         int3 lo=int3(floor(q));
         float3 f=q-float3(lo);
         float3 sum=0.;
+#ifndef DIFFUSE_CAPTURE
+        float mature=0.;
+#endif
         float open=0.,weights=0.,rest=0.,trust=1.;
 #ifdef FIELD_ONLY
         float4 farAround=0.,openAround=0.;
@@ -341,6 +350,10 @@ FieldLight fieldLight(uint base,float3 p,float3 n,float3 v
                 uint state=GRID[slot+1u],age=state&65535u;
                 if(GRID[slot]!=fieldKey(base,cell)||age<8u||(state>>31u)!=0u) continue;
                 float3 t=max(select(o==1,f,1.-f),.001);
+#ifndef DIFFUSE_CAPTURE
+                if(continuous && look==0u)
+                    mature+=t.x*t.y*t.z*min(float(age-7u),8.)*.125;
+#endif
                 float3 probe=(float3(cell)+fieldShift)*s+fieldStep(slot,s),to=probe-p;
                 float w=.5+.5*dot(normalize(to),n);
                 w=w*w+.05;
@@ -385,6 +398,9 @@ FieldLight fieldLight(uint base,float3 p,float3 n,float3 v
             trust=.15*(1.-smoothstep(.04,.16,weights));
             seen=p+n*(.2*s);
         }
+#ifndef DIFFUSE_CAPTURE
+        waiting*=1.-fade*saturate(mature);
+#endif
         float share=left*fade*smoothstep(.002,.03,weights);
         light.bounce+=sum*(share/max(weights,1.e-9));
         light.sky+=open*(share/max(weights,1.e-9));
@@ -476,6 +492,29 @@ FieldLight fieldLight(uint base,float3 p,float3 n,float3 v
     point.x=rows[1]*scale;
     point.y=rows[2]*scale;
     point.z=rows[3]*scale;
+#endif
+#ifndef DIFFUSE_CAPTURE
+    // Only the receiver gets this fallback. Never feed light from a
+    // missing cell back to other probes, or a dark room can light itself.
+    [branch] if(continuous && waiting>0.) {
+        float ready=1.-waiting;
+        light.bounce*=ready;
+        light.sky=lerp(light.sky,1.,waiting);
+#ifdef FIELD_SPLIT
+        light.rest*=ready;
+        light.lamp*=ready;
+#endif
+#ifdef FIELD_ONLY
+        light.far*=ready;
+        light.open=lerp(light.open,float4(1,0,0,0),waiting);
+#endif
+#ifdef LIGHT_POINTS
+        point.mean=lerp(point.mean,float4(0,0,0,1),waiting);
+        point.x*=ready;
+        point.y*=ready;
+        point.z*=ready;
+#endif
+    }
 #endif
     return light;
 }

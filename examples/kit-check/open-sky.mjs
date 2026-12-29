@@ -91,7 +91,11 @@ const windows = {
 };
 // The same places for longer, and once more with the setting at the end, which must give the same picture. By name only, because rain
 // takes the processor of Windows about a second for each view.
+const travelled = 'width=160 height=90 temporal=0 lobes=0 yard=1 nosky=1 ev=-1.5 ambient=1 travel=1 probes=1 x=3000 y=2 pitch=-90';
 const pairs = {
+  'travel-short': [`${travelled} x-step=3 frames=33`, 'checked', 'open-sky', 'probes=0'],
+  'travel-long': [`${travelled} x-step=18 frames=32`, 'checked', 'open-sky', 'probes=0'],
+  'travel-next': [`${travelled} x-step=18 frames=33`, 'checked', 'open-sky', 'probes=0'],
   'same-clusters': [`width=480 height=270 ${models} tier=2 yaw=-24 rests=12 frames=20`, 'checked', 'open-sky', 'clusters=0'],
   'same-targets': [`${two} tier=2 fog-from=3 turn-at=8 turn-back=3 frames=30`, 'checked', 'open-sky', 'targets=0'],
 };
@@ -208,7 +212,14 @@ const inView = (picture) => {
   const { colours, brightness } = lookAt(picture);
   return colours < 1000 || brightness < 3 || brightness > 95 ? ['lost the picture after a view change'] : [];
 };
+// The horizontal white ground sees an open hemisphere. A fast crossing must
+// not black it out between the frames that used to resemble camera jumps.
+const travelling = (picture, state, alone) => {
+  const lit = lightOn(picture, 40, 24, 120, 66), open = lightOn(alone, 40, 24, 120, 66);
+  return open > 20 && Math.abs(open - lit) < 3 ? [] : [`the ground has ${lit.toFixed(1)} of the open ${open.toFixed(1)}`];
+};
 const wrong = {
+  'travel-short': travelling, 'travel-long': travelling, 'travel-next': travelling,
   profiles: inView, profiles4: inView, 'profiles-glass': inView,
   clusters: clustered, targets: besides, 'same-clusters': clustered, 'same-targets': besides,
   panes: beside([['at 400 m', 146, 102, 122], ['at 1500 m', 240, 102, 122], ['at 5000 m', 334, 102, 122]]), 'wet-panes': wetPlate, strike: struck,
@@ -316,7 +327,7 @@ async function onWindows(players, out, ...names) {
       const drawn = PNG.sync.read(readFileSync(join(folder, `${name}.png`))), picture = lookAt(drawn), other = twin && PNG.sync.read(readFileSync(join(folder, `${name}-twin.png`)));
       const line = player === 'open-sky' && readFileSync(join(folder, 'states.txt'), 'utf8').split('\n').find((each) => each.startsWith(`${name} `));
       found.push(...wrong[shot]?.(drawn, line && JSON.parse(line.slice(line.indexOf('{'))), other, settings) ?? []);
-      if ((picture.colours < 1000 && ![even, wetPlate, besides].includes(wrong[shot])) || picture.brightness < 3 || picture.brightness > 95) found.push(`it has ${picture.colours} colours and a brightness of ${picture.brightness}%`);
+      if ((picture.colours < 1000 && ![even, wetPlate, besides, travelling].includes(wrong[shot])) || picture.brightness < 3 || picture.brightness > 95) found.push(`it has ${picture.colours} colours and a brightness of ${picture.brightness}%`);
     } catch (error) { found.push(`it was not drawn: ${error.message}`); }
     const times = output.split('\n').filter((text) => / s until /.test(text)).map((text) => text.trim().slice(text.indexOf(':') + 2)).join('. ');
     console.log(`${found.length ? 'FAILED' : 'ok'}  sky on Windows, ${name}, ${Math.round((Date.now() - began) / 1000)} s${times && `: ${times}`}`);

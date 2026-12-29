@@ -569,6 +569,15 @@ Slanted bars stand behind a pane that passes half of the light. At twice the exp
 
 A surface shader reads two pictures that arrive a piece in each frame, or works out the same texels by itself. The two frames may differ by one step of 255, for rounding. The pairs cover four samples, native and 67% reconstruction, shadow pages with a hole that a picture cuts, reflections, glass, an outline and ambient occlusion, a render target, a scene that grows, and the filter against an ordinary texture. A build with `-DKIT_CHECK_COST=ON` times parts of a large picture with `--painted-cost`.
 
+## Probes during continuous travel
+
+Look down at a wide floor under an open sky. Move 3 m and 18 m per draw and compare the light to the same trip without probes. Check both sides of the previous refresh interval. The average at the centre must agree within three steps of 255.
+
+```sh
+node examples/kit-check/open-sky.mjs --web out/kit-check-web/open-sky-player out/travel-web travel-short travel-long travel-next
+node examples/kit-check/open-sky.mjs --windows out/kit-check out/travel-windows travel-short travel-long travel-next
+```
+
 ## Reflection profile changes
 
 Run these after building `kit-check-open-sky`. The sheet and pool use [a shader that looks behind the surface](../../docs/shaders.md#look-behind-the-surface). Keep the window size fixed through High → Low → Medium → High and the two automatic downgrades. Switch the effect off and on at High too. Each draw checks the active profile and reflection state. A blank picture, device loss or validation error fails the run.

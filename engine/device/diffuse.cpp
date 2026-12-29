@@ -510,16 +510,19 @@ void Pipeline::prepareDiffuse(Packet& packet, const Lighting& lighting, const Ef
         const bool first = leads && (!fieldUpdate || (window && batch && probeView.target != UINT32_MAX));
         // Settle before the first picture. After a jump a shorter burst gives every probe
         // one look around, at most twice a second.
-        const bool jumped = leads && !probeView.rest && glm::distance(probeView.eye, next.eye) > 12;
-        const unsigned settle = first ? 32 : jumped ? 10 : 0;
         // The settle cooldown limits work. It cannot validate coordinates that
         // wrapped around the probe key. Change generation on the leading view.
-        const bool replace = leads && (first || detail::disjointProbeFields(probeView.eye, next.eye, fieldLevels));
+        const auto [settle, replace, rebase] = leads
+            ? detail::probeMotion(probeView, next, first, effects.continuousProbes, fieldLevels)
+            : detail::ProbeMotion{};
         if (replace)
             packet.nextFieldEpoch = fieldEpoch % 3 + 1;
         if (leads)
             next.rest = settle ? 30 : probeView.rest - (probeView.rest > 0);
         words[start + 10] |= 8;
+        if (effects.continuousProbes)
+            words[start + 10] |= 128; // Use the distant light while the field arrives.
+
 #ifdef RAYSYNAPSE_EXPERIMENTAL_PANEL_GI
         // The split estimate covers the panel and sun only.
         if (emitters == 1 && sources.empty() && lighting.pointIntensity == vec3(0) && !packet.diffuseLimited) {
@@ -634,7 +637,7 @@ void Pipeline::prepareDiffuse(Packet& packet, const Lighting& lighting, const Ef
             ++words[info + 31];
         }
         const auto schedule = detail::probeSchedule(fieldUpdate, settle, replace, next.light.haste != 0,
-                                                    probeView.refill, next.light.turn);
+                                                    probeView.refill, next.light.turn, rebase);
         if (leads)
             detail::advanceProbeLight(next.light, schedule, settle || replace);
         words[start + 1] = fieldCount * schedule.level;

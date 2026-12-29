@@ -947,6 +947,7 @@ function renderType(typeItem, indent = '') {
         // Keep paired controls and readings beside one another without
         // truncating either signature, platform tag or explanation.
         const pairs = typeItem.name === 'Quality' ? { sunDistance: 'sunReach', sunCache: 'sunPoolMiB' }
+          : typeItem.name === 'Effects' ? { diffuseLight: 'lightPoints' }
           : typeItem.name === 'PathTracingState' ? { samples: 'bounces', technique: 'reason' }
           : null;
         const pair = pairs && next && Object.hasOwn(pairs, member.name) && pairs[member.name] === next.name;

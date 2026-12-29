@@ -71,7 +71,7 @@ struct ProbeLight {
 // still describe the probes that the next view will actually read.
 struct ProbeView {
     ProbeLight light;
-    glm::vec3 eye{0};
+    glm::vec3 eye{0}, shift{0}; // Origin changes since the last submitted field.
     std::uint64_t pixels = 0;
     unsigned target = UINT32_MAX, idle = 0, rest = 0, refill = 0;
 
@@ -85,10 +85,31 @@ struct ProbeView {
         target = candidate;
         pixels = area;
         eye = camera;
+        shift = {};
         idle = 0;
         return true;
     }
 };
+
+// Origin changes move two coordinate frames at once. Re-key the probes
+// immediately, but measure the camera motion in a single frame first.
+struct ProbeMotion {
+    unsigned settle = 0;
+    bool replace = false, rebase = false;
+};
+
+inline ProbeMotion probeMotion(const ProbeView& previous, const ProbeView& next, bool first,
+                                bool continuous, unsigned levels) {
+    if (first)
+        return {32, true};
+    const auto shift = continuous ? previous.shift : glm::vec3(0);
+    const auto from = previous.eye + shift;
+    const bool disjoint = disjointProbeFields(from, next.eye, levels);
+    const bool shifted = shift != glm::vec3(0);
+    const bool travelling = continuous && previous.target == next.target && !disjoint;
+    return {!travelling && !previous.rest && glm::distance(from, next.eye) > 12 ? 10u : 0u,
+            shifted || disjoint, travelling && shifted};
+}
 
 struct ProbeSchedule {
     unsigned level = 0, passes = 1;
@@ -97,7 +118,11 @@ struct ProbeSchedule {
 };
 
 inline ProbeSchedule probeSchedule(unsigned update, unsigned settle, bool replace, bool haste, unsigned refill,
-                                   unsigned turn = 0) {
+                                   unsigned turn = 0, bool rebase = false) {
+    // Start every level in the new coordinate frame. Travel already supplies
+    // distant light while cells warm up, so skip the following refill bursts.
+    if (rebase)
+        return {.levels = 4};
     if (settle)
         return {.passes = settle, .levels = 4};
     // During cooldown a cut still overwrites every slot once. For two draws

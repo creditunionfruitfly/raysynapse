@@ -487,6 +487,10 @@ struct Check {
             e.diffuseLight = s("probes") > 2 ? gpu::DiffuseLight::enhanced : s("probes") > 1 ? gpu::DiffuseLight::shared : gpu::DiffuseLight::probes, e.indirect = 1;
         if (s("bounce")) // `bounce=8`: from the map of the sun out to 8 m, or from the land under the roof with patches=1.
             e.bounceRadius = s("bounce"), e.indirect = 1;
+        if (s("travel")) { // Sole source of light is the sky.
+            e.continuousProbes = true;
+            l.radiance = glm::vec3(0);
+        }
         if (s("profiles")) {
             // First manual edits, then the same two downgrades the starter's tuner can make.
             // Repeated choices, effects off and the return trip keep the same window and targets.

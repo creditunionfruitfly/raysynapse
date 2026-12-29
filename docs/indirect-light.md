@@ -67,6 +67,13 @@ In the [light room](../examples/light-room/README.md) press **6** twice for prob
 
 Views share unbaked probes for `Lighting::ambient` and environment light. Updates pause after 400 unchanged frames. Rapid [long jumps](progress.md#keep-light-in-its-own-room) can look dim until probes refill.
 
+```cpp
+// During uninterrupted travel in open space, even past 12 m per draw.
+// Overlapping grids keep their ordinary update rate. Sky light fills in
+// until new probes can see their surroundings. Leave false indoors or on cuts.
+fx.continuousProbes = true;
+```
+
 The renderer reads the probes at a few **light points** of the picture and spreads the result. Textures, normals and shadows keep every pixel. `pipeline.lightPoints()` tells whether the last view did so. Set `fx.lightPoints = engine::gpu::LightPoints::everyPixel;` to compare.
 
 ### Try hardware tracing for probes

@@ -532,6 +532,11 @@ export interface Effects {
    * @defaultValue 'software'
    */
   probeTracing: ProbeTracing;
+  /**
+   * The camera travelled continuously through open space.
+   * @defaultValue false
+   */
+  continuousProbes: boolean;
 }
 
 /**
@@ -3864,6 +3869,7 @@ export const structs: readonly (readonly [name: keyof Structs, fields: readonly 
     ['lightPoints', 'enum', 'LightPoints'],
     ['diffuseSamples', 'u32'],
     ['probeTracing', 'enum', 'ProbeTracing'],
+    ['continuousProbes', 'bool'],
   ]],
   ['Outline', [
     ['line', 'vec4'],
