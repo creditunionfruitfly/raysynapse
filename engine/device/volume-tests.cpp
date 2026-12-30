@@ -144,6 +144,25 @@ void origin() {
            "a shift retains the live gas and its solids");
     expect(job.view.anchor == prior.anchor && glm::distance(vec3(job.view.origin), vec3(prior.origin) + by) < .001f,
            "fractional cell displacements leave the noise and the field aligned");
+    // Shift again before submitting the queued step. A paused draw after
+    // submission must see the same cells, without a second displacement.
+    const vec3 more{.125f, -.25f, .375f};
+    engine::shiftOrigin(more, plan, list, movers, sources, solids, eye, at);
+    const auto pending = draw(plan, view(eye, at)).jobs.front();
+    expect(pending.steps.size() == 1 && vec3(pending.steps.front().shift) == vec3(0) &&
+               vec3(pending.view.origin) == vec3(job.view.origin) + more,
+           "queued work survives a second shift without moving cells");
+    plan.recorded();
+    const auto paused = draw(plan, view(eye, at)).jobs.front();
+    expect(paused.steps.empty() && paused.view.origin == pending.view.origin && paused.view.anchor == pending.view.anchor,
+           "a paused draw uses the submitted grid");
+
+    list[0].reset = true;
+    plan.set(list, 0, 0);
+    const float h = detail::volumeCells(list[0], 1u << 15).spacing;
+    const auto fresh = draw(plan, view(eye, at)).jobs.front();
+    expect(vec3(fresh.view.origin) == glm::round(list[0].lower / h) * h,
+           "a reset snaps to the new coordinate grid without the previous offset");
 }
 
 void steps() {

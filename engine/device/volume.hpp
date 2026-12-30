@@ -476,7 +476,7 @@ class VolumePlan {
     // They did not, so nothing in the textures can be trusted.
     void lost() {
         for (auto& s : slots)
-            s.count = {};
+            s.count = glm::uvec3(0);
     }
 
   private:
@@ -491,7 +491,7 @@ class VolumePlan {
             s.upper += by;
             s.first -= s.lattice;
             s.next -= s.lattice;
-            s.lattice = {};
+            s.lattice = glm::ivec3(0);
             for (auto& solid : s.solids)
                 moveOrigin(solid, by);
         }
@@ -544,7 +544,7 @@ class VolumePlan {
         s.asked = v.scale;
         const bool again = s.fresh || v.reset || cells.count != s.count || std::abs(cells.spacing - s.spacing) > 1e-4f * cells.spacing;
         if (again)
-            s.offset = {};
+            s.offset = glm::vec3(0);
         const glm::ivec3 lattice = same ? s.next : glm::ivec3(glm::round((v.lower - s.offset) / cells.spacing));
         glm::ivec3 shift = lattice - s.lattice;
         const bool jumped = !again && glm::any(glm::greaterThanEqual(glm::abs(shift), glm::ivec3(cells.count)));

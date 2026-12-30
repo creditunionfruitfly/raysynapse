@@ -517,7 +517,8 @@ void probeTravel() {
                 ProbeView next = last;
                 next.select(UINT32_MAX, 100, last.eye + last.shift - glm::vec3(0, 0, distance), true, false);
                 const auto [settle, replace, rebase] = probeMotion(last, next, false, moving, 4);
-                require(rebase == shifted && replace == shifted && next.shift == glm::vec3(0), "Only the rebase re-keys nearby probes");
+                require(next.shift == glm::vec3(0), "The leading view clears every component of the pending displacement");
+                require(rebase == shifted && replace == shifted, "Only the rebase re-keys nearby probes");
                 const auto schedule = probeSchedule(i, settle, replace, false, last.refill, 0, rebase);
                 if (settle) {
                     require(!moving && settle == 10 && i % 31 == 0, "Only ordinary large steps trigger periodic settles");
@@ -545,6 +546,33 @@ void probeTravel() {
     last.rest = 10;
     require(!probeMotion(last, next, false, true, 4).settle && probeSchedule(1, 0, true, false, 0).refill == 9,
             "A real jump during cooldown still needs a refill");
+}
+
+void probeRebase() {
+    using namespace engine::gpu::detail;
+    ProbeView submitted;
+    submitted.eye = {.25f, -1.5f, .5f};
+    const glm::vec3 by(-4096, 2048, 4096);
+    submitted.shift = by;
+    const auto moved = submitted.eye + by;
+    auto next = submitted;
+    require(!next.select(1, 200, moved, true, false) && next.shift == by,
+            "A secondary view must leave the pending displacement for the window");
+
+    // Take one representable step inside the coarsest extent in the new coordinates.
+    // Adding the shift after stepping by one float near zero could round back to the boundary.
+    const auto edge = moved + glm::vec3(0, 0, 96);
+    auto inside = edge;
+    inside.z = std::nextafter(edge.z, moved.z);
+    require(next.select(UINT32_MAX, 100, inside, true, false) && next.shift == glm::vec3(0) && submitted.shift == by,
+            "Selecting the window clears only its working copy on all three axes");
+    const auto overlap = probeMotion(submitted, next, false, true, 4);
+    require(!overlap.settle && overlap.replace && overlap.rebase, "The last overlapping position still rebases");
+    const auto following = probeMotion(next, next, false, true, 4);
+    require(!following.settle && !following.replace && !following.rebase, "A submitted rebase is consumed only once");
+    next.eye = edge;
+    const auto cut = probeMotion(submitted, next, false, true, 4);
+    require(cut.settle == 10 && cut.replace && !cut.rebase, "A disjoint move at the exact extent still cuts");
 }
 
 void probeFieldCuts() {
@@ -3532,6 +3560,7 @@ int main() try {
     bends();
     mirroredViews();
     probeTravel();
+    probeRebase();
     probeFieldCuts();
     probeSolidity();
     probeSunTurn();

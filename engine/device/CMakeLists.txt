@@ -740,7 +740,9 @@ if(BUILD_TESTING)
     target_link_libraries(engine-device-tests PRIVATE engine::device)
     if(EMSCRIPTEN)
         set_property(TARGET engine-device-tests PROPERTY CXX_SCAN_FOR_MODULES OFF)
-        target_link_options(engine-device-tests PRIVATE -sENVIRONMENT=node)
+        # The nested main and finish test frames together exceed Wasm's
+        # default 64 KiB stack. Use the same allowance as the sky tests.
+        target_link_options(engine-device-tests PRIVATE -sENVIRONMENT=node -sSTACK_SIZE=1048576)
     endif()
     add_test(NAME engine-device-tests COMMAND engine-device-tests)
     add_executable(engine-transcode-tests transcode-tests.cpp)

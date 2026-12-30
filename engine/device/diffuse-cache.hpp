@@ -85,7 +85,9 @@ struct ProbeView {
         target = candidate;
         pixels = area;
         eye = camera;
-        shift = {};
+        // A leading view consumes the displacement exactly once. Request
+        // numeric zero explicitly, even with a non-initializing GLM ctor.
+        shift = glm::vec3(0);
         idle = 0;
         return true;
     }
